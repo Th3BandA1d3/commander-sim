@@ -43,8 +43,8 @@ export function parseTarget(phrase) {
   let p = phrase.toLowerCase().trim();
   const spec = { types: [], controller: null, count: 1, upTo: false };
   let m;
-  if ((m = /^up to (one|two|three|\d+) /.exec(p))) { spec.upTo = true; spec.count = wordToNum(m[1]); p = p.slice(m[0].length); }
-  else if ((m = /^(two|three|\d+) /.exec(p))) { spec.count = wordToNum(m[1]); p = p.slice(m[0].length); }
+  if ((m = /^up to (one|two|three|four|five|six|seven|eight|nine|ten|\d+) /.exec(p))) { spec.upTo = true; spec.count = wordToNum(m[1]); p = p.slice(m[0].length); }
+  else if ((m = /^(two|three|four|five|six|seven|eight|nine|ten|\d+) /.exec(p))) { spec.count = wordToNum(m[1]); p = p.slice(m[0].length); }
   if (p.startsWith('any target') || p.startsWith('any other target')) return { ...spec, any: true, types: ['creature', 'planeswalker', 'battle'], players: true };
   if (!/^(other )?targets? /.test(p) && !/^target/.test(p)) return null;
   p = p.replace(/^(other )?targets? /, '');
@@ -108,6 +108,7 @@ rule(new RegExp(`^(?:~ |it )?deals? ${NUM} damage to (.+?)(?: and ${NUM} damage 
     if (/^each opponent$/.test(who)) return { type: 'damage', n, who: 'eachOpponent' };
     if (/^each (other )?creature( and each player)?$/.test(who) || /^each creature (you don't control|your opponents control)/.test(who)) return { type: 'damage', n, who: 'all', filter: { ...filterAll(who), types: ['creature'] }, players: /each player/.test(who) };
     if (/^each player$/.test(who)) return { type: 'damage', n, who: 'eachPlayer' };
+    if (/^each creature without flying and each planeswalker$/.test(who)) return { type: 'damage', n, who: 'all', filter: { types: ['creature', 'planeswalker'], noFlying: true } };
     if (/^each creature without flying( and each player)?$/.test(who)) return { type: 'damage', n, who: 'all', filter: { types: ['creature'], noFlying: true }, players: /each player/.test(who) };
     if (/^you$/.test(who)) return { type: 'damage', n, who: 'you' };
     if (/^its controller$/.test(who)) return { type: 'damage', n, who: 'itsController' };
@@ -161,8 +162,20 @@ rule(new RegExp(`^incubate ${NUM}$`), (m) => ({ type: 'incubate', n: m[1] }));
 rule(new RegExp(`^amass ([a-z]+) ${NUM}$`), (m) => ({ type: 'amass', sub: m[1], n: m[2] }));
 rule(/^populate$/, () => ({ type: 'populate' }));
 rule(/^choose a creature type$/, () => ({ type: 'chooseType' }));
+rule(/^level (\d+)$/, (m) => ({ type: 'levelUp', to: +m[1] }));
+rule(new RegExp(`^draw ${NUM} more cards?$`), (m) => ({ type: 'draw', n: m[1], who: 'you' }));
+rule(/^(?:that token|those tokens|the token|the tokens) gains? ([a-z ,]+?)(?: until end of turn)?$/, (m) => (kwList(m[1]).length ? { type: 'pump', p: '+0', t: '+0', keywords: kwList(m[1]), onCreated: true } : null));
+rule(/^(sacrifice|exile) ~$/, (m) => ({ type: m[1] === 'exile' ? 'exileSelfNow' : 'sacSelfNow' }));
+rule(/^(sacrifice|exile) (?:it|that token|those tokens|them|the token|that creature) at the beginning of the next end step$/, (m) => ({ type: 'atEnd', act: m[1], onCreated: true }));
+rule(/^(sacrifice|exile) (?:it|that token|those tokens|them) at end of combat$/, (m) => ({ type: 'atEnd', act: m[1], onCreated: true }));
+rule(/^return (?:that card|it|the exiled card|those cards|the exiled cards) to the battlefield under (?:its|their) owner'?s'? control(?: at the beginning of the next end step)?$/, () => ({ type: 'returnExiled' }));
+rule(/^(?:those creatures|they) gain ([a-z ,]+?) until end of turn$/, (m) => (kwList(m[1]).length ? { type: 'pump', p: '+0', t: '+0', keywords: kwList(m[1]), onPrev: true } : null));
+rule(/^(?:those creatures|they) get ([+-]\d+)\/([+-]\d+)(?: and gain ([a-z ,]+?))? until end of turn$/, (m) => ({ type: 'pump', p: m[1], t: m[2], keywords: kwList(m[3]), onPrev: true }));
+rule(/^return all attacking creatures to their owner'?s'? hands?$/, () => ({ type: 'bounceAll', filter: { types: ['creature'], attacking: true } }));
+rule(new RegExp(`^each player draws ${NUM} cards?, then discards ${NUM} cards?$`), (m) => [{ type: 'draw', n: m[1], who: 'each' }, { type: 'discard', n: m[2], who: 'each' }]);
 rule(/^(destroy|exile|tap|untap) (?:that creature|that permanent|that artifact|it)$/, (m) => ({ type: m[1], onPrev: true }));
 rule(/^return (?:that creature|that permanent|it) to its owner's hand$/, () => ({ type: 'bounce', onPrev: true }));
+rule(/^(double|triple) the number of (\+1\/\+1 counters|each kind of counter) on (~|it|this creature|each creature you control|target creature(?: you control)?)$/, (m) => { const base = { type: 'multCounters', mult: m[1] === 'double' ? 2 : 3, kind: /\+1/.test(m[2]) ? 'p1p1' : 'all' }; if (/^(~|it|this creature)$/.test(m[3])) return { ...base, who: 'self' }; if (/^each/.test(m[3])) return { ...base, who: 'allYours' }; return { ...base, target: parseTarget(m[3]) }; });
 rule(new RegExp(`^put ${NUM} \\+1/\\+1 counters? on (?:that creature|it)$`), (m) => ({ type: 'counters', n: m[1], onPrev: true }));
 rule(/^(?:that creature|it) gets ([+-]\d+)\/([+-]\d+)(?: and gains ([a-z ,]+?))? until end of turn$/, (m) => ({ type: 'pump', p: m[1], t: m[2], keywords: kwList(m[3]), onPrev: true }));
 rule(/^(?:it|that creature) gains ([a-z ,]+?) until end of turn$/, (m) => (kwList(m[1]).length ? { type: 'pump', p: '+0', t: '+0', keywords: kwList(m[1]), onPrev: true } : null));
@@ -193,7 +206,7 @@ rule(/^all creatures get ([+-]x|[+-]\d+)\/([+-]x|[+-]\d+) until end of turn$/, (
 rule(/^(?:permanents|other permanents) you control gain ([a-z ,]+?) until end of turn$/, (m) => ({ type: 'pump', p: '+0', t: '+0', keywords: kwList(m[1]), who: 'allPerms' }));
 rule(/^return (two|three|four|five|six|seven|\d+|up to (?:two|three|four|five)) target (.+?) to their owners' hands$/, (m) => { const t = parseTarget(`${m[1]} target ${m[2]}`); return t && { type: 'bounce', target: t }; });
 rule(/^destroy each (.+?)$/, (m) => { const mm = /mana value x or less/.test(m[1]); const f = filterAll(m[1]); if (mm) f.maxCmc = 'x'; return { type: 'destroyAll', filter: f }; });
-rule(/^sacrifice (?:a|an|another) (creature|artifact|land|permanent|enchantment|nonland permanent)$/, (m) => ({ type: 'sacOwn', filter: m[1] }));
+rule(/^sacrifice (?:a|an|another) (creature|artifact|land|permanent|enchantment|nonland permanent)(?: of your choice)?$/, (m) => ({ type: 'sacOwn', filter: m[1] }));
 rule(/^that player draws (an additional card|a card|two cards|three cards)$/, (m) => ({ type: 'draw', n: /two/.test(m[1]) ? 2 : /three/.test(m[1]) ? 3 : 1, who: 'that' }));
 rule(new RegExp(`^each other player discards ${NUM} cards?$`), (m) => ({ type: 'discard', n: m[1], who: 'eachOpponent' }));
 rule(/^draw a card for each card discarded this way$/, () => ({ type: 'draw', n: 'x', who: 'you', xCount: '@discarded' }));
@@ -241,7 +254,7 @@ rule(new RegExp(`^surveil ${NUM}$`), (m) => ({ type: 'scry', n: m[1], surveil: t
 rule(new RegExp(`^(?:target player )?mills? ${NUM} cards?$`), (m) => ({ type: 'mill', n: m[1], who: /target/.test(m[0]) ? 'target' : 'you', target: /target/.test(m[0]) ? { playersOnly: true, count: 1 } : undefined }));
 rule(new RegExp(`^each opponent mills ${NUM} cards?$`), (m) => ({ type: 'mill', n: m[1], who: 'eachOpponent' }));
 rule(new RegExp(`^(?:target (player|opponent)|each opponent) discards ${NUM} cards?$`), (m) => ({ type: 'discard', n: m[2], who: m[1] ? 'target' : 'eachOpponent', target: m[1] ? { playersOnly: true, opponentOnly: m[1] === 'opponent', count: 1 } : undefined }));
-rule(/^each (opponent|player) sacrifices (?:a|an) (creature|artifact|enchantment|permanent|nonland permanent|creature or planeswalker)(?: of their choice)?$/, (m) => ({ type: 'edict', who: m[1], filter: filterAll(m[2]) }));
+rule(/^each (opponent|player) sacrifices (?:a|an) ((?:nontoken |other |non-?[a-z]+ |attacking |tapped |untapped )*(?:creature|artifact|enchantment|permanent|land|planeswalker|nonland permanent|creature or planeswalker|artifact or creature|creature or enchantment))(?: of their choice)?$/, (m) => ({ type: 'edict', who: m[1], filter: filterAll(m[2]) }));
 rule(/^target (player|opponent) sacrifices (?:a|an) (creature|artifact|enchantment|permanent)(?: of their choice)?$/, (m) => ({ type: 'edict', who: 'target', filter: filterAll(m[2]), target: { playersOnly: true, opponentOnly: m[1] === 'opponent', count: 1 } }));
 rule(/^tap (target .+|up to .+)$/, (m) => { const t = parseTarget(m[1]); return t && { type: 'tap', target: t }; });
 rule(/^untap (target .+|~)$/, (m) => (m[1] === '~' ? { type: 'untap', who: 'self' } : { type: 'untap', target: parseTarget(m[1]) }));
@@ -344,7 +357,7 @@ export function parseEffectText(text, depth = 0) {
     // Rule fixes can rewrite one sentence ("" means ignore it).
     const fix = depth < 2 ? fixFor(orig) : null;
     if (fix != null) { if (fix.trim()) { const r = parseEffectText(fix, depth + 1); effects.push(...r.effects); unhandled.push(...r.unhandled); } continue; }
-    s = s.toLowerCase().replace(/\.$/, '').replace(/^then,? /, '').replace(/^(if you do|you may)(,)? /, '').trim();
+    s = s.toLowerCase().replace(/\.$/, '').replace(/^then,? /, '').replace(/^(if you do|you may|when you do)(,)? /, '').trim();
     s = s.replace(/^[a-z' ]+ — /, '') // ability words: "ferocious — …", "metalcraft — …"
       .replace(/^at the beginning of the next turn's upkeep, /, '').replace(/,? at the beginning of the next turn's upkeep$/, '')
       .replace(/^you (draw|lose|sacrifice|search|return|exile|destroy|put|scry|surveil|mill|discard)\b/, '$1').trim();
@@ -388,6 +401,8 @@ export function parseCond(c) {
   if (/^you control your commander$|^you control a commander$/.test(c)) return { k: 'commander' };
   if (/^it's your turn$/.test(c)) return { k: 'myTurn' };
   if (/^it's not your turn$/.test(c)) return { k: 'notMyTurn' };
+  if (/^(?:~|it|this spell) was kicked$/.test(c)) return { k: 'kicked' };
+  if (/^(?:~|it|this spell) wasn't kicked$/.test(c)) return { k: 'notKicked' };
   if ((m = /^x is (\d+) or more$/.exec(c))) return { k: 'x', min: +m[1] };
   if ((m = /^you have (\d+) or more life$/.exec(c))) return { k: 'life', min: +m[1] };
   if ((m = /^you have (\d+) or less life$/.exec(c))) return { k: 'life', max: +m[1] };
@@ -395,7 +410,7 @@ export function parseCond(c) {
   if ((m = /^you control no (.+)$/.exec(c))) return { k: 'count', what: m[1], max: 0 };
   if ((m = /^you control (a|an|another|one|two|three|four|five|six|seven|eight|nine|ten|\d+)(?: or more)? (.+)$/.exec(c))) return { k: 'count', what: m[2], min: m[1] === 'another' ? 2 : wordToNum(m[1], 1), other: m[1] === 'another' };
   if ((m = /^there are (one|two|three|four|five|six|seven|\d+) or more (.+) in your graveyard$/.exec(c))) return { k: 'gy', what: m[2], min: wordToNum(m[1], 1) };
-  if ((m = /^an opponent controls more (creatures|lands) than you$/.exec(c))) return { k: 'behind', what: m[1] };
+  if ((m = /^(?:an opponent|that player|target opponent|defending player) controls more (creatures|lands) than you$/.exec(c))) return { k: 'behind', what: m[1] };
   return null;
 }
 
@@ -506,14 +521,28 @@ export function makeDef(sf) {
     def.backLand = makeDef({ ...sf, layout: 'normal', card_faces: undefined, name: back.name, oracle_id: (sf.oracle_id || sf.name) + ':back', type_line: back.type_line, mana_cost: '', oracle_text: back.oracle_text, colors: back.colors || [], image: back.image, cmc: 0 });
     def.backLand.name = back.name;
   }
+  def.isClass = /\bClass\b/.test(def.typeLine || '') && /:\s*Level \d/i.test(def.oracle || '');
+  { const lv = /:L(\d+)$/.exec(sf.oracle_id || ''); if (lv && def.isClass) def.classLevel = +lv[1]; }
   parseAbilities(def);
   return def;
+}
+
+// Class enchantments: the text a Class has at a given level (the next level-up line stays so it can level again).
+export function classText(oracle, level) {
+  const out = [];
+  for (const line of String(oracle || '').split('\n')) {
+    const m = /^(\{[^:]+\}):\s*level (\d+)\s*$/i.exec(line.trim());
+    if (m) { const n = +m[2]; if (n === level + 1) out.push(line); if (n > level) { if (n > level + 1) break; out.__stop = true; continue; } continue; }
+    if (out.__stop) break;
+    out.push(line);
+  }
+  return out.join('\n');
 }
 
 export function parseAbilities(def) {
   const name = def.frontName;
   const kws = new Set();
-  const text = selfRefText(def.oracle, name);
+  const text = selfRefText(def.isClass ? classText(def.oracle, def.classLevel || 1) : def.oracle, name);
   def.mana = []; def.triggers = []; def.activated = []; def.statics = []; def.loyaltyAbilities = [];
   def.spell = null; def.entersTapped = false; def.unhandledStatic = [];
   def.etbCounters = 0; def.kw = {}; def.flags = {};
@@ -586,6 +615,8 @@ export function parseAbilities(def) {
     if (/^(?:~ can be your commander|partner with .*|you have no maximum hand size)\.?$/.test(lower)) { if (/no maximum/.test(lower)) def.flags.noMaxHand = true; continue; }
     if (/^~ attacks each (combat|turn) if able\.?$/.test(lower)) { def.flags.mustAttack = true; continue; }
     if (/^you may play an additional land on each of your turns\.?$/.test(lower)) { def.statics.push({ kind: 'extraLand', text: raw }); continue; }
+    if (/^if you control a commander, you may cast (?:~|this spell) without paying its mana cost\.?$/.test(lower)) { def.freeIfCommander = true; continue; }
+    if (/^partner(?:—| - |\s—\s)[a-z' ]+$/.test(lower.replace(/\.$/, ''))) { kws.add('partner'); continue; }
     if ((m = /^creature spells you cast with power (\d+) or greater cost \{(\d+)\} less to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costReduce', filter: '@power' + m[1], n: +m[2], text: raw }); continue; }
     if ((m = /^creature spells you cast of the chosen type cost \{(\d+)\} less to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costReduce', filter: '@chosen', n: +m[1], text: raw }); continue; }
     if ((m = /^(?:([a-z ,]+?) )?spells you cast(?: that [^.]*)? cost \{(\d+)\} less to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costReduce', filter: (m[1] || '').trim(), n: +m[2], text: raw }); continue; }
@@ -691,8 +722,8 @@ function parseTrigger(p) {
   // ---- equipped / enchanted creature ----
   if ((m = /^when(?:ever)? (?:equipped|enchanted) creature (dies|attacks|deals combat damage to a player), (.+)$/.exec(l))) return trig({ event: m[1] === 'dies' ? 'dies' : m[1] === 'attacks' ? 'attacks' : 'combatDamage', attached: true }, m[2]);
   // ---- phases ----
-  if ((m = /^at the beginning of (your|each|each opponent's|each player's) (upkeep|end step|draw step|precombat main phase|first main phase), (.+)$/.exec(l))) {
-    const ev = { 'upkeep': 'upkeep', 'end step': 'endstep', 'draw step': 'drawstep', 'precombat main phase': 'main1', 'first main phase': 'main1' }[m[2]];
+  if ((m = /^at the beginning of (your|each|each opponent's|each player's|the) (upkeep|end step|draw step|precombat main phase|first main phase|second main phase|postcombat main phase|next end step), (.+)$/.exec(l))) {
+    const ev = { 'upkeep': 'upkeep', 'end step': 'endstep', 'next end step': 'endstep', 'draw step': 'drawstep', 'precombat main phase': 'main1', 'first main phase': 'main1', 'second main phase': 'main2', 'postcombat main phase': 'main2' }[m[2]];
     return trig({ event: ev, scope: m[1] === 'your' ? 'you' : m[1] === "each opponent's" ? 'opponent' : 'any' }, m[3]);
   }
   if ((m = /^at the beginning of (?:combat on your turn|each combat), (.+)$/.exec(l))) return trig({ event: 'combat', scope: /your turn/.test(l) ? 'you' : 'any' }, m[1]);
@@ -738,6 +769,9 @@ function parseStatic(l) {
   }
   if ((m = /^(other )?(?:([a-z]+) )?creatures you control have ([a-z ,]+)$/.exec(l)) && kwList(m[3]).length) return { kind: 'anthem', other: !!m[1], subtype: m[2] || null, p: 0, t: 0, keywords: kwList(m[3]) };
   if ((m = /^(other )?creatures you control (?:of|that are) the chosen type get ([+-]\d+)\/([+-]\d+)(?: and have ([a-z ,]+))?$/.exec(l))) return { kind: 'anthem', other: !!m[1], subtype: '@chosen', p: +m[2], t: +m[3], keywords: kwList(m[4]) };
+  if ((m = /^~ has ([a-z ,]+?) as long as (it's untapped|it's tapped|it's your turn|it's not your turn|it's attacking)$/.exec(l))) return { kind: 'selfKwIf', keywords: kwList(m[1]), when: m[2] };
+  if ((m = /^as long as it's your turn, ~ has ([a-z ,]+)$/.exec(l))) return { kind: 'selfKwIf', keywords: kwList(m[1]), when: "it's your turn" };
+  if ((m = /^each creature you control with a counter on it has "\{t\}: add (\{[wubrgc]\}|one mana of any colou?r)\.?"$/.exec(l))) return { kind: 'grantMana', color: /any/.test(m[1]) ? null : m[1][1].toUpperCase() };
   if (/^you may play lands from the top of your library$/.test(l)) return { kind: 'landsFromTop' };
   if (/^you may play lands from your graveyard$/.test(l)) return { kind: 'landsFromGy' };
   if (/^play with the top card of your library revealed$/.test(l)) return { kind: 'revealTop' };
@@ -759,6 +793,7 @@ function parseStatic(l) {
   if ((m = /^~'s power is equal to (?:the number of )?(.+)$/.exec(l))) return { kind: 'cdaPT', count: m[1], which: 'power' };
   if ((m = /^~ gets \+(\d+)\/\+(\d+) for each (.+)$/.exec(l))) return { kind: 'perEach', p: +m[1], t: +m[2], count: m[3] };
   if (/^~ doesn't untap during your untap step$/.test(l)) return { kind: 'noUntap' };
+  if ((m = /^~ enters (?:the battlefield )?with (?:a|an|one) (\+1\/\+1|charge) counter on it for each time it was kicked$/.exec(l))) return { kind: 'etbCounters', n: '@kicks', counter: m[1] === 'charge' ? 'charge' : 'p1p1' };
   if ((m = /^~ enters (?:the battlefield )?with (\w+) (charge|oil|loyalty|time|quest|lore|storage|gem|ki|study|fade|age|verse) counters? on it$/.exec(l))) return { kind: 'etbCounters', n: m[1], counter: m[2] };
   // Roles and other Auras/Equipment.
   if ((m = /^enchanted creature has base power and toughness (\d+)\/(\d+)$/.exec(l))) return { kind: 'attached', p: 0, t: 0, keywords: [], base: [+m[1], +m[2]] };

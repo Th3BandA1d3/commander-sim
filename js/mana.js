@@ -17,8 +17,10 @@ export function manaSources(game, player, opts = {}) {
   const ci = commanderColors(player);
   const anyColor = player.battlefield.some((c) => c.def.statics.some((s) => s.kind === 'landsAnyColor'));
   const auras = game.allPerms().filter((a) => a.attachedTo && a.def.statics.some((s) => s.kind === 'attachedMana'));
+  const grant = player.battlefield.flatMap((c) => c.def.statics.filter((s) => s.kind === 'grantMana'));
   for (const p of player.battlefield) {
-    const abilities = p.def.mana || [];
+    let abilities = p.def.mana || [];
+    if (grant.length && game.isCreature(p) && Object.values(p.counters).some((v) => v > 0)) abilities = [...abilities, ...grant.map((g) => ({ cost: { tap: true }, produce: [g.color ? [g.color] : COLORS] }))];
     if (!abilities.length) continue;
     // Choose the best usable ability (most units, then most colours).
     let best = null;

@@ -1,6 +1,6 @@
 // Token and rules-text checks. Run with: node tests/tokens.mjs
 import assert from 'node:assert/strict';
-import { makeDef } from '../js/cards.js';
+import { makeDef, costTotal } from '../js/cards.js';
 import { trim } from '../js/scryfall.js';
 import { Game } from '../js/engine.js';
 import { AIController } from '../js/ai.js';
@@ -339,6 +339,68 @@ await test('echo, vanishing, backup, sacrifice triggers, lands from the top', as
   a.library.push(g.makeCard(makeDef(trim(byName.Forest)), a)); a.library[a.library.length - 1].zone = 'library';
   g.phase = 'main1'; g.active = 0; a.landsPlayed = 0;
   assert.ok(g.legalActions(a).some((x) => x.type === 'land' && /top of library/.test(x.label)));
+});
+
+console.log('Common rules text (batch 4)');
+await test('kicker and multikicker', async () => {
+  const g = game(); const a = g.players[0];
+  for (let i = 0; i < 6; i++) await onField(g, a, makeDef(trim(byName.Forest)));
+  const chal = g.makeCard(card('Everflowing Chalice', 'Artifact', 'Multikicker {2}\nEverflowing Chalice enters with a charge counter on it for each time it was kicked.\n{T}: Add {C} for each charge counter on Everflowing Chalice.', { mana_cost: '{0}', cmc: 0 }), a);
+  a.hand.push(chal); chal.zone = 'hand';
+  await g.castSpell(a, chal, {});
+  assert.equal(chal.zone, 'battlefield'); assert.equal(chal.counters.charge, 3, 'kicked three times with six lands');
+  const kd = card('Kicky Spell', 'Sorcery', 'Kicker {2}\nDraw a card. If this spell was kicked, draw two more cards.', { mana_cost: '{1}{G}', cmc: 2 });
+  assert.equal(kd.spell.unhandled.length, 0);
+});
+await test('Class levels add abilities as they level up', async () => {
+  const g = game(); const a = g.players[0];
+  const cls = card('Ranger Class', 'Enchantment — Class', "(Gain the next level as a sorcery to add its ability.)\nWhen Ranger Class enters, create a 2/2 green Wolf creature token.\n{1}{G}: Level 2\nWhenever you attack, put a +1/+1 counter on target attacking creature.\n{3}{G}: Level 3\nAt the beginning of your upkeep, you gain 1 life.", { mana_cost: '{1}{G}', cmc: 2 });
+  assert.ok(cls.isClass); assert.equal(cls.triggers.length, 1, 'level 1 only'); assert.ok(cls.activated.some((x) => x.effects?.[0]?.type === 'levelUp'));
+  for (let i = 0; i < 6; i++) await onField(g, a, makeDef(trim(byName.Forest)));
+  const c = await onField(g, a, cls);
+  g.phase = 'main1'; g.active = 0;
+  const up = g.legalActions(a).find((x) => x.perm === c && x.type === 'activate');
+  assert.ok(up, 'can level up'); await g.activate(a, c, up.index);
+  assert.equal(c.flags.level, 2); assert.equal(c.def.triggers.length, 2, 'level 2 ability added');
+  assert.ok(!g.legalActions(a).some((x) => x.perm === c && x.type === 'activate' && c.def.activated[x.index]?.effects?.[0]?.to === 2), 'no second level 2');
+  const snap = gameFromSnapshot(JSON.parse(JSON.stringify(snapshot(g))), { io: {} });
+  const c2 = snap.players[0].battlefield.find((x) => x.def.name === 'Ranger Class'); assert.equal(c2.def.triggers.length, 2, 'level survives save/restore');
+});
+await test('free with a commander, Kiki copies, flickers, conditional hexproof, Rishkar mana', async () => {
+  const g = game(); const a = g.players[0];
+  const swat = g.makeCard(card('Deflecting Swat', 'Instant', 'If you control a commander, you may cast this spell without paying its mana cost.\nYou may choose new targets for target spell or ability.', { mana_cost: '{2}{R}', cmc: 3 }), a);
+  assert.equal(costTotal(g.castCost(swat, {}).cost), 3);
+  const cmd = a.command[0]; await g.moveCard(cmd, 'battlefield', { controller: a });
+  assert.equal(costTotal(g.castCost(swat, {}).cost), 0, 'free with commander out');
+  const pd = await onField(g, a, card('Paradise Druid', 'Creature — Elf Druid', "Paradise Druid has hexproof as long as it's untapped.\n{T}: Add one mana of any color.", { power: '2', toughness: '1' }));
+  assert.ok(g.hasKw(pd, 'hexproof')); pd.tapped = true; assert.ok(!g.hasKw(pd, 'hexproof'));
+  const kiki = spell("Create a token that's a copy of target creature you control, except it has haste. Sacrifice it at the beginning of the next end step.");
+  assert.equal(kiki.spell.unhandled.length, 0);
+  await g.runEffects(kiki.spell.effects, { source: { def: kiki }, controller: a, targets: [[{ kind: 'perm', perm: pd }], []] });
+  const copy = a.battlefield.find((c) => c.isToken && c.def.name === 'Paradise Druid'); assert.ok(copy?.flags.atEnd === 'sacrifice');
+  await g.runPhase(a, 'end'); assert.notEqual(copy.zone, 'battlefield', 'sacrificed at end step');
+  const fl = spell("Exile target creature you control. Return it to the battlefield under its owner's control at the beginning of the next end step.");
+  assert.equal(fl.spell.unhandled.length, 0);
+  const g2 = game(); const a2 = g2.players[0];
+  const elf = await onField(g2, a2, card('Llanowar Elves', 'Creature — Elf Druid', '{T}: Add {G}.', { power: '1', toughness: '1' }));
+  await onField(g2, a2, card('Rishkar, Peema Renegade', 'Legendary Creature — Elf Druid', 'Each creature you control with a counter on it has "{T}: Add {G}."', { power: '2', toughness: '2' }));
+  const bear = await onField(g2, a2, makeDef(trim(byName['Grizzly Bears']))); bear.counters.p1p1 = 1;
+  elf.sick = false; bear.sick = false;
+  assert.ok(planPayment(g2, a2, { generic: 0, W: 0, U: 0, B: 0, R: 0, G: 2, C: 0, X: 0, hybrid: [], phyrexian: [] }), 'bear with a counter taps for G');
+});
+
+await test('edicts, counter doubling, second main and end-step triggers', async () => {
+  const g = game(); const a = g.players[0];
+  for (const o of ['Each opponent sacrifices a nontoken creature of their choice.', 'Double the number of each kind of counter on target creature you control.', 'Sacrifice a creature of your choice.'])
+    assert.equal(spell(o).spell.unhandled.length, 0, o);
+  const m2 = card('Second Guy', 'Creature — Human', 'At the beginning of your second main phase, draw a card.', { power: '1', toughness: '1' });
+  assert.equal(m2.triggers[0].on[0].event, 'main2');
+  const end = card('Temp Guy', 'Creature — Spirit', 'At the beginning of the end step, sacrifice this creature.', { power: '1', toughness: '1' });
+  assert.equal(end.triggers[0].unhandled.length, 0);
+  const grow = card('Grow Guy', 'Creature — Hydra', 'Whenever this creature attacks, double the number of +1/+1 counters on it.', { power: '0', toughness: '0' });
+  const c = await onField(g, a, grow); c.counters.p1p1 = 3;
+  await g.runEffects(grow.triggers[0].effects, { source: c, controller: a, targets: [] });
+  assert.equal(c.counters.p1p1, 6);
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);
