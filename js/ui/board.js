@@ -29,7 +29,7 @@ export class GameView {
     this.undo = []; this.saveTimer = null; this.ptr = null; this.suppressClick = false;
     this.human = new HumanController(this);
     const io = {
-      log: () => this.queueRender(),
+      log: (msg, cls) => { if (cls === 'big' && !this.dead && / is out: | wins!|draw\./.test(msg || '')) toast(msg, 3200); this.queueRender(); },
       update: () => this.queueRender(),
       pace: async (pl) => { if (this.dead) await new Promise(() => {}); if (pl?.isAI) { this.queueRender(); await sleep(this.settings.aiSpeed); } },
       assist: (info) => this.human.assist(info),
@@ -43,7 +43,7 @@ export class GameView {
       this.resumed = true;
     } else {
       const sleeves = Object.values(SLEEVES).filter((c) => c !== SLEEVES[settings.sleeve]);
-      players.forEach((p, i) => { if (!p.isAI) { p.ctrl = this.human; p.sleeve = SLEEVES[settings.sleeve] || SLEEVES.gold; } else p.sleeve = sleeves[(i - 1) % sleeves.length]; });
+      players.forEach((p, i) => { if (!p.isAI) { p.ctrl = this.human; p.sleeve = SLEEVES[settings.sleeve] || SLEEVES.gold; } else p.sleeve = p.color || sleeves[(i - 1) % sleeves.length]; });
       this.game = new Game({ players, settings: { autoCommandZone: settings.autoCommandZone, mulligan: settings.mulligan || 'commander' }, io });
       this.game.players.forEach((pl, i) => { pl.sleeve = players[i].sleeve; });
     }
@@ -117,7 +117,7 @@ export class GameView {
 
   queueRender() { if (this.ptr) { this.renderDeferred = true; return; } if (this.pending || this.dead) return; this.pending = true; requestAnimationFrame(() => { this.pending = false; this.render(); }); }
 
-  setMode(m) { if (this.dead) return; this.mode = m; this.modeAt = performance.now(); this.render(); }
+  setMode(m) { if (this.dead) return; this.mode = m; this.modeAt = performance.now(); this.render(); if (m?.kind === 'main' && !this.tipsShown) { this.tipsShown = true; this.firstGameTips(); } }
 
   findCard(id) {
     for (const p of this.game.players) for (const z of ['battlefield', 'hand', 'graveyard', 'exile', 'command', 'library']) { const c = p[z].find((x) => x.id === id); if (c) return c; }
@@ -152,8 +152,9 @@ export class GameView {
     const ctr = Object.entries(c.counters).filter(([, v]) => v).map(([k, v]) => `<span class="ctr ctr-${k}">${k === 'p1p1' ? '+' : k === 'm1m1' ? '−' : k === 'loyalty' ? '◆' : ''}${v}</span>`).join('');
     const sick = c.zone === 'battlefield' && cre && c.sick && !g.hasKw(c, 'haste') && c.controller === g.activePlayer() ? '<span class="sick" title="Summoning sick">z</span>' : '';
     const eq = c.attachedTo ? '<span class="att" title="Attached">⛓</span>' : '';
+    const blk = m?.kind === 'block' && m.assign.has(c) ? `<span class="blk">blocks ${h(m.assign.get(c).def.name)}</span>` : '';
     const face = img ? `<img src="${h(img)}" alt="${h(d.name)}" loading="lazy" draggable="false">` : `<div class="txt">${manaCost(d.manaCostStr)}<b>${h(d.name)}</b><small>${h(d.typeLine.replace('Token ', ''))}</small><small>${h(d.oracle.slice(0, 60))}</small></div>`;
-    return `<div class="${cls}" data-card="${c.id}" ${extra}>${face}${pt}${ctr}${sick}${eq}</div>`;
+    return `<div class="${cls}" data-card="${c.id}" ${extra}>${face}${pt}${ctr}${sick}${eq}${blk}</div>`;
   }
 
   groupLands(cards) {
@@ -194,7 +195,7 @@ export class GameView {
       </header>
       ${p.lost ? `<div class="out">Out — ${h(p.lostReason)}</div>` : `
       <div class="field ${open ? 'open' : ''}">
-        <div class="row nonland">${others.map((c) => this.cardHtml(c, { mini: true })).join('') || '<span class="empty">No creatures or other permanents</span>'}</div>
+        <div class="row nonland">${others.map((c) => this.cardHtml(c, { mini: true })).join('') || `<span class="empty">${p.battlefield.some((x) => this.game.isLand(x)) ? 'Only lands in play' : 'Nothing in play yet'}</span>`}</div>
         <div class="row lands">${this.groupLands(lands).join('')}</div>
         ${p.command.length && p !== this.me ? `<div class="row cz"><span class="lbl">Command</span>${p.command.map((c) => this.cardHtml(c, { mini: true, extra: `data-tax="${g.commanderTax(c)}"` })).join('')}</div>` : ''}
       </div>
@@ -205,16 +206,17 @@ export class GameView {
   promptHtml() {
     const g = this.game; const m = this.mode; const me = this.me;
     const opp = g.activePlayer() !== me;
-    if (g.over) return `<div class="prompt"><p>${g.winner ? h(g.winner.name) + ' wins!' : 'Draw.'}</p><button class="btn" data-ui="gameover">Results</button></div>`;
-    if (!m) return `<div class="prompt quiet"><p>${opp ? `${h(g.activePlayer().name)} is playing…` : 'Working…'}</p></div>`;
+    if (g.over) return `<div class="prompt"><p>${g.winner ? (g.winner === me ? 'You win!' : h(g.winner.name) + ' wins!') : 'Draw.'}</p><button class="btn" data-ui="gameover">Results</button></div>`;
+    if (!m) return `<div class="prompt quiet"><p>${opp ? `${h(g.activePlayer().name)} is playing…` : g.turn === 0 ? 'Shuffling and dealing…' : 'Resolving…'}</p></div>`;
     const btn = (id, label, cls = '') => `<button class="btn ${cls}" data-ui="${id}">${label}</button>`;
     switch (m.kind) {
       case 'main': {
         const n = (this._acts || []).length;
+        const cmdrOnly = n > 0 && this._acts.every((a) => a.card?.zone === 'command');
         const next = g.phase === 'main1' ? 'Go to combat' : 'End turn';
-        return `<div class="prompt"><p>${g.phase === 'main1' ? 'Your main phase' : 'Second main phase'}${n ? ` · <b>${n}</b> play${n > 1 ? 's' : ''} available — tap or drag a glowing card` : ''}</p><div class="btns">${this.canUndo() ? btn('undo', '↶ Undo', 'ghost') : ''}${g.phase === 'main1' ? btn('endturn', 'End turn', 'ghost') : ''}${btn('pass', next, 'go')}</div></div>`;
+        return `<div class="prompt"><p>${g.phase === 'main1' ? 'Your main phase' : 'Second main phase'}${cmdrOnly ? ' · <b>Your commander can be cast</b> — tap it in the Commander slot' : n ? ` · <b>${n}</b> play${n > 1 ? 's' : ''} available — tap or drag a glowing card` : ' · nothing to play — tap the gold button to move on'}</p><div class="btns">${this.canUndo() ? btn('undo', '↶ Undo', 'ghost') : ''}${g.phase === 'main1' ? btn('endturn', 'End turn', 'ghost') : ''}${btn('pass', next, 'go')}</div></div>`;
       }
-      case 'instant': return `<div class="prompt"><p>${h(m.msg)}</p><div class="btns">${btn('pass', 'Pass', 'go')}</div></div>`;
+      case 'instant': return `<div class="prompt"><p>${h(m.msg)}</p><div class="btns">${btn('pass', 'Continue', 'go')}</div></div>`;
       case 'attack': {
         const opps = g.opponents(me);
         const pws = opps.flatMap((o) => o.battlefield.filter((c) => c.def.types.includes('planeswalker') && !g.isCreature(c)));
@@ -228,7 +230,7 @@ export class GameView {
         return `<div class="prompt warn"><p>${m.picked ? `Now tap the attacker for <b>${h(m.picked.def.name)}</b> to block` : 'You are attacked. Tap your creature, then the attacker it blocks.'} · Unblocked damage: <b>${dmg}</b></p><div class="btns">${btn('clearblocks', 'Clear', 'ghost')}${btn('block', 'Done blocking', 'go')}</div></div>`;
       }
       case 'target': return `<div class="prompt"><p>${h(m.msg)} <small>(${m.picked.length}/${m.count})</small></p><div class="btns">${btn('cancel', m.upTo ? 'Skip' : 'Cancel', 'ghost')}${m.count > 1 || m.upTo ? btn('confirm', 'Confirm', 'go') : ''}</div></div>`;
-      case 'assist': return `<div class="prompt assist"><p><b>Manual step — ${h(m.source.def.name)}</b>${m.player !== me ? ` <small>(${h(m.player.name)}'s card)</small>` : ''}</p><p class="ot">${manaSymbols(h(m.texts.join(' ')))}</p><p><small>Use the card menus or Tools to apply it, then tap Done.</small></p><div class="btns">${btn('skipcard', 'Skip for this card', 'ghost')}${btn('tools', 'Tools', 'ghost')}${btn('done', 'Done', 'go')}</div></div>`;
+      case 'assist': return `<div class="prompt assist"><p><b>Manual step — ${h(m.source.def.name)}</b>${m.player !== me ? ` <small>(${h(m.player.name)}'s card)</small>` : ''}</p><p class="ot">${manaSymbols(h(m.texts.join(' ')))}</p><p><small>The game can't do this part automatically. To apply it, use the card menus or Tools, then tap Done. <b>Not sure? Just tap Done</b> — the game continues without it.</small></p><div class="btns">${btn('skipcard', 'Skip for this card', 'ghost')}${btn('tools', 'Tools', 'ghost')}${btn('done', 'Done', 'go')}</div></div>`;
       default: return '';
     }
   }
@@ -254,7 +256,8 @@ export class GameView {
         <div class="topbar">
           <button class="icon" data-ui="menu" aria-label="Menu">☰</button>
           <div class="phases">${phaseBar}</div>
-          <button class="icon" data-ui="log" aria-label="Game log">≡</button>
+          <button class="icon" data-ui="legend" aria-label="What do the symbols mean?">?</button>
+          <button class="logbtn" data-ui="log" aria-label="Game log">Log</button>
         </div>
         <div class="opps">${opps.map((p) => this.seatHtml(p)).join('')}</div>
         <div class="mid">
@@ -268,7 +271,7 @@ export class GameView {
             <button class="zbtn" data-zone="graveyard">GY ${me.graveyard.length}</button>
             <button class="zbtn" data-zone="exile">Exile ${me.exile.length}</button>
             <button class="zbtn lib" data-zone="library" style="--sl:${me.sleeve || SLEEVES.gold}"><i></i>Library ${me.library.length}</button>
-            ${me.command.length ? `<span class="czlbl">Cmd</span>${me.command.map((c) => this.cardHtml(c, { mini: true, extra: `data-tax="${g.commanderTax(c)}"` })).join('')}` : ''}
+            ${me.command.length ? `<span class="czlbl">Commander${g.commanderTax(me.command[0]) ? `<b>+${g.commanderTax(me.command[0])} tax</b>` : ''}</span>${me.command.map((c) => this.cardHtml(c, { mini: true, extra: `data-tax="${g.commanderTax(c)}"` })).join('')}` : ''}
             ${pool}
           </div>
           <div class="hand ${acts.length ? 'live' : ''}">${hand || '<span class="empty">Your hand is empty</span>'}</div>
@@ -279,6 +282,11 @@ export class GameView {
       const seat = el.closest('[data-seat]')?.dataset.seat || '';
       const v = keep.get(`${seat}|${scrollKey(el)}`);
       if (v) { el.scrollLeft = v[0]; el.scrollTop = v[1]; }
+    });
+    // Fade the edge of rows that scroll sideways, so it's clear there is more to see.
+    this.root.querySelectorAll('.hand, .field .row').forEach((el) => {
+      const hint = () => { const more = el.scrollWidth - el.clientWidth > 4; el.classList.toggle('more-r', more && el.scrollLeft < el.scrollWidth - el.clientWidth - 4); el.classList.toggle('more-l', more && el.scrollLeft > 4); };
+      hint(); el.addEventListener('scroll', hint, { passive: true });
     });
     const lines = $('.logpanel .lines', this.root); if (lines) lines.scrollTop = lines.scrollHeight;
     after();
@@ -399,13 +407,14 @@ export class GameView {
       if (m?.kind === 'target') { const cand = m.cands.find((x) => x.kind === 'perm' && x.perm === c); if (cand) return this.pickTarget(cand); }
       if (m?.kind === 'attack' && c.controller === this.me && c.zone === 'battlefield') {
         if (this.game.canAttack(c)) { m.sel.has(c) ? m.sel.delete(c) : m.sel.set(c, { player: m.defender, pw: m.pw || null }); return this.render(); }
+        if (this.game.isCreature(c)) { toast(this.cantAttackReason(c), 3500); return; }
       }
       if (m?.kind === 'attack' && c.zone === 'battlefield' && c.controller !== this.me && c.def.types.includes('planeswalker')) { m.pw = c; m.defender = c.controller; return this.render(); }
       if (m?.kind === 'block' && c.zone === 'battlefield') {
         if (c.controller === this.me && this.game.isCreature(c) && !c.tapped) { m.picked = m.picked === c ? null : c; return this.render(); }
         const atk = m.attackers.find((a) => a.attacker === c);
         if (atk && m.picked) {
-          if (!this.game.canBlock(m.picked, c)) { toast(`${m.picked.def.name} can't block ${c.def.name}.`); return; }
+          if (!this.game.canBlock(m.picked, c)) { toast(`${m.picked.def.name} can't block ${c.def.name}${this.cantBlockReason(m.picked, c)}.`, 3500); return; }
           m.assign.set(m.picked, c); m.picked = null; return this.render();
         }
       }
@@ -413,8 +422,33 @@ export class GameView {
     }
   }
 
+  cantAttackReason(c) {
+    const kw = this.game.keywords(c);
+    if (c.tapped) return `${c.def.name} is tapped (sideways) — it was already used this turn.`;
+    if (c.sick && !kw.has('haste')) return `${c.def.name} just arrived (the "z" badge) — it can attack from your next turn.`;
+    if (kw.has('defender')) return `${c.def.name} has defender, so it can only block.`;
+    if (kw.has('pacified')) return `${c.def.name} is stopped from attacking by another card.`;
+    return `${c.def.name} can't attack right now.`;
+  }
+  cantBlockReason(b, a) {
+    const ak = this.game.keywords(a); const bk = this.game.keywords(b);
+    if (ak.has('flying') && !bk.has('flying') && !bk.has('reach')) return ' (it has flying — only flyers or reach can block it)';
+    if (ak.has('unblockable')) return " (it can't be blocked)";
+    if (bk.has('pacified') || bk.has('cantblock')) return ' (something stops it from blocking)';
+    if (ak.has('fear') || ak.has('intimidate') || ak.has('skulk') || ak.has('shadow')) return ` (${[...ak].find((k) => ['fear', 'intimidate', 'skulk', 'shadow'].includes(k))} limits who can block it)`;
+    if ([...ak].some((k) => /walk$/.test(k))) return ' (landwalk — you control that land type)';
+    return '';
+  }
+
   pickTarget(cand) {
     const m = this.mode;
+    // Check before aiming something harmful at your own card or yourself.
+    const NEG = ['damage', 'destroy', 'exile', 'bounce', 'tap', 'loseLife', 'discard', 'mill', 'edict', 'counter', 'chaosWarp', 'minus', 'fight'];
+    const mine = (cand.kind === 'perm' && cand.perm.controller === this.me) || (cand.kind === 'player' && cand.player === this.me);
+    if (mine && NEG.includes(m.effect?.type) && !m.picked.includes(cand) && !m.warned) {
+      this.human.yesNo(this.game, this.me, `That's ${cand.kind === 'player' ? 'you' : 'your own ' + cand.perm.def.name}. Target it anyway?`).then((y) => { if (y && this.mode === m) { m.warned = true; this.pickTarget(cand); } });
+      return;
+    }
     const i = m.picked.indexOf(cand);
     if (i >= 0) m.picked.splice(i, 1); else if (m.picked.length < m.count) m.picked.push(cand);
     if (m.count === 1 && !m.upTo && m.picked.length === 1) { const r = m.resolve; this.mode = null; r(m.picked); }
@@ -429,6 +463,7 @@ export class GameView {
     switch (id) {
       case 'menu': return this.menuSheet();
       case 'undo': return this.doUndo();
+      case 'legend': return this.legendSheet();
       case 'log': this.logOpen = !this.logOpen; return this.render();
       case 'tools': return this.toolsSheet();
       case 'gameover': return this.gameOver(g.winner);
@@ -687,6 +722,38 @@ export class GameView {
     if (/^[1-9]$/.test(k)) { const c = this.me.hand[+k - 1]; if (c) this.cardSheet(c); }
   }
 
+  legendSheet() {
+    const rows = [
+      ['Gold glow', 'You can play or use this now. Tap it, or drag it up from your hand.'],
+      ['Sideways card', '"Tapped" — already used this turn. Your cards stand back up at the start of your turn.'],
+      ['z', 'Just arrived. Creatures can\'t attack (or use ↷ abilities) until your next turn.'],
+      ['4/3', 'Power / toughness: deals 4 combat damage, and is destroyed by 3 damage in one turn.'],
+      ['+1 · ◆', '+1/+1 counters · loyalty on a planeswalker.'],
+      ['Mana symbols', 'What a card costs. Lands make mana; the game taps them for you.'],
+      ['♛ on a card', 'A commander — your leader. If it leaves play it goes back to the Commander slot and costs 2 more each time ("tax").'],
+      ['♛ by a name', 'The monarch draws an extra card each turn. Deal them combat damage to take it.'],
+      ['⚔ 8', 'Most damage that player has taken from one commander. 21 knocks them out.'],
+      ['☣', 'Poison counters. 10 knocks a player out.'],
+      ['Card fan · 📚', 'Cards in that player\'s hand · library (draw pile).'],
+      ['GY · Exile', 'Graveyard (used and destroyed cards) · exile (removed from the game).'],
+      ['⛓', 'Attached to another card (Equipment or Aura).'],
+      ['Phase bar', 'Upkeep → Draw → Main 1 (play cards) → Combat (attack) → Main 2 → End. The gold one is now.'],
+    ];
+    sheet(`<h3>What the symbols mean</h3><table class="keys legend">${rows.map(([a, b]) => `<tr><td><b>${a}</b></td><td>${b}</td></tr>`).join('')}</table><p class="hint">More in <b>How to play</b> on the home screen.</p>`, { tall: true });
+  }
+
+  firstGameTips() {
+    try { if (localStorage.getItem('edhsim.tips.v1')) return; localStorage.setItem('edhsim.tips.v1', '1'); } catch { return; }
+    const s = sheet(`<h3>Quick tips</h3><ul class="tips">
+      <li><b>Gold glow = playable.</b> Tap a glowing card, or drag it up from your hand onto the table.</li>
+      <li><b>The gold button</b> in the bar above your hand moves the game along (to combat, end of turn…).</li>
+      <li><b>Press and hold</b> any card to read it. Tap it for its menu.</li>
+      <li><b>Sideways</b> means used this turn; <b>z</b> means it just arrived and can't attack yet.</li>
+      <li>Tap <b>?</b> at the top any time to see what the symbols mean.</li></ul>
+      <div class="acts"><button class="btn go" data-k="ok">Let's play</button></div>`);
+    s.el.addEventListener('click', (e) => { if (e.target.closest('[data-k=ok]')) s.close(); });
+  }
+
   keysSheet() {
     const rows = [['Space / Enter', 'Main button (pass, attack, confirm, done)'], ['Esc', 'Close a menu or cancel targeting'], ['Z', 'Undo (your main phase)'], ['E', 'End turn'], ['A', 'Attack with everything'], ['N', 'No attack'], ['1–9', 'Open a card in your hand'], ['G / X', 'Your graveyard / exile'], ['T', 'Tools'], ['L', 'Game log'], ['M', 'Menu'], ['Right-click', 'Card menu'], ['?', 'This list']];
     sheet(`<h3>Keyboard shortcuts</h3><table class="keys">${rows.map(([a, b]) => `<tr><td><kbd>${a}</kbd></td><td>${b}</td></tr>`).join('')}</table><p class="hint">On a phone: drag a card up from your hand to play it, drag a permanent onto Graveyard, Exile or Library, and press and hold any card to see it large.</p>`);
@@ -786,6 +853,7 @@ export class GameView {
       <button class="btn ghost" data-k="tools">Tools</button>
       <button class="btn ghost" data-k="log">Game log</button>
       ${this.canUndo() ? '<button class="btn ghost" data-k="undo">Undo last action</button>' : ''}
+      <button class="btn ghost" data-k="legend">What do the symbols mean?</button>
       <button class="btn ghost" data-k="keys">Keyboard shortcuts</button>
       <button class="btn ghost" data-k="anim">Animations: ${this.settings.animations !== false ? 'On' : 'Off'}</button>
       <button class="btn ghost" data-k="speed">AI speed: ${this.settings.aiSpeed < 300 ? 'Fast' : this.settings.aiSpeed < 900 ? 'Normal' : 'Slow'}</button>
@@ -798,10 +866,11 @@ export class GameView {
       if (k === 'tools') this.toolsSheet();
       if (k === 'undo') this.doUndo();
       if (k === 'keys') this.keysSheet();
+      if (k === 'legend') this.legendSheet();
       if (k === 'log') { this.logOpen = true; this.render(); }
       if (k === 'anim') { this.settings.animations = this.settings.animations === false; fx.setFx(this.settings.animations); toast(`Animations ${this.settings.animations ? 'on' : 'off'}`); }
       if (k === 'speed') { this.settings.aiSpeed = this.settings.aiSpeed < 300 ? 650 : this.settings.aiSpeed < 900 ? 1200 : 150; toast('AI speed changed'); }
-      if (k === 'concede') this.concede();
+      if (k === 'concede') this.human.yesNo(this.game, this.me, 'Concede this game? The AIs will finish it without you.').then((y) => { if (y) this.concede(); });
       if (k === 'exit') { this.onExit(); toast('Game saved — resume it from Home'); }
     });
   }
@@ -837,7 +906,7 @@ export class GameView {
     const goldfish = g.players.some((p) => p.goldfish);
     const myCasts = st.cast.filter((c) => c.p === me.index);
     const killedBy = (k) => (k.by != null ? g.players[k.by].name : '—');
-    const rows = g.players.map((p) => { const k = st.kills.find((x) => x.p === p.index); return `<li><b style="color:${p.color || 'inherit'}">${h(p.name)}</b> ${p.goldfish ? '' : `<small>${h(p.deckName)}</small>`} — ${p.lost ? `out in round ${k?.round ?? '?'} (${h(p.lostReason)}${k && k.by != null ? `, by ${h(killedBy(k))}` : ''})` : p === w ? 'winner' : `${p.life} life`}</li>`; }).join('');
+    const rows = g.players.map((p) => { const k = st.kills.find((x) => x.p === p.index); return `<li><b style="color:${p.color || 'inherit'}">${h(p.name)}</b> ${p.goldfish ? '' : `<small>${h(p.deckName)}</small>`} — ${p.lost ? `out in round ${k?.round ?? '?'} (${h(p.lostReason)}${k && k.by != null && !/concede/i.test(p.lostReason || '') ? `, last hit by ${h(killedBy(k))}` : ''})` : p === w ? 'winner' : `${p.life} life`}</li>`; }).join('');
     if (this.deckId && !this.recorded) {
       this.recorded = true;
       addHistory({ deckId: this.deckId, kind: goldfish ? 'goldfish-play' : 'game', won: w === me, place, rounds, opponents: g.players.filter((p) => p !== me && !p.goldfish).map((p) => p.deckName) });
@@ -865,11 +934,17 @@ export class HumanController {
   async keepHand(g, pl, hand, n) {
     if (this.view.dead) return new Promise(() => {});
     return new Promise((resolve) => {
+      const lands = hand.filter((c) => c.def.isLand || c.def.types?.includes('land')).length;
       const s = sheet(`<h3>Opening hand${n ? ` (mulligan ${n})` : ''}</h3>
+        <p class="hint"><b>${lands} land${lands === 1 ? '' : 's'}.</b> Most players keep a hand with 2–4 lands. <b>Mulligan</b> shuffles this hand away and draws a new one. Tap a card to read it.</p>
         <div class="cardgrid hand7">${hand.map((c) => this.view.cardHtml(c)).join('')}</div>
         <p class="hint">${g.settings.mulligan === 'unlimited' ? 'Casual mulligans: redraw 7 as often as you like.' : n ? `If you keep, you'll put ${Math.max(0, n - (g.settings.mulligan === 'london' ? 0 : 1))} card(s) on the bottom.` : g.settings.mulligan === 'london' ? 'London mulligan: each mulligan puts one card on the bottom.' : 'Your first mulligan is free.'}</p>
-        <div class="acts"><button class="btn ghost" data-k="mull">Mulligan</button><button class="btn go" data-k="keep">Keep ${hand.length}</button></div>`, { dismissable: false, tall: true });
-      s.el.addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (!b) return; s.close(); resolve(b.dataset.k === 'keep'); });
+        <div class="acts"><button class="btn ghost" data-k="mull">Mulligan</button><button class="btn go" data-k="keep">Keep this hand</button></div>`, { dismissable: false, tall: true });
+      s.el.addEventListener('click', (e) => {
+        const cEl = e.target.closest('[data-card]');
+        if (cEl) { const c = hand.find((x) => x.id === cEl.dataset.card); if (c) { this.view.showPeek(c); const off = () => { this.view.hidePeek(); window.removeEventListener('pointerdown', off, true); }; setTimeout(() => window.addEventListener('pointerdown', off, true), 50); } return; }
+        const b = e.target.closest('[data-k]'); if (!b) return; s.close(); resolve(b.dataset.k === 'keep');
+      });
     });
   }
 
@@ -877,15 +952,37 @@ export class HumanController {
     if (this.view.dead) return new Promise(() => {});
     if (!cards.length) return [];
     return new Promise((resolve) => {
-      const picked = new Set();
-      const s = sheet(`<h3>${h(title)}</h3><p class="hint">${min === max ? `Choose ${min}` : `Choose ${min ? min + '–' : 'up to '}${max}`}</p>
-        <div class="cardgrid pick">${cards.map((c) => this.view.cardHtml(c)).join('')}</div>
-        <div class="acts"><button class="btn go" data-k="ok">Confirm</button></div>`, { dismissable: false, tall: true });
-      const upd = () => { s.el.querySelectorAll('[data-card]').forEach((el) => el.classList.toggle('picked', [...picked].some((c) => c.id === el.dataset.card))); const ok = s.el.querySelector('[data-k=ok]'); ok.disabled = picked.size < min; ok.textContent = `Confirm (${picked.size})`; };
+      // Identical cards off the battlefield (e.g. 30 Forests in a library) show once with a count.
+      const groups = [];
+      for (const c of cards) {
+        const gr = c.zone !== 'battlefield' && groups.find((x) => x.key === c.def.name && x.cards[0].zone === c.zone);
+        if (gr) gr.cards.push(c); else groups.push({ key: c.def.name, cards: [c] });
+      }
+      const picked = [];
+      const s = sheet(`<h3>${h(title)}</h3><p class="hint">${min === max ? `Choose ${min}` : `Choose ${min ? min + '–' : 'up to '}${max}`}. Tap to select, tap again to remove. Press and hold to read a card.</p>
+        <div class="cardgrid pick">${groups.map((gr, i) => `<div class="pickwrap" data-g="${i}">${this.view.cardHtml(gr.cards[0])}${gr.cards.length > 1 ? `<span class="gcount">×${gr.cards.length}</span>` : ''}<span class="gsel"></span></div>`).join('')}</div>
+        <div class="acts pinned"><button class="btn go" data-k="ok">Confirm</button></div>`, { dismissable: false, tall: true });
+      const upd = () => {
+        s.el.querySelectorAll('[data-g]').forEach((el) => {
+          const gr = groups[+el.dataset.g]; const n = gr.cards.filter((c) => picked.includes(c)).length;
+          el.querySelector('.card').classList.toggle('picked', n > 0);
+          el.querySelector('.gsel').textContent = n && gr.cards.length > 1 ? `${n} chosen` : '';
+        });
+        const ok = s.el.querySelector('[data-k=ok]'); ok.disabled = picked.length < min;
+        ok.textContent = picked.length < min ? `Choose ${min - picked.length} more` : `Confirm (${picked.length})`;
+      };
       s.el.addEventListener('click', (e) => {
-        const cEl = e.target.closest('[data-card]');
-        if (cEl) { const c = cards.find((x) => x.id === cEl.dataset.card); if (picked.has(c)) picked.delete(c); else if (picked.size < max) picked.add(c); else if (max === 1) { picked.clear(); picked.add(c); } upd(); return; }
-        if (e.target.closest('[data-k=ok]') && picked.size >= min) { s.close(); resolve([...picked]); }
+        const gEl = e.target.closest('[data-g]');
+        if (gEl) {
+          const gr = groups[+gEl.dataset.g];
+          const free = gr.cards.find((c) => !picked.includes(c));
+          const mineN = gr.cards.filter((c) => picked.includes(c)).length;
+          if (free && picked.length < max && (gr.cards.length > 1 || !mineN)) picked.push(free);
+          else if (mineN) picked.splice(picked.findIndex((c) => gr.cards.includes(c)), 1);
+          else if (max === 1) { picked.length = 0; picked.push(gr.cards[0]); }
+          upd(); return;
+        }
+        if (e.target.closest('[data-k=ok]') && picked.length >= min) { s.close(); resolve([...picked]); }
       });
       upd();
     });
@@ -914,8 +1011,10 @@ export class HumanController {
     const usable = acts.filter((a) => a.type === 'cast' || a.type === 'activate');
     if (!usable.length) return { type: 'pass' };
     const who = g.activePlayer();
-    const msg = when === 'combat' ? 'Combat: cast an instant or use an ability before damage?' : who === pl ? 'End of your turn: anything else?' : `End of ${who.name}'s turn: cast an instant?`;
-    return this.ask({ kind: 'instant', msg });
+    const names = [...new Set(usable.map((a) => (a.card || a.perm)?.def?.name).filter(Boolean))];
+    const list = names.length > 2 ? `${names.slice(0, 2).join(', ')} or more` : names.join(' or ');
+    const when2 = when === 'combat' ? 'before combat damage' : who === pl ? 'before your turn ends' : `at the end of ${who.name}'s turn`;
+    return this.ask({ kind: 'instant', msg: `You could use ${list} now (${when2}). Tap it, or Continue.` });
   }
 
   async respond(g, pl, acts, top) {
@@ -923,7 +1022,8 @@ export class HumanController {
     if (this.view.dead) return new Promise(() => {});
     if (!this.view.settings.stopForInstants) return { type: 'pass' };
     if (!acts.some((a) => a.type === 'cast')) return { type: 'pass' };
-    return this.ask({ kind: 'instant', msg: `${top.controller.name} casts ${top.card.def.name}${g.describeTargets(top.chosen?.targets)}. Respond?` });
+    const names = [...new Set(acts.filter((a) => a.type === 'cast').map((a) => a.card.def.name))];
+    return this.ask({ kind: 'instant', msg: `${top.controller.name} is casting ${top.card.def.name}${g.describeTargets(top.chosen?.targets)}. You could respond with ${names.slice(0, 2).join(' or ')}${names.length > 2 ? ' or more' : ''} — or Continue.` });
   }
 
   async declareAttackers(g, pl) {
@@ -950,7 +1050,7 @@ export class HumanController {
     if (this.view.dead) return new Promise(() => {});
     const count = Math.min(spec.count || 1, cands.length);
     const what = effect?.type === 'equip' ? 'creature to equip' : effect?.type === 'aura' ? 'what to enchant' : effect?.type === 'counter' ? 'spell to counter' : effect?.type === 'fightMine' ? 'your creature' : 'target';
-    return this.ask({ kind: 'target', cands, count, upTo: !!spec.upTo, picked: [], msg: `${source.def.name}: choose ${what}${count > 1 ? `s` : ''}` });
+    return this.ask({ kind: 'target', cands, count, upTo: !!spec.upTo, picked: [], effect, msg: `${source.def.name}: choose ${what}${count > 1 ? `s` : ''}` });
   }
 
   async chooseModes(g, pl, modes, pick, source) {
@@ -1003,6 +1103,7 @@ export class HumanController {
       if (mode === 'notice') { toast(`${player.name}'s ${source.def.name}: not automated — see log`, 2200); return; }
     }
     if (this.view.skipCards.has(source.def.name)) return;
+    if (this.view.settings.myAssist === 'notice') { toast(`${source.def.name}: part of its text isn't automated — see log`, 2600); return; }
     await this.ask({ kind: 'assist', player, source, texts });
   }
 }

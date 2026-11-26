@@ -677,7 +677,7 @@ export class Game {
     let attachTo = null;
     if (def.spell) {
       chosen = await this.chooseForEffects(pl, def.spell.effects, card, x);
-      if (!chosen) { this.log(`${def.name}: no legal targets.`); return false; }
+      if (!chosen) { this.log(this.castHasTargets(pl, card) ? `${def.name} wasn't cast (no target chosen).` : `${def.name}: no legal targets.`); return false; }
     } else if (def.enchant) {
       const spec = { types: [/land/.test(def.enchant) ? 'land' : /artifact/.test(def.enchant) ? 'artifact' : /player/.test(def.enchant) ? 'none' : 'creature'], controller: /you control/.test(def.enchant) ? 'you' : null, count: 1 };
       const cands = this.legalTargets(spec, pl, card);
@@ -776,7 +776,7 @@ export class Game {
     const ab = perm.def.activated[index];
     if (!this.canPayAbility(pl, perm, ab)) return false;
     const chosen = await this.chooseForEffects(pl, ab.effects, perm);
-    if (!chosen) { this.log(`${perm.def.name}: no legal targets.`); return false; }
+    if (!chosen) { this.log(`${perm.def.name}: ability not used (no target chosen).`); return false; }
     const c = ab.cost;
     if (c.mana) await executePayment(this, pl, planPayment(this, pl, c.mana));
     if (c.tap) perm.tapped = true;
@@ -804,7 +804,7 @@ export class Game {
   async loyalty(pl, perm, index) {
     const ab = perm.def.loyaltyAbilities[index];
     const chosen = await this.chooseForEffects(pl, ab.effects, perm);
-    if (!chosen) { this.log(`${perm.def.name}: no legal targets.`); return false; }
+    if (!chosen) { this.log(`${perm.def.name}: ability not used (no target chosen).`); return false; }
     perm.flags.loyaltyUsed = true;
     perm.counters.loyalty = (perm.counters.loyalty || 0) + (typeof ab.cost === 'number' ? ab.cost : 0);
     this.log(`${pl.name} uses ${perm.def.name} [${ab.cost > 0 ? '+' : ''}${ab.cost}]${this.describeTargets(chosen.targets)}.`);
@@ -1133,7 +1133,8 @@ export class Game {
         for (const p of who) {
           const cands = p.battlefield.filter((c) => this.matchesFilter(c, { ...e.filter, controller: null }, p, null));
           if (!cands.length) continue;
-          const [c] = await p.ctrl.chooseCards(this, p, { title: 'Choose a permanent to sacrifice', cards: cands, min: 1, max: 1, purpose: 'sacrifice' });
+          const what = e.filter?.types?.[0] && e.filter.types[0] !== 'permanent' ? e.filter.types[0] : 'permanent';
+          const [c] = await p.ctrl.chooseCards(this, p, { title: `${source?.def?.name || 'An effect'} (${p === pl ? 'your card' : pl.name + "'s card"}): sacrifice a ${what}`, cards: cands, min: 1, max: 1, purpose: 'sacrifice' });
           if (c) { this.log(`${p.name} sacrifices ${c.def.name}.`); await this.sacrifice(c); }
         }
         return;
@@ -1446,7 +1447,7 @@ export function validateDeck(commanders, cards) {
   const counts = new Map();
   for (const c of cards) if (!(c.supertypes.includes('basic')) && !/any number of cards named/i.test(c.oracle)) counts.set(c.name, (counts.get(c.name) || 0) + 1);
   const dup = [...counts].filter(([, v]) => v > 1).map(([k]) => k);
-  if (dup.length) warn.push(`Duplicates: ${dup.slice(0, 6).join(', ')}`);
+  if (dup.length) warn.push(`More than one copy of: ${dup.slice(0, 6).join(', ')}. Commander decks normally allow one of each card except basic lands — you can still play it.`);
   const banned = [...new Set(cards.concat(commanders).filter((c) => c.legal === 'banned').map((c) => c.name))];
   if (banned.length) warn.push(`Banned in Commander: ${banned.join(', ')}`);
   return warn;

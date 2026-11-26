@@ -131,7 +131,7 @@ function importView() {
   $('#save').onclick = () => {
     const d = parseDeckText(ta.value);
     if (!d.cards.length && !d.commanders.length) return toast('No cards found in that list.');
-    const saved = saveDeck({ title: $('#dname').value.trim() || d.title || 'Imported deck', commanders: d.commanders, cards: d.cards, source: 'import' });
+    const saved = saveDeck({ title: $('#dname').value.trim() || d.title || (d.commanders[0] ? `${d.commanders[0].name.split(',')[0]} deck` : 'Imported deck'), commanders: d.commanders, cards: d.cards, source: 'import' });
     go('deck', saved.id);
   };
 }
@@ -387,6 +387,22 @@ function helpView() {
       <li><b>Goldfish</b>: see how quickly your deck kills an empty board. Also available as a playable mode in New game.</li>
       <li><b>Test vs AI</b>: the AI pilots your deck for many games against precons and reports win rate, finishing place, and which cards showed up in wins.</li>
     </ul>
+    <h3>Words you'll see</h3>
+    <dl class="gloss">
+      <dt>Mana</dt><dd>What you spend to play cards. Lands (and some other cards) make it; the game pays for you.</dd>
+      <dt>Tap / untap</dt><dd>Turning a card sideways to use it. Your cards stand back up at the start of your turn.</dd>
+      <dt>Commander</dt><dd>Your leader card. It waits in the Commander slot, and you can cast it whenever you can afford it. Each time it goes back there, it costs 2 more.</dd>
+      <dt>Power / toughness</dt><dd>On creatures: 4/3 deals 4 damage in combat and is destroyed by 3 damage in one turn.</dd>
+      <dt>Summoning sick</dt><dd>A creature that just arrived can't attack until your next turn (shown with a "z").</dd>
+      <dt>Instant</dt><dd>A spell you can cast on anyone's turn, even in response to another spell.</dd>
+      <dt>Token</dt><dd>A creature or object made by an effect rather than a real card.</dd>
+      <dt>Library / graveyard / exile</dt><dd>Your draw pile / discard pile / removed from the game.</dd>
+      <dt>Sacrifice</dt><dd>Put your own permanent into the graveyard, as a cost or because an effect makes you.</dd>
+      <dt>Flying, trample, haste…</dt><dd>Keywords. Flying can only be blocked by flyers or reach; trample pushes extra damage past blockers; haste can attack straight away.</dd>
+      <dt>Mulligan</dt><dd>Shuffle your opening hand away and draw a new one.</dd>
+      <dt>Goldfish</dt><dd>Practising against an opponent who does nothing, to see how fast your deck works.</dd>
+      <dt>Precon</dt><dd>A ready-made deck sold by Wizards of the Coast.</dd>
+    </dl>
     <h3>On a computer</h3>
     <p>Right-click a card for its menu. Press <kbd>?</kbd> during a game for keyboard shortcuts.</p>
   </div>`);
@@ -403,6 +419,7 @@ function settingsView() {
       <label class="check"><input type="checkbox" name="showArt" ${s.showArt !== false ? 'checked' : ''}> Show card art (turn off to save mobile data)</label>
       <label class="check"><input type="checkbox" name="stopForInstants" ${s.stopForInstants ? 'checked' : ''}> Stop so I can respond when I hold an instant</label>
       <label class="check"><input type="checkbox" name="autoCommandZone" ${s.autoCommandZone ? 'checked' : ''}> Send my commander to the command zone automatically</label>
+      <label class="field">Manual steps on my cards<select name="myAssist"><option value="ask" ${s.myAssist !== 'notice' ? 'selected' : ''}>Pause and show me the text</option><option value="notice" ${s.myAssist === 'notice' ? 'selected' : ''}>Just show a notice (simpler)</option></select></label>
       <label class="field">Manual steps on AI cards<select name="aiAssist"><option value="notice" ${s.aiAssist === 'notice' || !s.aiAssist ? 'selected' : ''}>Show a notice, keep playing</option><option value="ask" ${s.aiAssist === 'ask' ? 'selected' : ''}>Pause so I can apply them</option><option value="skip" ${s.aiAssist === 'skip' ? 'selected' : ''}>Ignore them</option></select></label>
       <div class="field">Playmat<div class="swatches mats">${Object.entries(MATS).map(([k, l]) => `<label class="sw mat-${k}"><input type="radio" name="playmat" value="${k}" ${s.playmat === k ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></div>
       <div class="field">Card sleeves<div class="swatches">${Object.entries(SLEEVES).map(([k, c]) => `<label class="sw sleeve" style="--sl:${c}"><input type="radio" name="sleeve" value="${k}" ${s.sleeve === k ? 'checked' : ''}><i></i><span>${k[0].toUpperCase() + k.slice(1)}</span></label>`).join('')}</div></div>
@@ -415,7 +432,7 @@ function settingsView() {
   $('form.settings').onsubmit = (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
-    settings = { ...settings, name: f.get('name') || 'You', aiSpeed: +f.get('aiSpeed'), showArt: !!f.get('showArt'), animations: !!f.get('animations'), stopForInstants: !!f.get('stopForInstants'), autoCommandZone: !!f.get('autoCommandZone'), aiAssist: f.get('aiAssist'), playmat: f.get('playmat') || 'felt', sleeve: f.get('sleeve') || 'gold', edhrecProxy: String(f.get('edhrecProxy') || '').trim() };
+    settings = { ...settings, name: f.get('name') || 'You', aiSpeed: +f.get('aiSpeed'), showArt: !!f.get('showArt'), animations: !!f.get('animations'), stopForInstants: !!f.get('stopForInstants'), autoCommandZone: !!f.get('autoCommandZone'), aiAssist: f.get('aiAssist'), myAssist: f.get('myAssist'), playmat: f.get('playmat') || 'felt', sleeve: f.get('sleeve') || 'gold', edhrecProxy: String(f.get('edhrecProxy') || '').trim() };
     saveSettings(settings); edhrec.setProxy(settings.edhrecProxy); toast('Saved');
   };
   $('#clearcache').onclick = () => { indexedDB.deleteDatabase('edh-sim-cards'); toast('Card cache cleared'); };

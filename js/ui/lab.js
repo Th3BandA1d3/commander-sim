@@ -18,7 +18,7 @@ export class DeckLab {
     this.simMode = 'goldfish'; this.simGames = 25; this.simDiff = 'normal';
     this.render();
   }
-  destroy() { this.worker?.terminate(); this.worker = null; }
+  destroy() { this.worker?.terminate(); this.worker = null; if (this.root.onclick === this.clickH) this.root.onclick = null; }
 
   render() {
     const a = this.analysis; const d = this.deck;
@@ -28,7 +28,7 @@ export class DeckLab {
       <div class="labhead">
         ${this.defs.commanders[0]?.image?.normal && this.settings.showArt !== false ? `<img src="${h(this.defs.commanders[0].image.normal)}" alt="">` : ''}
         <div><b>${h(d.title)}</b><span>${h(this.defs.commanders.map((c) => c.name).join(' + '))}</span>${pips(a.ci)}
-        <span class="chips2"><i>${a.count} cards</i><i>Avg MV ${a.avgMV.toFixed(2)}</i><i>Bracket ${a.bracket.bracket}</i></span></div>
+        <span class="chips2"><i>${a.count} cards</i><i title="Average mana value: how expensive your spells are">Avg cost ${a.avgMV.toFixed(2)}</i><i>Bracket ${a.bracket.bracket}</i></span></div>
       </div>
       <div class="seg tabs">${tabs.map(([k, l]) => `<button class="${this.tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>
       <div class="labbody">${this[`${this.tab}Html`]()}</div>
@@ -45,7 +45,9 @@ export class DeckLab {
       const n = (a.byRole[k] || []).length;
       const st = n < t.min ? 'low' : n > t.max ? 'high' : 'ok';
       const range = t.max >= 99 ? (t.min ? `${t.min}+` : '—') : `${t.min}–${t.max}`;
-      return `<details class="role ${st}"><summary><span>${t.label}</span><b>${n}</b><small>${range}</small><em>${t.max >= 99 && !t.min ? '' : st === 'low' ? 'Low' : st === 'high' ? 'High' : 'OK'}</em></summary><p>${(a.byRole[k] || []).map(h).join(' · ') || 'None'}</p></details>`;
+      const meaning = { lands: 'Make mana every turn.', ramp: 'Extra mana early (mana rocks, land search) so you cast big things sooner.', draw: 'Extra cards so you don\'t run out of things to do.', removal: 'Deal with one problem card an opponent has.', wipes: 'Clear the whole board when you\'re behind.', counters: 'Stop a spell while it\'s being cast.', tutors: 'Search your deck for a specific card.' }[k] || '';
+      const verdict = t.max >= 99 && !t.min ? '' : st === 'low' ? `Below the usual ${range} — consider adding a few.` : st === 'high' ? `More than the usual ${range} — you could trade some for other roles.` : 'In the usual range.';
+      return `<details class="role ${st}"><summary><span>${t.label}</span><b>${n}</b><small>${range}</small><em>${t.max >= 99 && !t.min ? '' : st === 'low' ? 'Low' : st === 'high' ? 'High' : 'OK'}</em></summary><p class="hint">${meaning} ${verdict}</p><p>${(a.byRole[k] || []).map(h).join(' · ') || 'None'}</p></details>`;
     }).join('');
     const mana = a.colorRows.map((r) => `<div class="manarow"><span class="cn">${COLOR_NAME[r.color]}</span><div class="mbar"><i class="c-${r.color}" style="width:${Math.min(100, (100 * r.sources) / 40)}%"></i><b style="left:${Math.min(100, (100 * r.want) / 40)}%"></b></div><span class="mnum">${r.sources} sources<small>${r.pips} pips${r.heavy ? `, ${r.heavy} double` : ''} · aim ${r.want}+</small></span></div>`).join('');
     const b = a.bracket;
@@ -54,9 +56,9 @@ export class DeckLab {
         <p class="hint">${Object.entries(a.types).map(([t, n]) => `${n} ${t === 'sorcery' && n > 1 ? 'sorceries' : n > 1 ? t + 's' : t}`).join(' · ')}</p></section>
       <section class="panel"><h3>Deck roles <small>tap a row to see the cards</small></h3>${roleRows}
         <p class="hint">Ranges are a common casual template (about 37 lands, 10 ramp, 10 draw, 10 removal, 2–4 wipes). Your commander's strategy may call for different numbers.</p></section>
-      <section class="panel"><h3>Colour sources <small>lands and cheap mana rocks</small></h3>${mana || '<p class="hint">Colourless deck.</p>'}
+      <section class="panel"><h3>Colour sources <small>lands and cheap mana rocks</small></h3><p class="hint">"Pips" are the coloured symbols in your costs. More pips of a colour means you need more cards that make it.</p>${mana || '<p class="hint">Colourless deck.</p>'}
         <p class="hint">Rule of thumb for 99 cards: ~20 sources for a colour with several double-pip cards, ~16 for a main colour, ~10 for a light splash. The line marks the target.</p></section>
-      <section class="panel"><h3>Bracket estimate: ${h(b.bracket)}</h3>
+      <section class="panel"><h3>Bracket estimate: ${h(b.bracket)}</h3><p class="hint">Brackets are Commander power levels, from 1 (very casual) to 5 (competitive). "Game Changers" are an official list of especially strong cards.</p>
         <ul>${b.why.map((w) => `<li>${h(w)}</li>`).join('')}</ul>
         ${b.gameChangers.length ? `<p><b>Game Changers:</b> ${b.gameChangers.map(h).join(', ')}</p>` : ''}
         <p class="hint">${b.known ? 'Uses the official Game Changers list from Scryfall.' : 'Card data is still loading Game Changer info; reopen after the next card refresh.'} Brackets also depend on combos, speed and intent, so treat this as a starting point.</p></section>`;
@@ -179,7 +181,7 @@ export class DeckLab {
   }
 
   bind() {
-    this.root.onclick = (e) => {
+    this.root.onclick = this.clickH = (e) => {
       const b = e.target.closest('[data-k],[data-tab],[data-mode],[data-games],[data-diff],[data-opp]'); if (!b) return;
       const k = b.dataset.k;
       if (b.dataset.tab) { this.tab = b.dataset.tab; return this.render(); }
