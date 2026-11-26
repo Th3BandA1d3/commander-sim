@@ -4,6 +4,8 @@ A phone-friendly web app for playing your own Magic: The Gathering Commander (ED
 
 - **Your decks:** import a list exported from ManaBox, Moxfield, Archidekt, MTG Arena or MTGO, as text or CSV. You can also scan cards with the phone camera.
 - **AI decks:** any official Commander precon from EDHREC's precon list, EDHREC's "average deck" for any commander, or one of your own decks.
+- **Deck Lab:** analysis, opening-hand odds and batch testing for each deck (see below).
+- **Goldfish mode:** play against a target dummy to practise sequencing and check your deck's speed.
 - **Card data:** comes live from Scryfall, which carries new sets (including previews) within hours of release. The app caches cards, so a deck only downloads once.
 
 ## Put it on your phone (free, about 5 minutes)
@@ -59,11 +61,39 @@ Tips: good light, little glare, and the card filling the outline. The text recog
   | M | Menu |
   | ? | Show all shortcuts |
 
+## Deck Lab
+
+Open a deck and tap **Deck Lab**.
+
+- **Overview:**
+  - mana curve
+  - role counts (ramp, card draw, targeted removal, board wipes, counterspells, tutors) against a common deckbuilding template of about 37 lands, 10 ramp, 10 draw, 10 removal and 2–4 wipes
+  - colour sources compared with your colour requirements
+  - a **bracket estimate** using the official Game Changers list from Scryfall, plus checks for mass land denial and extra turns
+- **Opening hands:** draw sample hands, mulligan, or simulate 10,000 openings. You'll see how often you keep 7, your land counts, how often you make each land drop, how often your commander lands on curve, and how often you're stuck on lands.
+- **Test:** run 10–100 games in the background:
+  - **Goldfish:** finds your average kill turn and when you cast your commander.
+  - **vs 3 AI decks:** gives win rate, average finish, average winning round, mana screw and flood rates, which cards showed up in wins, and which cards were often stuck in hand. The hard AI pilots your deck.
+- **History:** your win/loss record and every test run.
+
 ## How a game works
 
-- 40 life, 21 commander damage, commander tax, the command zone, London mulligan (first one free in multiplayer), and the 2-player first-turn draw skip.
-- **Automated:** turn structure, land drops, casting with automatic mana payment (it solves colour fixing), the stack with responses and counterspells, and combat. Combat covers flying, reach, menace, trample, deathtouch, lifelink, first and double strike, vigilance, haste, defender, infect and indestructible. Also automated: state-based actions, the legend rule, equipment and auras, anthems, planeswalker loyalty abilities, and tokens (including Treasure, Food and Clue).
-- **Parsed card text:** draw, damage, destroy/exile/bounce (single and "all"), counter, life gain and loss, land ramp, tutors, tokens, +1/+1 counters, pumps, reanimation, scry and surveil, mill, discard, edicts, fight/bite and modal spells. Triggers work for enters, attacks, dies, upkeep, end step, combat damage, landfall, cast and more. "X is the number of …" is also understood.
+- 40 life, 21 commander damage, commander tax, the command zone, the 2-player first-turn draw skip, and your choice of mulligan rule: Commander (first mulligan free), London, or casual unlimited.
+- **After each game:** a summary with a life-total chart, your finishing place, the spells you cast, when you first cast your commander, your damage dealt and who knocked out whom. It's also saved to the deck's history.
+- **Automated:**
+  - turn structure and land drops, including extra land drops
+  - casting with automatic mana payment, which solves colour fixing and handles cost reductions, taxes, affinity, convoke and extra costs
+  - the stack, with responses and counterspells
+  - combat, including attacking planeswalkers, and these keywords: flying, reach, menace, trample, deathtouch, lifelink, first and double strike, vigilance, haste, defender, infect, wither, toxic, indestructible, fear, intimidate, skulk, landwalk, exalted and annihilator
+  - state-based actions, the legend rule, equipment and auras, anthems, planeswalker loyalty abilities, regeneration, undying and persist
+  - the monarch, cycling and landcycling, flashback, crew and cascade
+  - tokens, including official token art from Scryfall
+- **Parsed card text:** about 60% of the cards in real Commander precons (weighted by how often they appear) are fully automated. This includes:
+  - draw, damage, destroy/exile/bounce (single and "all"), counterspells
+  - life gain and loss, land ramp (including Cultivate, fetchable dual types and bounce lands), tutors, digging through the top of your library, and playing cards from exile
+  - tokens, counters of any kind, pumps, reanimation, flicker, scry and surveil, mill, discard, looting, edicts, fight/bite and modal spells
+  - "its controller …" follow-ups such as Swords to Plowshares, Path to Exile and Beast Within
+  - triggers for a creature, land or other permanent entering, dying, attacking or dealing combat damage, whether yours, an opponent's or a specific type, plus phase, cast, draw, life-gain and cycling triggers
 - **Everything else is assisted:** when a card says something the parser doesn't understand, the game pauses with a **Manual step** showing the text. Apply it with the tools (tap any card or player, or ☰ → Tools), then tap **Done**. Every card also has **Manual adjustments** for tapping, counters, damage, moving between zones and changing control. In Settings you can choose to skip manual steps on AI cards.
 - **Not modelled:** attacking planeswalkers and battles, cost reductions, replacement effects, copying, and layer-dependent effects. Use the manual tools for these.
 
@@ -83,7 +113,15 @@ EDHREC has no official public API. The app reads the same JSON its website uses,
 Plain ES modules with no build step. Serve the folder with any static server (`python3 -m http.server`) and open it in a browser.
 
 ```
-node tests/run.mjs   # parser and mana tests, 25 full 4-player AI games, and save/resume/undo tests
+node tests/run.mjs   # parser, mana and mechanics tests, 25 full 4-player AI games, Deck Lab, and save/resume/undo
+```
+
+The `tools/` folder has developer scripts that measure the engine against real cards. They need a local checkout of the open-source [Forge](https://github.com/Card-Forge/forge) project's card scripts and precon lists, which are used only as test data and are not shipped:
+
+```
+node tools/forge_import.mjs <forge>/forge-gui/res /tmp/realdata   # build a test corpus of real precons
+node tools/coverage.mjs /tmp/realdata 60                           # % of card text automated + top gaps
+node tools/realsim.mjs 60 /tmp/realdata                            # play 60 real-precon AI games, report errors
 ```
 
 The engine (`js/engine.js`, `js/cards.js`, `js/mana.js`, `js/ai.js`) has no DOM code, so it runs headless in Node. To automate a new kind of card text, add a `rule(...)` to `js/cards.js`.

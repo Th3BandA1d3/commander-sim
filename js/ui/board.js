@@ -6,6 +6,7 @@ import { $, h, sheet, toast, manaSymbols, manaCost, sym } from './dom.js';
 import { sleep } from '../util.js';
 import { AIController } from '../ai.js';
 import { snapshot, restoreInto, gameFromSnapshot, writeSave, clearSave } from '../save.js';
+import { addHistory } from '../storage.js';
 import { tokenById, rulings } from '../scryfall.js';
 
 export const SLEEVES = { gold: '#c9a23c', crimson: '#9b2f35', azure: '#2f6ea8', emerald: '#2f7a4f', onyx: '#2a2d33', violet: '#6a4a9c', pearl: '#d9d4c7' };
@@ -18,8 +19,8 @@ const SCROLL_CLASSES = ['hand', 'opps', 'seat', 'mid', 'row', 'nonland', 'lands'
 const scrollKey = (el) => [...el.classList].filter((c) => SCROLL_CLASSES.includes(c)).join('.');
 
 export class GameView {
-  constructor(root, { players, snapshot: snap, settings, onExit, onRematch }) {
-    this.root = root; this.settings = settings; this.onRematch = onRematch;
+  constructor(root, { players, snapshot: snap, settings, deckId, onExit, onRematch }) {
+    this.root = root; this.settings = settings; this.onRematch = onRematch; this.deckId = deckId; this.skipCards = new Set();
     this.onExit = () => { this.destroy(); onExit(); };
     this.mode = null; this.logOpen = false; this.pending = false; this.expanded = new Set();
     this.undo = []; this.saveTimer = null; this.ptr = null; this.suppressClick = false;
@@ -39,7 +40,7 @@ export class GameView {
     } else {
       const sleeves = Object.values(SLEEVES).filter((c) => c !== SLEEVES[settings.sleeve]);
       players.forEach((p, i) => { if (!p.isAI) { p.ctrl = this.human; p.sleeve = SLEEVES[settings.sleeve] || SLEEVES.gold; } else p.sleeve = sleeves[(i - 1) % sleeves.length]; });
-      this.game = new Game({ players, settings: { autoCommandZone: settings.autoCommandZone }, io });
+      this.game = new Game({ players, settings: { autoCommandZone: settings.autoCommandZone, mulligan: settings.mulligan || 'commander' }, io });
       this.game.players.forEach((pl, i) => { pl.sleeve = players[i].sleeve; });
     }
     this.me = this.game.players.find((p) => !p.isAI);
@@ -70,7 +71,7 @@ export class GameView {
   // ---------- autosave & undo ----------
   meta() {
     const g = this.game;
-    return { meta: { round: Math.max(...g.players.map((p) => p.turnsTaken || 0)), players: g.players.map((p) => ({ name: p.name, deck: p.deckName, life: p.life, lost: p.lost })) } };
+    return { meta: { deckId: this.deckId, round: Math.max(...g.players.map((p) => p.turnsTaken || 0)), players: g.players.map((p) => ({ name: p.name, deck: p.deckName, life: p.life, lost: p.lost })) } };
   }
   autosave(g) {
     if (this.dead) return;
@@ -165,7 +166,7 @@ export class GameView {
     const g = this.game; const m = this.mode;
     const cand = m?.kind === 'target' && m.cands.some((t) => t.kind === 'player' && t.player === p);
     const picked = m?.kind === 'target' && m.picked.some((t) => t.kind === 'player' && t.player === p);
-    const defSel = m?.kind === 'attack' && m.defender === p;
+    const defSel = m?.kind === 'attack' && m.defender === p && !m.pw;
     const active = g.activePlayer() === p;
     const cmdDmg = Math.max(0, ...Object.values(p.commanderDamage));
     const lands = p.battlefield.filter((c) => g.isLand(c) && !g.isCreature(c));
@@ -174,12 +175,13 @@ export class GameView {
     const fan = `<span class="handfan" title="${p.hand.length} cards in hand" style="--sl:${p.sleeve || SLEEVES.gold}">${Array.from({ length: Math.min(p.hand.length, 7) }, (_, i) => `<i style="--i:${i}"></i>`).join('')}<b>${p.hand.length}</b></span>`;
     return `<section data-seat="${p.id}" class="seat ${p === this.me ? 'me' : 'opp'} ${active ? 'active' : ''} ${p.lost ? 'lost' : ''} ${cand ? 'cand' : ''} ${picked || defSel ? 'picked' : ''}" style="--seat:${p.color}">
       <header data-player="${p.id}">
-        <span class="nm">${h(p.name)}${p.isAI ? `<small>${h(p.deckName)}</small>` : ''}</span>
+        <span class="nm">${g.monarch === p ? '<b class="crown" title="The monarch">♛</b> ' : ''}${h(p.name)}${p.isAI ? `<small>${h(p.deckName)}</small>` : ''}</span>
         <span class="stats">
           ${p.poison ? `<span class="stat poison" title="Poison">☣${p.poison}</span>` : ''}
+          ${p.energy ? `<span class="stat" title="Energy">⚡${p.energy}</span>` : ''}
           ${cmdDmg ? `<span class="stat" title="Most commander damage taken">⚔${cmdDmg}</span>` : ''}
-          ${fan}
-          <span class="stat" title="Library">📚${p.library.length}</span>
+          ${p.goldfish ? '<span class="stat">target dummy</span>' : `${fan}
+          <span class="stat" title="Library">📚${p.library.length}</span>`}
           <span class="life">${p.lost ? '✕' : p.life}</span>
         </span>
       </header>
@@ -208,15 +210,18 @@ export class GameView {
       case 'instant': return `<div class="prompt"><p>${h(m.msg)}</p><div class="btns">${btn('pass', 'Pass', 'go')}</div></div>`;
       case 'attack': {
         const opps = g.opponents(me);
-        const chips = opps.map((o) => `<button class="chip ${m.defender === o ? 'on' : ''}" data-def="${o.id}">${h(o.name)} <small>${o.life}</small></button>`).join('');
-        return `<div class="prompt"><p>Tap creatures to attack${opps.length > 1 ? '. Attacking:' : ''}</p>${opps.length > 1 ? `<div class="chips">${chips}</div>` : ''}<div class="btns">${btn('attackall', 'All', 'ghost')}${btn('noattack', 'No attack', 'ghost')}${btn('attack', `Attack (${m.sel.size})`, 'go')}</div></div>`;
+        const pws = opps.flatMap((o) => o.battlefield.filter((c) => c.def.types.includes('planeswalker') && !g.isCreature(c)));
+        const chips = opps.map((o) => `<button class="chip ${m.defender === o && !m.pw ? 'on' : ''}" data-def="${o.id}">${h(o.name)} <small>${o.life}</small></button>`).join('')
+          + pws.map((c) => `<button class="chip pw ${m.pw === c ? 'on' : ''}" data-def="pw:${c.id}">◆ ${h(c.def.name)} <small>${c.counters.loyalty || 0}</small></button>`).join('');
+        const many = opps.length > 1 || pws.length;
+        return `<div class="prompt"><p>Tap creatures to attack${many ? '. New attackers go at:' : ''}</p>${many ? `<div class="chips">${chips}</div>` : ''}<div class="btns">${btn('attackall', 'All', 'ghost')}${btn('noattack', 'No attack', 'ghost')}${btn('attack', `Attack (${m.sel.size})`, 'go')}</div></div>`;
       }
       case 'block': {
         const dmg = m.attackers.reduce((s, a) => s + (m.assignTo(a.attacker).length ? 0 : g.power(a.attacker)), 0);
         return `<div class="prompt warn"><p>${m.picked ? `Now tap the attacker for <b>${h(m.picked.def.name)}</b> to block` : 'You are attacked. Tap your creature, then the attacker it blocks.'} · Unblocked damage: <b>${dmg}</b></p><div class="btns">${btn('clearblocks', 'Clear', 'ghost')}${btn('block', 'Done blocking', 'go')}</div></div>`;
       }
       case 'target': return `<div class="prompt"><p>${h(m.msg)} <small>(${m.picked.length}/${m.count})</small></p><div class="btns">${btn('cancel', m.upTo ? 'Skip' : 'Cancel', 'ghost')}${m.count > 1 || m.upTo ? btn('confirm', 'Confirm', 'go') : ''}</div></div>`;
-      case 'assist': return `<div class="prompt assist"><p><b>Manual step — ${h(m.source.def.name)}</b>${m.player !== me ? ` <small>(${h(m.player.name)}'s card)</small>` : ''}</p><p class="ot">${h(m.texts.join(' '))}</p><p><small>Use the card menus or Tools to apply it, then tap Done.</small></p><div class="btns">${btn('tools', 'Tools', 'ghost')}${btn('done', 'Done', 'go')}</div></div>`;
+      case 'assist': return `<div class="prompt assist"><p><b>Manual step — ${h(m.source.def.name)}</b>${m.player !== me ? ` <small>(${h(m.player.name)}'s card)</small>` : ''}</p><p class="ot">${manaSymbols(h(m.texts.join(' ')))}</p><p><small>Use the card menus or Tools to apply it, then tap Done.</small></p><div class="btns">${btn('skipcard', 'Skip for this card', 'ghost')}${btn('tools', 'Tools', 'ghost')}${btn('done', 'Done', 'go')}</div></div>`;
       default: return '';
     }
   }
@@ -278,7 +283,14 @@ export class GameView {
     const m = this.mode;
     if (t.dataset.ui) return this.onButton(t.dataset.ui);
     if (t.dataset.expand) { const id = t.dataset.expand; this.expanded.has(id) ? this.expanded.delete(id) : this.expanded.add(id); return this.render(); }
-    if (t.dataset.def) { if (m?.kind === 'attack') { m.defender = this.game.players.find((p) => p.id === t.dataset.def); for (const k of m.sel.keys()) m.sel.set(k, m.defender); this.render(); } return; }
+    if (t.dataset.def) {
+      if (m?.kind === 'attack') {
+        if (t.dataset.def.startsWith('pw:')) { const c = this.findCard(t.dataset.def.slice(3)); if (c) { m.pw = c; m.defender = c.controller; } }
+        else { m.defender = this.game.players.find((p) => p.id === t.dataset.def); m.pw = null; }
+        this.render();
+      }
+      return;
+    }
     if (t.dataset.zone) return this.zoneSheet(this.me, t.dataset.zone);
     if (t.dataset.stack) {
       const item = this.game.stack.find((s) => s.id === t.dataset.stack);
@@ -296,8 +308,9 @@ export class GameView {
       if (!c) return;
       if (m?.kind === 'target') { const cand = m.cands.find((x) => x.kind === 'perm' && x.perm === c); if (cand) return this.pickTarget(cand); }
       if (m?.kind === 'attack' && c.controller === this.me && c.zone === 'battlefield') {
-        if (this.game.canAttack(c)) { m.sel.has(c) ? m.sel.delete(c) : m.sel.set(c, m.defender); return this.render(); }
+        if (this.game.canAttack(c)) { m.sel.has(c) ? m.sel.delete(c) : m.sel.set(c, { player: m.defender, pw: m.pw || null }); return this.render(); }
       }
+      if (m?.kind === 'attack' && c.zone === 'battlefield' && c.controller !== this.me && c.def.types.includes('planeswalker')) { m.pw = c; m.defender = c.controller; return this.render(); }
       if (m?.kind === 'block' && c.zone === 'battlefield') {
         if (c.controller === this.me && this.game.isCreature(c) && !c.tapped) { m.picked = m.picked === c ? null : c; return this.render(); }
         const atk = m.attackers.find((a) => a.attacker === c);
@@ -331,14 +344,15 @@ export class GameView {
       case 'gameover': return this.gameOver(g.winner);
       case 'pass': if (m) done({ type: 'pass' }); return;
       case 'endturn': this.human.skipToEnd = g.turn; if (m) done({ type: 'pass' }); return;
-      case 'attack': if (m) done([...m.sel].map(([attacker, defender]) => ({ attacker, defender }))); return;
-      case 'attackall': if (m) { for (const c of this.me.battlefield) if (g.canAttack(c)) m.sel.set(c, m.defender); this.render(); } return;
+      case 'attack': if (m) done([...m.sel].map(([attacker, t]) => ({ attacker, defender: t.player, pw: t.pw && t.pw.zone === 'battlefield' ? t.pw : undefined }))); return;
+      case 'attackall': if (m) { for (const c of this.me.battlefield) if (g.canAttack(c)) m.sel.set(c, { player: m.defender, pw: m.pw || null }); this.render(); } return;
       case 'noattack': if (m) done([]); return;
       case 'block': if (m) done([...m.assign].map(([blocker, attacker]) => ({ blocker, attacker }))); return;
       case 'clearblocks': if (m) { m.assign.clear(); m.picked = null; this.render(); } return;
       case 'cancel': if (m) done([]); return;
       case 'confirm': if (m) done(m.picked); return;
       case 'done': if (m) done(true); return;
+      case 'skipcard': if (m) { this.skipCards.add(m.source.def.name); toast(`Won't stop for ${m.source.def.name} again this game.`); done(true); } return;
     }
   }
 
@@ -710,13 +724,37 @@ export class GameView {
     this.render();
   }
 
+  lifeChart() {
+    const g = this.game; const pts = g.stats.life;
+    if (pts.length < 2) return '';
+    const W = 320; const H = 140; const maxL = Math.max(40, ...pts.flatMap((p) => p.lives));
+    const x = (i) => 8 + (i / (pts.length - 1)) * (W - 16);
+    const y = (v) => H - 14 - (Math.max(0, v) / maxL) * (H - 28);
+    const lines = g.players.filter((p) => !p.goldfish || true).map((p) => `<polyline fill="none" stroke="${p.color || '#ccc'}" stroke-width="2.2" stroke-linejoin="round" points="${pts.map((q, i) => `${x(i).toFixed(1)},${y(q.lives[p.index]).toFixed(1)}`).join(' ')}"/>`).join('');
+    const legend = g.players.map((p) => `<span><i style="background:${p.color || '#ccc'}"></i>${h(p.name)}</span>`).join('');
+    return `<h4>Life totals</h4><svg class="lifechart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Life totals over the game"><line x1="8" x2="${W - 8}" y1="${y(0)}" y2="${y(0)}" class="axis"/><line x1="8" x2="${W - 8}" y1="${y(40)}" y2="${y(40)}" class="grid"/>${lines}</svg><div class="legend">${legend}</div>`;
+  }
+
   gameOver(w) {
     this.render();
-    const g = this.game;
-    const rows = g.players.map((p) => `<li><b>${h(p.name)}</b> — ${p.lost ? h(p.lostReason) : p === w ? 'winner' : `${p.life} life`}</li>`).join('');
-    const s = sheet(`<h3>${w ? (w === this.me ? 'You win! 🏆' : `${h(w.name)} wins`) : 'Game over'}</h3>
-      <p>${Math.max(...g.players.map((p) => p.turnsTaken || 0))} rounds</p><ul>${rows}</ul>
-      <div class="acts"><button class="btn go" data-k="again">Rematch</button><button class="btn ghost" data-k="home">Home</button><button class="btn ghost" data-k="stay">Look at the board</button></div>`, { dismissable: false });
+    const g = this.game; const me = this.me; const st = g.stats;
+    const rounds = Math.max(...g.players.map((p) => p.turnsTaken || 0));
+    if (!this.recorded) st.life.push({ turn: g.turn, p: -1, round: rounds, lives: g.players.map((q) => Math.max(0, q.life)) });
+    const order = st.kills.map((k) => k.p);
+    const place = w === me ? 1 : me.lost ? g.players.length - order.indexOf(me.index) : 1;
+    const goldfish = g.players.some((p) => p.goldfish);
+    const myCasts = st.cast.filter((c) => c.p === me.index);
+    const killedBy = (k) => (k.by != null ? g.players[k.by].name : '—');
+    const rows = g.players.map((p) => { const k = st.kills.find((x) => x.p === p.index); return `<li><b style="color:${p.color || 'inherit'}">${h(p.name)}</b> ${p.goldfish ? '' : `<small>${h(p.deckName)}</small>`} — ${p.lost ? `out in round ${k?.round ?? '?'} (${h(p.lostReason)}${k && k.by != null ? `, by ${h(killedBy(k))}` : ''})` : p === w ? 'winner' : `${p.life} life`}</li>`; }).join('');
+    if (this.deckId && !this.recorded) {
+      this.recorded = true;
+      addHistory({ deckId: this.deckId, kind: goldfish ? 'goldfish-play' : 'game', won: w === me, place, rounds, opponents: g.players.filter((p) => p !== me && !p.goldfish).map((p) => p.deckName) });
+    }
+    const s = sheet(`<h3>${goldfish ? (w === me ? `Goldfish killed on round ${rounds}` : 'Game over') : w ? (w === me ? 'You win! 🏆' : `${h(w.name)} wins`) : 'Game over'}</h3>
+      <div class="bignums small"><div><b>${rounds}</b><span>rounds</span></div>${goldfish ? '' : `<div><b>${place}</b><span>your place</span></div>`}<div><b>${myCasts.length}</b><span>spells you cast</span></div><div><b>${st.cmdrCast[me.index] ?? '—'}</b><span>commander first cast (round)</span></div><div><b>${st.dmg[me.index] || 0}</b><span>damage you dealt</span></div></div>
+      ${this.lifeChart()}
+      <ul class="results">${rows}</ul>
+      <div class="acts"><button class="btn go" data-k="again">Rematch</button><button class="btn ghost" data-k="home">Home</button><button class="btn ghost" data-k="stay">Look at the board</button></div>`, { dismissable: false, tall: true });
     s.el.addEventListener('click', (e) => {
       const b = e.target.closest('[data-k]'); if (!b) return;
       s.close();
@@ -737,7 +775,7 @@ export class HumanController {
     return new Promise((resolve) => {
       const s = sheet(`<h3>Opening hand${n ? ` (mulligan ${n})` : ''}</h3>
         <div class="cardgrid hand7">${hand.map((c) => this.view.cardHtml(c)).join('')}</div>
-        <p class="hint">${n ? `If you keep, you'll put ${Math.max(0, n - (g.players.length > 2 ? 1 : 0))} card(s) on the bottom.` : 'Your first mulligan is free.'}</p>
+        <p class="hint">${g.settings.mulligan === 'unlimited' ? 'Casual mulligans: redraw 7 as often as you like.' : n ? `If you keep, you'll put ${Math.max(0, n - (g.settings.mulligan === 'london' ? 0 : 1))} card(s) on the bottom.` : g.settings.mulligan === 'london' ? 'London mulligan: each mulligan puts one card on the bottom.' : 'Your first mulligan is free.'}</p>
         <div class="acts"><button class="btn ghost" data-k="mull">Mulligan</button><button class="btn go" data-k="keep">Keep ${hand.length}</button></div>`, { dismissable: false, tall: true });
       s.el.addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (!b) return; s.close(); resolve(b.dataset.k === 'keep'); });
     });
@@ -867,7 +905,12 @@ export class HumanController {
   async assist({ player, source, texts }) {
     if (this.view.dead) return new Promise(() => {});
     if (this.view.me?.lost) return; // you've conceded: don't stop the AIs' game for you
-    if (player.isAI && this.view.settings.aiAssist === 'skip') return;
+    const mode = this.view.settings.aiAssist || 'notice';
+    if (player.isAI) {
+      if (mode === 'skip') return;
+      if (mode === 'notice') { toast(`${player.name}'s ${source.def.name}: not automated — see log`, 2200); return; }
+    }
+    if (this.view.skipCards.has(source.def.name)) return;
     await this.ask({ kind: 'assist', player, source, texts });
   }
 }

@@ -8,7 +8,7 @@ import { sum, maxBy, minBy } from './util.js';
 const PROFILES = {
   easy: { aggression: 0.35, holdInstants: false, smartBlocks: false, randomness: 0.5, counterThreshold: 99 },
   normal: { aggression: 0.55, holdInstants: true, smartBlocks: true, randomness: 0.15, counterThreshold: 6 },
-  hard: { aggression: 0.7, holdInstants: true, smartBlocks: true, randomness: 0.03, counterThreshold: 4.5 },
+  hard: { aggression: 0.65, holdInstants: true, smartBlocks: true, randomness: 0.03, counterThreshold: 4.5, focus: true },
 };
 
 export class AIController {
@@ -170,7 +170,20 @@ export class AIController {
       ranked = [...cards].sort((a, b) => (val(b) + (b.def.cmc <= avail ? 2 : 0)) - (val(a) + (a.def.cmc <= avail ? 2 : 0)));
       return ranked.slice(0, Math.max(min, 1)).slice(0, max);
     }
-    if (purpose === 'reanimate' || purpose === 'regrow') return [maxBy(cards, val)].filter(Boolean);
+    if (purpose === 'reanimate' || purpose === 'regrow') return [...cards].sort((a, b) => val(b) - val(a)).slice(0, Math.max(min, Math.min(max, 1)));
+    if (purpose === 'returnLand') {
+      // Return a tapped basic (never the bounce land itself if anything else is available).
+      const others = cards.filter((c) => c !== arguments[2].source);
+      const pool = others.length ? others : cards;
+      return [minBy(pool, (c) => (c.tapped ? 0 : 2) + (c.def.supertypes.includes('basic') ? 0 : 1) + (c.def.mana.length > 1 ? 1 : 0))];
+    }
+    if (purpose === 'crew') {
+      const need = arguments[2].need || 1; const out = []; let pw = 0;
+      for (const c of [...cards].sort((a, b) => (a.sick ? 0 : 1) - (b.sick ? 0 : 1) || g.power(a) - g.power(b))) { if (pw >= need) break; out.push(c); pw += Math.max(0, g.power(c)); }
+      return out;
+    }
+    if (purpose === 'tapCost') return [...cards].sort((a, b) => this.permValue(g, a) - this.permValue(g, b)).slice(0, min);
+    if (purpose === 'tutor' && max > 1) return [...cards].sort((a, b) => val(b) - val(a)).slice(0, max);
     if (purpose === 'sacrifice') return [minBy(cards, (c) => this.permValue(g, c) + (c.isCommander ? 5 : 0))].filter(Boolean);
     if (purpose === 'scry' || purpose === 'surveil') {
       return cards.filter((c) => (c.def.isLand ? lands >= 6 : lands <= 2 && c.def.cmc >= 5)).slice(0, max);
@@ -251,6 +264,7 @@ export class AIController {
       const key = a.perm.id + ':' + a.index;
       if ((this.usedThisTurn.get(key) || 0) >= 2) return -1;
       if (ab.effects.some((e) => e.type === 'addMana')) return -1;
+      if (!ab.effects.length) return -1; // nothing the engine can do automatically
       let v = this.effectsValue(g, pl, ab.effects, a.perm, { combat }) + (ab.unhandled.length ? 0.5 : 0);
       if (ab.cost.sacSelf) v -= this.permValue(g, a.perm) * 0.8;
       if (ab.cost.life) v -= ab.cost.life * 0.2;
@@ -264,6 +278,18 @@ export class AIController {
       let v = this.effectsValue(g, pl, ab.effects, a.perm) + c * 0.6;
       if (loy + c <= 0) v -= 3;
       return v + 1 + rnd;
+    }
+    if (a.type === 'cycle') {
+      const d = a.card.def; const lands = pl.battlefield.filter((p) => g.isLand(p)).length;
+      if (/land/.test(a.kind)) return lands < 6 && !pl.hand.some((c) => c.def.isLand) ? 3 + rnd : -1;
+      return d.cmc > lands + 2 || (d.isLand && lands >= 7) ? 1.5 + rnd : -1;
+    }
+    if (a.type === 'crew') {
+      if (g.phase !== 'main1' || g.activePlayer() !== pl) return -1;
+      const v = a.perm; const crewers = pl.battlefield.filter((c) => c !== v && g.isCreature(c) && !c.tapped);
+      const sick = crewers.filter((c) => c.sick && !g.hasKw(c, 'haste'));
+      const sickPower = sick.reduce((s2, c) => s2 + Math.max(0, g.power(c)), 0);
+      return !v.sick && (parseInt(v.def.power, 10) || 0) >= 3 && (sickPower >= a.n || crewers.length >= 2) ? 2 + rnd : -1;
     }
     if (a.type === 'equip') {
       if (a.perm.attachedTo && g.isCreature(a.perm.attachedTo)) return -1;
@@ -372,10 +398,22 @@ export class AIController {
     const crack = sum(opps, (o) => this.boardPower(g, o)) / Math.max(1, opps.length) * 1.3;
     const keepBack = pl.life <= crack + 4 ? 1 + Math.floor(crack / 6) : 0;
     const out = [];
+    // Hard AI focuses its attacks: pick the opponent it can hurt most relative to their life.
+    let focus = null;
+    if (this.profile.focus) {
+      let best = -Infinity;
+      for (const o of opps) {
+        const bl = o.battlefield.filter((b) => g.isCreature(b) && !b.tapped);
+        const through = sum(mine.filter((p) => !bl.some((b) => g.canBlock(b, p) && this.canKill(g, b, p))), (p) => g.power(p));
+        const score = through / Math.max(1, o.life) + this.threat(g, pl, o) * 0.01 + (this.grudge[o.id] || 0) * 0.05;
+        if (score > best) { best = score; focus = o; }
+      }
+    }
     const sortedMine = [...mine].sort((a, b) => this.permValue(g, a) - this.permValue(g, b));
     const defenders = sortedMine.filter((p) => !g.hasKw(p, 'vigilance'));
     const reserved = new Set(keepBack ? defenders.slice(-keepBack) : []);
     for (const p of mine) {
+      if (p.def.flags?.mustAttack) { const o = this.mostThreatening(g, pl); if (o) { out.push({ attacker: p, defender: o }); continue; } }
       if (reserved.has(p)) continue;
       if (g.power(p) <= 0) continue;
       // Pick the opponent where this creature is safest / most useful.
@@ -387,23 +425,29 @@ export class AIController {
         let s = this.threat(g, pl, o) * 0.15 + (this.grudge[o.id] || 0) * 0.8 - o.life * 0.03;
         if (!bl.length) s += 4; else if (!killers.length && !traders.length) s += 3; else if (killers.length) s -= 6; else s -= 2 * (1 - this.profile.aggression);
         if (p.isCommander) s += (o.commanderDamage[p.id] || 0) * 0.15;
+        if (focus === o) s += 2.5;
         if (s > bestS) { bestS = s; bestO = o; }
       }
       const threshold = -2 + (1 - this.profile.aggression) * 3;
-      if (bestO && bestS > threshold) out.push({ attacker: p, defender: bestO });
+      if (bestO && bestS > threshold) {
+        const pw = bestO.battlefield.find((c) => c.def.types.includes('planeswalker') && !g.isCreature(c) && (c.counters.loyalty || 0) <= g.power(p) && !out.some((o) => o.pw === c));
+        out.push({ attacker: p, defender: bestO, pw: pw && (this.profile.aggression > 0.5 || (pw.counters.loyalty || 0) >= 4) ? pw : undefined });
+      }
     }
     return out;
   }
 
-  async declareBlockers(g, pl, attackers) {
+  async declareBlockers(g, pl, attackersIn) {
+    let attackers = attackersIn;
     for (const a of attackers) this.grudge[a.attacker.controller.id] = (this.grudge[a.attacker.controller.id] || 0) + 1;
     const avail = pl.battlefield.filter((b) => g.isCreature(b) && !b.tapped);
     if (!avail.length) return [];
-    const incoming = sum(attackers, (a) => g.power(a.attacker));
+    const incoming = sum(attackers.filter((a) => !a.pw), (a) => g.power(a.attacker));
     const poisonIn = sum(attackers.filter((a) => g.hasKw(a.attacker, 'infect')), (a) => g.power(a.attacker));
     const blocks = []; const used = new Set();
     const lethalCmdr = attackers.some((a) => a.attacker.isCommander && (pl.commanderDamage[a.attacker.id] || 0) + g.power(a.attacker) >= 21);
     let mustPrevent = Math.max(0, incoming - pl.life + 1);
+    attackers = attackers.filter((a) => !a.pw || g.power(a.attacker) >= (a.pw.counters.loyalty || 0) || mustPrevent <= 0);
     if (poisonIn + pl.poison >= 10) mustPrevent = Math.max(mustPrevent, 1);
     const sortedAtt = [...attackers].sort((x, y) => g.power(y.attacker) - g.power(x.attacker));
     // 1) Good blocks: kill the attacker and survive.
@@ -436,4 +480,22 @@ export class AIController {
     }
     return blocks;
   }
+}
+
+// A target dummy for goldfish games: never acts, never blocks, can't be drawn out.
+export class GoldfishController {
+  constructor() { this.difficulty = 'goldfish'; this.grudge = {}; }
+  async keepHand() { return true; }
+  async chooseCards(g, pl, { cards, min }) { return cards.slice(0, min); }
+  async chooseTargets() { return []; }
+  async chooseModes(g, pl, modes) { return modes.slice(0, 1); }
+  async chooseX() { return 0; }
+  async yesNo() { return false; }
+  async chooseColor(g, pl, colors) { return colors[0]; }
+  async commanderToCommandZone() { return true; }
+  async mainAction() { return { type: 'pass' }; }
+  async instantAction() { return { type: 'pass' }; }
+  async respond() { return { type: 'pass' }; }
+  async declareAttackers() { return []; }
+  async declareBlockers() { return []; }
 }

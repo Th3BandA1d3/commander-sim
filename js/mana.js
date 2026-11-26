@@ -12,7 +12,7 @@ function commanderColors(player) {
   return ci.size ? [...ci] : ['C'];
 }
 
-export function manaSources(game, player) {
+export function manaSources(game, player, opts = {}) {
   const out = [];
   const ci = commanderColors(player);
   for (const p of player.battlefield) {
@@ -23,9 +23,10 @@ export function manaSources(game, player) {
     for (const a of abilities) {
       if (a.cost.tap && (p.tapped || (p.sick && game.isCreature(p) && !game.hasKw(p, 'haste')))) continue;
       if (a.cost.life && player.life <= a.cost.life) continue;
-      const net = a.produce.length - (a.cost.mana ? costTotal(a.cost.mana) : 0);
+      const produce = a.dynamic ? Array.from({ length: p.counters[a.dynamic] || 0 }, () => a.produce[0]) : a.produce;
+      const net = produce.length - (a.cost.mana ? costTotal(a.cost.mana) : 0);
       if (net <= 0) continue;
-      const units = a.produce.slice(a.produce.length - net).map((u) => (u.includes('CI') ? ci : u));
+      const units = produce.slice(produce.length - net).map((u) => (u.includes('CI') ? ci : u));
       const score = units.length * 10 + new Set(units.flat()).size;
       if (!best || score > best.score) best = { a, units, score };
     }
@@ -38,6 +39,15 @@ export function manaSources(game, player) {
     if (best.a.cost.sacSelf) pref = 5;
     if (best.a.cost.life) pref += 1;
     out.push({ perm: p, ability: best.a, units: best.units, pref, flex });
+  }
+  // Convoke: each untapped creature can pay for one mana of its colour or one generic mana.
+  if (opts.convoke) {
+    const used = new Set(out.map((o) => o.perm));
+    for (const p of player.battlefield) {
+      if (!game.isCreature(p) || p.tapped || used.has(p)) continue;
+      const cols = p.def.colors.length ? p.def.colors : ['C'];
+      out.push({ perm: p, ability: { cost: { tap: true } }, units: [cols], pref: 4, flex: cols.length, convoke: true });
+    }
   }
   out.sort((a, b) => a.pref - b.pref || a.flex - b.flex);
   return out;
@@ -53,8 +63,8 @@ export function colorsAvailable(game, player) {
 }
 
 // Returns a payment plan or null. cost: parsed cost object. x: value chosen for X.
-export function planPayment(game, player, cost, x = 0, extraGeneric = 0) {
-  const sources = manaSources(game, player);
+export function planPayment(game, player, cost, x = 0, extraGeneric = 0, opts = {}) {
+  const sources = manaSources(game, player, opts);
   const units = [];
   player.pool.forEach((c, i) => units.push({ opts: [c], src: null, poolIdx: i, pref: -1 }));
   sources.forEach((s, si) => s.units.forEach((u) => units.push({ opts: u, src: si, pref: s.pref })));

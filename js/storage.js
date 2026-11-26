@@ -23,7 +23,8 @@ export const DEFAULT_SETTINGS = {
   aiSpeed: 650,            // ms pause after each AI action
   stopForInstants: true,   // ask me to respond when I hold an instant
   autoCommandZone: true,   // commanders go to the command zone automatically
-  aiAssist: 'ask',         // 'ask' | 'skip': manual steps from AI cards
+  aiAssist: 'notice',      // 'notice' | 'ask' | 'skip': manual steps from AI cards
+  mulligan: 'commander',   // 'commander' (first free) | 'london' | 'unlimited'
   edhrecProxy: '',
   showUnhandledNotes: true,
   name: 'You',
@@ -33,3 +34,13 @@ export const DEFAULT_SETTINGS = {
 };
 export function getSettings() { return { ...DEFAULT_SETTINGS, ...read(SETTINGS, {}) }; }
 export function saveSettings(s) { write(SETTINGS, s); }
+
+// ---------- match history (per deck) ----------
+const HISTORY = 'edhsim.history.v1';
+export function addHistory(entry) {
+  const all = read(HISTORY, []);
+  all.unshift({ ...entry, date: Date.now() });
+  write(HISTORY, all.slice(0, 400));
+}
+export function listHistory(deckId) { return read(HISTORY, []).filter((h) => !deckId || h.deckId === deckId); }
+export function clearHistory(deckId) { write(HISTORY, read(HISTORY, []).filter((h) => h.deckId !== deckId)); }

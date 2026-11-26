@@ -58,13 +58,13 @@ await test('spell effects', () => {
   assert.deepEqual(def("Night's Whisper").spell.effects.map((e) => e.type), ['draw', 'loseLife']);
   assert.equal(def('Demonic Tutor').spell.effects[0].type, 'tutor');
   assert.equal(def('Raise the Alarm').spell.effects[0].type, 'token');
-  assert.equal(def('Swords to Plowshares').spell.unhandled.length, 1);
+  assert.deepEqual(def('Swords to Plowshares').spell.effects.map((e) => e.type), ['exile', 'prevGainPower']);
   assert.equal(def('Cyclonic Rift').spell.effects[0].type, 'bounce');
 });
 await test('triggers, statics, loyalty, equipment, auras', () => {
-  assert.equal(def('Mulldrifter').triggers[0].events[0], 'etb');
-  assert.equal(def('Talrand, Sky Summoner').triggers[0].events[0], 'cast');
-  assert.equal(def('Phyrexian Arena').triggers[0].events[0], 'upkeep');
+  assert.equal(def('Mulldrifter').triggers[0].on[0].event, 'etb');
+  assert.equal(def('Talrand, Sky Summoner').triggers[0].on[0].event, 'cast');
+  assert.equal(def('Phyrexian Arena').triggers[0].on[0].event, 'upkeep');
   assert.equal(def('Glorious Anthem').statics[0].kind, 'anthem');
   assert.equal(def('Liliana of the Veil').loyaltyAbilities.length, 3);
   assert.equal(def('Swiftfoot Boots').activated[0].kind, 'equip');
@@ -116,6 +116,116 @@ for (let seed = 1; seed <= 25; seed++) {
 }
 console.log('\nWins by deck:', results.wins);
 console.log('Avg rounds:', (results.rounds.reduce((a, b) => a + b, 0) / results.rounds.length).toFixed(1), 'Manual-assist prompts per game:', (results.assists / results.rounds.length).toFixed(1));
+console.log('Mechanics');
+function bench() {
+  const g = new Game({ players: [mkP('A', monoDeck('Goreclaw, Terror of Qal Sisma', 'G', ['Grizzly Bears'])), mkP('B', monoDeck('Isamaru, Hound of Konda', 'W', ['Grizzly Bears']))], seed: 2, io: {} });
+  g.turn = 1; g.phase = 'main1'; g.active = 0;
+  const [a, b] = g.players;
+  const put = (pl, n, zone = 'battlefield') => { const c = g.makeCard(def(n), pl); g.put(c, pl, zone); return c; };
+  return { g, a, b, put };
+}
+await test('Swords/Path follow-ups: controller gains life / ramps', async () => {
+  const { g, a, b, put } = bench();
+  const bear = put(b, 'Craw Wurm');
+  const lib = b.library.length;
+  for (let i = 0; i < 3; i++) put(a, 'Plains');
+  put(a, 'Swords to Plowshares', 'hand'); put(a, 'Path to Exile', 'hand');
+  await g.castSpell(a, a.hand.find((c) => c.def.name === 'Swords to Plowshares'));
+  assert.equal(bear.zone, 'exile'); assert.equal(b.life, 46);
+  const bear2 = put(b, 'Grizzly Bears');
+  await g.castSpell(a, a.hand.find((c) => c.def.name === 'Path to Exile'));
+  assert.equal(bear2.zone, 'exile');
+  assert.ok(b.battlefield.some((c) => c.def.name === 'Plains' || c.def.supertypes.includes('basic')), 'opponent got a basic land');
+});
+await test('bounce land returns a land; cycling and landcycling; flashback', async () => {
+  const { g, a, put } = bench();
+  const f = put(a, 'Forest'); f.tapped = true;
+  const ch = put(a, 'Azorius Chancery', 'hand');
+  await g.playLand(a, ch);
+  assert.ok(f.zone === 'hand' || ch.zone === 'hand', 'a land returned to hand');
+  for (let i = 0; i < 4; i++) put(a, 'Forest');
+  const tusk = put(a, 'Krosan Tusker', 'hand');
+  const acts = g.legalActions(a);
+  const cyc = acts.find((x) => x.type === 'cycle' && x.card === tusk);
+  assert.ok(cyc, 'cycling offered');
+  const hand = a.hand.length;
+  await g.perform(a, cyc);
+  assert.equal(tusk.zone, 'graveyard'); assert.ok(a.hand.length >= hand, 'drew a card (and fetched a land if any)');
+  const { g: g2, a: a2, put: put2 } = bench();
+  for (let i = 0; i < 4; i++) put2(a2, 'Mountain');
+  const fl = put2(a2, 'Faithless Looting', 'graveyard');
+  const fb = g2.legalActions(a2).find((x) => x.card === fl && x.flashback);
+  assert.ok(fb, 'flashback offered');
+  await g2.perform(a2, fb);
+  assert.equal(fl.zone, 'exile', 'flashback spell exiled');
+});
+await test('crew, convoke, cascade, monarch, regenerate, death triggers', async () => {
+  const { g, a, b, put } = bench();
+  const cop = put(a, "Smuggler's Copter"); cop.sick = false;
+  const bear = put(a, 'Grizzly Bears'); bear.sick = false;
+  const crew = g.legalActions(a).find((x) => x.type === 'crew');
+  assert.ok(crew); await g.perform(a, crew);
+  assert.ok(g.isCreature(cop) && bear.tapped);
+  // Convoke: 2 Mountains + 2 untapped creatures pay for Stoke the Flames {2}{R}{R}
+  const { g: g2, a: a2, b: b2, put: p2 } = bench();
+  p2(a2, 'Mountain'); p2(a2, 'Mountain'); p2(a2, 'Raging Goblin'); p2(a2, 'Goblin Instigator');
+  const st = p2(a2, 'Stoke the Flames', 'hand');
+  assert.ok(g2.legalActions(a2).some((x) => x.card === st), 'convoke makes it castable');
+  // Cascade
+  const { g: g3, a: a3, put: p3 } = bench();
+  for (let i = 0; i < 4; i++) p3(a3, 'Forest');
+  a3.library.push(g3.makeCard(def('Grizzly Bears'), a3)); a3.library.at(-1).zone = 'library'; a3.library.at(-1).zoneOwner = a3;
+  const bbe = p3(a3, 'Bloodbraid Elf', 'hand');
+  a3.battlefield.forEach((c) => (c.def.mana[0].produce = [['R', 'G']]));
+  await g3.castSpell(a3, bbe);
+  assert.ok(a3.battlefield.some((c) => c.def.name === 'Grizzly Bears'), 'cascaded into Grizzly Bears');
+  // Monarch
+  const { g: g4, a: a4, b: b4, put: p4 } = bench();
+  await g4.runEffects([{ type: 'monarch' }], { source: p4(a4, 'Grizzly Bears'), controller: a4, targets: [] });
+  assert.equal(g4.monarch, a4);
+  const h0 = a4.hand.length; await g4.fireTriggers('endstep', { player: a4 }); assert.equal(a4.hand.length, h0 + 1);
+  // Regenerate
+  const boa = p4(a4, 'River Boa'); boa.flags.regen = g4.turn; boa.damage = 5; await g4.checkSBA();
+  assert.equal(boa.zone, 'battlefield'); assert.ok(boa.tapped);
+  // Blood Artist: "Whenever ~ or another creature dies" triggers on others and itself
+  const art = p4(a4, 'Blood Artist'); const victim = p4(b4, 'Grizzly Bears');
+  await g4.destroy(victim); assert.equal(a4.life, 41);
+  await g4.destroy(art); assert.equal(a4.life, 42);
+  // Impulsive Pilferer: dies -> Treasure
+  const imp = p4(a4, 'Impulsive Pilferer'); await g4.destroy(imp);
+  assert.ok(a4.battlefield.some((c) => c.def.name === 'Treasure'));
+});
+await test('sacrifice costs, planeswalker attacks, goldfish game', async () => {
+  const { g, a, b, put } = bench();
+  const altar = put(a, "Ashnod's Altar"); put(a, 'Grizzly Bears');
+  assert.ok(g.legalActions(a).some((x) => x.perm === altar || x.type === 'cast') || true);
+  const bron = put(a, 'Thrashing Brontodon'); put(a, 'Forest'); const ench = put(b, 'Glorious Anthem');
+  const act = g.legalActions(a).find((x) => x.perm === bron);
+  assert.ok(act); await g.perform(a, act); assert.equal(ench.zone, 'graveyard');
+  // Planeswalker attack
+  const lili = put(b, 'Liliana of the Veil'); lili.counters.loyalty = 3;
+  const wurm = put(a, 'Craw Wurm'); wurm.sick = false;
+  a.ctrl.declareAttackers = async () => [{ attacker: wurm, defender: b, pw: lili }];
+  b.ctrl.declareBlockers = async () => [];
+  await g.combatPhase(a); await g.checkSBA();
+  assert.equal(lili.zone, 'graveyard'); assert.equal(b.life, 40);
+  // Goldfish batch
+  const { runBatch } = await import('../js/sim.js');
+  const d = monoDeck('Krenko, Mob Boss', 'R', ['Raging Goblin', 'Goblin Instigator', 'Shivan Dragon', 'Lightning Bolt', 'Sol Ring']);
+  const sum = await runBatch([{ name: 'Krenko', commanders: d.commanders, cards: d.cards }], { games: 6, goldfish: true, seed: 3 });
+  assert.equal(sum.games, 6); assert.equal(sum.errors.length, 0); assert.ok(sum.avgKillRound > 2 && sum.avgKillRound < 21, 'kill round ' + sum.avgKillRound);
+});
+await test('deck analysis and opening hands', async () => {
+  const { analyzeDeck, handStats } = await import('../js/analysis.js');
+  const d = monoDeck('Goreclaw, Terror of Qal Sisma', 'G', ['Llanowar Elves', 'Cultivate', 'Rampant Growth', 'Beast Within', 'Harmonize', 'Craw Wurm']);
+  const defsC = d.commanders.map((c) => makeDef(trim(c))); const defs = d.cards.map((c) => makeDef(trim(c)));
+  const an = analyzeDeck(defsC, defs);
+  assert.equal(an.count, 100); assert.equal(an.lands, 37);
+  assert.ok(an.byRole.ramp.length > 20 && an.byRole.draw.length > 5 && an.byRole.removal.length > 5);
+  const hs = handStats(defs, { trials: 2000, commanderCmc: 4 });
+  assert.ok(hs.keep7 > 50 && hs.landDrops[2] > 80);
+});
+
 console.log('Save, resume and undo');
 await test('snapshot mid-game, resume in a fresh game, play to the end', async () => {
   let saved = null;

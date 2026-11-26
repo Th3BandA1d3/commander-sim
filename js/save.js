@@ -6,7 +6,7 @@ import { bumpIds } from './util.js';
 import { Game } from './engine.js';
 
 const ZONES = ['library', 'hand', 'graveyard', 'exile', 'command', 'battlefield'];
-const PLAYER_FIELDS = ['name', 'isAI', 'deckName', 'color', 'life', 'poison', 'lost', 'lostReason', 'commanderDamage', 'commanderCasts', 'landsPlayed', 'landLimit', 'drewEmpty', 'mulligans', 'pool', 'turnsTaken', 'sleeve'];
+const PLAYER_FIELDS = ['name', 'isAI', 'deckName', 'color', 'life', 'poison', 'lost', 'lostReason', 'commanderDamage', 'commanderCasts', 'landsPlayed', 'landLimit', 'drewEmpty', 'mulligans', 'pool', 'turnsTaken', 'sleeve', 'energy', 'goldfish'];
 const clone = (o) => JSON.parse(JSON.stringify(o ?? null));
 
 export function snapshot(game, extra = {}) {
@@ -43,8 +43,8 @@ export function snapshot(game, extra = {}) {
     })),
     game: {
       turn: game.turn, active: game.active, phase: game.phase, resumePoint: game.resumePoint, ts: game.ts,
-      rng: game.rng.getState(), settings: game.settings, over: game.over, winner: game.winner ? game.winner.index : null,
-      log: game.logLines.slice(-200),
+      rng: game.rng.getState(), settings: game.settings, over: game.over, winner: game.winner ? game.winner.index : null, monarch: game.monarch ? game.monarch.index : null,
+      log: game.logLines.slice(-200), stats: game.stats,
     },
     ...extra,
   });
@@ -84,7 +84,9 @@ export function restoreInto(game, snap, makeCtrl) {
   game.settings = { ...game.settings, ...g.settings };
   game.rng.setState(g.rng);
   game.winner = g.winner != null ? game.players[g.winner] : null;
+  game.monarch = g.monarch != null ? game.players[g.monarch] : null;
   game.logLines = clone(g.log) || [];
+  if (g.stats) game.stats = clone(g.stats);
   bumpIds(snap.cards.map((c) => c.id));
   return game;
 }

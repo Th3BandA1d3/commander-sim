@@ -1,0 +1,46 @@
+// Dev tool: play many 4-player AI games with real Commander precons and report problems.
+// Usage: node tools/realsim.mjs [games=40] [/tmp/realdata] [seedStart=1]
+import fs from 'node:fs';
+import { makeDef } from '../js/cards.js';
+import { Game } from '../js/engine.js';
+import { AIController } from '../js/ai.js';
+import { makeRng } from '../js/util.js';
+
+const N = +(process.argv[2] || 40); const DIR = process.argv[3] || '/tmp/realdata'; const S0 = +(process.argv[4] || 1);
+const cards = new Map(JSON.parse(fs.readFileSync(DIR + '/cards.json', 'utf8')).map((c) => [c.name, c]));
+const precons = JSON.parse(fs.readFileSync(DIR + '/precons.json', 'utf8')).filter((d) => d.cards.reduce((s, e) => s + e.qty, 0) >= 90);
+const defsFor = (deck) => ({
+  commanders: deck.commanders.map((e) => makeDef(cards.get(e.name))),
+  cards: deck.cards.flatMap((e) => Array.from({ length: e.qty }, () => makeDef(cards.get(e.name)))),
+});
+
+const stats = { games: 0, errors: [], turnLimit: 0, rounds: [], assists: 0, assistCards: new Map(), wins: { easy: 0, normal: 0, hard: 0 }, reasons: new Map(), ms: [], texts: new Map() };
+for (let g = 0; g < N; g++) {
+  const seed = S0 + g; const rng = makeRng(seed * 7919);
+  const pick = Array.from({ length: 4 }, () => precons[Math.floor(rng() * precons.length)]);
+  const diffs = ['easy', 'normal', 'hard', 'normal'];
+  const players = pick.map((d, i) => ({ name: d.title, isAI: true, ctrl: new AIController(diffs[i]), deck: defsFor(d) }));
+  let assists = 0;
+  const game = new Game({ players, seed, settings: { maxTurns: 30 }, io: { assist: async ({ source, texts, why }) => { assists++; stats.assistCards.set(source.def.name, (stats.assistCards.get(source.def.name) || 0) + 1); const k = (why || '') + ' | ' + texts.join(' ').toLowerCase().replace(/\{[^}]+\}/g, '{M}').replace(/\d+/g, 'N').slice(0, 100); stats.texts.set(k, (stats.texts.get(k) || 0) + 1); } } });
+  const t0 = Date.now();
+  try {
+    const w = await Promise.race([game.run(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout (60s)')), 60000))]);
+    stats.games++; stats.rounds.push(Math.max(...game.players.map((p) => p.turnsTaken || 0)));
+    if (game.logLines.some((l) => /Turn limit/.test(l.msg))) stats.turnLimit++;
+    if (w) stats.wins[diffs[game.players.indexOf(w)]]++;
+    for (const p of game.players) if (p.lostReason) stats.reasons.set(p.lostReason, (stats.reasons.get(p.lostReason) || 0) + 1);
+    // Zone invariants
+    for (const p of game.players) for (const z of ['library', 'hand', 'graveyard', 'exile', 'command', 'battlefield']) for (const c of p[z]) if (c.zone !== z) throw new Error(`zone mismatch ${c.def.name} ${c.zone}/${z}`);
+  } catch (e) {
+    stats.errors.push({ seed, decks: pick.map((d) => d.title), err: String(e.stack || e).split('\n').slice(0, 4).join(' | '), last: game.logLines.slice(-4).map((l) => l.msg) });
+  }
+  stats.assists += assists; stats.ms.push(Date.now() - t0);
+  process.stdout.write(stats.errors.length && stats.errors.at(-1).seed === seed ? 'E' : '.');
+}
+const avg = (a) => (a.reduce((x, y) => x + y, 0) / Math.max(1, a.length)).toFixed(1);
+console.log(`\nGames finished: ${stats.games}/${N}  errors: ${stats.errors.length}  turn-limit draws: ${stats.turnLimit}`);
+console.log(`Avg rounds: ${avg(stats.rounds)}  avg ms/game: ${avg(stats.ms)}  manual steps/game: ${(stats.assists / N).toFixed(1)}`);
+console.log('Wins by AI level:', stats.wins, ' Loss reasons:', Object.fromEntries(stats.reasons));
+console.log('Most frequent manual-step cards:', [...stats.assistCards].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([k, v]) => `${k}(${v})`).join(', '));
+console.log('\nTop manual-step texts:\n' + [...stats.texts].sort((a, b) => b[1] - a[1]).slice(0, 40).map(([k, v]) => String(v).padStart(4) + ' ' + k).join('\n'));
+for (const e of stats.errors.slice(0, 8)) console.log('\nERROR seed', e.seed, e.decks.join(' / '), '\n ', e.err, '\n  last log:', e.last.join(' • '));

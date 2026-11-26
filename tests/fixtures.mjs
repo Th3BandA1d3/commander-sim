@@ -53,6 +53,19 @@ export const CARDS = [
   C('Chaos Warp', '{2}{R}', 3, 'Instant', "The owner of target permanent shuffles it into their library, then reveals the top card of their library. If it's a permanent card, they may put it onto the battlefield."),
   C('Liliana of the Veil', '{1}{B}{B}', 3, 'Legendary Planeswalker — Liliana', '[+1]: Each player discards a card.\n[−2]: Target player sacrifices a creature.\n[−6]: Separate all permanents target player controls into two piles.', { loyalty: '3' }),
   C('Treasure Maker', '{2}', 2, 'Artifact', 'When this artifact enters, create a Treasure token.'),
+  C('Path to Exile', '{W}', 1, 'Instant', 'Exile target creature. Its controller may search their library for a basic land card, put that card onto the battlefield tapped, then shuffle.'),
+  C('Azorius Chancery', '', 0, 'Land', "This land enters tapped.\nWhen this land enters, return a land you control to its owner's hand.\n{T}: Add {W}{U}."),
+  C('Krosan Tusker', '{5}{G}{G}', 7, 'Creature — Boar Beast', 'Cycling {2}{G} ({2}{G}, Discard this card: Draw a card.)\nWhen you cycle this card, you may search your library for a basic land card, reveal it, put it into your hand, then shuffle.', { power: '6', toughness: '5' }),
+  C('Faithless Looting', '{R}', 1, 'Sorcery', 'Draw two cards, then discard two cards.\nFlashback {2}{R} (You may cast this card from your graveyard for its flashback cost. Then exile it.)'),
+  C('Smuggler\'s Copter', '{2}', 2, 'Artifact — Vehicle', 'Flying\nWhenever this Vehicle attacks or blocks, you may draw a card. If you do, discard a card.\nCrew 1 (Tap any number of creatures you control with total power 1 or more: This Vehicle becomes an artifact creature until end of turn.)', { power: '3', toughness: '3', keywords: ['Flying', 'Crew'] }),
+  C('Stoke the Flames', '{2}{R}{R}', 4, 'Instant', 'Convoke (Your creatures can help cast this spell. Each creature you tap while casting this spell pays for {1} or one mana of that creature\'s color.)\nStoke the Flames deals 4 damage to any target.', { keywords: ['Convoke'] }),
+  C('Bloodbraid Elf', '{2}{R}{G}', 4, 'Creature — Elf Berserker', 'Cascade (When you cast this spell, exile cards from the top of your library until you exile a nonland card that costs less. You may cast it without paying its mana cost. Put the exiled cards on the bottom of your library in a random order.)\nHaste', { power: '3', toughness: '2', keywords: ['Cascade', 'Haste'] }),
+  C('Skyline Despot', '{5}{R}{R}', 7, 'Creature — Dragon', 'Flying\nWhen this creature enters, you become the monarch.\nAt the beginning of your upkeep, if you\'re the monarch, create a 5/5 red Dragon creature token with flying.', { power: '5', toughness: '5', keywords: ['Flying'] }),
+  C('River Boa', '{1}{G}', 2, 'Creature — Snake', 'Islandwalk\n{G}: Regenerate River Boa.', { power: '2', toughness: '1', keywords: ['Islandwalk'] }),
+  C('Blood Artist', '{1}{B}', 2, 'Creature — Vampire', 'Whenever Blood Artist or another creature dies, target player loses 1 life and you gain 1 life.', { power: '0', toughness: '1' }),
+  C('Thrashing Brontodon', '{1}{G}{G}', 3, 'Creature — Dinosaur', '{1}, Sacrifice this creature: Destroy target artifact or enchantment.', { power: '3', toughness: '4' }),
+  C('Ashnod\'s Altar', '{3}', 3, 'Artifact', 'Sacrifice a creature: Add {C}{C}.'),
+  C('Impulsive Pilferer', '{R}', 1, 'Creature — Goblin Pirate', 'When this creature dies, create a Treasure token.\nEncore {3}{R}', { power: '1', toughness: '1' }),
 ];
 
 export const byName = Object.fromEntries(CARDS.map((c) => [c.name, c]));

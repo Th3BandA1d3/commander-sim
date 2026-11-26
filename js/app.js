@@ -4,8 +4,9 @@ import { fetchCards } from './scryfall.js';
 import { makeDef } from './cards.js';
 import { validateDeck } from './engine.js';
 import * as edhrec from './edhrec.js';
-import { AIController } from './ai.js';
-import { listDecks, getDeck, saveDeck, deleteDeck, getSettings, saveSettings } from './storage.js';
+import { AIController, GoldfishController } from './ai.js';
+import { DeckLab } from './ui/lab.js';
+import { listDecks, getDeck, saveDeck, deleteDeck, getSettings, saveSettings, listHistory } from './storage.js';
 import { $, h, sheet, toast, pips, download, manaCost } from './ui/dom.js';
 import { GameView, SLEEVES, MATS } from './ui/board.js';
 import { readSave, clearSave } from './save.js';
@@ -21,7 +22,8 @@ async function loadDefs(deck, progress) {
   const entries = [...deck.commanders, ...deck.cards];
   const { found, missing } = await fetchCards(entries, progress);
   const toDefs = (list) => list.flatMap((e) => { const c = found.get(e.name); return c ? Array.from({ length: e.qty }, () => makeDef(c)) : []; });
-  return { commanders: toDefs(deck.commanders), cards: toDefs(deck.cards), missing };
+  const toSf = (list) => list.flatMap((e) => { const c = found.get(e.name); return c ? Array.from({ length: e.qty }, () => c) : []; });
+  return { commanders: toDefs(deck.commanders), cards: toDefs(deck.cards), missing, sf: { commanders: toSf(deck.commanders), cards: toSf(deck.cards) } };
 }
 
 function busy(msg) {
@@ -30,7 +32,7 @@ function busy(msg) {
 }
 
 // ---------- routing ----------
-const routes = { home, decks, deck: deckView, import: importView, scan, setup, settings: settingsView };
+const routes = { home, decks, deck: deckView, import: importView, scan, setup, settings: settingsView, lab: labView, help: helpView };
 // The current game or scanner screen, so it can be shut down cleanly when you navigate away.
 let active = null;
 function setActive(x) { active = x; }
@@ -65,6 +67,7 @@ function home() {
       <button class="btn ghost big" data-go="decks">My decks <small>${ds.length}</small></button>
       <button class="btn ghost big" data-go="scan">Scan cards</button>
       <button class="btn ghost big" data-go="settings">Settings</button>
+      <button class="btn ghost big" data-go="help">How to play</button>
     </div>
     ${ds.length ? `<h3 class="sub">Recent decks</h3><div class="decklist">${ds.slice(0, 3).map(deckRow).join('')}</div>` : `<p class="hint center">Start by importing a deck list from ManaBox, Moxfield or Archidekt, or scan your cards.</p>`}
   </div>`;
@@ -75,7 +78,7 @@ function home() {
 function resumeGame(snap) {
   app.innerHTML = '';
   try {
-    const view = new GameView(app, { snapshot: snap, settings, onExit: () => go('home'), onRematch: () => { clearSave(); go('setup'); } });
+    const view = new GameView(app, { snapshot: snap, settings, deckId: snap.meta?.deckId, onExit: () => go('home'), onRematch: () => { clearSave(); go('setup'); } });
     setActive(view);
     view.start();
   } catch (e) { console.error(e); toast("Couldn't resume that game: " + e.message, 6000); clearSave(); go('home'); }
@@ -152,9 +155,12 @@ async function deckView(id) {
   screen(h(deck.title || 'Deck'), `
     <div class="deckhead">${cmdImg ? `<div class="cmdimgs">${cmdImg}</div>` : ''}<div><p class="dc">${h(defs.commanders.map((c) => c.name).join(' + ') || 'No commander')}</p>${pips(ci)}<p>${defs.commanders.length + defs.cards.length} cards</p></div></div>
     ${warns.length ? `<ul class="warns">${warns.map((w) => `<li>${h(w)}</li>`).join('')}</ul>` : '<p class="ok">✓ Looks like a legal Commander deck.</p>'}
-    <div class="acts"><button class="btn go" id="play">Play this deck</button><button class="btn ghost" id="cmdr">Set commander</button><button class="btn ghost" id="rename">Rename</button><button class="btn ghost" id="export">Export .txt</button><button class="btn ghost" id="copy">Copy list</button><button class="btn ghost" id="sugg">EDHREC ideas</button><button class="btn ghost danger" id="del">Delete</button></div>
+    <div class="acts"><button class="btn go" id="play">Play this deck</button><button class="btn go" id="lab">Deck Lab</button><button class="btn ghost" id="cmdr">Set commander</button><button class="btn ghost" id="rename">Rename</button><button class="btn ghost" id="export">Export .txt</button><button class="btn ghost" id="copy">Copy list</button><button class="btn ghost" id="sugg">EDHREC ideas</button><button class="btn ghost danger" id="del">Delete</button></div>
     ${Object.entries(groups).sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([t, m]) => `<h4 class="grp">${{ creature: 'Creatures', planeswalker: 'Planeswalkers', instant: 'Instants', sorcery: 'Sorceries', artifact: 'Artifacts', enchantment: 'Enchantments', battle: 'Battles', land: 'Lands' }[t] || 'Other'} <small>${[...m.values()].reduce((s, x) => s + x.n, 0)}</small></h4><ul class="cardlines">${[...m.values()].sort((a, b) => a.d.cmc - b.d.cmc).map(({ d, n }) => `<li data-img="${h(d.image?.normal || '')}"><span>${n > 1 ? n + '× ' : ''}${h(d.name)}</span><small>${manaCost(d.manaCostStr)}</small></li>`).join('')}</ul>`).join('')}`, { back: 'decks' });
   $('#play').onclick = () => go('setup', deck.id);
+  $('#lab').onclick = () => go('lab', deck.id);
+  const hist = listHistory(deck.id).filter((x) => x.kind === 'game');
+  if (hist.length) { const w = hist.filter((x) => x.won).length; $('.deckhead p:last-child').insertAdjacentHTML('afterend', `<p class="hint">Record: ${w}–${hist.length - w}</p>`); }
   $('#rename').onclick = () => {
     const s = sheet(`<h3>Rename deck</h3><form><input name="n" value="${h(deck.title || '')}"><button class="btn go">Save</button></form>`);
     s.el.querySelector('form').onsubmit = (e) => { e.preventDefault(); deck.title = new FormData(e.target).get('n') || deck.title; saveDeck(deck); s.close(); deckView(id); };
@@ -224,11 +230,14 @@ function setup(deckId) {
     <div class="seg">${DIFF.map((d) => `<button class="${o.diff === d ? 'on' : ''}" data-o="${i}" data-diff="${d}">${d}</button>`).join('')}</div></div>`;
   screen('New game', `
     <label class="field">Your deck<select id="mydeck">${ds.map((d) => `<option value="${d.id}" ${d.id === st.deckId ? 'selected' : ''}>${h(d.title)} — ${h(d.commanders.map((c) => c.name).join(' + '))}</option>`).join('')}</select></label>
-    <div class="field">Opponents<div class="seg">${[1, 2, 3].map((n) => `<button class="${st.n === n ? 'on' : ''}" data-n="${n}">${n}</button>`).join('')}</div></div>
+    <div class="field">Opponents<div class="seg">${[0, 1, 2, 3].map((n) => `<button class="${st.n === n ? 'on' : ''}" data-n="${n}">${n === 0 ? 'Goldfish' : n}</button>`).join('')}</div></div>
+    ${st.n === 0 ? '<p class="hint">Goldfish: play your deck against a target dummy with 40 life that never acts. Great for checking speed and sequencing.</p>' : ''}
     ${st.opps.slice(0, st.n).map(oppRow).join('')}
+    <label class="field">Mulligans<select id="mull">${[['commander', 'Commander (first mulligan free)'], ['london', 'London (no free mulligan)'], ['unlimited', 'Casual (redraw 7 freely)']].map(([k, l]) => `<option value="${k}" ${(settings.mulligan || 'commander') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <button class="btn go big" id="start">Start game</button>
     <p class="hint">Precons come from EDHREC's precon list, so new Commander decks show up as soon as EDHREC adds them.</p>`);
   $('#mydeck').onchange = (e) => { st.deckId = e.target.value; };
+  $('#mull').onchange = (e) => { settings.mulligan = e.target.value; saveSettings(settings); };
   app.querySelectorAll('[data-n]').forEach((b) => (b.onclick = () => { st.n = +b.dataset.n; setup(); }));
   app.querySelectorAll('[data-diff]').forEach((b) => (b.onclick = () => { st.opps[+b.dataset.o].diff = b.dataset.diff; setup(); }));
   app.querySelectorAll('select[data-f=src]').forEach((s) => (s.onchange = () => {
@@ -287,6 +296,7 @@ async function startGame(again = false) {
       const mine = getDeck(st.deckId);
       b.set('Loading your deck…', 0);
       const myDefs = await loadDefs(mine, (d, t) => b.set(`Loading your deck… ${d}/${t}`, d / t / (st.n + 1)));
+      if (myDefs.missing.length) toast(`Not found on Scryfall (skipped): ${myDefs.missing.slice(0, 4).join(', ')}`, 5000);
       if (!myDefs.commanders.length) throw new Error('Your deck has no commander. Open it in My decks and tap "Set commander".');
       const used = new Set(); const seats = [];
       for (let i = 0; i < st.n; i++) {
@@ -301,6 +311,7 @@ async function startGame(again = false) {
       const build = () => [
         { name: settings.name || 'You', isAI: false, deck: myDefs, deckName: mine.title, color: SEAT_COLORS[0] },
         ...seats.map((s, i) => ({ name: s.name, isAI: true, ctrl: new AIController(s.diff), deck: s.defs, deckName: s.deckName, color: SEAT_COLORS[i + 1] })),
+        ...(st.n === 0 ? [{ name: 'Goldfish', isAI: true, goldfish: true, ctrl: new GoldfishController(), deck: { commanders: [], cards: [] }, deckName: 'Target dummy', color: '#8a8f96' }] : []),
       ];
       lastGame = build;
       players = build();
@@ -309,10 +320,76 @@ async function startGame(again = false) {
     clearSave();
     app.innerHTML = '';
     const prev = active; active = null; prev?.destroy?.();
-    const view = new GameView(app, { players, settings, onExit: () => go('home'), onRematch: () => startGame(true) });
+    const view = new GameView(app, { players, settings, deckId: st.deckId, onExit: () => go('home'), onRematch: () => startGame(true) });
     setActive(view);
     view.start();
   } catch (e) { b.close(); toast(e.message, 6000); console.error(e); }
+}
+
+// ---------- deck lab ----------
+async function labView(id) {
+  const deck = getDeck(id);
+  if (!deck) return go('decks');
+  screen('Deck Lab', '<div class="busy inline"><div class="spin"></div><p>Loading cards…</p></div>', { back: 'decks' });
+  let defs;
+  try { defs = await loadDefs(deck, (d, t) => { const p = $('.busy p'); if (p) p.textContent = `Loading cards… ${d}/${t}`; }); }
+  catch (e) { toast("Couldn't reach Scryfall: " + e.message, 5000); return go('deck', id); }
+  if (!defs.commanders.length) { toast('Set a commander first.'); return go('deck', id); }
+  setActive(new DeckLab(app, {
+    deck, defs, sfCards: defs.sf, settings,
+    onBack: () => go('deck', id),
+    pickOpponents: (cb) => opponentSheet(cb, id),
+    loadOpponent: async (o) => {
+      const { deck: od, name } = await oppDeck(o.src === 'random' ? { src: 'random' } : o, new Set());
+      const d2 = await loadDefs(od);
+      if (!d2.commanders.length) throw new Error(`${name} has no commander.`);
+      return { name, commanders: d2.sf.commanders, cards: d2.sf.cards };
+    },
+  }));
+}
+
+function opponentSheet(cb, excludeId) {
+  const ds = listDecks().filter((d) => d.id !== excludeId);
+  const s = sheet(`<h3>Choose an opponent</h3><div class="acts col">
+    <button class="btn ghost" data-o="random">Random precon</button>
+    <button class="btn ghost" data-o="precon">Choose a precon…</button>
+    <button class="btn ghost" data-o="average">EDHREC deck for a commander…</button>
+    ${ds.map((d) => `<button class="btn ghost" data-o="deck:${d.id}">My deck: ${h(d.title)}</button>`).join('')}</div>`, { tall: true });
+  s.el.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-o]'); if (!b) return;
+    const v = b.dataset.o; s.close();
+    if (v === 'random') cb({ src: 'random', label: 'Random precon' });
+    else if (v === 'precon') preconPicker((p) => cb({ src: 'precon', precon: p, label: p.deckName }), () => {});
+    else if (v === 'average') edhrecCommanderPick((name) => cb({ src: 'average', commander: name, label: `${name} (EDHREC)` }));
+    else cb({ src: v, label: getDeck(v.slice(5))?.title || 'My deck' });
+  });
+}
+
+// ---------- help ----------
+function helpView() {
+  screen('How to play', `<div class="help">
+    <h3>Getting decks in</h3>
+    <p>Import a list from <b>My decks → Import list</b> (ManaBox, Moxfield, Archidekt, Arena, MTGO or CSV), or use <b>Scan cards</b> to read card names with your camera. If no commander is detected, open the deck and tap <b>Set commander</b>.</p>
+    <h3>Playing</h3>
+    <ul>
+      <li><b>Play a card:</b> drag a glowing card up from your hand onto your board, or tap it and choose an action. Mana is paid automatically.</li>
+      <li><b>Look closer:</b> press and hold any card to see it large. Tap it for its menu: abilities, tapping for mana, counters, tokens, attaching, moving zones and rulings.</li>
+      <li><b>Combat:</b> tap creatures to attack, and choose which opponent (or planeswalker) at the top. When attacked, tap your creature, then the attacker it blocks.</li>
+      <li><b>Undo:</b> during your main phase, ↶ Undo steps back through what you did.</li>
+      <li><b>Saving:</b> games save automatically. Resume from the home screen.</li>
+      <li><b>Manual steps:</b> when one of your cards does something the engine doesn't automate, the game pauses and shows its text. Apply it with the card menus or ☰ → Tools, then tap Done. Notes from AI cards appear in the log.</li>
+    </ul>
+    <h3>What's automated</h3>
+    <p>Turn structure, mana, the stack and responses, combat keywords (flying, trample, deathtouch, lifelink, first/double strike, menace, vigilance, fear, intimidate, landwalk and more), commander tax and damage, the monarch, planeswalkers and attacking them, cycling, flashback, crew, convoke, cascade, undying and persist, and hundreds of common card effects and triggers.</p>
+    <h3>Testing your deck</h3>
+    <ul>
+      <li><b>Deck Lab</b> (open a deck): mana curve, role counts against a deckbuilding template, colour sources, a bracket estimate, opening-hand statistics, and batch testing.</li>
+      <li><b>Goldfish</b>: see how quickly your deck kills an empty board. Also available as a playable mode in New game.</li>
+      <li><b>Test vs AI</b>: the AI pilots your deck for many games against precons and reports win rate, finishing place, and which cards showed up in wins.</li>
+    </ul>
+    <h3>On a computer</h3>
+    <p>Right-click a card for its menu. Press <kbd>?</kbd> during a game for keyboard shortcuts.</p>
+  </div>`);
 }
 
 // ---------- settings ----------
@@ -325,7 +402,7 @@ function settingsView() {
       <label class="check"><input type="checkbox" name="showArt" ${s.showArt !== false ? 'checked' : ''}> Show card art (turn off to save mobile data)</label>
       <label class="check"><input type="checkbox" name="stopForInstants" ${s.stopForInstants ? 'checked' : ''}> Stop so I can respond when I hold an instant</label>
       <label class="check"><input type="checkbox" name="autoCommandZone" ${s.autoCommandZone ? 'checked' : ''}> Send my commander to the command zone automatically</label>
-      <label class="field">Manual steps on AI cards<select name="aiAssist"><option value="ask" ${s.aiAssist === 'ask' ? 'selected' : ''}>Show them so I can apply them</option><option value="skip" ${s.aiAssist === 'skip' ? 'selected' : ''}>Skip them (faster)</option></select></label>
+      <label class="field">Manual steps on AI cards<select name="aiAssist"><option value="notice" ${s.aiAssist === 'notice' || !s.aiAssist ? 'selected' : ''}>Show a notice, keep playing</option><option value="ask" ${s.aiAssist === 'ask' ? 'selected' : ''}>Pause so I can apply them</option><option value="skip" ${s.aiAssist === 'skip' ? 'selected' : ''}>Ignore them</option></select></label>
       <div class="field">Playmat<div class="swatches mats">${Object.entries(MATS).map(([k, l]) => `<label class="sw mat-${k}"><input type="radio" name="playmat" value="${k}" ${s.playmat === k ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></div>
       <div class="field">Card sleeves<div class="swatches">${Object.entries(SLEEVES).map(([k, c]) => `<label class="sw sleeve" style="--sl:${c}"><input type="radio" name="sleeve" value="${k}" ${s.sleeve === k ? 'checked' : ''}><i></i><span>${k[0].toUpperCase() + k.slice(1)}</span></label>`).join('')}</div></div>
       <label class="field">EDHREC proxy (only if EDHREC won't load)<input name="edhrecProxy" placeholder="https://your-worker.workers.dev/?url=" value="${h(s.edhrecProxy)}"></label>

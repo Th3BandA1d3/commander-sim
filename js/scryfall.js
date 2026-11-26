@@ -33,7 +33,7 @@ export function trim(c) {
   const img = (o) => o?.image_uris ? { small: o.image_uris.small, normal: o.image_uris.normal, art: o.image_uris.art_crop } : undefined;
   if (c._t) return c; // already trimmed
   return {
-    _t: 1, id: c.id, oracle_id: c.oracle_id, name: c.name, layout: c.layout, artist: c.artist,
+    _t: 2, game_changer: !!c.game_changer, id: c.id, oracle_id: c.oracle_id, name: c.name, layout: c.layout, artist: c.artist,
     mana_cost: c.mana_cost ?? c.card_faces?.[0]?.mana_cost ?? '', cmc: c.cmc ?? 0,
     type_line: c.type_line ?? c.card_faces?.map((f) => f.type_line).join(' // ') ?? '',
     oracle_text: c.oracle_text ?? '', power: c.power, toughness: c.toughness, loyalty: c.loyalty,
@@ -75,6 +75,7 @@ export async function getCached(name) {
   if (mem.has(k)) return mem.get(k);
   let v = await idbGet(k);
   if (v && !v._t) { v = trim(v); await idbPut(k, v); }
+  if (v && v._t !== 2) return undefined; // older cache entry without Game Changer data: fetch again
   if (v) mem.set(k, v);
   return v;
 }
