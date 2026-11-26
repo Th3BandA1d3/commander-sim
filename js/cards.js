@@ -2,6 +2,7 @@
 // automated effects. Anything the parser does not understand is kept as "unhandled" text,
 // which the game shows to the player so they can resolve it with the manual tools.
 import { wordToNum } from './util.js';
+import { trim } from './scryfall.js';
 
 const COLORS = ['W', 'U', 'B', 'R', 'G'];
 const MAIN_TYPES = ['land', 'creature', 'artifact', 'enchantment', 'planeswalker', 'instant', 'sorcery', 'battle', 'kindred', 'tribal'];
@@ -254,6 +255,8 @@ function parseActivatedCost(costStr) {
 
 // ---------- Card definition ----------
 export function makeDef(sf) {
+  // Raw Scryfall objects (e.g. from older saves or caches) are converted so images and faces are found.
+  if (sf && !sf._t && (sf.image_uris || sf.object === 'card')) sf = trim(sf);
   const face0 = sf.card_faces && ['transform', 'modal_dfc', 'flip', 'adventure', 'meld', 'reversible_card'].includes(sf.layout) ? sf.card_faces[0] : null;
   const base = face0 || sf;
   const typeLine = base.type_line || sf.type_line || '';
@@ -274,7 +277,7 @@ export function makeDef(sf) {
     layout: sf.layout, edhrecRank: sf.edhrec_rank, legal: sf.legalities?.commander,
     tokenParts: sf.all_parts || [],
     scryKeywords: (sf.keywords || []).map((k) => k.toLowerCase()),
-    sfId: sf.id, sf,
+    sfId: sf.id, sf, artist: sf.artist,
   };
   def.cost = parseCost(def.manaCostStr);
   def.isLand = types.includes('land');

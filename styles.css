@@ -328,3 +328,4 @@ kbd { font: 600 12px ui-monospace, Menlo, monospace; background: var(--panel2); 
 
 /* keep the on-screen keyboard from covering a sheet's inputs */
 .sheet-wrap { padding-bottom: var(--kb, 0px); }
+.artist { font-size: 12px; color: var(--muted); font-style: italic; margin: 4px 0; }

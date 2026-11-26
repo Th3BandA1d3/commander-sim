@@ -860,7 +860,7 @@ export class Game {
         return;
       }
       case 'token': {
-        for (let i = 0; i < n; i++) await this.createToken(pl, e, x);
+        for (let i = 0; i < n; i++) await this.createToken(pl, e, x, source);
         this.log(`${pl.name} creates ${n} ${e.name}${n > 1 ? ' tokens' : ' token'}.`);
         return;
       }
@@ -954,7 +954,29 @@ export class Game {
     }
   }
 
-  async createToken(pl, e, x = 0) {
+  // If the source card lists this token on Scryfall, use the real token (with its art).
+  async officialToken(e, source, x) {
+    if (!this.io.fetchToken || !source?.def?.tokenParts?.length) return null;
+    const want = String(e.name || '').toLowerCase().replace(/ token$/, '');
+    const part = source.def.tokenParts.find((t) => t.name.toLowerCase() === want);
+    if (!part) return null;
+    try {
+      const sf = await this.io.fetchToken(part.id);
+      if (!sf) return null;
+      if (!e.kind && (String(sf.power) !== String(this.signed(e.p, x)) || String(sf.toughness) !== String(this.signed(e.t, x)))) return null;
+      return sf;
+    } catch { return null; }
+  }
+
+  async createToken(pl, e, x = 0, source = null) {
+    const official = await this.officialToken(e, source, x);
+    if (official) {
+      const d = makeDef(official); d.isTokenDef = true;
+      const t = this.makeCard(d, pl); t.isToken = true; t.zone = null;
+      this.put(t, pl, 'battlefield');
+      await this.enterBattlefield(t, { tapped: e.tapped });
+      return t;
+    }
     const kind = e.kind;
     let sf;
     if (kind === 'treasure') sf = { name: 'Treasure', type_line: 'Token Artifact — Treasure', oracle_text: '{T}, Sacrifice this artifact: Add one mana of any color.' };

@@ -31,8 +31,9 @@ async function idbPut(key, val) {
 // Keep only fields the simulator uses so the cache stays small.
 export function trim(c) {
   const img = (o) => o?.image_uris ? { small: o.image_uris.small, normal: o.image_uris.normal, art: o.image_uris.art_crop } : undefined;
+  if (c._t) return c; // already trimmed
   return {
-    id: c.id, oracle_id: c.oracle_id, name: c.name, layout: c.layout,
+    _t: 1, id: c.id, oracle_id: c.oracle_id, name: c.name, layout: c.layout, artist: c.artist,
     mana_cost: c.mana_cost ?? c.card_faces?.[0]?.mana_cost ?? '', cmc: c.cmc ?? 0,
     type_line: c.type_line ?? c.card_faces?.map((f) => f.type_line).join(' // ') ?? '',
     oracle_text: c.oracle_text ?? '', power: c.power, toughness: c.toughness, loyalty: c.loyalty,
@@ -49,7 +50,7 @@ export function trim(c) {
 }
 
 async function remember(card, ...aliases) {
-  const t = card.layout ? card : trim(card);
+  const t = trim(card);
   const keys = new Set([normName(t.name), ...aliases.map(normName)]);
   if (t.card_faces) keys.add(normName(t.card_faces[0].name));
   for (const k of keys) { mem.set(k, t); await idbPut(k, t); }
@@ -72,7 +73,8 @@ async function call(path, opts = {}) {
 export async function getCached(name) {
   const k = normName(name);
   if (mem.has(k)) return mem.get(k);
-  const v = await idbGet(k);
+  let v = await idbGet(k);
+  if (v && !v._t) { v = trim(v); await idbPut(k, v); }
   if (v) mem.set(k, v);
   return v;
 }

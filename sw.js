@@ -1,24 +1,40 @@
 // Offline support: the app shell is cached on install; card images are cached as you see them.
 // Bump VERSION when you change any app file so phones pick up the update.
-const VERSION = 'v5';
+const VERSION = 'v6';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png',
   'js/app.js', 'js/util.js', 'js/cards.js', 'js/mana.js', 'js/engine.js', 'js/ai.js', 'js/deckparse.js',
   'js/scryfall.js', 'js/edhrec.js', 'js/storage.js', 'js/save.js', 'js/ui/dom.js', 'js/ui/board.js', 'js/ui/scanner.js',
 ];
-const IMG = 'img-' + VERSION;
+const IMG = 'img-v1'; // kept across app updates so card art doesn't re-download
+const MAX_IMAGES = 3000;
+let trimming = false;
+async function trim(c) {
+  if (trimming) return; trimming = true;
+  try { const keys = await c.keys(); for (let i = 0; i < keys.length - MAX_IMAGES; i++) await c.delete(keys[i]); } finally { trimming = false; }
+}
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open('shell-' + VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => !k.endsWith(VERSION)).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => !k.endsWith(VERSION) && k !== IMG).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
   if (url.hostname === 'cards.scryfall.io') {
-    e.respondWith(caches.open(IMG).then(async (c) => (await c.match(e.request)) || fetch(e.request).then((r) => { if (r.ok || r.type === 'opaque') c.put(e.request, r.clone()); return r; })));
+    // Card images: cache-first. Fetch with CORS so the cached copy is a normal response (opaque
+    // responses take far more storage quota); fall back to a plain request if CORS isn't offered.
+    e.respondWith(caches.open(IMG).then(async (c) => {
+      const hit = await c.match(e.request.url);
+      if (hit) return hit;
+      try {
+        const r = await fetch(e.request.url, { mode: 'cors', credentials: 'omit' });
+        if (r.ok) { c.put(e.request.url, r.clone()); trim(c); }
+        return r;
+      } catch { return fetch(e.request); }
+    }));
     return;
   }
   if (url.origin === location.origin) {

@@ -28,6 +28,7 @@ export const DEFAULT_SETTINGS = {
   showUnhandledNotes: true,
   name: 'You',
   playmat: 'felt',
+  showArt: true,
   sleeve: 'gold',
 };
 export function getSettings() { return { ...DEFAULT_SETTINGS, ...read(SETTINGS, {}) }; }

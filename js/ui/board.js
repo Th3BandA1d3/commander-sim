@@ -13,6 +13,7 @@ export const MATS = { felt: 'Felt', midnight: 'Midnight', ocean: 'Ocean', ember:
 
 const ZONE_LABEL = { hand: 'Hand', graveyard: 'Graveyard', exile: 'Exile', library: 'Library', command: 'Command zone', battlefield: 'Battlefield' };
 
+const TOKEN_CACHE = new Map();
 const SCROLL_CLASSES = ['hand', 'opps', 'seat', 'mid', 'row', 'nonland', 'lands', 'cz'];
 const scrollKey = (el) => [...el.classList].filter((c) => SCROLL_CLASSES.includes(c)).join('.');
 
@@ -30,6 +31,7 @@ export class GameView {
       assist: (info) => this.human.assist(info),
       gameOver: (w) => { clearSave(); this.gameOver(w); },
       checkpoint: (g) => this.autosave(g),
+      fetchToken: (id) => (TOKEN_CACHE.has(id) ? TOKEN_CACHE.get(id) : TOKEN_CACHE.set(id, tokenById(id).catch(() => null)).get(id)),
     };
     if (snap) {
       this.game = gameFromSnapshot(snap, { io, makeCtrl: (sp) => (sp.isAI ? new AIController(sp.diff || 'normal') : this.human) });
@@ -136,7 +138,7 @@ export class GameView {
     const blkSel = m?.kind === 'block' && (m.picked === c || m.assign.has(c));
     const canAct = (this._acts || []).some((a) => (a.card || a.perm) === c);
     const cls = ['card', mini ? 'mini' : '', c.tapped ? 'tapped' : '', isTarget ? 'cand' : '', picked || atkSel || blkSel ? 'picked' : '', attacking ? 'attacking' : '', blocking ? 'blocking' : '', canAct ? 'can' : '', c.isCommander ? 'cmdr' : ''].join(' ');
-    const img = d.image?.[mini ? 'small' : 'small'];
+    const img = this.settings.showArt === false ? null : d.image?.small;
     const cre = c.zone === 'battlefield' && g.isCreature(c);
     const pt = cre ? `<span class="pt ${g.power(c) !== (parseInt(d.power, 10) || 0) || g.toughness(c) !== (parseInt(d.toughness, 10) || 0) ? 'mod' : ''}">${g.power(c)}/${g.toughness(c) - c.damage}</span>` : '';
     const ctr = Object.entries(c.counters).filter(([, v]) => v).map(([k, v]) => `<span class="ctr ctr-${k}">${k === 'p1p1' ? '+' : k === 'm1m1' ? '−' : k === 'loyalty' ? '◆' : ''}${v}</span>`).join('');
@@ -347,7 +349,7 @@ export class GameView {
     const onBf = c.zone === 'battlefield';
     const mine = c.owner === me || c.controller === me;
     const src = onBf && c.controller === me ? manaSources(g, me).find((s2) => s2.perm === c) : null;
-    const big = d.image?.normal;
+    const big = this.settings.showArt === false ? null : d.image?.normal;
     const zones = ['hand', 'battlefield', 'graveyard', 'exile', 'library', 'library-bottom', ...(c.isCommander ? ['command'] : [])].filter((z) => z !== c.zone);
     const kw = onBf ? [...g.keywords(c)].filter((k) => !['pacified', 'cantblock'].includes(k)) : [];
     const CN = { p1p1: '+1/+1', m1m1: '−1/−1', loyalty: 'Loyalty' };
@@ -363,6 +365,7 @@ export class GameView {
           ${kw.length ? `<p class="kw">${kw.map(h).join(' · ')}</p>` : ''}
           <p class="oracle">${manaSymbols(h(d.oracle)).replace(/\n/g, '<br>')}</p>
           ${c.zone === 'command' ? `<p class="kw">Commander tax: +${g.commanderTax(c)}</p>` : ''}
+          ${d.artist ? `<p class="artist">Illustrated by ${h(d.artist)}</p>` : ''}
           ${c.attachedTo ? `<p class="kw">Attached to ${h(c.attachedTo.def.name)}</p>` : ''}
           ${d.unhandledStatic?.length ? `<p class="warnline">Not automated: ${h(d.unhandledStatic.join(' ').slice(0, 220))}</p>` : ''}
         </div>
@@ -538,7 +541,7 @@ export class GameView {
 
   showPeek(c) {
     this.hidePeek();
-    const d = c.def; const img = d.image?.normal;
+    const d = c.def; const img = this.settings.showArt === false ? null : d.image?.normal;
     const el = document.createElement('div');
     el.className = 'peek';
     el.innerHTML = img ? `<img src="${h(img)}" alt="${h(d.name)}">` : `<div class="peektxt"><h3>${h(d.name)} ${manaCost(d.manaCostStr)}</h3><p class="type">${h(d.typeLine)}</p><p>${manaSymbols(h(d.oracle)).replace(/\n/g, '<br>')}</p>${d.power != null ? `<b>${h(d.power)}/${h(d.toughness)}</b>` : ''}</div>`;

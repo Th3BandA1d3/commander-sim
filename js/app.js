@@ -148,7 +148,7 @@ async function deckView(id) {
   const groups = {};
   const order = ['creature', 'planeswalker', 'instant', 'sorcery', 'artifact', 'enchantment', 'battle', 'land'];
   for (const d of defs.cards) { const t = order.find((o) => d.types.includes(o)) || 'other'; (groups[t] ||= new Map()).set(d.name, { d, n: (groups[t].get(d.name)?.n || 0) + 1 }); }
-  const cmdImg = defs.commanders.map((c) => c.image?.normal ? `<img src="${h(c.image.normal)}" alt="${h(c.name)}">` : '').join('');
+  const cmdImg = defs.commanders.map((c) => settings.showArt !== false && c.image?.normal ? `<img src="${h(c.image.normal)}" alt="${h(c.name)}">` : '').join('');
   screen(h(deck.title || 'Deck'), `
     <div class="deckhead">${cmdImg ? `<div class="cmdimgs">${cmdImg}</div>` : ''}<div><p class="dc">${h(defs.commanders.map((c) => c.name).join(' + ') || 'No commander')}</p>${pips(ci)}<p>${defs.commanders.length + defs.cards.length} cards</p></div></div>
     ${warns.length ? `<ul class="warns">${warns.map((w) => `<li>${h(w)}</li>`).join('')}</ul>` : '<p class="ok">✓ Looks like a legal Commander deck.</p>'}
@@ -322,6 +322,7 @@ function settingsView() {
     <form class="settings">
       <label class="field">Your name<input name="name" value="${h(s.name)}"></label>
       <label class="field">AI speed<select name="aiSpeed">${[[150, 'Fast'], [650, 'Normal'], [1200, 'Slow']].map(([v, l]) => `<option value="${v}" ${+s.aiSpeed === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="check"><input type="checkbox" name="showArt" ${s.showArt !== false ? 'checked' : ''}> Show card art (turn off to save mobile data)</label>
       <label class="check"><input type="checkbox" name="stopForInstants" ${s.stopForInstants ? 'checked' : ''}> Stop so I can respond when I hold an instant</label>
       <label class="check"><input type="checkbox" name="autoCommandZone" ${s.autoCommandZone ? 'checked' : ''}> Send my commander to the command zone automatically</label>
       <label class="field">Manual steps on AI cards<select name="aiAssist"><option value="ask" ${s.aiAssist === 'ask' ? 'selected' : ''}>Show them so I can apply them</option><option value="skip" ${s.aiAssist === 'skip' ? 'selected' : ''}>Skip them (faster)</option></select></label>
@@ -336,7 +337,7 @@ function settingsView() {
   $('form.settings').onsubmit = (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
-    settings = { ...settings, name: f.get('name') || 'You', aiSpeed: +f.get('aiSpeed'), stopForInstants: !!f.get('stopForInstants'), autoCommandZone: !!f.get('autoCommandZone'), aiAssist: f.get('aiAssist'), playmat: f.get('playmat') || 'felt', sleeve: f.get('sleeve') || 'gold', edhrecProxy: String(f.get('edhrecProxy') || '').trim() };
+    settings = { ...settings, name: f.get('name') || 'You', aiSpeed: +f.get('aiSpeed'), showArt: !!f.get('showArt'), stopForInstants: !!f.get('stopForInstants'), autoCommandZone: !!f.get('autoCommandZone'), aiAssist: f.get('aiAssist'), playmat: f.get('playmat') || 'felt', sleeve: f.get('sleeve') || 'gold', edhrecProxy: String(f.get('edhrecProxy') || '').trim() };
     saveSettings(settings); edhrec.setProxy(settings.edhrecProxy); toast('Saved');
   };
   $('#clearcache').onclick = () => { indexedDB.deleteDatabase('edh-sim-cards'); toast('Card cache cleared'); };
