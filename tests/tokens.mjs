@@ -159,5 +159,37 @@ await test('Basalt Monolith stays tapped', async () => {
   m.tapped = true; await g.runPhase(a, 'untap'); assert.ok(m.tapped);
 });
 
+console.log('Starter-deck commanders');
+await test('Giada: each other Angel enters with counters', async () => {
+  const g = game(); const a = g.players[0];
+  await onField(g, a, card('Giada, Font of Hope', 'Legendary Creature — Angel', 'Flying, vigilance\nEach other Angel you control enters with an additional +1/+1 counter on it for each Angel you already control.\n{T}: Add {W}. Spend this mana only to cast an Angel spell.', { power: '2', toughness: '2' }));
+  const a1 = await onField(g, a, card('Serra Angel', 'Creature — Angel', 'Flying, vigilance', { power: '4', toughness: '4' }));
+  const a2 = await onField(g, a, card('Serra Angel', 'Creature — Angel', 'Flying, vigilance', { power: '4', toughness: '4' }));
+  assert.equal(a1.counters.p1p1, 1); assert.equal(a2.counters.p1p1, 2);
+  const bear = makeDef(trim(byName['Grizzly Bears']));
+  const giada = a.battlefield[0]; giada.sick = false;
+  assert.ok(!planPayment(g, a, bear.cost, 0, 0, { subtypes: bear.subtypes }), "Giada's mana can't cast a Bear");
+});
+await test('Gisa makes zombies equal to the sacrificed power', async () => {
+  const g = game(); const a = g.players[0];
+  const gisa = await onField(g, a, card('Ghoulcaller Gisa', 'Legendary Creature — Human Wizard', "{B}, {T}, Sacrifice another creature: Create X 2/2 black Zombie creature tokens, where X is the sacrificed creature's power. Activate only as a sorcery.", { power: '3', toughness: '4' }));
+  await onField(g, a, card('Big Thing', 'Creature — Beast', '', { power: '5', toughness: '5' }));
+  const sw = await onField(g, a, card('Swamp', 'Basic Land — Swamp', '({T}: Add {B}.)'));
+  gisa.sick = false;
+  assert.ok(await g.activate(a, gisa, 0));
+  assert.equal(named(a, 'Zombie Token').length, 5);
+});
+await test('Ghalta costs less with big creatures; Lathliss pumps Dragons', async () => {
+  const g = game(); const a = g.players[0];
+  const ghalta = g.makeCard(card('Ghalta, Primal Hunger', 'Legendary Creature — Elder Dinosaur', 'This spell costs {X} less to cast, where X is the total power of creatures you control.\nTrample', { mana_cost: '{10}{G}{G}', cmc: 12, power: '12', toughness: '12' }), a);
+  await onField(g, a, card('Big Thing', 'Creature — Beast', '', { power: '7', toughness: '7' }));
+  assert.equal(g.castCost(ghalta, {}).cost.generic, 3);
+  const lath = await onField(g, a, card('Lathliss, Dragon Queen', 'Legendary Creature — Dragon', 'Flying\nWhenever another nontoken Dragon you control enters, create a 5/5 red Dragon creature token with flying.\n{1}{R}: Dragons you control get +1/+0 until end of turn.', { power: '6', toughness: '6' }));
+  await onField(g, a, card('Shivan Dragon', 'Creature — Dragon', 'Flying', { power: '5', toughness: '5' }));
+  assert.equal(named(a, 'Dragon Token').length, 1, 'Lathliss made a 5/5');
+  await g.runEffects(lath.def.activated[0].effects, { source: lath, controller: a, targets: [] });
+  assert.equal(g.power(lath), 7); assert.equal(g.power(a.battlefield.find((c) => c.def.name === 'Big Thing')), 7, 'non-Dragon not pumped');
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

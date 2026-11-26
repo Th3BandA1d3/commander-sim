@@ -23,7 +23,8 @@ const SCROLL_CLASSES = ['hand', 'opps', 'seat', 'mid', 'row', 'nonland', 'lands'
 const scrollKey = (el) => [...el.classList].filter((c) => SCROLL_CLASSES.includes(c)).join('.');
 
 export class GameView {
-  constructor(root, { players, snapshot: snap, settings, deckId, onExit, onRematch }) {
+  constructor(root, { players, snapshot: snap, settings, deckId, onExit, onRematch, guide }) {
+    this.guide = guide || null;
     this.root = root; this.settings = settings; this.onRematch = onRematch; this.deckId = deckId; this.skipCards = new Set();
     this.onExit = () => { this.destroy(); onExit(); };
     this.mode = null; this.logOpen = false; this.pending = false; this.expanded = new Set();
@@ -199,7 +200,7 @@ export class GameView {
     const cmdDmg = Math.max(0, ...Object.values(p.commanderDamage));
     const lands = p.battlefield.filter((c) => g.isLand(c) && !g.isCreature(c));
     const others = p.battlefield.filter((c) => !lands.includes(c));
-    const open = this.expanded.has(p.id) || p === this.me;
+    const open = true;
     const fan = `<span class="handfan" title="${p.hand.length} cards in hand" style="--sl:${p.sleeve || SLEEVES.gold}">${Array.from({ length: Math.min(p.hand.length, 7) }, (_, i) => `<i style="--i:${i}"></i>`).join('')}<b>${p.hand.length}</b></span>`;
     return `<section data-seat="${p.id}" class="seat ${p === this.me ? 'me' : 'opp'} ${active ? 'active' : ''} ${p.lost ? 'lost' : ''} ${cand ? 'cand' : ''} ${picked || defSel ? 'picked' : ''}" style="--seat:${p.color}">
       <header data-player="${p.id}">
@@ -216,10 +217,10 @@ export class GameView {
       ${p.lost ? `<div class="out">Out — ${h(p.lostReason)}</div>` : `
       <div class="field ${open ? 'open' : ''}">
         <div class="row nonland">${this.groupTokens(others).join('') || `<span class="empty">${p.battlefield.some((x) => this.game.isLand(x)) ? 'Only lands in play' : 'Nothing in play yet'}</span>`}</div>
-        <div class="row lands">${this.groupLands(lands).join('')}</div>
+        <div class="row lands">${lands.length ? `<span class="landct" title="Untapped lands / total lands">${lands.filter((c) => !c.tapped).length}<small>/${lands.length}</small></span>` : ''}${this.groupLands(lands).join('')}</div>
         ${p.command.length && p !== this.me ? `<div class="row cz"><span class="lbl">Command</span>${p.command.map((c) => this.cardHtml(c, { mini: true, extra: `data-tax="${g.commanderTax(c)}"` })).join('')}</div>` : ''}
       </div>
-      ${p !== this.me ? `<button class="expand" data-expand="${p.id}">${open ? 'Hide board' : `Show board (${p.battlefield.length})`}</button>` : ''}`}
+      ${p !== this.me ? `<button class="expand" data-expand="${p.id}">View full board (${p.battlefield.length}) · graveyard ${p.graveyard.length}</button>` : ''}`}
     </section>`;
   }
 
@@ -401,7 +402,7 @@ export class GameView {
     if (!t) return;
     const m = this.mode;
     if (t.dataset.ui) return this.onButton(t.dataset.ui);
-    if (t.dataset.expand) { const id = t.dataset.expand; this.expanded.has(id) ? this.expanded.delete(id) : this.expanded.add(id); return this.render(); }
+    if (t.dataset.expand) { const p = this.game.players.find((x) => x.id === t.dataset.expand); if (p) this.boardSheet(p); return; }
     if (t.dataset.def) {
       if (m?.kind === 'attack') {
         if (t.dataset.def.startsWith('pw:')) { const c = this.findCard(t.dataset.def.slice(3)); if (c) { m.pw = c; m.defender = c.controller; } }
@@ -744,6 +745,31 @@ export class GameView {
     if (/^[1-9]$/.test(k)) { const c = this.me.hand[+k - 1]; if (c) this.cardSheet(c); }
   }
 
+  // Everything an opponent has: commander, creatures, other permanents and lands, with tapped state.
+  boardSheet(p) {
+    const g = this.game;
+    const lands = p.battlefield.filter((c) => g.isLand(c) && !g.isCreature(c));
+    const cre = p.battlefield.filter((c) => g.isCreature(c));
+    const other = p.battlefield.filter((c) => !cre.includes(c) && !lands.includes(c));
+    const sec = (title, list) => (list.length ? `<h4>${title} <small>${list.length}${list.some((c) => c.tapped) ? ` · ${list.filter((c) => c.tapped).length} tapped` : ''}</small></h4>
+      <div class="cardgrid boardview">${list.map((c) => `<div class="bvwrap ${c.tapped ? 'is-tapped' : ''}">${this.cardHtml(c)}${c.tapped ? '<span class="tapbadge">Tapped</span>' : ''}${c.attachedTo ? `<span class="attbadge">on ${h(c.attachedTo.def.name)}</span>` : ''}${c.zone === 'command' && g.commanderTax(c) ? `<span class="attbadge">+${g.commanderTax(c)} tax</span>` : ''}</div>`).join('')}</div>` : '');
+    const cmdDmg = Object.entries(p.commanderDamage).filter(([, v]) => v > 0);
+    const s = sheet(`<h3 style="color:${p.color || 'inherit'}">${h(p.name)}'s board</h3>
+      <p class="hint">${p.goldfish ? '' : `${h(p.deckName)} · `}<b>${p.life}</b> life · ${p.hand.length} in hand · ${p.library.length} in library${p.poison ? ` · ${p.poison} poison` : ''}${cmdDmg.length ? ` · commander damage taken: ${cmdDmg.map(([id, v]) => `${h(g.allPerms().concat(g.players.flatMap((q) => q.command)).find((c) => c.id === id)?.def.name || 'a commander')} ${v}`).join(', ')}` : ''}</p>
+      ${sec('Command zone', p.command)}${sec('Creatures', cre)}${sec('Other permanents', other)}${sec('Lands', lands)}
+      ${p.battlefield.length ? '' : '<p class="hint">Nothing in play yet.</p>'}
+      <div class="acts"><button class="btn ghost" data-z="graveyard">Graveyard (${p.graveyard.length})</button><button class="btn ghost" data-z="exile">Exile (${p.exile.length})</button></div>
+      <p class="hint">Tap a card to read it.</p>`, { tall: true });
+    s.el.addEventListener('click', (e) => {
+      const z = e.target.closest('[data-z]'); if (z) { s.close(); this.zoneSheet(p, z.dataset.z); return; }
+      const cEl = e.target.closest('[data-card]'); if (!cEl) return;
+      const c = p.battlefield.concat(p.command).find((x) => x.id === cEl.dataset.card);
+      if (c) this.showPeek(c);
+      const off = () => { this.hidePeek(); window.removeEventListener('pointerdown', off, true); };
+      setTimeout(() => window.addEventListener('pointerdown', off, true), 50);
+    });
+  }
+
   coachOn() { return this.settings.coach !== false; }
 
   // Light table talk from the AI seats, reacting to big moments.
@@ -849,7 +875,28 @@ export class GameView {
     sheet(`<h3>What the symbols mean</h3><table class="keys legend">${rows.map(([a, b]) => `<tr><td><b>${a}</b></td><td>${b}</td></tr>`).join('')}</table><p class="hint">More in <b>How to play</b> on the home screen.</p>`, { tall: true });
   }
 
+  guideSheet() {
+    const st = this.guide; if (!st) return;
+    const gd = st.guide;
+    sheet(`<h3>${h(st.deckName)} — strategy</h3><section class="guide">
+      <h4>Your commander</h4><p>${h(gd.commander)}</p>
+      <h4>The plan</h4><ol>${gd.plan.map((x) => `<li>${h(x)}</li>`).join('')}</ol>
+      <h4>Turn by turn</h4><dl class="turns">${gd.turns.map(([a, b]) => `<dt>${h(a)}</dt><dd>${h(b)}</dd>`).join('')}</dl>
+      <h4>Cards to look for</h4><ul class="keycards">${gd.keyCards.map(([n, w]) => `<li><b>${h(n)}</b><span>${h(w)}</span></li>`).join('')}</ul>
+      <h4>Tips</h4><ul class="tips">${gd.tips.map((x) => `<li>${h(x)}</li>`).join('')}</ul></section>`, { tall: true });
+  }
+
   firstGameTips() {
+    if (this.guide && !this.planShown) {
+      this.planShown = true;
+      const gd = this.guide.guide;
+      const s = sheet(`<h3>Your game plan</h3><p class="hint">${h(this.guide.deckName)} · ${h(this.guide.commander)}</p>
+        <ol class="tips">${gd.plan.map((x) => `<li>${h(x)}</li>`).join('')}</ol>
+        <p class="hint">Your commander starts in the <b>Commander</b> slot next to your library. Full guide: ☰ → Strategy guide.</p>
+        <div class="acts"><button class="btn go" data-k="ok">Got it</button></div>`, { onClose: () => setTimeout(() => this.firstGameTips(), 250) });
+      s.el.addEventListener('click', (e) => { if (e.target.closest('[data-k=ok]')) s.close(); });
+      return;
+    }
     try { if (localStorage.getItem('edhsim.tips.v1')) return; localStorage.setItem('edhsim.tips.v1', '1'); } catch { return; }
     const s = sheet(`<h3>Quick tips</h3><ul class="tips">
       <li><b>Gold glow = playable.</b> Tap a glowing card, or drag it up from your hand onto the table.</li>
@@ -1023,6 +1070,7 @@ export class GameView {
       <button class="btn ghost" data-k="tools">Tools</button>
       <button class="btn ghost" data-k="log">Game log</button>
       ${this.canUndo() ? '<button class="btn ghost" data-k="undo">Undo last action</button>' : ''}
+      ${this.guide ? `<button class="btn ghost" data-k="guide">Strategy guide: ${h(this.guide.deckName)}</button>` : ''}
       <button class="btn ghost" data-k="legend">What do the symbols mean?</button>
       <button class="btn ghost" data-k="keys">Keyboard shortcuts</button>
       <button class="btn ghost" data-k="anim">Animations: ${this.settings.animations !== false ? 'On' : 'Off'}</button>
@@ -1037,6 +1085,7 @@ export class GameView {
       if (k === 'undo') this.doUndo();
       if (k === 'keys') this.keysSheet();
       if (k === 'legend') this.legendSheet();
+      if (k === 'guide') this.guideSheet();
       if (k === 'log') { this.logOpen = true; this.render(); }
       if (k === 'anim') { this.settings.animations = this.settings.animations === false; fx.setFx(this.settings.animations); toast(`Animations ${this.settings.animations ? 'on' : 'off'}`); }
       if (k === 'speed') { this.settings.aiSpeed = this.settings.aiSpeed < 300 ? 650 : this.settings.aiSpeed < 900 ? 1200 : 150; toast('AI speed changed'); }

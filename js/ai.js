@@ -184,6 +184,7 @@ export class AIController {
     }
     if (purpose === 'tapCost') return [...cards].sort((a, b) => this.permValue(g, a) - this.permValue(g, b)).slice(0, min);
     if (purpose === 'tutor' && max > 1) return [...cards].sort((a, b) => val(b) - val(a)).slice(0, max);
+    if (purpose === 'sacPower') return [...cards].filter((c) => !c.isCommander).sort((a, b) => (g.power(b) * 2 - this.permValue(g, b)) - (g.power(a) * 2 - this.permValue(g, a))).slice(0, Math.max(min, 1));
     if (purpose === 'sacrifice') return [...cards].sort((a, b) => (this.permValue(g, a) + (a.isCommander ? 5 : 0)) - (this.permValue(g, b) + (b.isCommander ? 5 : 0))).slice(0, Math.max(min, 1));
     if (purpose === 'scry' || purpose === 'surveil') {
       return cards.filter((c) => (c.def.isLand ? lands >= 6 : lands <= 2 && c.def.cmc >= 5)).slice(0, max);

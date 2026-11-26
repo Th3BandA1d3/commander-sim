@@ -164,7 +164,6 @@ input.title { margin-bottom: 8px; }
 .out { color: var(--muted); font-size: 13px; padding: 4px 0; }
 .field .row { display: flex; gap: 4px; overflow-x: auto; padding: 4px 0; align-items: flex-end; scrollbar-width: thin; min-height: 30px; }
 .field .row .lbl { font-size: 10px; color: var(--muted); writing-mode: vertical-rl; transform: rotate(180deg); flex: none; }
-.opp .field:not(.open) .lands, .opp .field:not(.open) .cz { display: none; }
 .expand { width: 100%; border: 0; background: transparent; color: var(--muted); font-size: 12px; padding: 2px; cursor: pointer; }
 .seat.me { margin: 0 6px; flex: none; max-height: 32dvh; overflow-y: auto; }
 .zones .card { width: 30px; }
@@ -483,3 +482,37 @@ details.custom summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 .bubble { position: fixed; z-index: 60; max-width: 210px; background: #fff; color: #1b1e24; font-size: 13px; font-weight: 600; padding: 7px 11px; border-radius: 14px 14px 14px 4px; box-shadow: 0 4px 14px #0007; border-left: 4px solid var(--bc); pointer-events: none; animation: bubin .25s ease-out; transition: opacity .4s, transform .4s; }
 .bubble.out { opacity: 0; transform: translateY(-8px); }
 @keyframes bubin { from { transform: scale(.6) translateY(6px); opacity: 0; } }
+
+/* ---- opponent boards (v12) ---- */
+.landct { flex: none; align-self: center; font-size: 13px; font-weight: 700; color: var(--ink); background: #ffffff12; border-radius: 8px; padding: 3px 6px; line-height: 1; }
+.landct small { color: var(--muted); font-weight: 400; }
+.cardgrid.boardview { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+.bvwrap { position: relative; }
+.bvwrap .card.tapped { transform: none; }
+.bvwrap.is-tapped .card { filter: brightness(.55) saturate(.6); }
+.tapbadge { position: absolute; top: 40%; left: 50%; transform: translate(-50%, -50%) rotate(-12deg); background: #000c; color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .04em; padding: 2px 8px; border-radius: 6px; text-transform: uppercase; pointer-events: none; }
+.attbadge { position: absolute; left: 4px; right: 4px; bottom: 4px; background: #000b; color: #fff; font-size: 10px; border-radius: 6px; padding: 1px 4px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+
+/* ---- learn (v12) ---- */
+.learnbtn { border-color: #5ec8ff88 !important; }
+.lead { font-size: 15px; line-height: 1.5; }
+.starters { display: grid; gap: 10px; margin: 12px 0; }
+.starter { display: flex; align-items: center; gap: 12px; text-align: left; background: #ffffff0a; border: 1px solid #ffffff1a; border-left: 5px solid var(--sc); border-radius: 12px; padding: 12px; color: inherit; cursor: pointer; }
+.starter:active { background: #ffffff18; }
+.starter .sn { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.starter .sn small { color: var(--muted); }
+.starter .sn em { font-style: normal; font-size: 13px; }
+.starter .diff { display: flex; flex-direction: column; align-items: center; color: var(--gold); font-size: 12px; letter-spacing: 2px; }
+.starter .diff small { color: var(--muted); letter-spacing: 0; font-size: 10px; }
+.guidehead { display: flex; gap: 12px; align-items: center; border-left: 5px solid var(--sc); padding: 6px 12px; margin: 6px 0 12px; }
+.guidehead div { display: flex; flex-direction: column; } .guidehead small { color: var(--muted); }
+.guide h3, .guide h4 { margin: 16px 0 6px; }
+.guide ol, .guide ul { padding-left: 20px; line-height: 1.5; margin: 0; }
+.guide dl.turns dt { font-weight: 700; margin-top: 6px; } .guide dl.turns dd { margin: 2px 0 0; color: var(--muted); }
+.guide ul.keycards { list-style: none; padding: 0; display: grid; gap: 6px; }
+.guide ul.keycards li { display: flex; flex-direction: column; background: #ffffff0a; border-radius: 8px; padding: 6px 10px; }
+.guide ul.keycards li span { color: var(--muted); font-size: 13px; }
+.linkbtn { background: none; border: 0; color: var(--gold); text-decoration: underline; padding: 0; font: inherit; cursor: pointer; }
+.btn.big small { display: block; font-weight: 400; opacity: .75; font-size: 12px; }
+.starter .diff { font-size: 11px; letter-spacing: 0; font-weight: 700; padding: 3px 8px; border-radius: 999px; color: #10241a; background: #8fd19e; flex: none; }
+.starter .diff.d2 { background: #f0c860; color: #2a2008; }

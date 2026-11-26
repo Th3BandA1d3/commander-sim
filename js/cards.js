@@ -159,6 +159,7 @@ rule(new RegExp(`^incubate ${NUM}$`), (m) => ({ type: 'incubate', n: m[1] }));
 rule(new RegExp(`^amass ([a-z]+) ${NUM}$`), (m) => ({ type: 'amass', sub: m[1], n: m[2] }));
 rule(/^populate$/, () => ({ type: 'populate' }));
 rule(/^choose a creature type$/, () => ({ type: 'chooseType' }));
+rule(/^([a-z]+?)s you control get ([+-]\d+|[+-]x)\/([+-]\d+|[+-]x)(?: and gain ([a-z ,]+?))? until end of turn$/, (m) => (['creature', 'other creature'].includes(m[1]) ? null : { type: 'pump', p: m[2], t: m[3], keywords: kwList(m[4]), who: 'allYours', subtype: m[1] }));
 rule(/^creatures (?:you control )?of the chosen type get ([+-]\d+)\/([+-]\d+)(?: and gain ([a-z ,]+?))? until end of turn$/, (m) => ({ type: 'pumpChosen', p: m[1], t: m[2], keywords: kwList(m[3]) }));
 rule(/^(?:you )?create a token that's a copy of (it|that creature|that permanent|~|target .+?)(?:,? except (?:it isn't legendary|the copy isn't legendary|it's an artifact[^,]*|it has haste)[^.]*)?(?:\. (?:that token|it) gains haste[^.]*)?$/, (m) => ({ type: 'copyToken', ...(m[1] === '~' ? { who: 'self' } : /^(it|that)/.test(m[1]) ? { who: 'subject' } : { target: parseTarget(m[1]) }), nonLegendary: /legendary/.test(m[0]), haste: /haste/.test(m[0]) }));
 rule(/^(?:you )?create (?:a|an|one|two|three|\d+) .+ tokens?.*$/, () => null);
@@ -289,6 +290,7 @@ export function parseEffectText(text) {
     let xCount = null; let mx;
     if ((mx = /,? where x is the number of (.+?) you control$/.exec(s))) { xCount = mx[1]; s = s.slice(0, mx.index); }
     else if ((mx = /,? where x is the number of cards in your hand$/.exec(s))) { xCount = '@hand'; s = s.slice(0, mx.index); }
+    else if ((mx = /,? where x is the sacrificed creature's power$/.exec(s))) { xCount = '@sacPower'; s = s.slice(0, mx.index); }
     else if ((mx = /,? where x is your life total$/.exec(s))) { xCount = '@life'; s = s.slice(0, mx.index); }
     if (xCount) { const parts = trySplit(s); if (parts) { parts.forEach((e) => (e.xCount = xCount)); effects.push(...parts); } else unhandled.push(orig); continue; }
     // Split "X, then Y" and "X and Y" compound sentences when both halves parse.
@@ -444,7 +446,7 @@ export function parseAbilities(def) {
     if ((m = manaRe.exec(raw)) && !/^\[/.test(raw) && raw.slice(0, m.index).split('"').length % 2 === 1) {
       const produce = parseManaProduce(m[2], def.ci);
       const cost = parseActivatedCost(m[1]);
-      if (produce && !cost.unhandled) { def.mana.push({ cost, produce, dynamic: produce.dynamic, text: raw, restrict: /can't be spent to cast (?:a )?nonartifact/i.test(raw) ? 'artifact' : null }); continue; }
+      if (produce && !cost.unhandled) { const rs = /spend this mana only to cast (?:an? )?([a-z]+) spells?/i.exec(raw); def.mana.push({ cost, produce, dynamic: produce.dynamic, text: raw, restrict: /can't be spent to cast (?:a )?nonartifact/i.test(raw) ? 'artifact' : null, restrictSub: rs && !['creature', 'artifact', 'instant', 'sorcery'].includes(rs[1].toLowerCase()) ? rs[1].toLowerCase() : null }); continue; }
     }
     if (!lower.replace(/[.\s]/g, '')) continue; // reminder text only
     if (/enters (the battlefield )?tapped/.test(lower) && !/unless|if you control|if it's not your turn|you may pay|creatures? (your opponents|you don't|an opponent)|tokens?/.test(lower)) {
@@ -457,6 +459,8 @@ export function parseAbilities(def) {
     if (/^~ enters (the battlefield )?tapped/.test(lower) || /^as ~ enters/.test(lower) || /^you may pay 2 life/.test(lower)) continue;
 
     // Cost changes and restrictions that apply to casting this card.
+    if (/^(?:~|this spell) costs \{x\} less to cast, where x is the total power of creatures you control\.?$/.test(lower)) { def.selfReducePower = true; continue; }
+    if ((m = /^each other ([a-z]+) you control enters with an additional \+1\/\+1 counter on it for each \1 you already control\.?$/.exec(lower))) { def.statics.push({ kind: 'etbBonus', subtype: m[1], text: raw }); continue; }
     if ((m = /^(?:~|this spell) costs \{(\d+)\} less to cast for each (.+?)\.?$/.exec(lower))) { def.selfReduce = { per: m[2], n: +m[1] }; continue; }
     if ((m = /^(?:~|this spell) costs \{(\d+)\} less to cast if (.+?)\.?$/.exec(lower))) { def.selfReduceIf = { cond: m[2], n: +m[1] }; continue; }
     if ((m = /^as an additional cost to cast (?:~|this spell), (discard (?:a|one|two) cards?|sacrifice (?:a|an|another) [a-z ]+|pay (\d+) life)\.?$/.exec(lower))) { def.addCost = m[1]; continue; }
@@ -585,7 +589,7 @@ function parseTrigger(p) {
     if (subj) return trig({ event: m[1] && subj.scope === 'you' && !subj.subtype ? 'youAttack' : 'attacks', ...subj }, m[3]);
   }
   // ---- spells ----
-  if ((m = /^whenever (you|an opponent|a player) casts? (?:a|an|your first|their first) ?(.*?)spell(?: [^,]*)?, (.+)$/.exec(l))) {
+  if ((m = /^whenever (you|an opponent|a player) casts? (?:an|a|your first|their first) ?(.*?)spell(?: [^,]*)?, (.+)$/.exec(l))) {
     return trig({ event: 'cast', scope: m[1] === 'you' ? 'you' : m[1] === 'an opponent' ? 'opponent' : 'any', castFilter: m[2].trim() || null }, m[3]);
   }
   if ((m = /^whenever you (?:draw a card|draw your second card each turn), (.+)$/.exec(l))) return trig({ event: 'draw', scope: 'you' }, m[1]);

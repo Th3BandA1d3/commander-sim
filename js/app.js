@@ -1,5 +1,6 @@
 // App shell: home, deck library, import, deck detail, game setup, settings.
 import { ACHIEVEMENTS, unlocked } from './achievements.js';
+import { STARTERS, starterByKey, loadStarterDeck } from './starters.js';
 import { parseDeckText, deckToText, deckCount } from './deckparse.js';
 import { fetchCards } from './scryfall.js';
 import { makeDef } from './cards.js';
@@ -33,7 +34,7 @@ function busy(msg) {
 }
 
 // ---------- routing ----------
-const routes = { home, decks, deck: deckView, import: importView, scan, setup, settings: settingsView, lab: labView, help: helpView, achievements: achView };
+const routes = { learn: learnView, home, decks, deck: deckView, import: importView, scan, setup, settings: settingsView, lab: labView, help: helpView, achievements: achView };
 
 function achView() {
   const have = unlocked(); const n = ACHIEVEMENTS.filter((a) => have[a.id]).length;
@@ -71,6 +72,7 @@ function home() {
     <div class="menu">
       ${resume}
       <button class="btn ${resume ? 'ghost' : 'go'} big" data-go="setup">${resume ? 'New game' : 'Play'}</button>
+      <button class="btn ghost big learnbtn" data-go="learn">Learn <small>starter decks &amp; guides</small></button>
       <button class="btn ghost big" data-go="decks">My decks <small>${ds.length}</small></button>
       <button class="btn ghost big" data-go="scan">Scan cards</button>
       <button class="btn ghost big" data-go="settings">Settings</button>
@@ -223,11 +225,12 @@ const DIFF = ['easy', 'normal', 'hard'];
 let setupState = null;
 function setup(deckId) {
   const ds = listDecks();
-  if (!ds.length) { screen('Play', `<p class="hint">You need a deck first.</p><div class="acts"><button class="btn go" data-go="import">Import a deck</button><button class="btn ghost" data-go="scan">Scan cards</button></div>`); return; }
-  setupState ||= { deckId: ds[0].id, n: 3, opps: [0, 1, 2].map(() => ({ src: 'random', diff: 'normal' })) };
-  if (deckId) setupState.deckId = deckId;
-  if (!ds.some((d) => d.id === setupState.deckId)) setupState.deckId = ds[0].id;
+  setupState ||= { deckId: ds[0]?.id, n: 3, opps: [0, 1, 2].map(() => ({ src: 'random', diff: 'normal' })) };
+  if (deckId) { setupState.deckId = deckId; setupState.mySrc = 'deck'; }
+  if (!ds.some((d) => d.id === setupState.deckId)) setupState.deckId = ds[0]?.id;
   const st = setupState;
+  if (!ds.length && st.mySrc !== 'precon') st.mySrc = 'precon';
+  const myPc = st.mySrc === 'precon' ? st.myPrecon : null;
   const oppRow = (o, i) => `<div class="opprow" style="--seat:${SEAT_COLORS[i + 1]}"><b>AI ${i + 1}</b>
     <select data-o="${i}" data-f="src">
       <option value="random" ${o.src === 'random' ? 'selected' : ''}>Random precon</option>
@@ -237,7 +240,14 @@ function setup(deckId) {
     </select>
     <div class="seg">${DIFF.map((d) => `<button class="${o.diff === d ? 'on' : ''}" data-o="${i}" data-diff="${d}">${d}</button>`).join('')}</div></div>`;
   screen('New game', `
-    <label class="field">Your deck<select id="mydeck">${ds.map((d) => `<option value="${d.id}" ${d.id === st.deckId ? 'selected' : ''}>${h(d.title)} — ${h(d.commanders.map((c) => c.name).join(' + '))}</option>`).join('')}</select></label>
+    <label class="field">Your deck<select id="mydeck">
+      ${ds.length ? `<optgroup label="My decks">${ds.map((d) => `<option value="${d.id}" ${st.mySrc !== 'precon' && d.id === st.deckId ? 'selected' : ''}>${h(d.title)} — ${h(d.commanders.map((c) => c.name).join(' + '))}</option>`).join('')}</optgroup>` : ''}
+      <optgroup label="Precons">
+        ${myPc ? `<option value="pc:cur" selected>${h(myPc.deckName)} — ${h(myPc.commander)}</option>` : ''}
+        ${STARTERS.map((s2) => `<option value="starter:${s2.key}">Starter: ${h(s2.deckName)} (${h(s2.commander)})</option>`).join('')}
+        <option value="pc:pick" ${!myPc && st.mySrc === 'precon' ? 'selected' : ''}>Choose any precon…</option>
+      </optgroup></select></label>
+    ${myPc ? `<p class="hint">You'll play the <b>${h(myPc.deckName)}</b> precon. <button class="linkbtn" id="savepc">Save a copy to My decks</button></p>` : !ds.length ? '<p class="hint">Pick a precon to play, or import your own deck from My decks.</p>' : ''}
     <div class="field">Opponents<div class="seg">${[0, 1, 2, 3].map((n) => `<button class="${st.n === n ? 'on' : ''}" data-n="${n}">${n === 0 ? 'Goldfish' : n}</button>`).join('')}</div></div>
     ${st.n === 0 ? `<div class="field">Goldfish style<div class="seg"><button class="${!st.spar ? 'on' : ''}" data-spar="0">Sitting duck</button><button class="${st.spar ? 'on' : ''}" data-spar="1">Sparring partner</button></div></div>
       <p class="hint">${st.spar ? 'Sparring partner: a goldfish that fights back. Expect spot removal from round 3, the odd counterspell on big spells, a possible board wipe once you overextend, and a growing clock from round 4. Can you win before it wins?' : 'Sitting duck: play your deck against a target dummy with 40 life that never acts. Great for checking speed and sequencing.'}</p>` : ''}
@@ -245,7 +255,18 @@ function setup(deckId) {
     <label class="field">Mulligans<select id="mull">${[['commander', 'Commander (first mulligan free)'], ['london', 'London (no free mulligan)'], ['unlimited', 'Casual (redraw 7 freely)']].map(([k, l]) => `<option value="${k}" ${(settings.mulligan || 'commander') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <button class="btn go big" id="start">Start game</button>
     <p class="hint">Precons come from EDHREC's precon list, so new Commander decks show up as soon as EDHREC adds them.</p>`);
-  $('#mydeck').onchange = (e) => { st.deckId = e.target.value; };
+  $('#mydeck').onchange = (e) => {
+    const v = e.target.value;
+    if (v === 'pc:pick') return preconPicker((p) => { st.mySrc = 'precon'; st.myPrecon = p; setup(); }, () => setup());
+    if (v.startsWith('starter:')) { const s2 = starterByKey(v.slice(8)); st.mySrc = 'precon'; st.myPrecon = { deckName: s2.deckName, commander: s2.commander, slug: s2.slug, starter: s2.key }; return setup(); }
+    if (v === 'pc:cur') return;
+    st.mySrc = 'deck'; st.deckId = v; setup();
+  };
+  $('#savepc')?.addEventListener('click', async () => {
+    const b = busy('Loading precon…');
+    try { const d = await loadPreconDeck(st.myPrecon); const saved = saveDeck({ title: d.title, commanders: d.commanders, cards: d.cards, source: 'precon' }); st.mySrc = 'deck'; st.deckId = saved.id; b.close(); toast('Saved to My decks'); setup(); }
+    catch (e2) { b.close(); toast(e2.message, 5000); }
+  });
   $('#mull').onchange = (e) => { settings.mulligan = e.target.value; saveSettings(settings); };
   app.querySelectorAll('[data-n]').forEach((b) => (b.onclick = () => { st.n = +b.dataset.n; setup(); }));
   app.querySelectorAll('[data-spar]').forEach((b) => (b.onclick = () => { st.spar = b.dataset.spar === '1'; setup(); }));
@@ -295,6 +316,88 @@ async function oppDeck(o, used) {
   return { deck: await edhrec.getPrecon(pc.slug, pc.deckName), name: pc.deckName };
 }
 
+function loadPreconDeck(pc) {
+  if (pc.starter) return loadStarterDeck(starterByKey(pc.starter), edhrec);
+  return edhrec.getPrecon(pc.slug, pc.deckName).then((d) => ({ ...d, title: pc.deckName }));
+}
+
+// ---------- learn ----------
+const COLOR_NAME = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };
+function learnView(key) {
+  const st = key && starterByKey(key);
+  if (!st) {
+    screen('Learn', `
+      <p class="lead">New to Commander? Pick a <b>starter deck</b>. Each is a single colour with one clear plan, so you can learn the rules without a complicated deck.</p>
+      <div class="starters">${STARTERS.map((s2) => `<button class="starter" data-starter="${s2.key}" style="--sc:var(--ms-${s2.color.toLowerCase()})">
+        ${pips([s2.color])}<span class="sn"><b>${h(s2.deckName)}</b><small>${COLOR_NAME[s2.color]} · ${h(s2.commander)}</small><em>${h(s2.tagline)}</em></span>
+        <span class="diff ${s2.difficulty === 1 ? 'd1' : 'd2'}" title="How easy it is to learn">${s2.difficulty === 1 ? 'Easiest' : 'Easy'}</span></button>`).join('')}</div>
+      <p class="hint">These are the five Foundations Commander decks (October 2026), made by Wizards of the Coast for new Commander players. Not sure? <b>Tramplesaurus Rex</b> (green) is the most straightforward.</p>
+      <h3>How a learning game works</h3>
+      <ul class="tips">
+        <li>You play the starter deck against one <b>Easy</b> AI playing another starter deck.</li>
+        <li>The <b>💡 Hint</b> coach is on, the quick tips come back, and your deck's game plan is one tap away in the ☰ menu.</li>
+        <li>New words are explained in <b>How to play</b> and the <b>?</b> button during a game.</li>
+      </ul>`);
+    app.querySelectorAll('[data-starter]').forEach((b) => (b.onclick = () => go('learn', b.dataset.starter)));
+    return;
+  }
+  const gd = st.guide;
+  screen(st.deckName, `
+    <div class="guidehead" style="--sc:var(--ms-${st.color.toLowerCase()})">${pips([st.color])}<div><b>${h(st.commander)}</b><small>${COLOR_NAME[st.color]} · ${h(st.style)}</small></div></div>
+    <div class="acts col"><button class="btn go big" data-play="ai">Play a learning game <small>vs 1 Easy AI</small></button>
+      <div class="acts"><button class="btn ghost" data-play="spar">Practise vs Sparring partner</button><button class="btn ghost" data-play="fish">Goldfish (no opponent)</button></div></div>
+    ${guideHtml(st)}
+    <div class="acts"><button class="btn ghost" id="savestarter">Save this deck to My decks</button></div>`, { back: 'learn' });
+  app.querySelectorAll('[data-play]').forEach((b) => (b.onclick = () => startLearnGame(st.key, b.dataset.play)));
+  $('#savestarter').onclick = async () => {
+    const b = busy('Loading deck…');
+    try { const d = await loadStarterDeck(st, edhrec); saveDeck({ title: d.title, commanders: d.commanders, cards: d.cards, source: 'starter' }); b.close(); toast('Saved — find it in My decks'); }
+    catch (e) { b.close(); toast(e.message, 5000); }
+  };
+}
+
+export function guideHtml(st) {
+  const gd = st.guide;
+  return `<section class="guide">
+      <h3>Your commander</h3><p>${h(gd.commander)}</p>
+      <h3>The plan</h3><ol>${gd.plan.map((x) => `<li>${h(x)}</li>`).join('')}</ol>
+      <h3>Turn by turn</h3><dl class="turns">${gd.turns.map(([a, b2]) => `<dt>${h(a)}</dt><dd>${h(b2)}</dd>`).join('')}</dl>
+      <h3>Cards to look for</h3><ul class="keycards">${gd.keyCards.map(([n, w]) => `<li><b>${h(n)}</b><span>${h(w)}</span></li>`).join('')}</ul>
+      <h3>Tips</h3><ul class="tips">${gd.tips.map((x) => `<li>${h(x)}</li>`).join('')}</ul>
+    </section>`;
+}
+
+async function startLearnGame(key, mode) {
+  const st = starterByKey(key);
+  const b = busy('Shuffling your starter deck…');
+  try {
+    const mine = await loadStarterDeck(st, edhrec);
+    const myDefs = await loadDefs(mine, (d, t) => b.set(`Loading ${st.deckName}… ${d}/${t}`, d / t / 2));
+    if (!myDefs.commanders.length) throw new Error('Could not load the commander — check your connection.');
+    let opp = null;
+    if (mode === 'ai') {
+      const others = STARTERS.filter((s2) => s2.key !== key);
+      const os = others[Math.floor(Math.random() * others.length)];
+      const od = await loadStarterDeck(os, edhrec);
+      opp = { st: os, defs: await loadDefs(od, (d, t) => b.set(`Loading opponent (${os.deckName})… ${d}/${t}`, 0.5 + d / t / 2)) };
+    }
+    const build = () => [
+      { name: settings.name || 'You', isAI: false, deck: myDefs, deckName: st.deckName, color: SEAT_COLORS[0] },
+      ...(opp ? [{ name: 'AI 1', isAI: true, ctrl: new AIController('easy'), deck: opp.defs, deckName: opp.st.deckName, color: SEAT_COLORS[1] }]
+        : [{ name: mode === 'spar' ? 'Sparring partner' : 'Goldfish', isAI: true, goldfish: true, sparring: mode === 'spar', ctrl: new GoldfishController(), deck: { commanders: [], cards: [] }, deckName: mode === 'spar' ? 'Fights back' : 'Target dummy', color: '#8a8f96' }]),
+    ];
+    b.close();
+    clearSave();
+    try { localStorage.removeItem('edhsim.tips.v1'); } catch { /* ignore */ }
+    app.innerHTML = '';
+    const prev = active; active = null; prev?.destroy?.();
+    const learnSettings = { ...settings, coach: true, myAssist: 'notice', stopForInstants: true };
+    const view = new GameView(app, { players: build(), settings: learnSettings, deckId: null, guide: st, onExit: () => go('learn', key), onRematch: () => startLearnGame(key, mode) });
+    setActive(view);
+    view.start();
+  } catch (e) { b.close(); toast(e.message, 6000); console.error(e); }
+}
+
 let lastGame = null;
 async function startGame(again = false) {
   const st = setupState;
@@ -303,7 +406,9 @@ async function startGame(again = false) {
     let players;
     if (again && lastGame) players = lastGame();
     else {
-      const mine = getDeck(st.deckId);
+      if (st.mySrc === 'precon' && !st.myPrecon) throw new Error('Choose a precon for yourself first.');
+      const mine = st.mySrc === 'precon' ? await loadPreconDeck(st.myPrecon) : getDeck(st.deckId);
+      if (!mine) throw new Error('Choose a deck first.');
       b.set('Loading your deck…', 0);
       const myDefs = await loadDefs(mine, (d, t) => b.set(`Loading your deck… ${d}/${t}`, d / t / (st.n + 1)));
       if (myDefs.missing.length) toast(`Not found on Scryfall (skipped): ${myDefs.missing.slice(0, 4).join(', ')}`, 5000);
@@ -330,7 +435,7 @@ async function startGame(again = false) {
     clearSave();
     app.innerHTML = '';
     const prev = active; active = null; prev?.destroy?.();
-    const view = new GameView(app, { players, settings, deckId: st.deckId, onExit: () => go('home'), onRematch: () => startGame(true) });
+    const view = new GameView(app, { players, settings, deckId: st.mySrc === 'precon' ? null : st.deckId, onExit: () => go('home'), onRematch: () => startGame(true) });
     setActive(view);
     view.start();
   } catch (e) { b.close(); toast(e.message, 6000); console.error(e); }

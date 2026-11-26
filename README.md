@@ -3,6 +3,8 @@
 A phone-friendly web app for playing your own Magic: The Gathering Commander (EDH) decks against 1–3 AI opponents. It installs to your home screen like an app, needs no server, and stores everything on your device.
 
 - **Your decks:** import a list exported from ManaBox, Moxfield, Archidekt, MTG Arena or MTGO, as text or CSV. You can also scan cards with the phone camera.
+- **Learn:** five beginner starter decks (the mono-coloured Foundations Commander precons: Calling All Angels, Keen Engineering, Wretched Ranks, Reign of Dragons, Tramplesaurus Rex), each with a plain-language strategy guide. Start a learning game against an Easy AI, the Sparring partner or a goldfish; the coach and tips are switched on and the guide is in the game menu.
+- **Play a precon yourself:** in New game, pick any precon (or a starter deck) as your deck instead of one of your own, and save a copy to My decks if you like it.
 - **AI decks:** any official Commander precon from EDHREC's precon list, EDHREC's "average deck" for any commander, or one of your own decks.
 - **Deck Lab:** analysis, opening-hand odds and batch testing for each deck (see below).
 - **Goldfish mode:** play against a target dummy (**Sitting duck**) to check your deck's speed, or a **Sparring partner** that fights back with removal, the odd counterspell, a possible board wipe and a growing clock.
@@ -36,6 +38,7 @@ Tips: good light, little glare, and the card filling the outline. The text recog
 ## Table controls
 
 - **Play by dragging:** drag a glowing card up from your hand onto your board to play or cast it. Drag your permanents onto **Graveyard**, **Exile** or **Library**, or drag one onto an opponent's area to give them control. You can still tap a card to open its menu instead.
+- **Opponents' boards:** every opponent's creatures, other permanents, lands (with an untapped/total count) and commander are always on screen, and tapped cards are turned sideways. Tap **View full board** under an opponent for a large view of everything they control, with tapped cards marked, plus their graveyard and exile.
 - **Preview a card:** press and hold any card to see it large.
 - **Card menu:** tap a card (right-click on a computer) to open it. From there you can:
   - add or remove counters of any kind
