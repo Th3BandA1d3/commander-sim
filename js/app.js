@@ -6,7 +6,7 @@ import { validateDeck } from './engine.js';
 import * as edhrec from './edhrec.js';
 import { AIController } from './ai.js';
 import { listDecks, getDeck, saveDeck, deleteDeck, getSettings, saveSettings } from './storage.js';
-import { $, h, sheet, toast, pips, download } from './ui/dom.js';
+import { $, h, sheet, toast, pips, download, manaCost } from './ui/dom.js';
 import { GameView } from './ui/board.js';
 import { Scanner } from './ui/scanner.js';
 
@@ -132,7 +132,7 @@ async function deckView(id) {
     <div class="deckhead">${cmdImg ? `<div class="cmdimgs">${cmdImg}</div>` : ''}<div><p class="dc">${h(defs.commanders.map((c) => c.name).join(' + ') || 'No commander')}</p>${pips(ci)}<p>${defs.commanders.length + defs.cards.length} cards</p></div></div>
     ${warns.length ? `<ul class="warns">${warns.map((w) => `<li>${h(w)}</li>`).join('')}</ul>` : '<p class="ok">✓ Looks like a legal Commander deck.</p>'}
     <div class="acts"><button class="btn go" id="play">Play this deck</button><button class="btn ghost" id="cmdr">Set commander</button><button class="btn ghost" id="rename">Rename</button><button class="btn ghost" id="export">Export .txt</button><button class="btn ghost" id="copy">Copy list</button><button class="btn ghost" id="sugg">EDHREC ideas</button><button class="btn ghost danger" id="del">Delete</button></div>
-    ${Object.entries(groups).sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([t, m]) => `<h4 class="grp">${{ creature: 'Creatures', planeswalker: 'Planeswalkers', instant: 'Instants', sorcery: 'Sorceries', artifact: 'Artifacts', enchantment: 'Enchantments', battle: 'Battles', land: 'Lands' }[t] || 'Other'} <small>${[...m.values()].reduce((s, x) => s + x.n, 0)}</small></h4><ul class="cardlines">${[...m.values()].sort((a, b) => a.d.cmc - b.d.cmc).map(({ d, n }) => `<li data-img="${h(d.image?.normal || '')}"><span>${n > 1 ? n + '× ' : ''}${h(d.name)}</span><small>${h(d.manaCostStr.replace(/[{}]/g, ''))}</small></li>`).join('')}</ul>`).join('')}`, { back: 'decks' });
+    ${Object.entries(groups).sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([t, m]) => `<h4 class="grp">${{ creature: 'Creatures', planeswalker: 'Planeswalkers', instant: 'Instants', sorcery: 'Sorceries', artifact: 'Artifacts', enchantment: 'Enchantments', battle: 'Battles', land: 'Lands' }[t] || 'Other'} <small>${[...m.values()].reduce((s, x) => s + x.n, 0)}</small></h4><ul class="cardlines">${[...m.values()].sort((a, b) => a.d.cmc - b.d.cmc).map(({ d, n }) => `<li data-img="${h(d.image?.normal || '')}"><span>${n > 1 ? n + '× ' : ''}${h(d.name)}</span><small>${manaCost(d.manaCostStr)}</small></li>`).join('')}</ul>`).join('')}`, { back: 'decks' });
   $('#play').onclick = () => go('setup', deck.id);
   $('#rename').onclick = () => {
     const s = sheet(`<h3>Rename deck</h3><form><input name="n" value="${h(deck.title || '')}"><button class="btn go">Save</button></form>`);

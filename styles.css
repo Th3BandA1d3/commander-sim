@@ -51,8 +51,24 @@ textarea { font: 14px/1.4 ui-monospace, Menlo, monospace; resize: vertical; }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 .pips { display: inline-flex; gap: 3px; vertical-align: middle; }
 .pips i { width: 12px; height: 12px; border-radius: 50%; border: 1px solid #0006; display: inline-block; }
-.ms { display: inline-grid; place-items: center; min-width: 18px; height: 18px; border-radius: 50%; font: 700 11px/1 Inter, sans-serif; color: #111; background: var(--C); margin: 0 1px; padding: 0 3px; }
-.ms-w { background: var(--W); } .ms-u { background: var(--U); color: #fff; } .ms-b { background: var(--B); color: #fff; } .ms-r { background: var(--R); color: #fff; } .ms-g { background: var(--G); color: #fff; }
+.ms { --sz: 18px; display: inline-grid; place-items: center; width: var(--sz); height: var(--sz); border-radius: 50%; color: #161310; background: var(--ms-c); margin: 0 1px; vertical-align: -0.2em; flex: none; position: relative; overflow: hidden; box-shadow: 0 1px 0 #0007; }
+.ms svg { width: 72%; height: 72%; display: block; }
+.ms b { font: 700 calc(var(--sz) * .68)/1 Inter, sans-serif; }
+:root { --ms-w: #f8f4d6; --ms-u: #b3d3ec; --ms-b: #c2b6b0; --ms-r: #ee9b7a; --ms-g: #9ec894; --ms-c: #d4ccc6; }
+.ms-w { background: var(--ms-w); } .ms-u { background: var(--ms-u); } .ms-b { background: var(--ms-b); } .ms-r { background: var(--ms-r); } .ms-g { background: var(--ms-g); } .ms-c, .ms-n, .ms-t, .ms-q, .ms-s { background: var(--ms-c); }
+.ms.hy { background: linear-gradient(135deg, var(--a) 50%, var(--b) 50%); }
+.ms.hy .h1, .ms.hy .h2 { position: absolute; width: 48%; height: 48%; }
+.ms.hy b.h1, .ms.hy b.h2 { font-size: calc(var(--sz) * .42); display: grid; place-items: center; }
+.ms.hy .h1 { left: 8%; top: 8%; } .ms.hy .h2 { right: 8%; bottom: 8%; }
+.cost { display: inline-flex; flex-wrap: wrap; gap: 1px; align-items: center; }
+.card .txt .cost { --sz: 10px; align-self: flex-end; margin-bottom: 1px; }
+.card .txt .cost .ms { --sz: 10px; margin: 0; }
+.hand .card .txt .cost .ms, .cardgrid .card .txt .cost .ms { --sz: 14px; }
+.cardsheet h3 .cost .ms { --sz: 22px; }
+.cardsheet .oracle .ms { --sz: 16px; }
+.cardlines .cost .ms { --sz: 16px; }
+.pool .ms { --sz: 22px; }
+.btn .ms { --sz: 20px; }
 
 /* ---------- sheets ---------- */
 .sheet-wrap { position: fixed; inset: 0; background: #0000; z-index: 50; display: flex; align-items: flex-end; justify-content: center; transition: background .2s; }

@@ -2,7 +2,7 @@
 // The engine awaits promises from HumanController; the UI resolves them from taps and buttons.
 import { Game, PHASES, PHASE_LABEL } from '../engine.js';
 import { manaSources, tapForMana } from '../mana.js';
-import { $, h, sheet, toast, manaSymbols } from './dom.js';
+import { $, h, sheet, toast, manaSymbols, manaCost, sym } from './dom.js';
 import { sleep } from '../util.js';
 
 const ZONE_LABEL = { hand: 'Hand', graveyard: 'Graveyard', exile: 'Exile', library: 'Library', command: 'Command zone', battlefield: 'Battlefield' };
@@ -64,7 +64,7 @@ export class GameView {
     const ctr = Object.entries(c.counters).filter(([, v]) => v).map(([k, v]) => `<span class="ctr ctr-${k}">${k === 'p1p1' ? '+' : k === 'm1m1' ? '−' : k === 'loyalty' ? '◆' : ''}${v}</span>`).join('');
     const sick = c.zone === 'battlefield' && cre && c.sick && !g.hasKw(c, 'haste') && c.controller === g.activePlayer() ? '<span class="sick" title="Summoning sick">z</span>' : '';
     const eq = c.attachedTo ? '<span class="att" title="Attached">⛓</span>' : '';
-    const face = img ? `<img src="${h(img)}" alt="${h(d.name)}" loading="lazy" draggable="false">` : `<div class="txt"><b>${h(d.name)}</b><small>${h(d.typeLine.replace('Token ', ''))}</small><small>${h(d.oracle.slice(0, 60))}</small></div>`;
+    const face = img ? `<img src="${h(img)}" alt="${h(d.name)}" loading="lazy" draggable="false">` : `<div class="txt">${manaCost(d.manaCostStr)}<b>${h(d.name)}</b><small>${h(d.typeLine.replace('Token ', ''))}</small><small>${h(d.oracle.slice(0, 60))}</small></div>`;
     return `<div class="${cls}" data-card="${c.id}" ${extra}>${face}${pt}${ctr}${sick}${eq}</div>`;
   }
 
@@ -147,7 +147,7 @@ export class GameView {
     const acts = this._acts = this.currentActs();
     const phaseBar = PHASES.filter((p) => !['untap', 'cleanup'].includes(p)).map((p) => `<span class="${g.phase === p ? 'on' : ''}">${PHASE_LABEL[p]}</span>`).join('');
     const stack = g.stack.length ? `<div class="stack"><span class="lbl">Stack</span>${[...g.stack].reverse().map((s) => `<div class="stack-item ${this.mode?.kind === 'target' && this.mode.cands.some((t) => t.kind === 'spell' && t.item === s) ? 'cand' : ''}" data-stack="${s.id}">${this.cardHtml(s.card, { mini: true })}<span>${h(s.card.def.name)}<small>${h(s.controller.name)}</small></span></div>`).join('')}</div>` : '';
-    const pool = me.pool.length ? `<span class="pool">${me.pool.map((c) => `<b class="ms ms-${c.toLowerCase()}">${c}</b>`).join('')}</span>` : '';
+    const pool = me.pool.length ? `<span class="pool">${me.pool.map((c) => sym(c)).join('')}</span>` : '';
     const hand = me.hand.map((c) => this.cardHtml(c, {})).join('');
     const lastLog = g.logLines.slice(-3).map((l) => `<div class="${l.cls || ''}">${h(l.msg)}</div>`).join('');
     this.root.innerHTML = `
@@ -260,15 +260,15 @@ export class GameView {
       <div class="cardsheet">
         ${big ? `<img class="big" src="${h(big)}" alt="${h(d.name)}">` : ''}
         <div class="info">
-          <h3>${h(d.name)} <span class="cost">${manaSymbols(d.manaCostStr)}</span></h3>
+          <h3>${h(d.name)} ${manaCost(d.manaCostStr)}</h3>
           <p class="type">${h(d.typeLine)}${c.zone === 'battlefield' && g.isCreature(c) ? ` · <b>${g.power(c)}/${g.toughness(c)}</b>${c.damage ? ` (${c.damage} damage)` : ''}` : ''}</p>
           ${kw.length ? `<p class="kw">${kw.map(h).join(' · ')}</p>` : ''}
-          <p class="oracle">${h(d.oracle).replace(/\n/g, '<br>')}</p>
+          <p class="oracle">${manaSymbols(h(d.oracle)).replace(/\n/g, '<br>')}</p>
           ${c.zone === 'command' ? `<p class="kw">Commander tax: +${g.commanderTax(c)}</p>` : ''}
           ${d.unhandledStatic?.length ? `<p class="warnline">Not automated: ${h(d.unhandledStatic.join(' ').slice(0, 220))}</p>` : ''}
         </div>
         ${acts.length ? `<div class="acts">${acts.map((a, i) => `<button class="btn go" data-a="${i}">${h(a.label)}</button>`).join('')}</div>` : ''}
-        ${src && !c.tapped ? `<div class="acts">${[...new Set(src.units.flat())].map((col) => `<button class="btn ghost" data-mana="${col}">Tap for <b class="ms ms-${col.toLowerCase()}">${col}</b></button>`).join('')}</div>` : ''}
+        ${src && !c.tapped ? `<div class="acts">${[...new Set(src.units.flat())].map((col) => `<button class="btn ghost" data-mana="${col}">Tap for ${sym(col)}</button>`).join('')}</div>` : ''}
         ${mine || c.zone === 'battlefield' ? `<details class="manual"><summary>Manual adjustments</summary>
           <div class="grid">
             ${c.zone === 'battlefield' ? `<button class="btn ghost" data-t="tap">${c.tapped ? 'Untap' : 'Tap'}</button>
@@ -531,7 +531,7 @@ export class HumanController {
 
   async chooseColor(g, pl, colors) {
     return new Promise((resolve) => {
-      const s = sheet(`<h3>Choose a colour</h3><div class="acts">${colors.map((c) => `<button class="btn ghost" data-c="${c}"><b class="ms ms-${c.toLowerCase()}">${c}</b></button>`).join('')}</div>`, { dismissable: false });
+      const s = sheet(`<h3>Choose a colour</h3><div class="acts">${colors.map((c) => `<button class="btn ghost" data-c="${c}">${sym(c)}</button>`).join('')}</div>`, { dismissable: false });
       s.el.addEventListener('click', (e) => { const b = e.target.closest('[data-c]'); if (!b) return; s.close(); resolve(b.dataset.c); });
     });
   }
