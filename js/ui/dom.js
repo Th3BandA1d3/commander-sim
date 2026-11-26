@@ -11,16 +11,28 @@ export function toast(msg, ms = 2600) {
 }
 
 // Bottom sheet modal. Returns { el, close }. content is an HTML string.
+// Dismissable sheets get a pinned ✕ button, close on a tap outside, and can be swiped down by the handle.
 export function sheet(content, { onClose, tall = false, dismissable = true } = {}) {
   const wrap = document.createElement('div');
   wrap.className = 'sheet-wrap';
-  wrap.innerHTML = `<div class="sheet ${tall ? 'tall' : ''}" role="dialog" aria-modal="true"><div class="grab"></div>${content}</div>`;
+  wrap.innerHTML = `<div class="sheet ${tall ? 'tall' : ''}" role="dialog" aria-modal="true"><div class="sheet-top"><div class="grab"></div>${dismissable ? '<button class="sheet-x" type="button" aria-label="Close">✕</button>' : ''}</div>${content}</div>`;
   document.body.appendChild(wrap);
   requestAnimationFrame(() => wrap.classList.add('open'));
   let closed = false;
-  const close = () => { if (closed) return; closed = true; wrap.style.pointerEvents = 'none'; wrap.classList.remove('open'); setTimeout(() => wrap.remove(), 200); onClose?.(); };
-  if (dismissable) wrap.addEventListener('click', (e) => { if (e.target === wrap) close(); });
-  return { el: wrap.querySelector('.sheet'), close };
+  const el = wrap.querySelector('.sheet');
+  const close = () => { if (closed) return; closed = true; wrap.style.pointerEvents = 'none'; wrap.classList.remove('open'); el.style.transform = ''; setTimeout(() => wrap.remove(), 200); onClose?.(); };
+  if (dismissable) {
+    wrap.addEventListener('click', (e) => { if (e.target === wrap) close(); });
+    wrap.querySelector('.sheet-x').addEventListener('click', (e) => { e.stopPropagation(); close(); });
+    // Swipe down on the top bar to close.
+    const top = wrap.querySelector('.sheet-top');
+    let y0 = null;
+    top.addEventListener('pointerdown', (e) => { if (e.target.closest('.sheet-x')) return; y0 = e.clientY; top.setPointerCapture?.(e.pointerId); el.style.transition = 'none'; });
+    top.addEventListener('pointermove', (e) => { if (y0 == null) return; const dy = Math.max(0, e.clientY - y0); el.style.transform = `translateY(${dy}px)`; });
+    const end = (e) => { if (y0 == null) return; const dy = e.clientY - y0; y0 = null; el.style.transition = ''; if (dy > 80) close(); else el.style.transform = ''; };
+    top.addEventListener('pointerup', end); top.addEventListener('pointercancel', end);
+  }
+  return { el, close };
 }
 
 const PIP = { W: '#f3ecd2', U: '#3d8fd6', B: '#5b4a5e', R: '#d9533b', G: '#3f9a5a', C: '#a9a59c' };

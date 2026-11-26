@@ -558,7 +558,7 @@ export class GameView {
     const d = c.def; const img = this.settings.showArt === false ? null : d.image?.normal;
     const el = document.createElement('div');
     el.className = 'peek';
-    el.innerHTML = img ? `<img src="${h(img)}" alt="${h(d.name)}">` : `<div class="peektxt"><h3>${h(d.name)} ${manaCost(d.manaCostStr)}</h3><p class="type">${h(d.typeLine)}</p><p>${manaSymbols(h(d.oracle)).replace(/\n/g, '<br>')}</p>${d.power != null ? `<b>${h(d.power)}/${h(d.toughness)}</b>` : ''}</div>`;
+    el.innerHTML = '<span class="peek-x" aria-hidden="true">✕</span><span class="peek-hint">Let go or tap to close</span>' + (img ? `<img src="${h(img)}" alt="${h(d.name)}">` : `<div class="peektxt"><h3>${h(d.name)} ${manaCost(d.manaCostStr)}</h3><p class="type">${h(d.typeLine)}</p><p>${manaSymbols(h(d.oracle)).replace(/\n/g, '<br>')}</p>${d.power != null ? `<b>${h(d.power)}/${h(d.toughness)}</b>` : ''}</div>`);
     // Fallback: if the release is ever missed, any tap on the preview closes it.
     el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.hidePeek(); this.swallowNextClick(); });
     document.body.appendChild(el);
