@@ -516,3 +516,25 @@ details.custom summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 .btn.big small { display: block; font-weight: 400; opacity: .75; font-size: 12px; }
 .starter .diff { font-size: 11px; letter-spacing: 0; font-weight: 700; padding: 3px 8px; border-radius: 999px; color: #10241a; background: #8fd19e; flex: none; }
 .starter .diff.d2 { background: #f0c860; color: #2a2008; }
+
+/* ---- watch mode (v13) ---- */
+.watchbar .wmode { font-size: 11px; color: var(--muted); margin: 0 0 2px; text-transform: uppercase; letter-spacing: .05em; }
+.watchbar .now { font-size: 15px; min-height: 2.6em; margin: 0 0 6px; }
+.watchbar.decision { border-color: #5ec8ff; box-shadow: 0 0 0 1px #5ec8ff55 inset; }
+.watchbar .btns { flex-wrap: wrap; }
+.speedseg { display: inline-flex; border: 1px solid #fff3; border-radius: 10px; overflow: hidden; }
+.speedseg button { background: transparent; color: inherit; border: 0; padding: 6px 9px; font-size: 13px; cursor: pointer; }
+.speedseg button.on { background: var(--gold); color: #241a08; font-weight: 700; }
+.row.handrow { opacity: .95; }
+.wcards { display: grid; gap: 10px; }
+.wcard { border-left: 4px solid var(--seat); background: #ffffff08; border-radius: 10px; padding: 8px 10px; }
+.wcard h4 { margin: 0 0 4px; } .wcard h4 small { color: var(--muted); font-weight: 400; }
+ul.moments, ul.byround { padding-left: 18px; line-height: 1.45; font-size: 13px; }
+ul.byround { list-style: none; padding: 0; }
+ul.byround li { margin-bottom: 6px; }
+ul.byround li div { color: var(--muted); }
+ul.byround i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+.wcard .bignums { grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.wcard .bignums div { padding: 6px 2px; }
+.wcard .bignums b { font-size: 20px; }
+.wcard .bignums span { font-size: 11px; }

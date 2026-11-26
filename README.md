@@ -4,6 +4,7 @@ A phone-friendly web app for playing your own Magic: The Gathering Commander (ED
 
 - **Your decks:** import a list exported from ManaBox, Moxfield, Archidekt, MTG Arena or MTGO, as text or CSV. You can also scan cards with the phone camera.
 - **Learn:** five beginner starter decks (the mono-coloured Foundations Commander precons: Calling All Angels, Keen Engineering, Wretched Ranks, Reign of Dragons, Tramplesaurus Rex), each with a plain-language strategy guide. Start a learning game against an Easy AI, the Sparring partner or a goldfish; the coach and tips are switched on and the guide is in the game menu.
+- **Watch:** pick two decks (precons, starter decks, EDHREC decks or your own) and watch two AIs play. **Auto-play** runs at ½×–4× speed and shows each decision as it happens; pause any time and open a **match summary** (life, damage, spells cast, lands, creatures, commander status, life chart, key moments and spells by round). **Step by step** stops before every decision (land, spell, attack, block, response) and shows what the AI chose; tap **Next** to carry it out. Switch modes mid-game; both hands can be shown.
 - **Play a precon yourself:** in New game, pick any precon (or a starter deck) as your deck instead of one of your own, and save a copy to My decks if you like it.
 - **AI decks:** any official Commander precon from EDHREC's precon list, EDHREC's "average deck" for any commander, or one of your own decks.
 - **Deck Lab:** analysis, opening-hand odds and batch testing for each deck (see below).

@@ -23,8 +23,11 @@ const SCROLL_CLASSES = ['hand', 'opps', 'seat', 'mid', 'row', 'nonland', 'lands'
 const scrollKey = (el) => [...el.classList].filter((c) => SCROLL_CLASSES.includes(c)).join('.');
 
 export class GameView {
-  constructor(root, { players, snapshot: snap, settings, deckId, onExit, onRematch, guide }) {
+  constructor(root, { players, snapshot: snap, settings, deckId, onExit, onRematch, guide, watch, onWatchAgain }) {
     this.guide = guide || null;
+    // Watch mode: two AIs play while you spectate. mode 'paced' (auto, pausable) or 'step' (Next before every decision).
+    this.watch = watch ? { mode: watch.mode || 'paced', speed: watch.speed || 900, showHands: watch.showHands !== false, paused: false, pending: null, next: null } : null;
+    this.onWatchAgain = onWatchAgain;
     this.root = root; this.settings = settings; this.onRematch = onRematch; this.deckId = deckId; this.skipCards = new Set();
     this.onExit = () => { this.destroy(); onExit(); };
     this.mode = null; this.logOpen = false; this.pending = false; this.expanded = new Set();
@@ -35,7 +38,7 @@ export class GameView {
     const io = {
       log: (msg, cls) => { if (cls === 'big' && !this.dead && / is out: | wins!|draw\./.test(msg || '')) toast(msg, 3200); if (!this.dead) this.chatter(msg || ''); this.queueRender(); },
       update: () => this.queueRender(),
-      pace: async (pl) => { if (this.dead) await new Promise(() => {}); if (pl?.isAI) { this.queueRender(); await sleep(this.settings.aiSpeed); } },
+      pace: async (pl) => { if (this.dead) await new Promise(() => {}); if (this.watch) { this.queueRender(); if (this.watch.mode === 'paced') await this.watchWait(this.watch.speed * 0.5); else await sleep(40); return; } if (pl?.isAI) { this.queueRender(); await sleep(this.settings.aiSpeed); } },
       assist: (info) => this.human.assist(info),
       gameOver: (w) => { clearSave(); this.gameOver(w); },
       checkpoint: (g) => this.autosave(g),
@@ -48,10 +51,11 @@ export class GameView {
     } else {
       const sleeves = Object.values(SLEEVES).filter((c) => c !== SLEEVES[settings.sleeve]);
       players.forEach((p, i) => { if (!p.isAI) { p.ctrl = this.human; p.sleeve = SLEEVES[settings.sleeve] || SLEEVES.gold; } else p.sleeve = p.color || sleeves[(i - 1) % sleeves.length]; });
+      if (this.watch) players.forEach((p) => { p.ctrl = watchProxy(p.ctrl, this); });
       this.game = new Game({ players, settings: { autoCommandZone: settings.autoCommandZone, mulligan: settings.mulligan || 'commander' }, io });
       this.game.players.forEach((pl, i) => { pl.sleeve = players[i].sleeve; });
     }
-    this.me = this.game.players.find((p) => !p.isAI);
+    this.me = this.watch ? this.game.players[0] : this.game.players.find((p) => !p.isAI);
     this.onClickH = (e) => this.onClick(e);
     root.addEventListener('click', this.onClickH);
     this.bindPointer();
@@ -82,7 +86,7 @@ export class GameView {
     return { meta: { deckId: this.deckId, round: Math.max(...g.players.map((p) => p.turnsTaken || 0)), players: g.players.map((p) => ({ name: p.name, deck: p.deckName, life: p.life, lost: p.lost })) } };
   }
   autosave(g) {
-    if (this.dead) return;
+    if (this.dead || this.watch) return;
     this.saveSnap = snapshot(g, this.meta());
     clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => { if (!this.dead && !g.over) writeSave(this.saveSnap); }, 400);
@@ -91,7 +95,7 @@ export class GameView {
   // otherwise keep the last automatic checkpoint.
   saveNow() {
     const g = this.game;
-    if (g.over) return;
+    if (g.over || this.watch) return;
     if (this.mode?.kind === 'main' && !g.stack.length) {
       const rp = g.resumePoint; g.resumePoint = { phase: g.phase, started: true };
       this.saveSnap = snapshot(g, this.meta()); g.resumePoint = rp;
@@ -217,6 +221,7 @@ export class GameView {
       ${p.lost ? `<div class="out">Out — ${h(p.lostReason)}</div>` : `
       <div class="field ${open ? 'open' : ''}">
         <div class="row nonland">${this.groupTokens(others).join('') || `<span class="empty">${p.battlefield.some((x) => this.game.isLand(x)) ? 'Only lands in play' : 'Nothing in play yet'}</span>`}</div>
+        ${this.watch?.showHands && p !== this.me && p.hand.length ? `<div class="row handrow"><span class="lbl">Hand</span>${p.hand.map((c) => this.cardHtml(c, { mini: true })).join('')}</div>` : ''}
         <div class="row lands">${lands.length ? `<span class="landct" title="Untapped lands / total lands">${lands.filter((c) => !c.tapped).length}<small>/${lands.length}</small></span>` : ''}${this.groupLands(lands).join('')}</div>
         ${p.command.length && p !== this.me ? `<div class="row cz"><span class="lbl">Command</span>${p.command.map((c) => this.cardHtml(c, { mini: true, extra: `data-tax="${g.commanderTax(c)}"` })).join('')}</div>` : ''}
       </div>
@@ -225,6 +230,7 @@ export class GameView {
   }
 
   promptHtml() {
+    if (this.watch) return this.watchBarHtml();
     const g = this.game; const m = this.mode; const me = this.me;
     const opp = g.activePlayer() !== me;
     if (g.over) return `<div class="prompt"><p>${g.winner ? (g.winner === me ? 'You win!' : h(g.winner.name) + ' wins!') : 'Draw.'}</p><button class="btn" data-ui="gameover">Results</button></div>`;
@@ -296,7 +302,7 @@ export class GameView {
             ${me.command.length ? `<span class="czlbl">Commander${g.commanderTax(me.command[0]) ? `<b>+${g.commanderTax(me.command[0])} tax</b>` : ''}</span>${me.command.map((c) => this.cardHtml(c, { mini: true, extra: `data-tax="${g.commanderTax(c)}"` })).join('')}` : ''}
             ${pool}
           </div>
-          <div class="hand ${acts.length ? 'live' : ''}">${hand || '<span class="empty">Your hand is empty</span>'}</div>
+          <div class="hand ${acts.length ? 'live' : ''}">${hand || `<span class="empty">${this.watch ? h(me.name) + '\'s hand is empty' : 'Your hand is empty'}</span>`}</div>
         </div>
       </div>
       ${this.logOpen ? `<div class="logpanel"><header><b>Game log</b><button class="icon" data-ui="log">✕</button></header><div class="lines">${g.logLines.slice(-250).map((l) => `<div class="${l.cls || ''}">${h(l.msg)}</div>`).join('')}</div></div>` : ''}`;
@@ -401,7 +407,7 @@ export class GameView {
     const t = e.target.closest('[data-ui],[data-card],[data-player],[data-def],[data-zone],[data-expand],[data-stack]');
     if (!t) return;
     const m = this.mode;
-    if (t.dataset.ui) return this.onButton(t.dataset.ui);
+    if (t.dataset.ui) return this.onButton(t.dataset.ui, t);
     if (t.dataset.expand) { const p = this.game.players.find((x) => x.id === t.dataset.expand); if (p) this.boardSheet(p); return; }
     if (t.dataset.def) {
       if (m?.kind === 'attack') {
@@ -440,6 +446,7 @@ export class GameView {
           m.assign.set(m.picked, c); m.picked = null; return this.render();
         }
       }
+      if (this.watch) { this.showPeek(c); const off = () => { this.hidePeek(); window.removeEventListener('pointerdown', off, true); }; setTimeout(() => window.addEventListener('pointerdown', off, true), 50); return; }
       return this.cardSheet(c);
     }
   }
@@ -477,7 +484,8 @@ export class GameView {
     this.render();
   }
 
-  onButton(id) {
+  onButton(id, el) {
+    if (this.watch && /^w(next|play|mode|speed|summary)$/.test(id)) return this.watchButton(id, el);
     const m = this.mode; const g = this.game;
     // A fast double tap would otherwise answer the next prompt too (e.g. skip combat).
     if (['pass', 'endturn', 'attack', 'attackall', 'noattack', 'block', 'done', 'confirm', 'cancel'].includes(id) && performance.now() - (this.modeAt || 0) < 350) return;
@@ -737,6 +745,7 @@ export class GameView {
     if ((k === 'z' || k === 'Z') && (e.ctrlKey || e.metaKey || !e.altKey)) { e.preventDefault(); this.doUndo(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (k === ' ' || k === 'Enter') { e.preventDefault(); click('.prompt .btn.go'); return; }
+    if (this.watch && (k === 's' || k === 'S')) { this.watchSummary(false); return; }
     const map = { e: '[data-ui=endturn]', a: '[data-ui=attackall]', n: '[data-ui=noattack]', l: '[data-ui=log]', t: '[data-ui=tools]', m: '[data-ui=menu]', c: '[data-ui=clearblocks]' };
     if (map[k.toLowerCase()]) { if (k.toLowerCase() === 't') this.toolsSheet(); else click(map[k.toLowerCase()]); return; }
     if (k === 'g') return this.zoneSheet(this.me, 'graveyard');
@@ -1065,7 +1074,108 @@ export class GameView {
     });
   }
 
+  // ---------- watch mode ----------
+  watchBarHtml() {
+    const g = this.game; const w = this.watch;
+    const btn = (id, label, cls = '') => `<button class="btn ${cls}" data-ui="${id}">${label}</button>`;
+    if (g.over) return `<div class="prompt watchbar"><p>${g.winner ? `<b style="color:${g.winner.color}">${h(g.winner.name)}</b> (${h(g.winner.deckName)}) wins!` : 'Draw.'}</p><div class="btns">${btn('wsummary', 'Match summary', 'go')}</div></div>`;
+    const who = w.pending?.pl || g.activePlayer();
+    const now = w.pending ? `<b style="color:${who.color}">${h(who.name)}</b> ${w.pending.text}` : w.paused ? '<b>Paused</b> — tap Play or Summary' : `${h(g.activePlayer().name)}'s turn · ${PHASE_LABEL[g.phase] || g.phase}${g.stack.length ? ' · resolving' : ''}`;
+    const speeds = [[1600, '½×'], [900, '1×'], [450, '2×'], [150, '4×']];
+    const ctrl = w.mode === 'step'
+      ? `${btn('wsummary', 'Summary', 'ghost')}${btn('wmode', 'Auto-play', 'ghost')}${w.pending ? btn('wnext', 'Next ▶', 'go') : '<button class="btn go" disabled>Next ▶</button>'}`
+      : `${btn('wsummary', 'Summary', 'ghost')}${btn('wmode', 'Step', 'ghost')}<span class="speedseg">${speeds.map(([v, l]) => `<button class="${w.speed === v ? 'on' : ''}" data-ui="wspeed" data-v="${v}">${l}</button>`).join('')}</span>${btn('wplay', w.paused ? '▶ Play' : '⏸ Pause', 'go')}`;
+    return `<div class="prompt watchbar ${w.pending ? 'decision' : ''}"><p class="wmode">${w.mode === 'step' ? 'Step by step — tap Next for each decision' : 'Watching'} · Round ${Math.max(1, ...g.players.map((p) => p.turnsTaken || 0))}</p><p class="now">${now}</p><div class="btns">${ctrl}</div></div>`;
+  }
+
+  // Pacing delay that respects pause.
+  async watchWait(ms) {
+    const w = this.watch; let t = 0;
+    while (t < ms || w.paused) {
+      if (this.dead) await new Promise(() => {});
+      if (w.mode === 'step' && !w.paused) return;
+      await sleep(50); if (!w.paused) t += 50;
+    }
+  }
+
+  // Called after an AI decides, before the decision is carried out.
+  async watchGate(pl, text, card) {
+    if (this.dead) await new Promise(() => {});
+    const w = this.watch;
+    w.pending = { pl, text }; this.coachCard = card?.id || null; this.render();
+    if (w.mode === 'paced') await this.watchWait(w.speed);
+    if (w.mode === 'step') await new Promise((r) => { w.next = r; });
+    w.pending = null; w.next = null; this.coachCard = null;
+  }
+
+  watchButton(id, el) {
+    const w = this.watch;
+    if (id === 'wnext') { w.next?.(); return; }
+    if (id === 'wplay') { w.paused = !w.paused; this.render(); return; }
+    if (id === 'wmode') { w.mode = w.mode === 'step' ? 'paced' : 'step'; w.paused = false; if (w.mode === 'paced') w.next?.(); this.render(); return; }
+    if (id === 'wspeed') { w.speed = +el.dataset.v; this.render(); return; }
+    if (id === 'wsummary') { this.watchSummary(this.game.over); }
+  }
+
+  // What has happened so far: totals per player, life chart, key moments and spells by round.
+  watchSummary(final) {
+    const g = this.game; const st = g.stats; const w = this.watch;
+    const wasPaused = w.paused; if (!final) { w.paused = true; this.render(); }
+    const rounds = Math.max(1, ...g.players.map((p) => p.turnsTaken || 0));
+    if (final && !this.recorded) { this.recorded = true; st.life.push({ turn: g.turn, p: -1, round: rounds, lives: g.players.map((q) => Math.max(0, q.life)) }); }
+    const card = (p) => {
+      const casts = st.cast.filter((c) => c.p === p.index);
+      const cre = p.battlefield.filter((c) => g.isCreature(c));
+      const lands = p.battlefield.filter((c) => g.isLand(c));
+      const cmdr = [...p.command, ...p.battlefield, ...p.graveyard, ...p.exile].find((c) => c.isCommander);
+      const k = st.kills.find((x) => x.p === p.index);
+      return `<div class="wcard" style="--seat:${p.color}"><h4>${h(p.name)} <small>${h(p.deckName)}</small></h4>
+        <div class="bignums small"><div><b>${p.lost ? '✕' : p.life}</b><span>life</span></div><div><b>${st.dmg[p.index] || 0}</b><span>damage dealt</span></div><div><b>${casts.length}</b><span>spells cast</span></div><div><b>${st.tokens?.[p.index] || 0}</b><span>tokens made</span></div></div>
+        <p class="hint">${lands.length} lands (${lands.filter((c) => !c.tapped).length} untapped) · ${cre.length} creatures · ${p.hand.length} in hand · ${p.library.length} in library${cmdr ? ` · commander ${cmdr.zone === 'battlefield' ? 'in play' : 'in ' + (cmdr.zone === 'command' ? 'the command zone' : cmdr.zone)}${st.cmdrCast[p.index] != null ? `, first cast round ${st.cmdrCast[p.index]}` : ''}` : ''}${(st.bigHit?.[p.index] || 0) ? ` · biggest attack ${st.bigHit[p.index]}` : ''}${k ? ` · <b>out in round ${k.round}</b> (${h(k.why)})` : ''}</p></div>`;
+    };
+    const byRound = new Map();
+    for (const c of st.cast) { const r = Math.max(1, c.round); if (!byRound.has(r)) byRound.set(r, []); byRound.get(r).push(c); }
+    const roundsHtml = [...byRound].sort((a, b) => b[0] - a[0]).map(([r, list]) => `<li><b>Round ${r}</b>${g.players.map((p) => { const mine = list.filter((c) => c.p === p.index); return mine.length ? `<div><i style="background:${p.color}"></i>${h(p.name)}: ${mine.map((c) => (c.cmdr ? `<b>${h(c.name)}</b>` : h(c.name))).join(', ')}</div>` : ''; }).join('')}</li>`).join('');
+    const moments = g.logLines.filter((l) => l.cls === 'big' || (l.cls === 'combat' && /deals \d+ to (AI|You)|blocks:/.test(l.msg))).slice(-18).reverse().map((l) => `<li>${h(l.msg)}</li>`).join('');
+    const s = sheet(`<h3>${final ? (g.winner ? `${h(g.winner.name)} wins` : 'Game over') : 'Match so far'} <small>round ${rounds}</small></h3>
+      ${final && g.winner ? `<p class="hint">${h(g.winner.deckName)} beat ${g.players.filter((p) => p !== g.winner).map((p) => h(p.deckName)).join(' and ')} in ${rounds} rounds.</p>` : ''}
+      <div class="wcards">${g.players.map(card).join('')}</div>
+      ${this.lifeChart()}
+      ${moments ? `<h4>Key moments <small>latest first</small></h4><ul class="moments">${moments}</ul>` : ''}
+      ${roundsHtml ? `<h4>Spells cast by round <small>commanders in bold</small></h4><ul class="byround">${roundsHtml}</ul>` : ''}
+      <div class="acts">${final ? `<button class="btn go" data-k="again">Watch again</button><button class="btn ghost" data-k="new">New matchup</button><button class="btn ghost" data-k="home">Home</button>` : `<button class="btn go" data-k="resume">${wasPaused ? 'Close' : 'Resume watching'}</button><button class="btn ghost" data-k="log">Full log</button>`}</div>`,
+      { tall: true, onClose: () => { if (!final && !wasPaused) { w.paused = false; this.render(); } } });
+    s.el.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-k]'); if (!b) return;
+      const k = b.dataset.k; s.close();
+      if (k === 'again') { this.destroy(); this.onRematch(); }
+      if (k === 'new') { this.destroy(); this.onWatchAgain?.(); }
+      if (k === 'home') this.onExit();
+      if (k === 'log') { this.logOpen = true; this.render(); }
+    });
+  }
+
   menuSheet() {
+    if (this.watch) {
+      const s = sheet(`<h3>Watching</h3><div class="acts col">
+        <button class="btn ghost" data-k="sum">Match summary</button>
+        <button class="btn ghost" data-k="hands">${this.watch.showHands ? 'Hide' : 'Show'} ${h(this.game.players[1].name)}'s hand</button>
+        <button class="btn ghost" data-k="log">Game log</button>
+        <button class="btn ghost" data-k="legend">What do the symbols mean?</button>
+        <button class="btn ghost" data-k="anim">Animations: ${this.settings.animations !== false ? 'On' : 'Off'}</button>
+        <button class="btn ghost" data-k="exit">Stop watching</button></div>`);
+      s.el.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-k]'); if (!b) return; s.close();
+        const k = b.dataset.k;
+        if (k === 'sum') this.watchSummary(this.game.over);
+        if (k === 'hands') { this.watch.showHands = !this.watch.showHands; this.render(); }
+        if (k === 'log') { this.logOpen = true; this.render(); }
+        if (k === 'legend') this.legendSheet();
+        if (k === 'anim') { this.settings.animations = this.settings.animations === false; fx.setFx(this.settings.animations); }
+        if (k === 'exit') this.onExit();
+      });
+      return;
+    }
     const s = sheet(`<h3>Game</h3><div class="acts col">
       <button class="btn ghost" data-k="tools">Tools</button>
       <button class="btn ghost" data-k="log">Game log</button>
@@ -1117,6 +1227,7 @@ export class GameView {
 
   gameOver(w) {
     this.render();
+    if (this.watch) { this.watch.pending = null; this.render(); setTimeout(() => this.watchSummary(true), 700); return; }
     const g = this.game; const me = this.me; const st = g.stats;
     const rounds = Math.max(...g.players.map((p) => p.turnsTaken || 0));
     if (!this.recorded) st.life.push({ turn: g.turn, p: -1, round: rounds, lives: g.players.map((q) => Math.max(0, q.life)) });
@@ -1145,6 +1256,48 @@ export class GameView {
       if (b.dataset.k === 'home') this.onExit();
     });
   }
+}
+
+// ---------- Watch mode: wrap an AI so each decision is shown (and can be stepped) before it happens ----------
+function watchProxy(ai, view) {
+  const g = () => view.game;
+  const name = (c) => c?.def?.name || '?';
+  const describe = {
+    mainAction: (pl, a) => {
+      if (!a || a.type === 'pass') return null;
+      if (a.type === 'land') return [`plays a land: <b>${h(name(a.card))}</b>`, a.card];
+      if (a.type === 'cast') return [`casts <b>${h(name(a.card))}</b>${a.card.zone === 'command' ? ' (their commander!)' : ''}`, a.card];
+      if (a.type === 'activate') return [`uses <b>${h(name(a.perm))}</b>: <small>${h(String(a.perm.def.activated[a.index]?.text || '').slice(0, 80))}</small>`, a.perm];
+      if (a.type === 'loyalty') return [`activates <b>${h(name(a.perm))}</b> (${a.perm.def.loyaltyAbilities[a.index]?.cost})`, a.perm];
+      if (a.type === 'equip') return [`equips <b>${h(name(a.perm))}</b>`, a.perm];
+      if (a.type === 'cycle') return [`cycles <b>${h(name(a.card))}</b>`, a.card];
+      if (a.type === 'crew') return [`crews <b>${h(name(a.perm))}</b>`, a.perm];
+      return [`takes an action (${h(a.type)})`, null];
+    },
+    declareAttackers: (pl, list) => {
+      if (!list?.length) return g().phase === 'combat' && pl.battlefield.some((c) => g().canAttack(c)) ? ['decides not to attack', null] : null;
+      const total = list.reduce((s2, x) => s2 + Math.max(0, g().power(x.attacker)), 0);
+      const tgts = [...new Set(list.map((x) => (x.pw ? x.pw.def.name : x.defender.name)))];
+      return [`attacks with <b>${list.map((x) => h(name(x.attacker))).join(', ')}</b> → ${h(tgts.join(' & '))} <small>(${total} power)</small>`, list[0].attacker];
+    },
+    declareBlockers: (pl, list) => (list?.length ? [`blocks: ${list.map((b) => `<b>${h(name(b.blocker))}</b> blocks ${h(name(b.attacker))}`).join('; ')}`, list[0].blocker] : ['takes the hit (no blocks)', null]),
+    instantAction: (pl, a) => (a && a.type !== 'pass' ? [`responds at instant speed: <b>${h(name(a.card || a.perm))}</b>`, a.card || a.perm] : null),
+    respond: (pl, a) => (a && a.type !== 'pass' ? [`responds with <b>${h(name(a.card || a.perm))}</b>!`, a.card || a.perm] : null),
+    keepHand: (pl, keep, args) => [keep ? `keeps their opening hand (${args[2]?.filter((c) => c.def.isLand).length ?? '?'} lands)` : 'mulligans', null],
+  };
+  return new Proxy(ai, {
+    get(t, k) {
+      const v = t[k];
+      if (typeof v !== 'function') return v;
+      if (!describe[k]) return v.bind(t);
+      return async (...args) => {
+        const r = await v.apply(t, args);
+        const pl = args[1];
+        if (pl && !view.dead) { const d = describe[k](pl, r, args); if (d) await view.watchGate(pl, d[0], d[1]); }
+        return r;
+      };
+    },
+  });
 }
 
 // ---------- Human controller ----------

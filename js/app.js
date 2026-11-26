@@ -34,7 +34,7 @@ function busy(msg) {
 }
 
 // ---------- routing ----------
-const routes = { learn: learnView, home, decks, deck: deckView, import: importView, scan, setup, settings: settingsView, lab: labView, help: helpView, achievements: achView };
+const routes = { watch: watchSetup, learn: learnView, home, decks, deck: deckView, import: importView, scan, setup, settings: settingsView, lab: labView, help: helpView, achievements: achView };
 
 function achView() {
   const have = unlocked(); const n = ACHIEVEMENTS.filter((a) => have[a.id]).length;
@@ -73,6 +73,7 @@ function home() {
       ${resume}
       <button class="btn ${resume ? 'ghost' : 'go'} big" data-go="setup">${resume ? 'New game' : 'Play'}</button>
       <button class="btn ghost big learnbtn" data-go="learn">Learn <small>starter decks &amp; guides</small></button>
+      <button class="btn ghost big" data-go="watch">Watch <small>two AIs play each other</small></button>
       <button class="btn ghost big" data-go="decks">My decks <small>${ds.length}</small></button>
       <button class="btn ghost big" data-go="scan">Scan cards</button>
       <button class="btn ghost big" data-go="settings">Settings</button>
@@ -235,6 +236,7 @@ function setup(deckId) {
     <select data-o="${i}" data-f="src">
       <option value="random" ${o.src === 'random' ? 'selected' : ''}>Random precon</option>
       <option value="precon" ${o.src === 'precon' ? 'selected' : ''}>${o.src === 'precon' && o.precon ? h(o.precon.deckName) : 'Choose a precon…'}</option>
+      ${STARTERS.map((s2) => `<option value="starter:${s2.key}" ${o.src === 'starter:' + s2.key ? 'selected' : ''}>Starter: ${h(s2.deckName)}</option>`).join('')}
       <option value="average" ${o.src === 'average' ? 'selected' : ''}>${o.src === 'average' && o.commander ? h(o.commander) + ' (EDHREC)' : 'EDHREC deck for a commander…'}</option>
       ${ds.map((d) => `<option value="deck:${d.id}" ${o.src === 'deck:' + d.id ? 'selected' : ''}>My deck: ${h(d.title)}</option>`).join('')}
     </select>
@@ -309,6 +311,7 @@ async function preconPicker(cb, onCancel) {
 
 async function oppDeck(o, used) {
   if (o.src.startsWith('deck:')) { const d = getDeck(o.src.slice(5)); return { deck: d, name: d.title }; }
+  if (o.src.startsWith('starter:')) { const s2 = starterByKey(o.src.slice(8)); return { deck: await loadStarterDeck(s2, edhrec), name: s2.deckName }; }
   if (o.src === 'average') return { deck: await edhrec.getAverageDeck(o.commander), name: `${o.commander}` };
   let pc = o.precon;
   if (o.src === 'random') { const list = await edhrec.listPrecons(); const pool = list.slice(0, 80).filter((p) => !used.has(p.slug)); pc = pool[Math.floor(Math.random() * pool.length)]; }
@@ -393,6 +396,69 @@ async function startLearnGame(key, mode) {
     const prev = active; active = null; prev?.destroy?.();
     const learnSettings = { ...settings, coach: true, myAssist: 'notice', stopForInstants: true };
     const view = new GameView(app, { players: build(), settings: learnSettings, deckId: null, guide: st, onExit: () => go('learn', key), onRematch: () => startLearnGame(key, mode) });
+    setActive(view);
+    view.start();
+  } catch (e) { b.close(); toast(e.message, 6000); console.error(e); }
+}
+
+// ---------- watch: two AIs ----------
+let watchState = null;
+function watchSetup() {
+  const ds = listDecks();
+  watchState ||= { mode: 'paced', speed: 900, showHands: true, seats: [{ src: 'random', diff: 'normal' }, { src: 'random', diff: 'normal' }] };
+  const ws = watchState;
+  const seatRow = (o, i) => `<div class="opprow" style="--seat:${SEAT_COLORS[i + 1]}"><b>AI ${i + 1}</b>
+    <select data-o="${i}" data-f="src">
+      <option value="random" ${o.src === 'random' ? 'selected' : ''}>Random precon</option>
+      <option value="precon" ${o.src === 'precon' ? 'selected' : ''}>${o.src === 'precon' && o.precon ? h(o.precon.deckName) : 'Choose a precon…'}</option>
+      ${STARTERS.map((s2) => `<option value="starter:${s2.key}" ${o.src === 'starter:' + s2.key ? 'selected' : ''}>Starter: ${h(s2.deckName)}</option>`).join('')}
+      <option value="average" ${o.src === 'average' ? 'selected' : ''}>${o.src === 'average' && o.commander ? h(o.commander) + ' (EDHREC)' : 'EDHREC deck for a commander…'}</option>
+      ${ds.map((d) => `<option value="deck:${d.id}" ${o.src === 'deck:' + d.id ? 'selected' : ''}>My deck: ${h(d.title)}</option>`).join('')}
+    </select>
+    <div class="seg">${DIFF.map((d) => `<button class="${o.diff === d ? 'on' : ''}" data-o="${i}" data-diff="${d}">${d}</button>`).join('')}</div></div>`;
+  screen('Watch', `
+    <p class="lead">Pick two decks and watch the AIs play them out — a good way to learn how decks work, or to see how your deck does against a precon.</p>
+    ${ws.seats.map(seatRow).join('')}
+    <div class="field">How to watch<div class="seg"><button class="${ws.mode === 'paced' ? 'on' : ''}" data-wm="paced">Auto-play</button><button class="${ws.mode === 'step' ? 'on' : ''}" data-wm="step">Step by step</button></div></div>
+    <p class="hint">${ws.mode === 'paced' ? 'Auto-play: the game runs at the speed you pick, showing each decision as it happens. Pause any time and open the match summary.' : 'Step by step: the game stops before every decision (each land, spell, attack, block and response) and shows what the AI chose. Tap Next to carry it out.'}</p>
+    ${ws.mode === 'paced' ? `<div class="field">Speed<div class="seg">${[[1600, 'Slow'], [900, 'Normal'], [450, 'Fast'], [150, 'Very fast']].map(([v, l]) => `<button class="${ws.speed === v ? 'on' : ''}" data-ws="${v}">${l}</button>`).join('')}</div></div>` : ''}
+    <label class="check"><input type="checkbox" id="whands" ${ws.showHands ? 'checked' : ''}> Show both players' hands</label>
+    <button class="btn go big" id="wstart">Start watching</button>
+    <p class="hint">You can switch between auto-play and step by step during the game. Spectator games don't affect your deck history or achievements.</p>`);
+  app.querySelectorAll('[data-wm]').forEach((b) => (b.onclick = () => { ws.mode = b.dataset.wm; watchSetup(); }));
+  app.querySelectorAll('[data-ws]').forEach((b) => (b.onclick = () => { ws.speed = +b.dataset.ws; watchSetup(); }));
+  app.querySelectorAll('[data-diff]').forEach((b) => (b.onclick = () => { ws.seats[+b.dataset.o].diff = b.dataset.diff; watchSetup(); }));
+  $('#whands').onchange = (e) => { ws.showHands = e.target.checked; };
+  app.querySelectorAll('select[data-f=src]').forEach((s) => (s.onchange = () => {
+    const o = ws.seats[+s.dataset.o];
+    if (s.value === 'precon') return preconPicker((p) => { o.src = 'precon'; o.precon = p; watchSetup(); }, () => watchSetup());
+    if (s.value === 'average') return edhrecCommanderPick((name) => { o.src = 'average'; o.commander = name; watchSetup(); });
+    o.src = s.value; watchSetup();
+  }));
+  $('#wstart').onclick = () => startWatch();
+}
+
+let lastWatch = null;
+async function startWatch(again = false) {
+  const ws = watchState;
+  const b = busy('Loading decks…');
+  try {
+    if (!again || !lastWatch) {
+      const used = new Set(); const seats = [];
+      for (let i = 0; i < 2; i++) {
+        b.set(`Loading deck ${i + 1}…`, i / 2);
+        const { deck, name } = await oppDeck(ws.seats[i], used);
+        const defs = await loadDefs(deck, (d, t) => b.set(`Loading ${name}… ${d}/${t}`, (i + d / t) / 2));
+        if (!defs.commanders.length) throw new Error(`${name} has no commander.`);
+        seats.push({ name: `AI ${i + 1}`, deckName: name, defs, diff: ws.seats[i].diff });
+      }
+      lastWatch = () => seats.map((s2, i) => ({ name: s2.name, isAI: true, ctrl: new AIController(s2.diff), deck: s2.defs, deckName: s2.deckName, color: SEAT_COLORS[i + 1] }));
+    }
+    b.close();
+    app.innerHTML = '';
+    const prev = active; active = null; prev?.destroy?.();
+    const view = new GameView(app, { players: lastWatch(), settings: { ...settings, chatter: settings.chatter }, deckId: null, watch: { mode: ws.mode, speed: ws.speed, showHands: ws.showHands },
+      onExit: () => go('watch'), onRematch: () => startWatch(true), onWatchAgain: () => go('watch') });
     setActive(view);
     view.start();
   } catch (e) { b.close(); toast(e.message, 6000); console.error(e); }
