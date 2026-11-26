@@ -52,6 +52,10 @@ export class Scanner {
     this.root = root; this.onSaveDeck = onSaveDeck; this.onBack = onBack;
     this.list = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } })();
     this.auto = false; this.busy = false; this.last = { name: '', t: 0 }; this.stream = null;
+    this.hideH = () => this.pauseCam();
+    this.visH = () => { if (document.hidden) this.pauseCam(); };
+    window.addEventListener('pagehide', this.hideH);
+    document.addEventListener('visibilitychange', this.visH);
     this.render();
   }
   persist() { try { localStorage.setItem(KEY, JSON.stringify(this.list)); } catch { /* ignore */ } }
@@ -72,8 +76,7 @@ export class Scanner {
           <span class="status" aria-live="polite"></span>
         </div>
         <form class="addform"><input name="q" placeholder="Or type a card name…" autocomplete="off" list="ac"><datalist id="ac"></datalist><button class="btn ghost">Add</button></form>
-        <ul class="scanlist">${this.list.map((e, i) => `<li><img src="${h(e.img || '')}" alt="" loading="lazy"><span class="nm">${h(e.name)}${e.cmdr ? ' <b class="tag">Commander</b>' : ''}</span>
-          <span class="qty"><button data-i="${i}" data-k="minus">−</button><b>${e.qty}</b><button data-i="${i}" data-k="plus">+</button></span><button class="icon" data-i="${i}" data-k="cmdr" title="Set as commander">★</button></li>`).join('') || '<li class="empty">Scanned cards appear here.</li>'}</ul>
+        ${this.listHtml()}
         <div class="scanactions">
           <button class="btn go" data-k="save" ${total ? '' : 'disabled'}>Save as deck</button>
           <button class="btn ghost" data-k="txt" ${total ? '' : 'disabled'}>Download .txt</button>
@@ -84,22 +87,39 @@ export class Scanner {
     this.bind();
   }
 
+  listHtml() {
+    return `<ul class="scanlist">${this.list.map((e, i) => `<li><img src="${h(e.img || '')}" alt="" loading="lazy"><span class="nm">${h(e.name)}${e.cmdr ? ' <b class="tag">Commander</b>' : ''}</span>
+          <span class="qty"><button data-i="${i}" data-k="minus">−</button><b>${e.qty}</b><button data-i="${i}" data-k="plus">+</button></span><button class="icon" data-i="${i}" data-k="cmdr" title="Set as commander">★</button></li>`).join('') || '<li class="empty">Scanned cards appear here.</li>'}</ul>`;
+  }
+
+  // Update only the scanned list, counts and buttons; leaves the camera and the text box alone.
+  renderList() {
+    const tmp = document.createElement('div');
+    this.renderHtml ||= null;
+    const total = this.list.reduce((s2, e) => s2 + e.qty, 0);
+    const ul = $('.scanlist', this.root); if (!ul) return this.render();
+    tmp.innerHTML = this.listHtml();
+    ul.innerHTML = tmp.querySelector('.scanlist').innerHTML;
+    $('.count', this.root).textContent = total;
+    this.root.querySelectorAll('.scanactions .btn').forEach((b) => { b.disabled = !total; });
+  }
+
   status(t) { const s = $('.status', this.root); if (s) s.textContent = t; }
 
   bind() {
-    this.root.onclick = async (e) => {
+    this.root.onclick = this.clickH = async (e) => {
       const b = e.target.closest('[data-k]'); if (!b) return;
       const k = b.dataset.k; const i = +b.dataset.i;
       if (k === 'back') { this.stop(); this.onBack(); }
       if (k === 'start') this.startCam();
       if (k === 'snap') this.snap();
       if (k === 'auto') { this.auto = b.checked; if (this.auto) this.loop(); }
-      if (k === 'plus') { this.list[i].qty++; this.persist(); this.render(); }
-      if (k === 'minus') { if (--this.list[i].qty <= 0) this.list.splice(i, 1); this.persist(); this.render(); }
-      if (k === 'cmdr') { this.list[i].cmdr = !this.list[i].cmdr; this.persist(); this.render(); }
+      if (k === 'plus') { this.list[i].qty++; this.persist(); this.renderList(); }
+      if (k === 'minus') { if (--this.list[i].qty <= 0) this.list.splice(i, 1); this.persist(); this.renderList(); }
+      if (k === 'cmdr') { this.list[i].cmdr = !this.list[i].cmdr; this.persist(); this.renderList(); }
       if (k === 'txt') download('scanned-deck.txt', deckToText(this.toDeck()));
       if (k === 'save') { const d = this.toDeck(); d.title = `Scanned deck ${new Date().toLocaleDateString()}`; this.stop(); this.onSaveDeck(d); }
-      if (k === 'clear') { this.list = []; this.persist(); this.render(); }
+      if (k === 'clear') { this.list = []; this.persist(); this.renderList(); }
     };
     const file = $('input[type=file]', this.root);
     if (file) file.onchange = () => this.fromPhoto(file.files[0]);
@@ -117,21 +137,40 @@ export class Scanner {
   add(card) {
     const ex = this.list.find((e) => e.name === card.name);
     if (ex) ex.qty++; else this.list.unshift({ name: card.name, qty: 1, img: card.image?.small || card.card_faces?.[0]?.image?.small });
-    this.persist(); this.render();
+    this.persist(); this.renderList();
     this.status(`Added ${card.name}`);
     if (navigator.vibrate) navigator.vibrate(30);
   }
 
   async startCam() {
+    if (this.starting || this.stream) return;
+    this.starting = true;
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+      const s2 = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+      if (this.dead) { s2.getTracks().forEach((t) => t.stop()); return; }
+      this.stream = s2;
       this.render();
       loadTesseract().catch((e) => toast(e.message, 5000));
-    } catch (e) { toast('Camera unavailable: ' + e.message + '. Use "Take a photo" instead.', 5000); }
+    } catch (e) { toast('Camera unavailable: ' + e.message + '. Use "Take a photo" instead.', 5000); } finally { this.starting = false; }
   }
-  stop() { this.auto = false; this.stream?.getTracks().forEach((t) => t.stop()); this.stream = null; }
+  stop() {
+    this.dead = true; this.auto = false; this.loopId = (this.loopId || 0) + 1;
+    this.stream?.getTracks().forEach((t) => t.stop()); this.stream = null;
+    if (this.root.onclick === this.clickH) this.root.onclick = null;
+    window.removeEventListener('pagehide', this.hideH);
+    document.removeEventListener('visibilitychange', this.visH);
+  }
 
-  async loop() { while (this.auto && this.stream) { await this.snap(true); await new Promise((r) => setTimeout(r, 1300)); } }
+  pauseCam() {
+    if (!this.stream) return;
+    this.auto = false; this.stream.getTracks().forEach((t) => t.stop()); this.stream = null;
+    this.render();
+  }
+
+  async loop() {
+    const id = this.loopId = (this.loopId || 0) + 1; // only the newest loop keeps running
+    while (this.auto && this.stream && id === this.loopId) { await this.snap(true); await new Promise((r) => setTimeout(r, 1300)); }
+  }
 
   // Map the on-screen title strip to video pixel coordinates (video uses object-fit: cover).
   stripRect(video) {
@@ -157,11 +196,15 @@ export class Scanner {
   async fromPhoto(file) {
     if (!file) return;
     this.status('Reading photo…');
-    const img = new Image(); img.src = URL.createObjectURL(file);
-    await img.decode();
-    // Assume the card fills most of the photo: the name sits in the top ~10%.
-    const w = img.naturalWidth; const hgt = img.naturalHeight;
-    try { await this.recognize(prep(img, w * 0.06, hgt * 0.035, w * 0.72, hgt * 0.075), false); } catch (e) { this.status(e.message); }
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image(); img.src = url;
+      await img.decode();
+      // Assume the card fills most of the photo: the name sits in the top ~10%.
+      const w = img.naturalWidth; const hgt = img.naturalHeight;
+      await this.recognize(prep(img, w * 0.06, hgt * 0.035, w * 0.72, hgt * 0.075), false);
+    } catch (e) { this.status("Couldn't read that photo: " + e.message); }
+    finally { URL.revokeObjectURL(url); }
   }
 
   async recognize(canvas, silent) {

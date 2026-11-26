@@ -36,7 +36,7 @@ h4 { margin: 1em 0 .4em; color: var(--muted); font-weight: 600; font-size: 13px;
 .center { text-align: center; }
 .empty { color: var(--muted); font-size: 13px; padding: 6px; }
 input, select, textarea { width: 100%; min-height: 44px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; font-size: 16px; }
-textarea { font: 14px/1.4 ui-monospace, Menlo, monospace; resize: vertical; }
+textarea { font: 16px/1.4 ui-monospace, Menlo, monospace; resize: vertical; }
 .field { display: block; margin: 12px 0; color: var(--muted); font-size: 13px; }
 .field > select, .field > input, .field > .seg { margin-top: 6px; color: var(--ink); }
 .check { display: flex; gap: 10px; align-items: center; margin: 12px 0; }
@@ -73,7 +73,7 @@ textarea { font: 14px/1.4 ui-monospace, Menlo, monospace; resize: vertical; }
 /* ---------- sheets ---------- */
 .sheet-wrap { position: fixed; inset: 0; background: #0000; z-index: 50; display: flex; align-items: flex-end; justify-content: center; transition: background .2s; }
 .sheet-wrap.open { background: #000a; }
-.sheet { width: 100%; max-width: 640px; max-height: 86dvh; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-bottom: 0; border-radius: 18px 18px 0 0; padding: 8px 16px calc(var(--safe-b) + 16px); transform: translateY(100%); transition: transform .22s ease; }
+.sheet { width: 100%; max-width: 640px; max-height: 86dvh; overflow: auto; overscroll-behavior: contain; padding-left: max(16px, env(safe-area-inset-left)) !important; padding-right: max(16px, env(safe-area-inset-right)) !important; background: var(--panel); border: 1px solid var(--line); border-bottom: 0; border-radius: 18px 18px 0 0; padding: 8px 16px calc(var(--safe-b) + 16px); transform: translateY(100%); transition: transform .22s ease; }
 .sheet.tall { max-height: 94dvh; }
 .open .sheet { transform: none; }
 .grab { width: 40px; height: 4px; border-radius: 4px; background: var(--line); margin: 4px auto 12px; }
@@ -237,7 +237,7 @@ input.title { margin-bottom: 8px; }
 .lifeadj { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 10px 0; }
 .xrow { display: flex; align-items: center; gap: 12px; } .xrow b { font-size: 24px; min-width: 40px; text-align: center; }
 .tokform input[name=pt] { flex: 0 0 70px; } .tokform input[name=n] { flex: 0 0 70px; } .tokform select { flex: 1 1 120px; }
-.logpanel { position: fixed; inset: 0; background: #0b1013f2; z-index: 40; display: flex; flex-direction: column; padding-top: var(--safe-t); }
+.logpanel { position: fixed; inset: 0; background: #0b1013f2; z-index: 40; display: flex; flex-direction: column; padding: var(--safe-t) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
 .logpanel header { display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; border-bottom: 1px solid var(--line); }
 .logpanel .lines { flex: 1; overflow-y: auto; padding: 8px 14px calc(var(--safe-b) + 14px); font-size: 13px; }
 .lines .turn { color: var(--gold); margin-top: 8px; font-weight: 600; }
@@ -251,7 +251,9 @@ input.title { margin-bottom: 8px; }
 }
 
 /* ---------- v3: table & touch, themes ---------- */
-.card, .hand, .field .row { touch-action: pan-x; }
+.hand, .hand .card, .seat.me .card { touch-action: pan-x; }
+.board, .card, .handbar { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+button, .seat header, .chip, .zbtn { touch-action: manipulation; }
 .card img { -webkit-touch-callout: none; }
 .card.dragging { opacity: .35; }
 .dragghost { position: fixed; left: 0; top: 0; width: 84px !important; z-index: 90; pointer-events: none; box-shadow: 0 12px 28px #000c; transition: none; }
@@ -323,3 +325,6 @@ kbd { font: 600 12px ui-monospace, Menlo, monospace; background: var(--panel2); 
   .prompt p { font-size: 13px; } .prompt .btn { min-height: 36px; padding: 6px 10px; }
   .hand { padding-top: 4px; }
 }
+
+/* keep the on-screen keyboard from covering a sheet's inputs */
+.sheet-wrap { padding-bottom: var(--kb, 0px); }

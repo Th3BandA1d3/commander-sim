@@ -13,6 +13,9 @@ export const MATS = { felt: 'Felt', midnight: 'Midnight', ocean: 'Ocean', ember:
 
 const ZONE_LABEL = { hand: 'Hand', graveyard: 'Graveyard', exile: 'Exile', library: 'Library', command: 'Command zone', battlefield: 'Battlefield' };
 
+const SCROLL_CLASSES = ['hand', 'opps', 'seat', 'mid', 'row', 'nonland', 'lands', 'cz'];
+const scrollKey = (el) => [...el.classList].filter((c) => SCROLL_CLASSES.includes(c)).join('.');
+
 export class GameView {
   constructor(root, { players, snapshot: snap, settings, onExit, onRematch }) {
     this.root = root; this.settings = settings; this.onRematch = onRematch;
@@ -47,7 +50,10 @@ export class GameView {
   }
 
   destroy() {
+    if (this.dead) return;
     this.dead = true;
+    clearTimeout(this.saveTimer);
+    document.querySelectorAll('.peek, .dragghost, .sheet-wrap').forEach((x) => x.remove());
     document.removeEventListener('keydown', this.keyH);
     this.root.removeEventListener('click', this.onClickH);
     for (const [t, ev, fn] of this.ptrHandlers || []) t.removeEventListener(ev, fn);
@@ -102,9 +108,9 @@ export class GameView {
     this.saveNow();
   }
 
-  queueRender() { if (this.pending || this.dead) return; this.pending = true; requestAnimationFrame(() => { this.pending = false; this.render(); }); }
+  queueRender() { if (this.ptr) { this.renderDeferred = true; return; } if (this.pending || this.dead) return; this.pending = true; requestAnimationFrame(() => { this.pending = false; this.render(); }); }
 
-  setMode(m) { if (this.dead) return; this.mode = m; this.render(); }
+  setMode(m) { if (this.dead) return; this.mode = m; this.modeAt = performance.now(); this.render(); }
 
   findCard(id) {
     for (const p of this.game.players) for (const z of ['battlefield', 'hand', 'graveyard', 'exile', 'command', 'library']) { const c = p[z].find((x) => x.id === id); if (c) return c; }
@@ -223,6 +229,11 @@ export class GameView {
     const pool = me.pool.length ? `<span class="pool">${me.pool.map((c) => sym(c)).join('')}</span>` : '';
     const hand = me.hand.map((c) => this.cardHtml(c, {})).join('');
     const lastLog = g.logLines.slice(-3).map((l) => `<div class="${l.cls || ''}">${h(l.msg)}</div>`).join('');
+    const keep = new Map();
+    this.root.querySelectorAll('.hand, .opps, .seat, .mid, .field .row').forEach((el) => {
+      const seat = el.closest('[data-seat]')?.dataset.seat || '';
+      keep.set(`${seat}|${scrollKey(el)}`, [el.scrollLeft, el.scrollTop]);
+    });
     this.root.innerHTML = `
       <div class="board" data-mat="${h(this.settings.playmat || 'felt')}">
         <div class="topbar">
@@ -249,6 +260,11 @@ export class GameView {
         </div>
       </div>
       ${this.logOpen ? `<div class="logpanel"><header><b>Game log</b><button class="icon" data-ui="log">✕</button></header><div class="lines">${g.logLines.slice(-250).map((l) => `<div class="${l.cls || ''}">${h(l.msg)}</div>`).join('')}</div></div>` : ''}`;
+    this.root.querySelectorAll('.hand, .opps, .seat, .mid, .field .row').forEach((el) => {
+      const seat = el.closest('[data-seat]')?.dataset.seat || '';
+      const v = keep.get(`${seat}|${scrollKey(el)}`);
+      if (v) { el.scrollLeft = v[0]; el.scrollTop = v[1]; }
+    });
     const lines = $('.logpanel .lines', this.root); if (lines) lines.scrollTop = lines.scrollHeight;
   }
 
@@ -302,6 +318,8 @@ export class GameView {
 
   onButton(id) {
     const m = this.mode; const g = this.game;
+    // A fast double tap would otherwise answer the next prompt too (e.g. skip combat).
+    if (['pass', 'endturn', 'attack', 'attackall', 'noattack', 'block', 'done', 'confirm', 'cancel'].includes(id) && performance.now() - (this.modeAt || 0) < 350) return;
     const done = (v) => { const r = m.resolve; this.mode = null; this.render(); r(v); };
     switch (id) {
       case 'menu': return this.menuSheet();
@@ -424,9 +442,13 @@ export class GameView {
     const down = (e) => {
       const el = e.target.closest('.card[data-card]');
       if (!el || el.closest('.sheet') || e.button > 0) return;
+      if (this.ptr?.drag) return; // ignore a second finger during a drag
       const c = this.findCard(el.dataset.card); if (!c) return;
       const st = { el, c, x: e.clientX, y: e.clientY, id: e.pointerId, drag: false };
       this.ptr = st;
+      // WebKit keeps sending touch events to the touched element even if it leaves the page.
+      el.addEventListener('pointerup', (ev) => end(ev), { once: true });
+      el.addEventListener('pointercancel', (ev) => end(ev, true), { once: true });
       st.timer = setTimeout(() => { if (this.ptr === st && !st.drag) { st.peek = true; this.showPeek(c); } }, 450);
     };
     const move = (e) => {
@@ -439,7 +461,7 @@ export class GameView {
         const me = this.me; const c = st.c;
         const draggable = (['hand', 'command'].includes(c.zone) && c.owner === me) || (c.zone === 'battlefield' && c.controller === me);
         // Mostly-horizontal swipes scroll the hand/rows instead.
-        if (!draggable || Math.abs(dx) > Math.abs(dy) * 1.2) { this.ptr = null; return; }
+        if (!draggable || Math.abs(dx) > Math.abs(dy) * 1.2) { this.releasePtr(); return; }
         st.drag = true;
         st.ghost = st.el.cloneNode(true); st.ghost.classList.add('dragghost'); st.ghost.classList.remove('tapped');
         document.body.appendChild(st.ghost);
@@ -454,7 +476,7 @@ export class GameView {
     };
     const end = async (e, cancel) => {
       const st = this.ptr; if (!st || e.pointerId !== st.id) return;
-      this.ptr = null; clearTimeout(st.timer);
+      this.releasePtr(); clearTimeout(st.timer);
       if (st.peek) { this.hidePeek(); this.swallowNextClick(); return; }
       if (!st.drag) return;
       this.swallowNextClick();
@@ -472,7 +494,7 @@ export class GameView {
     };
     // Move/up/cancel are watched on the whole window: the board redraws while a finger is down
     // (AI actions, timers), which removes the touched element, so its own release event would be lost.
-    const hideAll = () => { if (this.ptr) { clearTimeout(this.ptr.timer); this.ptr.ghost?.remove(); this.ptr = null; } this.hidePeek(); };
+    const hideAll = () => { if (this.ptr) { clearTimeout(this.ptr.timer); this.ptr.ghost?.remove(); this.ptr.el?.classList.remove('dragging'); this.releasePtr(); } this.hidePeek(); };
     const vis = () => { if (document.hidden) hideAll(); };
     this.ptrHandlers = [
       [root, 'pointerdown', down], [window, 'pointermove', move], [window, 'pointerup', (e) => end(e)],
@@ -526,6 +548,8 @@ export class GameView {
     if (navigator.vibrate) navigator.vibrate(15);
   }
   hidePeek() { document.querySelectorAll('.peek').forEach((x) => x.remove()); }
+
+  releasePtr() { this.ptr = null; if (this.renderDeferred) { this.renderDeferred = false; this.queueRender(); } }
 
   // Eat the synthetic click that follows a long-press or drag, but only briefly so a later real tap still works.
   swallowNextClick() {
@@ -668,9 +692,19 @@ export class GameView {
       if (k === 'keys') this.keysSheet();
       if (k === 'log') { this.logOpen = true; this.render(); }
       if (k === 'speed') { this.settings.aiSpeed = this.settings.aiSpeed < 300 ? 650 : this.settings.aiSpeed < 900 ? 1200 : 150; toast('AI speed changed'); }
-      if (k === 'concede') { clearSave(); this.game.eliminate(this.me, 'conceded').then(() => this.game.checkSBA()); }
+      if (k === 'concede') this.concede();
       if (k === 'exit') { this.onExit(); toast('Game saved — resume it from Home'); }
     });
+  }
+
+  async concede() {
+    clearSave();
+    const m = this.mode; this.mode = null;
+    await this.game.eliminate(this.me, 'conceded');
+    await this.game.checkSBA();
+    // Release whatever the engine was waiting on so the game carries on without you.
+    if (m) m.resolve(m.kind === 'main' || m.kind === 'instant' ? { type: 'pass' } : m.kind === 'assist' ? true : []);
+    this.render();
   }
 
   gameOver(w) {
@@ -683,7 +717,7 @@ export class GameView {
     s.el.addEventListener('click', (e) => {
       const b = e.target.closest('[data-k]'); if (!b) return;
       s.close();
-      if (b.dataset.k === 'again') this.onRematch();
+      if (b.dataset.k === 'again') { this.destroy(); this.onRematch(); }
       if (b.dataset.k === 'home') this.onExit();
     });
   }
@@ -733,6 +767,7 @@ export class HumanController {
   }
 
   async mainAction(g, pl, acts) {
+    if (pl.lost) return { type: 'pass' };
     if (this.skipToEnd === g.turn) return { type: 'pass' };
     const a = await this.ask({ kind: 'main' });
     if (a && a.type !== 'pass') this.view.markUndo();
@@ -740,6 +775,7 @@ export class HumanController {
   }
 
   async instantAction(g, pl, acts, when) {
+    if (pl.lost) return { type: 'pass' };
     if (this.view.dead) return new Promise(() => {});
     if (!this.view.settings.stopForInstants || this.skipToEnd === g.turn && g.activePlayer() === pl) return { type: 'pass' };
     const usable = acts.filter((a) => a.type === 'cast' || a.type === 'activate');
@@ -750,6 +786,7 @@ export class HumanController {
   }
 
   async respond(g, pl, acts, top) {
+    if (pl.lost) return { type: 'pass' };
     if (this.view.dead) return new Promise(() => {});
     if (!this.view.settings.stopForInstants) return { type: 'pass' };
     if (!acts.some((a) => a.type === 'cast')) return { type: 'pass' };
@@ -757,6 +794,7 @@ export class HumanController {
   }
 
   async declareAttackers(g, pl) {
+    if (pl.lost) return [];
     if (this.view.dead) return new Promise(() => {});
     if (this.skipToEnd === g.turn) return [];
     if (!pl.battlefield.some((c) => g.canAttack(c))) return [];
@@ -765,6 +803,7 @@ export class HumanController {
   }
 
   async declareBlockers(g, pl, attackers) {
+    if (pl.lost) return [];
     if (this.view.dead) return new Promise(() => {});
     if (!pl.battlefield.some((c) => g.isCreature(c) && !c.tapped && attackers.some((a) => g.canBlock(c, a.attacker)))) {
       await sleep(this.view.settings.aiSpeed);
@@ -824,6 +863,7 @@ export class HumanController {
 
   async assist({ player, source, texts }) {
     if (this.view.dead) return new Promise(() => {});
+    if (this.view.me?.lost) return; // you've conceded: don't stop the AIs' game for you
     if (player.isAI && this.view.settings.aiAssist === 'skip') return;
     await this.ask({ kind: 'assist', player, source, texts });
   }

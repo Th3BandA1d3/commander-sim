@@ -31,7 +31,14 @@ function busy(msg) {
 
 // ---------- routing ----------
 const routes = { home, decks, deck: deckView, import: importView, scan, setup, settings: settingsView };
-function go(name, arg) { window.scrollTo(0, 0); (routes[name] || home)(arg); }
+// The current game or scanner screen, so it can be shut down cleanly when you navigate away.
+let active = null;
+function setActive(x) { active = x; }
+function go(name, arg) {
+  const a = active; active = null;
+  if (a) { try { a.destroy ? a.destroy() : a.stop(); } catch (e) { console.error(e); } }
+  window.scrollTo(0, 0); (routes[name] || home)(arg);
+}
 window.addEventListener('popstate', () => go('home'));
 
 function screen(title, body, { back = 'home' } = {}) {
@@ -69,6 +76,7 @@ function resumeGame(snap) {
   app.innerHTML = '';
   try {
     const view = new GameView(app, { snapshot: snap, settings, onExit: () => go('home'), onRematch: () => { clearSave(); go('setup'); } });
+    setActive(view);
     view.start();
   } catch (e) { console.error(e); toast("Couldn't resume that game: " + e.message, 6000); clearSave(); go('home'); }
 }
@@ -190,10 +198,10 @@ async function deckView(id) {
 
 // ---------- scanner ----------
 function scan() {
-  new Scanner(app, {
+  setActive(new Scanner(app, {
     onBack: () => go('home'),
     onSaveDeck: (d) => { const saved = saveDeck({ ...d, source: 'scan' }); toast('Deck saved — check the commander'); go('deck', saved.id); },
-  });
+  }));
 }
 
 // ---------- game setup ----------
@@ -300,7 +308,9 @@ async function startGame(again = false) {
     b.close();
     clearSave();
     app.innerHTML = '';
+    const prev = active; active = null; prev?.destroy?.();
     const view = new GameView(app, { players, settings, onExit: () => go('home'), onRematch: () => startGame(true) });
+    setActive(view);
     view.start();
   } catch (e) { b.close(); toast(e.message, 6000); console.error(e); }
 }

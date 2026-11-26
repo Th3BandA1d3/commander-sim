@@ -17,7 +17,8 @@ export function sheet(content, { onClose, tall = false, dismissable = true } = {
   wrap.innerHTML = `<div class="sheet ${tall ? 'tall' : ''}" role="dialog" aria-modal="true"><div class="grab"></div>${content}</div>`;
   document.body.appendChild(wrap);
   requestAnimationFrame(() => wrap.classList.add('open'));
-  const close = () => { wrap.classList.remove('open'); setTimeout(() => wrap.remove(), 200); onClose?.(); };
+  let closed = false;
+  const close = () => { if (closed) return; closed = true; wrap.style.pointerEvents = 'none'; wrap.classList.remove('open'); setTimeout(() => wrap.remove(), 200); onClose?.(); };
   if (dismissable) wrap.addEventListener('click', (e) => { if (e.target === wrap) close(); });
   return { el: wrap.querySelector('.sheet'), close };
 }
@@ -66,4 +67,12 @@ export function download(name, text, type = 'text/plain') {
   a.href = URL.createObjectURL(new Blob([text], { type }));
   a.download = name; document.body.appendChild(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+
+// iOS doesn't shrink dvh for the on-screen keyboard: pad bottom sheets by the keyboard height.
+if (typeof window !== 'undefined' && window.visualViewport) {
+  const vv = window.visualViewport;
+  const upd = () => document.documentElement.style.setProperty('--kb', `${Math.max(0, window.innerHeight - vv.height - vv.offsetTop)}px`);
+  vv.addEventListener('resize', upd); vv.addEventListener('scroll', upd);
+  document.addEventListener('focusin', (e) => { if (e.target.closest?.('.sheet')) setTimeout(() => e.target.scrollIntoView({ block: 'center', behavior: 'smooth' }), 300); });
 }
