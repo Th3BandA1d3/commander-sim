@@ -2,12 +2,12 @@
 // sentence templates used by the fix builder. Safe to import in Node and Web Workers (no DOM).
 import { SHIPPED_FIXES } from './rulefixes.js';
 
-export const APP_VERSION = 'v14'; // keep in step with VERSION in sw.js
+export const APP_VERSION = 'v15'; // keep in step with VERSION in sw.js
 const FIXES = 'edhsim.dev.fixes.v1';
 const FOUND = 'edhsim.dev.found.v1';
 const DEV = 'edhsim.dev.on';
 // SHA-256 of the owner's dev passcode. Change it by asking for a new code.
-export const DEV_HASH = '9cac6c7789edbd4008d0eb0c0dc5f1ed0dc8b51eac4ae54053868409250e2f69';
+export const DEV_HASH = 'ba4aef0538d7aef3086c7c82c7f9de4a685cb5d3c522546aeb15bf30d41aa86d';
 
 const store = () => { try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch { return null; } };
 const read = (k, d) => { try { return JSON.parse(store()?.getItem(k) || 'null') ?? d; } catch { return d; } };
