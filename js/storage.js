@@ -27,6 +27,8 @@ export const DEFAULT_SETTINGS = {
   edhrecProxy: '',
   showUnhandledNotes: true,
   name: 'You',
+  playmat: 'felt',
+  sleeve: 'gold',
 };
 export function getSettings() { return { ...DEFAULT_SETTINGS, ...read(SETTINGS, {}) }; }
 export function saveSettings(s) { write(SETTINGS, s); }

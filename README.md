@@ -28,6 +28,37 @@ Tips: good light, little glare, and the card filling the outline. The text recog
 
 **If no commander is detected**, open the deck and tap **Set commander**.
 
+## Table controls
+
+- **Play by dragging:** drag a glowing card up from your hand onto your board to play or cast it. Drag your permanents onto **Graveyard**, **Exile** or **Library**, or drag one onto an opponent's area to give them control. You can still tap a card to open its menu instead.
+- **Preview a card:** press and hold any card to see it large.
+- **Card menu:** tap a card (right-click on a computer) to open it. From there you can:
+  - add or remove counters of any kind
+  - create the tokens the card makes, using Scryfall's token data
+  - attach or detach Auras and Equipment
+  - tap, untap or deal damage, move it between zones, or change who controls it
+  - read the card's official rulings and Commander legality
+- **Undo:** during your main phase, **↶ Undo** steps back through what you did that phase, including manual changes.
+- **Autosave:** the game saves itself as it goes. **☰ → Save & leave** (or simply closing the app) keeps your place, and **Resume game** on the home screen picks it up later.
+- **Landscape:** turn your phone sideways for a full table view. Opponents sit across the top, your board is in the middle, your hand runs along the bottom and prompts sit in a side panel.
+- **Themes:** choose a playmat (Felt, Midnight, Ocean, Ember, Arcane or Slate) and a card-sleeve colour in **Settings**. Each opponent gets their own sleeve colour.
+- **Keyboard (computer):**
+
+  | Key | Action |
+  | --- | --- |
+  | Space / Enter | Main button |
+  | Esc | Cancel or close |
+  | Z | Undo |
+  | E | End turn |
+  | A | Attack with everything |
+  | N | No attack |
+  | 1–9 | Open a card in your hand |
+  | G / X | Your graveyard / exile |
+  | T | Tools |
+  | L | Game log |
+  | M | Menu |
+  | ? | Show all shortcuts |
+
 ## How a game works
 
 - 40 life, 21 commander damage, commander tax, the command zone, London mulligan (first one free in multiplayer), and the 2-player first-turn draw skip.
@@ -52,7 +83,7 @@ EDHREC has no official public API. The app reads the same JSON its website uses,
 Plain ES modules with no build step. Serve the folder with any static server (`python3 -m http.server`) and open it in a browser.
 
 ```
-node tests/run.mjs   # deck-parser, Oracle-parser and mana tests, plus 25 full 4-player AI-vs-AI games
+node tests/run.mjs   # parser and mana tests, 25 full 4-player AI games, and save/resume/undo tests
 ```
 
 The engine (`js/engine.js`, `js/cards.js`, `js/mana.js`, `js/ai.js`) has no DOM code, so it runs headless in Node. To automate a new kind of card text, add a `rule(...)` to `js/cards.js`.

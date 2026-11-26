@@ -274,6 +274,7 @@ export function makeDef(sf) {
     layout: sf.layout, edhrecRank: sf.edhrec_rank, legal: sf.legalities?.commander,
     tokenParts: sf.all_parts || [],
     scryKeywords: (sf.keywords || []).map((k) => k.toLowerCase()),
+    sfId: sf.id, sf,
   };
   def.cost = parseCost(def.manaCostStr);
   def.isLand = types.includes('land');

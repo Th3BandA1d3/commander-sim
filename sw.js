@@ -1,10 +1,10 @@
 // Offline support: the app shell is cached on install; card images are cached as you see them.
 // Bump VERSION when you change any app file so phones pick up the update.
-const VERSION = 'v2';
+const VERSION = 'v3';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png',
   'js/app.js', 'js/util.js', 'js/cards.js', 'js/mana.js', 'js/engine.js', 'js/ai.js', 'js/deckparse.js',
-  'js/scryfall.js', 'js/edhrec.js', 'js/storage.js', 'js/ui/dom.js', 'js/ui/board.js', 'js/ui/scanner.js',
+  'js/scryfall.js', 'js/edhrec.js', 'js/storage.js', 'js/save.js', 'js/ui/dom.js', 'js/ui/board.js', 'js/ui/scanner.js',
 ];
 const IMG = 'img-' + VERSION;
 

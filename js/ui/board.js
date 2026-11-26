@@ -4,35 +4,106 @@ import { Game, PHASES, PHASE_LABEL } from '../engine.js';
 import { manaSources, tapForMana } from '../mana.js';
 import { $, h, sheet, toast, manaSymbols, manaCost, sym } from './dom.js';
 import { sleep } from '../util.js';
+import { AIController } from '../ai.js';
+import { snapshot, restoreInto, gameFromSnapshot, writeSave, clearSave } from '../save.js';
+import { tokenById, rulings } from '../scryfall.js';
+
+export const SLEEVES = { gold: '#c9a23c', crimson: '#9b2f35', azure: '#2f6ea8', emerald: '#2f7a4f', onyx: '#2a2d33', violet: '#6a4a9c', pearl: '#d9d4c7' };
+export const MATS = { felt: 'Felt', midnight: 'Midnight', ocean: 'Ocean', ember: 'Ember', arcane: 'Arcane', slate: 'Slate' };
 
 const ZONE_LABEL = { hand: 'Hand', graveyard: 'Graveyard', exile: 'Exile', library: 'Library', command: 'Command zone', battlefield: 'Battlefield' };
 
 export class GameView {
-  constructor(root, { players, settings, onExit, onRematch }) {
-    this.root = root; this.settings = settings; this.onExit = onExit; this.onRematch = onRematch;
+  constructor(root, { players, snapshot: snap, settings, onExit, onRematch }) {
+    this.root = root; this.settings = settings; this.onRematch = onRematch;
+    this.onExit = () => { this.destroy(); onExit(); };
     this.mode = null; this.logOpen = false; this.pending = false; this.expanded = new Set();
+    this.undo = []; this.saveTimer = null; this.ptr = null; this.suppressClick = false;
     this.human = new HumanController(this);
-    players.forEach((p) => { if (!p.isAI) p.ctrl = this.human; });
-    this.game = new Game({
-      players, settings: { autoCommandZone: settings.autoCommandZone },
-      io: {
-        log: () => this.queueRender(),
-        update: () => this.queueRender(),
-        pace: async (pl) => { if (pl?.isAI) { this.queueRender(); await sleep(this.settings.aiSpeed); } },
-        assist: (info) => this.human.assist(info),
-        gameOver: (w) => this.gameOver(w),
-      },
-    });
+    const io = {
+      log: () => this.queueRender(),
+      update: () => this.queueRender(),
+      pace: async (pl) => { if (this.dead) await new Promise(() => {}); if (pl?.isAI) { this.queueRender(); await sleep(this.settings.aiSpeed); } },
+      assist: (info) => this.human.assist(info),
+      gameOver: (w) => { clearSave(); this.gameOver(w); },
+      checkpoint: (g) => this.autosave(g),
+    };
+    if (snap) {
+      this.game = gameFromSnapshot(snap, { io, makeCtrl: (sp) => (sp.isAI ? new AIController(sp.diff || 'normal') : this.human) });
+      this.resumed = true;
+    } else {
+      const sleeves = Object.values(SLEEVES).filter((c) => c !== SLEEVES[settings.sleeve]);
+      players.forEach((p, i) => { if (!p.isAI) { p.ctrl = this.human; p.sleeve = SLEEVES[settings.sleeve] || SLEEVES.gold; } else p.sleeve = sleeves[(i - 1) % sleeves.length]; });
+      this.game = new Game({ players, settings: { autoCommandZone: settings.autoCommandZone }, io });
+      this.game.players.forEach((pl, i) => { pl.sleeve = players[i].sleeve; });
+    }
     this.me = this.game.players.find((p) => !p.isAI);
-    root.addEventListener('click', (e) => this.onClick(e));
+    this.onClickH = (e) => this.onClick(e);
+    root.addEventListener('click', this.onClickH);
+    this.bindPointer();
+    this.keyH = (e) => this.onKey(e);
+    document.addEventListener('keydown', this.keyH);
     this.render();
   }
 
-  start() { this.game.run().catch((e) => { console.error(e); toast('Engine error: ' + e.message, 6000); this.game.log('Engine error: ' + e.message, 'warn'); this.render(); }); }
+  destroy() {
+    this.dead = true;
+    document.removeEventListener('keydown', this.keyH);
+    this.root.removeEventListener('click', this.onClickH);
+    for (const [ev, fn] of this.ptrHandlers || []) this.root.removeEventListener(ev, fn);
+    if (!this.game.over) this.saveNow();
+  }
 
-  queueRender() { if (this.pending) return; this.pending = true; requestAnimationFrame(() => { this.pending = false; this.render(); }); }
+  start() {
+    this.game.run({ resume: !!this.resumed }).catch((e) => { console.error(e); toast('Engine error: ' + e.message, 6000); this.game.log('Engine error: ' + e.message, 'warn'); this.render(); });
+  }
 
-  setMode(m) { this.mode = m; this.render(); }
+  // ---------- autosave & undo ----------
+  meta() {
+    const g = this.game;
+    return { meta: { round: Math.max(...g.players.map((p) => p.turnsTaken || 0)), players: g.players.map((p) => ({ name: p.name, deck: p.deckName, life: p.life, lost: p.lost })) } };
+  }
+  autosave(g) {
+    if (this.dead) return;
+    this.saveSnap = snapshot(g, this.meta());
+    clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(() => { if (!this.dead && !g.over) writeSave(this.saveSnap); }, 400);
+  }
+  // Save the exact current state when it is safe (your main phase, nothing on the stack);
+  // otherwise keep the last automatic checkpoint.
+  saveNow() {
+    const g = this.game;
+    if (g.over) return;
+    if (this.mode?.kind === 'main' && !g.stack.length) {
+      const rp = g.resumePoint; g.resumePoint = { phase: g.phase, started: true };
+      this.saveSnap = snapshot(g, this.meta()); g.resumePoint = rp;
+    }
+    if (this.saveSnap) writeSave(this.saveSnap);
+  }
+
+  // Remember the state right now so the next change can be undone (only on your own main phase).
+  markUndo() {
+    const g = this.game;
+    if (g.activePlayer() !== this.me || !['main1', 'main2'].includes(g.phase) || g.stack.length) return;
+    const tag = g.turn + ':' + g.phase;
+    this.undo = this.undo.filter((u) => u.tag === tag);
+    this.undo.push({ tag, snap: snapshot(g) });
+    if (this.undo.length > 30) this.undo.shift();
+  }
+  canUndo() { const g = this.game; return this.mode?.kind === 'main' && this.undo.some((u) => u.tag === g.turn + ':' + g.phase); }
+  doUndo() {
+    if (!this.canUndo()) return toast('Nothing to undo in this phase.');
+    const u = this.undo.pop();
+    restoreInto(this.game, u.snap);
+    this.game.log('(Undo)', 'warn');
+    toast('Undone');
+    this.render();
+    this.saveNow();
+  }
+
+  queueRender() { if (this.pending || this.dead) return; this.pending = true; requestAnimationFrame(() => { this.pending = false; this.render(); }); }
+
+  setMode(m) { if (this.dead) return; this.mode = m; this.render(); }
 
   findCard(id) {
     for (const p of this.game.players) for (const z of ['battlefield', 'hand', 'graveyard', 'exile', 'command', 'library']) { const c = p[z].find((x) => x.id === id); if (c) return c; }
@@ -91,13 +162,14 @@ export class GameView {
     const lands = p.battlefield.filter((c) => g.isLand(c) && !g.isCreature(c));
     const others = p.battlefield.filter((c) => !lands.includes(c));
     const open = this.expanded.has(p.id) || p === this.me;
-    return `<section class="seat ${p === this.me ? 'me' : 'opp'} ${active ? 'active' : ''} ${p.lost ? 'lost' : ''} ${cand ? 'cand' : ''} ${picked || defSel ? 'picked' : ''}" style="--seat:${p.color}">
+    const fan = `<span class="handfan" title="${p.hand.length} cards in hand" style="--sl:${p.sleeve || SLEEVES.gold}">${Array.from({ length: Math.min(p.hand.length, 7) }, (_, i) => `<i style="--i:${i}"></i>`).join('')}<b>${p.hand.length}</b></span>`;
+    return `<section data-seat="${p.id}" class="seat ${p === this.me ? 'me' : 'opp'} ${active ? 'active' : ''} ${p.lost ? 'lost' : ''} ${cand ? 'cand' : ''} ${picked || defSel ? 'picked' : ''}" style="--seat:${p.color}">
       <header data-player="${p.id}">
         <span class="nm">${h(p.name)}${p.isAI ? `<small>${h(p.deckName)}</small>` : ''}</span>
         <span class="stats">
           ${p.poison ? `<span class="stat poison" title="Poison">☣${p.poison}</span>` : ''}
           ${cmdDmg ? `<span class="stat" title="Most commander damage taken">⚔${cmdDmg}</span>` : ''}
-          <span class="stat" title="Cards in hand">✋${p.hand.length}</span>
+          ${fan}
           <span class="stat" title="Library">📚${p.library.length}</span>
           <span class="life">${p.lost ? '✕' : p.life}</span>
         </span>
@@ -122,7 +194,7 @@ export class GameView {
       case 'main': {
         const n = (this._acts || []).length;
         const next = g.phase === 'main1' ? 'Go to combat' : 'End turn';
-        return `<div class="prompt"><p>${g.phase === 'main1' ? 'Your main phase' : 'Second main phase'}${n ? ` · <b>${n}</b> play${n > 1 ? 's' : ''} available — tap a glowing card` : ''}</p><div class="btns">${g.phase === 'main1' ? btn('endturn', 'End turn', 'ghost') : ''}${btn('pass', next, 'go')}</div></div>`;
+        return `<div class="prompt"><p>${g.phase === 'main1' ? 'Your main phase' : 'Second main phase'}${n ? ` · <b>${n}</b> play${n > 1 ? 's' : ''} available — tap or drag a glowing card` : ''}</p><div class="btns">${this.canUndo() ? btn('undo', '↶ Undo', 'ghost') : ''}${g.phase === 'main1' ? btn('endturn', 'End turn', 'ghost') : ''}${btn('pass', next, 'go')}</div></div>`;
       }
       case 'instant': return `<div class="prompt"><p>${h(m.msg)}</p><div class="btns">${btn('pass', 'Pass', 'go')}</div></div>`;
       case 'attack': {
@@ -142,7 +214,7 @@ export class GameView {
 
   render() {
     const g = this.game; const me = this.me;
-    if (!me) return;
+    if (!me || this.dead) return;
     const opps = g.players.filter((p) => p !== me);
     const acts = this._acts = this.currentActs();
     const phaseBar = PHASES.filter((p) => !['untap', 'cleanup'].includes(p)).map((p) => `<span class="${g.phase === p ? 'on' : ''}">${PHASE_LABEL[p]}</span>`).join('');
@@ -151,7 +223,7 @@ export class GameView {
     const hand = me.hand.map((c) => this.cardHtml(c, {})).join('');
     const lastLog = g.logLines.slice(-3).map((l) => `<div class="${l.cls || ''}">${h(l.msg)}</div>`).join('');
     this.root.innerHTML = `
-      <div class="board">
+      <div class="board" data-mat="${h(this.settings.playmat || 'felt')}">
         <div class="topbar">
           <button class="icon" data-ui="menu" aria-label="Menu">☰</button>
           <div class="phases">${phaseBar}</div>
@@ -168,7 +240,7 @@ export class GameView {
           <div class="zones">
             <button class="zbtn" data-zone="graveyard">GY ${me.graveyard.length}</button>
             <button class="zbtn" data-zone="exile">Exile ${me.exile.length}</button>
-            <button class="zbtn" data-zone="library">Lib ${me.library.length}</button>
+            <button class="zbtn lib" data-zone="library" style="--sl:${me.sleeve || SLEEVES.gold}"><i></i>Library ${me.library.length}</button>
             ${me.command.length ? `<span class="czlbl">Cmd</span>${me.command.map((c) => this.cardHtml(c, { mini: true, extra: `data-tax="${g.commanderTax(c)}"` })).join('')}` : ''}
             ${pool}
           </div>
@@ -181,6 +253,7 @@ export class GameView {
 
   // ---------- input ----------
   onClick(e) {
+    if (this.suppressClick) { this.suppressClick = false; return; }
     const t = e.target.closest('[data-ui],[data-card],[data-player],[data-def],[data-zone],[data-expand],[data-stack]');
     if (!t) return;
     const m = this.mode;
@@ -231,6 +304,7 @@ export class GameView {
     const done = (v) => { const r = m.resolve; this.mode = null; this.render(); r(v); };
     switch (id) {
       case 'menu': return this.menuSheet();
+      case 'undo': return this.doUndo();
       case 'log': this.logOpen = !this.logOpen; return this.render();
       case 'tools': return this.toolsSheet();
       case 'gameover': return this.gameOver(g.winner);
@@ -251,51 +325,224 @@ export class GameView {
   cardSheet(c) {
     const g = this.game; const d = c.def; const me = this.me;
     const acts = this.currentActs().filter((a) => (a.card || a.perm) === c);
+    const onBf = c.zone === 'battlefield';
     const mine = c.owner === me || c.controller === me;
-    const src = c.zone === 'battlefield' && c.controller === me ? manaSources(g, me).find((s) => s.perm === c) : null;
+    const src = onBf && c.controller === me ? manaSources(g, me).find((s2) => s2.perm === c) : null;
     const big = d.image?.normal;
     const zones = ['hand', 'battlefield', 'graveyard', 'exile', 'library', 'library-bottom', ...(c.isCommander ? ['command'] : [])].filter((z) => z !== c.zone);
-    const kw = c.zone === 'battlefield' ? [...g.keywords(c)].filter((k) => !['pacified', 'cantblock'].includes(k)) : [];
+    const kw = onBf ? [...g.keywords(c)].filter((k) => !['pacified', 'cantblock'].includes(k)) : [];
+    const CN = { p1p1: '+1/+1', m1m1: '−1/−1', loyalty: 'Loyalty' };
+    const counters = Object.entries(c.counters).filter(([, v]) => v > 0);
+    const tokens = (d.tokenParts || []).filter((t) => t.id);
+    const legal = d.legal ? `<span class="legal ${d.legal}">Commander: ${h(d.legal.replace('_', ' '))}</span>` : '';
     const s = sheet(`
       <div class="cardsheet">
         ${big ? `<img class="big" src="${h(big)}" alt="${h(d.name)}">` : ''}
         <div class="info">
           <h3>${h(d.name)} ${manaCost(d.manaCostStr)}</h3>
-          <p class="type">${h(d.typeLine)}${c.zone === 'battlefield' && g.isCreature(c) ? ` · <b>${g.power(c)}/${g.toughness(c)}</b>${c.damage ? ` (${c.damage} damage)` : ''}` : ''}</p>
+          <p class="type">${h(d.typeLine)}${onBf && g.isCreature(c) ? ` · <b>${g.power(c)}/${g.toughness(c)}</b>${c.damage ? ` (${c.damage} damage)` : ''}` : ''}</p>
           ${kw.length ? `<p class="kw">${kw.map(h).join(' · ')}</p>` : ''}
           <p class="oracle">${manaSymbols(h(d.oracle)).replace(/\n/g, '<br>')}</p>
           ${c.zone === 'command' ? `<p class="kw">Commander tax: +${g.commanderTax(c)}</p>` : ''}
+          ${c.attachedTo ? `<p class="kw">Attached to ${h(c.attachedTo.def.name)}</p>` : ''}
           ${d.unhandledStatic?.length ? `<p class="warnline">Not automated: ${h(d.unhandledStatic.join(' ').slice(0, 220))}</p>` : ''}
         </div>
         ${acts.length ? `<div class="acts">${acts.map((a, i) => `<button class="btn go" data-a="${i}">${h(a.label)}</button>`).join('')}</div>` : ''}
         ${src && !c.tapped ? `<div class="acts">${[...new Set(src.units.flat())].map((col) => `<button class="btn ghost" data-mana="${col}">Tap for ${sym(col)}</button>`).join('')}</div>` : ''}
-        ${mine || c.zone === 'battlefield' ? `<details class="manual"><summary>Manual adjustments</summary>
+        ${onBf ? `<div class="ctrrow">${counters.map(([k, v]) => `<span class="ctrchip"><button data-ctr="${h(k)}" data-v="-1" aria-label="Remove">−</button><b>${v}</b> ${h(CN[k] || k)}<button data-ctr="${h(k)}" data-v="1" aria-label="Add">+</button></span>`).join('')}
+          <select class="addctr" aria-label="Add a counter"><option value="">+ Counter…</option>${['p1p1', 'm1m1', 'loyalty', 'charge', 'shield', 'stun', 'lore', 'time', 'oil', 'other'].map((k) => `<option value="${k}">${CN[k] || k[0].toUpperCase() + k.slice(1)}</option>`).join('')}</select></div>` : ''}
+        ${onBf && tokens.length ? `<div class="acts">${tokens.map((t) => `<button class="btn ghost" data-tok="${h(t.id)}">Create ${h(t.name)} token</button>`).join('')}</div>` : ''}
+        ${mine || onBf ? `<details class="manual"><summary>Manual adjustments</summary>
           <div class="grid">
-            ${c.zone === 'battlefield' ? `<button class="btn ghost" data-t="tap">${c.tapped ? 'Untap' : 'Tap'}</button>
-            <button class="btn ghost" data-t="p1p1+">+1/+1 counter</button><button class="btn ghost" data-t="p1p1-">Remove +1/+1</button>
-            <button class="btn ghost" data-t="m1m1+">−1/−1 counter</button><button class="btn ghost" data-t="dmg+">1 damage</button>
-            ${d.types.includes('planeswalker') ? '<button class="btn ghost" data-t="loyalty+">+1 loyalty</button><button class="btn ghost" data-t="loyalty-">−1 loyalty</button>' : ''}
+            ${onBf ? `<button class="btn ghost" data-t="tap">${c.tapped ? 'Untap' : 'Tap'}</button>
+            <button class="btn ghost" data-t="dmg+">1 damage</button>
+            <button class="btn ghost" data-t="attach">${c.attachedTo ? 'Move attachment' : 'Attach to…'}</button>
+            ${c.attachedTo ? '<button class="btn ghost" data-t="detach">Detach</button>' : ''}
             <button class="btn ghost" data-t="steal">${c.controller === me ? 'Give to opponent' : 'Gain control'}</button>` : ''}
             ${zones.map((z) => `<button class="btn ghost" data-move="${z}">→ ${z === 'library-bottom' ? 'Library bottom' : z === 'library' ? 'Library top' : ZONE_LABEL[z]}</button>`).join('')}
           </div></details>` : ''}
+        <details class="manual rulings"><summary>Rulings &amp; legality</summary><div class="rul">${legal}<p class="hint">Loading…</p></div></details>
       </div>`, { tall: true });
+    s.el.querySelector('.rulings').addEventListener('toggle', async (e) => {
+      if (!e.target.open || e.target.dataset.done) return;
+      e.target.dataset.done = 1;
+      const box = e.target.querySelector('.rul');
+      try {
+        const rs = d.sfId ? await rulings(d.sfId) : [];
+        box.innerHTML = legal + (rs.length ? `<ul>${rs.map((r) => `<li><small>${h(r.published_at)}</small> ${manaSymbols(h(r.comment))}</li>`).join('')}</ul>` : '<p class="hint">No rulings for this card.</p>');
+      } catch { box.innerHTML = legal + '<p class="hint">Couldn\'t load rulings (offline?).</p>'; }
+    });
+    s.el.querySelector('.addctr')?.addEventListener('change', (e) => {
+      let k = e.target.value; if (!k) return;
+      if (k === 'other') k = 'counter';
+      this.markUndo(); g.adjustCounter(c, k, 1); g.checkSBA(); s.close(); this.render(); this.cardSheet(c);
+    });
     s.el.addEventListener('click', async (e) => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.a != null) { const a = acts[+b.dataset.a]; s.close(); const m = this.mode; if (m && (m.kind === 'main' || m.kind === 'instant')) { this.mode = null; this.render(); m.resolve(a); } return; }
-      if (b.dataset.mana) { await tapForMana(g, me, c, b.dataset.mana); s.close(); this.render(); return; }
-      if (b.dataset.move) { s.close(); await g.manualMove(c, b.dataset.move); g.log(`(Manual) ${d.name} → ${b.dataset.move}.`); this.render(); return; }
+      if (b.dataset.ctr) { this.markUndo(); g.adjustCounter(c, b.dataset.ctr, +b.dataset.v); await g.checkSBA(); s.close(); this.render(); if (c.zone === 'battlefield') this.cardSheet(c); return; }
+      if (b.dataset.tok) {
+        b.disabled = true;
+        try { const sf = await tokenById(b.dataset.tok); if (sf) { this.markUndo(); await g.createTokenFromSf(c.controller, sf); } else toast('Token not found on Scryfall.'); }
+        catch { toast("Couldn't load the token (offline?). Use Tools → Create token."); }
+        s.close(); this.render(); return;
+      }
+      if (b.dataset.mana) { this.markUndo(); await tapForMana(g, me, c, b.dataset.mana); s.close(); this.render(); return; }
+      if (b.dataset.move) { s.close(); this.markUndo(); await g.manualMove(c, b.dataset.move); g.log(`(Manual) ${d.name} → ${b.dataset.move}.`); this.render(); return; }
       const t = b.dataset.t;
       if (!t) return;
+      this.markUndo();
       if (t === 'tap') c.tapped = !c.tapped;
       else if (t === 'dmg+') { c.damage++; await g.checkSBA(); }
+      else if (t === 'detach') { g.log(`(Manual) ${d.name} is detached.`); c.attachedTo = null; }
+      else if (t === 'attach') { s.close(); return this.attachSheet(c); }
       else if (t === 'steal') {
-        const to = c.controller === me ? (g.opponents(me)[0]) : me;
         const opps = g.opponents(me);
         if (c.controller === me && opps.length > 1) { s.close(); const pick = await this.human.pickPlayer('Give control to…', opps); if (!pick) return; this.moveControl(c, pick); return; }
-        this.moveControl(c, to);
-      } else { const k = t.replace(/[+-]$/, ''); g.adjustCounter(c, k, t.endsWith('+') ? 1 : -1); await g.checkSBA(); }
+        this.moveControl(c, c.controller === me ? opps[0] : me);
+      }
       s.close(); this.render();
     });
+  }
+
+  attachSheet(c) {
+    const g = this.game;
+    const targets = g.allPerms().filter((p) => p !== c);
+    const s = sheet(`<h3>Attach ${h(c.def.name)} to…</h3><div class="cardgrid">${targets.map((p) => this.cardHtml(p, { mini: true })).join('')}</div>`, { tall: true });
+    s.el.addEventListener('click', (e) => {
+      const el = e.target.closest('[data-card]'); if (!el) return;
+      const t = targets.find((p) => p.id === el.dataset.card);
+      c.attachedTo = t; g.log(`(Manual) ${c.def.name} is attached to ${t.def.name}.`);
+      s.close(); this.render();
+    });
+  }
+
+  // ---------- drag & drop, long-press preview ----------
+  bindPointer() {
+    const root = this.root;
+    const down = (e) => {
+      const el = e.target.closest('.card[data-card]');
+      if (!el || el.closest('.sheet') || e.button > 0) return;
+      const c = this.findCard(el.dataset.card); if (!c) return;
+      const st = { el, c, x: e.clientX, y: e.clientY, id: e.pointerId, drag: false };
+      this.ptr = st;
+      st.timer = setTimeout(() => { if (this.ptr === st && !st.drag) { st.peek = true; this.showPeek(c); } }, 450);
+    };
+    const move = (e) => {
+      const st = this.ptr; if (!st || e.pointerId !== st.id) return;
+      const dx = e.clientX - st.x; const dy = e.clientY - st.y;
+      if (!st.drag) {
+        if (Math.hypot(dx, dy) < 10) return;
+        clearTimeout(st.timer);
+        if (st.peek) return;
+        const me = this.me; const c = st.c;
+        const draggable = (['hand', 'command'].includes(c.zone) && c.owner === me) || (c.zone === 'battlefield' && c.controller === me);
+        // Mostly-horizontal swipes scroll the hand/rows instead.
+        if (!draggable || Math.abs(dx) > Math.abs(dy) * 1.2) { this.ptr = null; return; }
+        st.drag = true;
+        st.ghost = st.el.cloneNode(true); st.ghost.classList.add('dragghost'); st.ghost.classList.remove('tapped');
+        document.body.appendChild(st.ghost);
+        st.el.classList.add('dragging');
+        try { st.el.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      }
+      e.preventDefault();
+      st.ghost.style.transform = `translate(${e.clientX}px, ${e.clientY}px) translate(-50%, -70%) rotate(-4deg)`;
+      const t = this.dropTarget(e.clientX, e.clientY);
+      this.root.querySelectorAll('.drop').forEach((x) => x.classList.remove('drop'));
+      t?.el?.classList.add('drop');
+    };
+    const end = async (e, cancel) => {
+      const st = this.ptr; if (!st || e.pointerId !== st.id) return;
+      this.ptr = null; clearTimeout(st.timer);
+      if (st.peek) { this.hidePeek(); this.suppressClick = true; return; }
+      if (!st.drag) return;
+      this.suppressClick = true;
+      st.ghost.remove(); st.el.classList.remove('dragging');
+      this.root.querySelectorAll('.drop').forEach((x) => x.classList.remove('drop'));
+      setTimeout(() => { this.suppressClick = false; }, 350);
+      if (cancel) return;
+      const t = this.dropTarget(e.clientX, e.clientY);
+      if (t) await this.drop(st.c, t);
+    };
+    const ctx = (e) => {
+      const el = e.target.closest('.card[data-card]'); if (!el || el.closest('.sheet')) return;
+      e.preventDefault();
+      if (this.ptr?.peek) return;
+      const c = this.findCard(el.dataset.card); if (c && e.pointerType !== 'touch') this.cardSheet(c);
+    };
+    this.ptrHandlers = [['pointerdown', down], ['pointermove', move], ['pointerup', (e) => end(e)], ['pointercancel', (e) => end(e, true)], ['contextmenu', ctx]];
+    for (const [ev, fn] of this.ptrHandlers) root.addEventListener(ev, fn, ev === 'pointermove' ? { passive: false } : undefined);
+  }
+
+  dropTarget(x, y) {
+    const el = document.elementFromPoint(x, y); if (!el) return null;
+    const z = el.closest('[data-zone]'); if (z) return { zone: z.dataset.zone, el: z };
+    const me = el.closest('.seat.me'); if (me) return { zone: 'battlefield', el: me };
+    const hand = el.closest('.hand'); if (hand) return { zone: 'hand', el: hand };
+    const opp = el.closest('.seat.opp'); if (opp) return { zone: 'opp', id: opp.dataset.seat, el: opp };
+    return null;
+  }
+
+  async drop(c, t) {
+    const g = this.game;
+    if (t.zone === c.zone) return;
+    if (t.zone === 'battlefield') {
+      const m = this.mode;
+      const acts = this.currentActs().filter((a) => a.card === c && (a.type === 'land' || a.type === 'cast'));
+      if (acts.length && m) { const a = acts.find((x) => !x.back) || acts[0]; this.mode = null; this.render(); m.resolve(a); return; }
+      toast(c.def.isLand ? "You can't play a land right now." : "You can't cast that right now. Tap the card → Manual adjustments to put it in play anyway.", 4000);
+      return;
+    }
+    if (t.zone === 'opp') {
+      if (c.zone !== 'battlefield') return;
+      const p = g.players.find((x) => x.id === t.id);
+      if (p && !p.lost) { this.markUndo(); this.moveControl(c, p); }
+      return;
+    }
+    if (['graveyard', 'exile', 'library', 'hand'].includes(t.zone)) {
+      this.markUndo();
+      await g.manualMove(c, t.zone);
+      g.log(`(Manual) ${c.def.name} → ${t.zone}.`);
+      this.render();
+    }
+  }
+
+  showPeek(c) {
+    this.hidePeek();
+    const d = c.def; const img = d.image?.normal;
+    const el = document.createElement('div');
+    el.className = 'peek';
+    el.innerHTML = img ? `<img src="${h(img)}" alt="${h(d.name)}">` : `<div class="peektxt"><h3>${h(d.name)} ${manaCost(d.manaCostStr)}</h3><p class="type">${h(d.typeLine)}</p><p>${manaSymbols(h(d.oracle)).replace(/\n/g, '<br>')}</p>${d.power != null ? `<b>${h(d.power)}/${h(d.toughness)}</b>` : ''}</div>`;
+    document.body.appendChild(el);
+    if (navigator.vibrate) navigator.vibrate(15);
+  }
+  hidePeek() { document.querySelectorAll('.peek').forEach((x) => x.remove()); }
+
+  // ---------- keyboard shortcuts ----------
+  onKey(e) {
+    if (this.dead || e.target.closest?.('input, textarea, select')) return;
+    const k = e.key;
+    const click = (sel) => { const b = document.querySelector(sel); if (b && !b.disabled) { b.click(); return true; } return false; };
+    const openSheet = document.querySelector('.sheet-wrap.open');
+    if (k === 'Escape') { if (openSheet) { openSheet.click(); return; } if (this.logOpen) { this.logOpen = false; this.render(); return; } click('[data-ui=cancel]'); return; }
+    if (openSheet) {
+      if (k === 'Enter' || k === ' ') { if (click('.sheet-wrap.open .btn.go')) e.preventDefault(); }
+      return;
+    }
+    if ((k === 'z' || k === 'Z') && (e.ctrlKey || e.metaKey || !e.altKey)) { e.preventDefault(); this.doUndo(); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (k === ' ' || k === 'Enter') { e.preventDefault(); click('.prompt .btn.go'); return; }
+    const map = { e: '[data-ui=endturn]', a: '[data-ui=attackall]', n: '[data-ui=noattack]', l: '[data-ui=log]', t: '[data-ui=tools]', m: '[data-ui=menu]', c: '[data-ui=clearblocks]' };
+    if (map[k.toLowerCase()]) { if (k.toLowerCase() === 't') this.toolsSheet(); else click(map[k.toLowerCase()]); return; }
+    if (k === 'g') return this.zoneSheet(this.me, 'graveyard');
+    if (k === 'x') return this.zoneSheet(this.me, 'exile');
+    if (k === '?') return this.keysSheet();
+    if (/^[1-9]$/.test(k)) { const c = this.me.hand[+k - 1]; if (c) this.cardSheet(c); }
+  }
+
+  keysSheet() {
+    const rows = [['Space / Enter', 'Main button (pass, attack, confirm, done)'], ['Esc', 'Close a menu or cancel targeting'], ['Z', 'Undo (your main phase)'], ['E', 'End turn'], ['A', 'Attack with everything'], ['N', 'No attack'], ['1–9', 'Open a card in your hand'], ['G / X', 'Your graveyard / exile'], ['T', 'Tools'], ['L', 'Game log'], ['M', 'Menu'], ['Right-click', 'Card menu'], ['?', 'This list']];
+    sheet(`<h3>Keyboard shortcuts</h3><table class="keys">${rows.map(([a, b]) => `<tr><td><kbd>${a}</kbd></td><td>${b}</td></tr>`).join('')}</table><p class="hint">On a phone: drag a card up from your hand to play it, drag a permanent onto Graveyard, Exile or Library, and press and hold any card to see it large.</p>`);
   }
 
   moveControl(c, to) {
@@ -317,6 +564,7 @@ export class GameView {
       if (cardEl) { const c = this.findCard(cardEl.dataset.card); s.close(); if (c) this.cardSheet(c); return; }
       if (!b) return;
       s.close();
+      this.markUndo();
       if (b.dataset.l === 'draw') { await g.draw(p, 1); g.log(`(Manual) ${p.name} draws a card.`); }
       if (b.dataset.l === 'shuffle') { g.shuffleLibrary(p); g.log(`(Manual) ${p.name} shuffles.`); }
       if (b.dataset.l === 'mill' && p.library.length) { await g.moveCard(p.library[p.library.length - 1], 'graveyard'); }
@@ -340,7 +588,7 @@ export class GameView {
       ${cmd ? `<h4>Commander damage taken</h4><ul>${cmd}</ul>` : ''}`);
     s.el.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
-      if (b.dataset.d) { g.adjustLife(p, +b.dataset.d); s.el.querySelector('.life').textContent = p.life; g.checkSBA(); }
+      if (b.dataset.d) { this.markUndo(); g.adjustLife(p, +b.dataset.d); s.el.querySelector('.life').textContent = p.life; g.checkSBA(); }
       if (b.dataset.pz) { p.poison++; g.log(`(Manual) ${p.name} gets a poison counter.`); g.checkSBA(); s.close(); }
       if (b.dataset.z) { s.close(); this.zoneSheet(p, b.dataset.z); }
     });
@@ -366,6 +614,7 @@ export class GameView {
       const [pw, tg] = String(f.get('pt')).split('/');
       const pl = g.players.find((p) => p.id === f.get('who'));
       const kw = String(f.get('kw') || '').toLowerCase().split(/,\s*/).filter(Boolean);
+      this.markUndo();
       for (let i = 0; i < (+f.get('n') || 1); i++) await g.createToken(pl, { name: String(f.get('name') || 'Token'), p: pw || '1', t: tg || '1', colors: [], keywords: kw });
       g.log(`(Manual) ${pl.name} creates ${f.get('n')} ${f.get('name')} token(s).`);
       s.close(); this.render();
@@ -374,6 +623,7 @@ export class GameView {
       const b = e.target.closest('[data-k]'); if (!b) return;
       s.close();
       const k = b.dataset.k;
+      if (['draw', 'untap', 'shuffle', 'mana'].includes(k)) this.markUndo();
       if (k === 'draw') { await g.draw(me, 1); g.log('(Manual) You draw a card.'); }
       if (k === 'untap') me.battlefield.forEach((c) => (c.tapped = false));
       if (k === 'search') this.zoneSheet(me, 'library');
@@ -388,18 +638,22 @@ export class GameView {
     const s = sheet(`<h3>Game</h3><div class="acts col">
       <button class="btn ghost" data-k="tools">Tools</button>
       <button class="btn ghost" data-k="log">Game log</button>
+      ${this.canUndo() ? '<button class="btn ghost" data-k="undo">Undo last action</button>' : ''}
+      <button class="btn ghost" data-k="keys">Keyboard shortcuts</button>
       <button class="btn ghost" data-k="speed">AI speed: ${this.settings.aiSpeed < 300 ? 'Fast' : this.settings.aiSpeed < 900 ? 'Normal' : 'Slow'}</button>
       <button class="btn ghost" data-k="concede">Concede</button>
-      <button class="btn ghost" data-k="exit">Leave game</button></div>`);
+      <button class="btn ghost" data-k="exit">Save &amp; leave</button></div><p class="hint">Games save automatically. Resume from the home screen.</p>`);
     s.el.addEventListener('click', (e) => {
       const b = e.target.closest('[data-k]'); if (!b) return;
       s.close();
       const k = b.dataset.k;
       if (k === 'tools') this.toolsSheet();
+      if (k === 'undo') this.doUndo();
+      if (k === 'keys') this.keysSheet();
       if (k === 'log') { this.logOpen = true; this.render(); }
       if (k === 'speed') { this.settings.aiSpeed = this.settings.aiSpeed < 300 ? 650 : this.settings.aiSpeed < 900 ? 1200 : 150; toast('AI speed changed'); }
-      if (k === 'concede') { this.game.eliminate(this.me, 'conceded').then(() => this.game.checkSBA()); }
-      if (k === 'exit') { this.game.over = true; this.onExit(); }
+      if (k === 'concede') { clearSave(); this.game.eliminate(this.me, 'conceded').then(() => this.game.checkSBA()); }
+      if (k === 'exit') { this.onExit(); toast('Game saved — resume it from Home'); }
     });
   }
 
@@ -426,6 +680,7 @@ export class HumanController {
   ask(mode) { return new Promise((resolve) => this.view.setMode({ ...mode, resolve })); }
 
   async keepHand(g, pl, hand, n) {
+    if (this.view.dead) return new Promise(() => {});
     return new Promise((resolve) => {
       const s = sheet(`<h3>Opening hand${n ? ` (mulligan ${n})` : ''}</h3>
         <div class="cardgrid hand7">${hand.map((c) => this.view.cardHtml(c)).join('')}</div>
@@ -436,6 +691,7 @@ export class HumanController {
   }
 
   async chooseCards(g, pl, { title, cards, min = 0, max = 1 }) {
+    if (this.view.dead) return new Promise(() => {});
     if (!cards.length) return [];
     return new Promise((resolve) => {
       const picked = new Set();
@@ -453,6 +709,7 @@ export class HumanController {
   }
 
   async pickPlayer(title, players) {
+    if (this.view.dead) return new Promise(() => {});
     return new Promise((resolve) => {
       const s = sheet(`<h3>${h(title)}</h3><div class="acts col">${players.map((p) => `<button class="btn ghost" data-p="${p.id}">${h(p.name)}</button>`).join('')}</div>`, { onClose: () => resolve(null) });
       s.el.addEventListener('click', (e) => { const b = e.target.closest('[data-p]'); if (!b) return; resolve(players.find((p) => p.id === b.dataset.p)); s.close(); });
@@ -461,10 +718,13 @@ export class HumanController {
 
   async mainAction(g, pl, acts) {
     if (this.skipToEnd === g.turn) return { type: 'pass' };
-    return this.ask({ kind: 'main' });
+    const a = await this.ask({ kind: 'main' });
+    if (a && a.type !== 'pass') this.view.markUndo();
+    return a;
   }
 
   async instantAction(g, pl, acts, when) {
+    if (this.view.dead) return new Promise(() => {});
     if (!this.view.settings.stopForInstants || this.skipToEnd === g.turn && g.activePlayer() === pl) return { type: 'pass' };
     const usable = acts.filter((a) => a.type === 'cast' || a.type === 'activate');
     if (!usable.length) return { type: 'pass' };
@@ -474,12 +734,14 @@ export class HumanController {
   }
 
   async respond(g, pl, acts, top) {
+    if (this.view.dead) return new Promise(() => {});
     if (!this.view.settings.stopForInstants) return { type: 'pass' };
     if (!acts.some((a) => a.type === 'cast')) return { type: 'pass' };
     return this.ask({ kind: 'instant', msg: `${top.controller.name} casts ${top.card.def.name}${g.describeTargets(top.chosen?.targets)}. Respond?` });
   }
 
   async declareAttackers(g, pl) {
+    if (this.view.dead) return new Promise(() => {});
     if (this.skipToEnd === g.turn) return [];
     if (!pl.battlefield.some((c) => g.canAttack(c))) return [];
     const opps = g.opponents(pl);
@@ -487,6 +749,7 @@ export class HumanController {
   }
 
   async declareBlockers(g, pl, attackers) {
+    if (this.view.dead) return new Promise(() => {});
     if (!pl.battlefield.some((c) => g.isCreature(c) && !c.tapped && attackers.some((a) => g.canBlock(c, a.attacker)))) {
       await sleep(this.view.settings.aiSpeed);
       return [];
@@ -496,12 +759,14 @@ export class HumanController {
   }
 
   async chooseTargets(g, pl, spec, cands, effect, source) {
+    if (this.view.dead) return new Promise(() => {});
     const count = Math.min(spec.count || 1, cands.length);
     const what = effect?.type === 'equip' ? 'creature to equip' : effect?.type === 'aura' ? 'what to enchant' : effect?.type === 'counter' ? 'spell to counter' : effect?.type === 'fightMine' ? 'your creature' : 'target';
     return this.ask({ kind: 'target', cands, count, upTo: !!spec.upTo, picked: [], msg: `${source.def.name}: choose ${what}${count > 1 ? `s` : ''}` });
   }
 
   async chooseModes(g, pl, modes, pick, source) {
+    if (this.view.dead) return new Promise(() => {});
     return new Promise((resolve) => {
       const max = pick === -1 ? modes.length : pick; const sel = new Set();
       const s = sheet(`<h3>${h(source.def.name)}</h3><p class="hint">Choose ${pick === -1 ? 'one or more' : pick}</p><div class="acts col">${modes.map((m, i) => `<button class="btn ghost mode" data-m="${i}">${h(m.text)}</button>`).join('')}</div><div class="acts"><button class="btn go" data-k="ok">Confirm</button></div>`, { dismissable: false });
@@ -514,6 +779,7 @@ export class HumanController {
   }
 
   async chooseX(g, pl, card, max) {
+    if (this.view.dead) return new Promise(() => {});
     return new Promise((resolve) => {
       const s = sheet(`<h3>${h(card.def.name)}: choose X</h3><div class="xrow"><input type="range" min="0" max="${max}" value="${max}"><b>${max}</b></div><div class="acts"><button class="btn go">Cast with X = <span>${max}</span></button></div>`, { dismissable: false });
       const r = s.el.querySelector('input');
@@ -523,6 +789,7 @@ export class HumanController {
   }
 
   async yesNo(g, pl, msg) {
+    if (this.view.dead) return new Promise(() => {});
     return new Promise((resolve) => {
       const s = sheet(`<p>${h(msg)}</p><div class="acts"><button class="btn ghost" data-v="0">No</button><button class="btn go" data-v="1">Yes</button></div>`, { dismissable: false });
       s.el.addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (!b) return; s.close(); resolve(b.dataset.v === '1'); });
@@ -530,6 +797,7 @@ export class HumanController {
   }
 
   async chooseColor(g, pl, colors) {
+    if (this.view.dead) return new Promise(() => {});
     return new Promise((resolve) => {
       const s = sheet(`<h3>Choose a colour</h3><div class="acts">${colors.map((c) => `<button class="btn ghost" data-c="${c}">${sym(c)}</button>`).join('')}</div>`, { dismissable: false });
       s.el.addEventListener('click', (e) => { const b = e.target.closest('[data-c]'); if (!b) return; s.close(); resolve(b.dataset.c); });
@@ -539,6 +807,7 @@ export class HumanController {
   async commanderToCommandZone(g, card, zone) { return this.yesNo(g, card.owner, `Move ${card.def.name} to the command zone instead of the ${zone}?`); }
 
   async assist({ player, source, texts }) {
+    if (this.view.dead) return new Promise(() => {});
     if (player.isAI && this.view.settings.aiAssist === 'skip') return;
     await this.ask({ kind: 'assist', player, source, texts });
   }

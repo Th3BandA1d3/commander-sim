@@ -265,10 +265,13 @@ export class Game {
     }
   }
 
-  async run() {
-    await this.start();
+  // resume: continue a restored game from its saved checkpoint instead of starting fresh.
+  async run({ resume = false } = {}) {
+    if (!resume) await this.start();
+    let resumeAt = resume ? this.resumePoint : null;
     while (!this.over) {
-      await this.takeTurn(this.activePlayer());
+      await this.takeTurn(this.activePlayer(), resumeAt);
+      resumeAt = null;
       if (this.over) break;
       do { this.active = (this.active + 1) % this.players.length; } while (this.players[this.active].lost);
       if (this.turn >= this.settings.maxTurns * this.players.length) { this.log('Turn limit reached.'); this.finish(maxBy(this.alive, (p) => p.life)); }
@@ -276,50 +279,69 @@ export class Game {
     return this.winner;
   }
 
-  async setPhase(ph) { this.phase = ph; this.players.forEach((p) => (p.pool = [])); this.io.update(); }
+  async setPhase(ph, keepPool = false) { this.phase = ph; if (!keepPool) this.players.forEach((p) => (p.pool = [])); this.io.update(); }
 
-  async takeTurn(pl) {
-    this.turn++;
-    pl.turnsTaken = (pl.turnsTaken || 0) + 1;
-    this.log(`— Round ${pl.turnsTaken}: ${pl.name} —`, 'turn');
-    // Untap
-    await this.setPhase('untap');
-    pl.landsPlayed = 0;
-    for (const p of pl.battlefield) { if (!p.flags.noUntap) p.tapped = false; p.sick = false; p.flags.loyaltyUsed = false; }
-    // Upkeep
-    await this.setPhase('upkeep');
-    await this.fireTriggers('upkeep', { player: pl });
-    await this.checkSBA(); if (this.over || pl.lost) return;
-    // Draw (the first player skips their first draw only in a 2-player game)
-    await this.setPhase('draw');
-    if (!(this.turn === 1 && this.players.length === 2)) await this.draw(pl, 1);
-    await this.checkSBA(); if (this.over || pl.lost) return;
-    // Main 1
-    await this.setPhase('main1');
-    await this.fireTriggers('main1', { player: pl });
-    await this.mainPhase(pl); if (this.over || pl.lost) return;
-    // Combat
-    await this.setPhase('combat');
-    await this.fireTriggers('combat', { player: pl });
-    await this.combatPhase(pl); if (this.over || pl.lost) return;
-    // Main 2
-    await this.setPhase('main2');
-    await this.mainPhase(pl); if (this.over || pl.lost) return;
-    // End
-    await this.setPhase('end');
-    await this.fireTriggers('endstep', { player: pl });
-    await this.checkSBA(); if (this.over || pl.lost) return;
-    await this.priorityWindow(pl, 'end');
-    if (this.over || pl.lost) return;
-    // Cleanup
-    await this.setPhase('cleanup');
-    if (pl.hand.length > 7) {
-      const n = pl.hand.length - 7;
-      const cards = await pl.ctrl.chooseCards(this, pl, { title: `Discard ${n} card(s) (hand size)`, cards: pl.hand, min: n, max: n, purpose: 'discard' });
-      for (const c of cards) await this.moveCard(c, 'graveyard');
+  // A safe point where the whole game can be saved: the stack is empty and no prompt is half-answered.
+  // started=false: at the start of a phase (nothing in it has happened yet).
+  // started=true: inside a main phase, between actions.
+  checkpoint(started) {
+    if (this.over || this.stack.length) return;
+    this.resumePoint = { phase: this.phase, started };
+    this.io.checkpoint?.(this);
+  }
+
+  async takeTurn(pl, resumeAt = null) {
+    const startIdx = resumeAt ? PHASES.indexOf(resumeAt.phase) : 0;
+    if (!resumeAt) {
+      this.turn++;
+      pl.turnsTaken = (pl.turnsTaken || 0) + 1;
+      this.log(`— Round ${pl.turnsTaken}: ${pl.name} —`, 'turn');
     }
-    for (const p of this.allPerms()) { p.damage = 0; p.deathtouched = false; p.temp = []; if (p.flags.animatedEOT) { p.flags.animated = false; } }
-    this.io.update();
+    for (let i = Math.max(0, startIdx); i < PHASES.length; i++) {
+      const ph = PHASES[i];
+      const began = !!(resumeAt && i === startIdx && resumeAt.started);
+      await this.setPhase(ph, began);
+      if (!began) this.checkpoint(false);
+      await this.runPhase(pl, ph, began);
+      if (this.over || pl.lost) return;
+    }
+  }
+
+  async runPhase(pl, ph, began) {
+    switch (ph) {
+      case 'untap':
+        pl.landsPlayed = 0;
+        for (const p of pl.battlefield) { if (!p.flags.noUntap) p.tapped = false; p.sick = false; p.flags.loyaltyUsed = false; }
+        return;
+      case 'upkeep':
+        await this.fireTriggers('upkeep', { player: pl });
+        return this.checkSBA();
+      case 'draw':
+        // The first player skips their first draw only in a 2-player game.
+        if (!(this.turn === 1 && this.players.length === 2)) await this.draw(pl, 1);
+        return this.checkSBA();
+      case 'main1':
+        if (!began) await this.fireTriggers('main1', { player: pl });
+        return this.mainPhase(pl);
+      case 'combat':
+        await this.fireTriggers('combat', { player: pl });
+        return this.combatPhase(pl);
+      case 'main2':
+        return this.mainPhase(pl);
+      case 'end':
+        await this.fireTriggers('endstep', { player: pl });
+        await this.checkSBA(); if (this.over || pl.lost) return;
+        return this.priorityWindow(pl, 'end');
+      case 'cleanup': {
+        if (pl.hand.length > 7) {
+          const n = pl.hand.length - 7;
+          const cards = await pl.ctrl.chooseCards(this, pl, { title: `Discard ${n} card(s) (hand size)`, cards: pl.hand, min: n, max: n, purpose: 'discard' });
+          for (const c of cards) await this.moveCard(c, 'graveyard');
+        }
+        for (const p of this.allPerms()) { p.damage = 0; p.deathtouched = false; p.temp = []; if (p.flags.animatedEOT) { p.flags.animated = false; } }
+        this.io.update();
+      }
+    }
   }
 
   async mainPhase(pl) {
@@ -329,6 +351,7 @@ export class Game {
       if (!action || action.type === 'pass') return;
       await this.perform(pl, action);
       await this.checkSBA();
+      this.checkpoint(true);
       await this.io.pace(pl);
     }
   }
@@ -950,6 +973,17 @@ export class Game {
     c.zone = null;
     this.put(c, pl, 'battlefield');
     await this.enterBattlefield(c, { tapped: e.tapped });
+    return c;
+  }
+
+  async createTokenFromSf(pl, sf) {
+    const def = makeDef(sf);
+    def.isTokenDef = true;
+    const c = this.makeCard(def, pl);
+    c.isToken = true; c.zone = null;
+    this.put(c, pl, 'battlefield');
+    await this.enterBattlefield(c, {});
+    this.log(`${pl.name} creates a ${def.name} token.`);
     return c;
   }
 

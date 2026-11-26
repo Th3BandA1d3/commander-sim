@@ -2,6 +2,8 @@
 
 let _id = 0;
 export const uid = (p = 'o') => `${p}${++_id}`;
+// After restoring a saved game, make sure new ids never collide with restored ones.
+export function bumpIds(ids) { for (const id of ids) { const n = parseInt(String(id).replace(/^\D+/, ''), 10); if (n > _id) _id = n; } }
 
 // Seedable PRNG (mulberry32) so games can be replayed / tested deterministically.
 export function makeRng(seed = Date.now() >>> 0) {
@@ -13,6 +15,8 @@ export function makeRng(seed = Date.now() >>> 0) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
   rng.seed = seed;
+  rng.getState = () => a;
+  rng.setState = (v) => { a = v >>> 0; };
   return rng;
 }
 

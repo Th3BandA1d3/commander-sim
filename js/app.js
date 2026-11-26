@@ -7,7 +7,8 @@ import * as edhrec from './edhrec.js';
 import { AIController } from './ai.js';
 import { listDecks, getDeck, saveDeck, deleteDeck, getSettings, saveSettings } from './storage.js';
 import { $, h, sheet, toast, pips, download, manaCost } from './ui/dom.js';
-import { GameView } from './ui/board.js';
+import { GameView, SLEEVES, MATS } from './ui/board.js';
+import { readSave, clearSave } from './save.js';
 import { Scanner } from './ui/scanner.js';
 
 const app = $('#app');
@@ -41,6 +42,8 @@ function screen(title, body, { back = 'home' } = {}) {
 // ---------- home ----------
 function home() {
   const ds = listDecks();
+  const sv = readSave();
+  const resume = sv && !sv.game?.over ? `<button class="btn go big resume" data-k="resume">Resume game<small>Round ${sv.meta?.round || '?'} · ${h((sv.meta?.players || []).map((p) => `${p.name} ${p.lost ? '✕' : p.life}`).join(' · '))}</small></button>` : '';
   app.innerHTML = `<div class="screen home">
     <div class="hero">
       <svg viewBox="0 0 200 120" class="emblem" aria-hidden="true"><defs><linearGradient id="gg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#f2cf78"/><stop offset="1" stop-color="#a87a22"/></linearGradient></defs>
@@ -50,7 +53,8 @@ function home() {
       <p>Play your decks against AI opponents in a quick game of Commander.</p>
     </div>
     <div class="menu">
-      <button class="btn go big" data-go="setup">Play</button>
+      ${resume}
+      <button class="btn ${resume ? 'ghost' : 'go'} big" data-go="setup">${resume ? 'New game' : 'Play'}</button>
       <button class="btn ghost big" data-go="decks">My decks <small>${ds.length}</small></button>
       <button class="btn ghost big" data-go="scan">Scan cards</button>
       <button class="btn ghost big" data-go="settings">Settings</button>
@@ -58,6 +62,15 @@ function home() {
     ${ds.length ? `<h3 class="sub">Recent decks</h3><div class="decklist">${ds.slice(0, 3).map(deckRow).join('')}</div>` : `<p class="hint center">Start by importing a deck list from ManaBox, Moxfield or Archidekt, or scan your cards.</p>`}
   </div>`;
   bindNav();
+  app.querySelector('[data-k=resume]')?.addEventListener('click', () => resumeGame(sv));
+}
+
+function resumeGame(snap) {
+  app.innerHTML = '';
+  try {
+    const view = new GameView(app, { snapshot: snap, settings, onExit: () => go('home'), onRematch: () => { clearSave(); go('setup'); } });
+    view.start();
+  } catch (e) { console.error(e); toast("Couldn't resume that game: " + e.message, 6000); clearSave(); go('home'); }
 }
 function bindNav() {
   app.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => go(b.dataset.go, b.dataset.arg)));
@@ -285,6 +298,7 @@ async function startGame(again = false) {
       players = build();
     }
     b.close();
+    clearSave();
     app.innerHTML = '';
     const view = new GameView(app, { players, settings, onExit: () => go('home'), onRematch: () => startGame(true) });
     view.start();
@@ -301,15 +315,18 @@ function settingsView() {
       <label class="check"><input type="checkbox" name="stopForInstants" ${s.stopForInstants ? 'checked' : ''}> Stop so I can respond when I hold an instant</label>
       <label class="check"><input type="checkbox" name="autoCommandZone" ${s.autoCommandZone ? 'checked' : ''}> Send my commander to the command zone automatically</label>
       <label class="field">Manual steps on AI cards<select name="aiAssist"><option value="ask" ${s.aiAssist === 'ask' ? 'selected' : ''}>Show them so I can apply them</option><option value="skip" ${s.aiAssist === 'skip' ? 'selected' : ''}>Skip them (faster)</option></select></label>
+      <div class="field">Playmat<div class="swatches mats">${Object.entries(MATS).map(([k, l]) => `<label class="sw mat-${k}"><input type="radio" name="playmat" value="${k}" ${s.playmat === k ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></div>
+      <div class="field">Card sleeves<div class="swatches">${Object.entries(SLEEVES).map(([k, c]) => `<label class="sw sleeve" style="--sl:${c}"><input type="radio" name="sleeve" value="${k}" ${s.sleeve === k ? 'checked' : ''}><i></i><span>${k[0].toUpperCase() + k.slice(1)}</span></label>`).join('')}</div></div>
       <label class="field">EDHREC proxy (only if EDHREC won't load)<input name="edhrecProxy" placeholder="https://your-worker.workers.dev/?url=" value="${h(s.edhrecProxy)}"></label>
       <button class="btn go">Save</button>
     </form>
     <div class="acts"><button class="btn ghost" id="clearcache">Clear card cache</button></div>
+    <p class="hint">Keyboard: press <kbd>?</kbd> during a game for shortcuts.</p>
     <p class="hint">Card data and images come from Scryfall. Precons, average decks and suggestions come from EDHREC. This is an unofficial fan project, not affiliated with Wizards of the Coast.</p>`);
   $('form.settings').onsubmit = (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
-    settings = { ...settings, name: f.get('name') || 'You', aiSpeed: +f.get('aiSpeed'), stopForInstants: !!f.get('stopForInstants'), autoCommandZone: !!f.get('autoCommandZone'), aiAssist: f.get('aiAssist'), edhrecProxy: String(f.get('edhrecProxy') || '').trim() };
+    settings = { ...settings, name: f.get('name') || 'You', aiSpeed: +f.get('aiSpeed'), stopForInstants: !!f.get('stopForInstants'), autoCommandZone: !!f.get('autoCommandZone'), aiAssist: f.get('aiAssist'), playmat: f.get('playmat') || 'felt', sleeve: f.get('sleeve') || 'gold', edhrecProxy: String(f.get('edhrecProxy') || '').trim() };
     saveSettings(settings); edhrec.setProxy(settings.edhrecProxy); toast('Saved');
   };
   $('#clearcache').onclick = () => { indexedDB.deleteDatabase('edh-sim-cards'); toast('Card cache cleared'); };

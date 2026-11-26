@@ -131,5 +131,10 @@ export async function tokenById(id) {
   return j.object === 'card' ? trim(j) : null;
 }
 
+export async function rulings(id) {
+  const j = await call(`/cards/${id}/rulings`);
+  return (j.data || []).map((r) => ({ published_at: r.published_at, comment: r.comment }));
+}
+
 // Used by tests to preload fixture cards without network.
 export function preload(cards) { for (const c of cards) { const t = trim(c); mem.set(normName(t.name), t); } }

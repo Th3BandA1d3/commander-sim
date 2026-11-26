@@ -6,6 +6,7 @@ import { trim } from '../js/scryfall.js';
 import { Game } from '../js/engine.js';
 import { AIController } from '../js/ai.js';
 import { planPayment } from '../js/mana.js';
+import { snapshot, restoreInto, gameFromSnapshot } from '../js/save.js';
 import { CARDS, byName, monoDeck } from './fixtures.mjs';
 
 let pass = 0; let fail = 0;
@@ -115,5 +116,36 @@ for (let seed = 1; seed <= 25; seed++) {
 }
 console.log('\nWins by deck:', results.wins);
 console.log('Avg rounds:', (results.rounds.reduce((a, b) => a + b, 0) / results.rounds.length).toFixed(1), 'Manual-assist prompts per game:', (results.assists / results.rounds.length).toFixed(1));
+console.log('Save, resume and undo');
+await test('snapshot mid-game, resume in a fresh game, play to the end', async () => {
+  let saved = null;
+  const ps = decks().map(([n, d], i) => mkP(n, d, 'normal'));
+  const g = new Game({ players: ps, seed: 7, io: { checkpoint: (gm) => { if (!saved && gm.turn >= 14 && gm.resumePoint.phase === 'main1' && gm.resumePoint.started) saved = snapshot(gm); } }, settings: { maxTurns: 40 } });
+  await g.run();
+  assert.ok(saved, 'a checkpoint was saved');
+  const json = JSON.stringify(saved);
+  assert.ok(json.length < 2_000_000, 'snapshot size ' + json.length);
+  const g2 = gameFromSnapshot(JSON.parse(json), { io: {}, makeCtrl: (sp) => new AIController(sp.diff || 'normal') });
+  const counts = (gm) => gm.players.map((p) => ['library', 'hand', 'graveyard', 'exile', 'command', 'battlefield'].map((z) => p[z].length).join(','));
+  assert.deepEqual(counts(g2), saved.players.map((_, i) => ['library', 'hand', 'graveyard', 'exile', 'command', 'battlefield'].map((z) => saved.cards.filter((c) => c.zo === i && c.z === z).length).join(',')));
+  assert.equal(g2.turn, saved.game.turn);
+  const w = await g2.run({ resume: true });
+  assert.ok(g2.over);
+  for (const p of g2.players) for (const z of ['library', 'hand', 'graveyard', 'exile', 'command', 'battlefield']) for (const c of p[z]) assert.equal(c.zone, z);
+  console.log('     resumed game winner:', w?.name, '· snapshot', Math.round(json.length / 1024), 'KB');
+});
+await test('undo restores state in place, keeping player objects', async () => {
+  const ps = decks().slice(0, 2).map(([n, d]) => mkP(n, d));
+  const g = new Game({ players: ps, seed: 3, io: {} });
+  await g.start();
+  const before = snapshot(g);
+  const p0 = g.players[0];
+  const hand = p0.hand.map((c) => c.id).join();
+  await g.draw(p0, 3); p0.life = 12; await g.moveCard(p0.hand[0], 'graveyard');
+  restoreInto(g, before);
+  assert.equal(g.players[0], p0, 'same player object');
+  assert.equal(p0.life, 40); assert.equal(p0.hand.map((c) => c.id).join(), hand); assert.equal(p0.graveyard.length, 0);
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
