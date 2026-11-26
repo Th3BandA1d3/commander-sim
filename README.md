@@ -5,7 +5,10 @@ A phone-friendly web app for playing your own Magic: The Gathering Commander (ED
 - **Your decks:** import a list exported from ManaBox, Moxfield, Archidekt, MTG Arena or MTGO, as text or CSV. You can also scan cards with the phone camera.
 - **AI decks:** any official Commander precon from EDHREC's precon list, EDHREC's "average deck" for any commander, or one of your own decks.
 - **Deck Lab:** analysis, opening-hand odds and batch testing for each deck (see below).
-- **Goldfish mode:** play against a target dummy to practise sequencing and check your deck's speed.
+- **Goldfish mode:** play against a target dummy (**Sitting duck**) to check your deck's speed, or a **Sparring partner** that fights back with removal, the odd counterspell, a possible board wipe and a growing clock.
+- **Coach:** tap **💡 Hint** during your turn, attacks or blocks; a strong AI suggests a play and explains why.
+- **Achievements:** 19 goals, from a first win to a round-5 goldfish kill or 60 tokens in one game.
+- **AI table talk:** opponents react to big moments with short speech bubbles (can be turned off).
 - **Card data:** comes live from Scryfall, which carries new sets (including previews) within hours of release. The app caches cards, so a deck only downloads once.
 
 ## Put it on your phone (free, about 5 minutes)
@@ -91,11 +94,15 @@ Open a deck and tap **Deck Lab**.
 - **Parsed card text:** about 60% of the cards in real Commander precons (weighted by how often they appear) are fully automated. This includes:
   - draw, damage, destroy/exile/bounce (single and "all"), counterspells
   - life gain and loss, land ramp (including Cultivate, fetchable dual types and bounce lands), tutors, digging through the top of your library, and playing cards from exile
-  - tokens, counters of any kind, pumps, reanimation, flicker, scry and surveil, mill, discard, looting, edicts, fight/bite and modal spells
+  - tokens, including every predefined token (Treasure, Food, Clue, Blood, Map, Powerstone, Junk, Lander, Mutagen, Gold, Shard, Incubator, Walker), Role tokens, tokens with quoted abilities, "for each" tokens, tapped-and-attacking tokens, copies, populate and amass
+  - token and counter doublers (Doubling Season, Parallel Lives, Anointed Procession, Mondrak, Ojer Taq, Primal Vigor, Hardened Scales, Academy Manufactor) and token anthems (Intangible Virtue)
+  - */* creatures ("power and toughness are each equal to…"), "gets +1/+1 for each…", "choose a creature type" tribal cards, "you may pay {X}. If you do…", explore, monstrosity, adapt, Brainstorm, multi-target removal and multi-creature edicts
+  - counters of any kind, pumps, reanimation, flicker, scry and surveil, mill, discard, looting, edicts, fight/bite and modal spells
   - "its controller …" follow-ups such as Swords to Plowshares, Path to Exile and Beast Within
   - triggers for a creature, land or other permanent entering, dying, attacking or dealing combat damage, whether yours, an opponent's or a specific type, plus phase, cast, draw, life-gain and cycling triggers
 - **Everything else is assisted:** when a card says something the parser doesn't understand, the game pauses with a **Manual step** showing the text. Apply it with the tools (tap any card or player, or ☰ → Tools), then tap **Done**. Every card also has **Manual adjustments** for tapping, counters, damage, moving between zones and changing control. In Settings you can choose to skip manual steps on AI cards.
-- **Not modelled:** attacking planeswalkers and battles, cost reductions, replacement effects, copying, and layer-dependent effects. Use the manual tools for these.
+- **Tokens by hand:** **☰ → Tools → Make tokens…** lists the tokens your own deck makes (with real art), every predefined token, Roles, common creatures, copies, populate and a custom token builder. Identical tokens stack on the board.
+- **Not modelled:** battles, most replacement effects beyond the token and counter doublers, copying spells, and layer-dependent effects. Use the manual tools for these.
 
 **AI difficulty**
 - **Easy** plays loosely.
@@ -113,7 +120,8 @@ EDHREC has no official public API. The app reads the same JSON its website uses,
 Plain ES modules with no build step. Serve the folder with any static server (`python3 -m http.server`) and open it in a browser.
 
 ```
-node tests/run.mjs   # parser, mana and mechanics tests, 25 full 4-player AI games, Deck Lab, and save/resume/undo
+node tests/run.mjs      # parser, mana and mechanics tests, 25 full 4-player AI games, Deck Lab, and save/resume/undo
+node tests/tokens.mjs   # tokens, doublers, Roles, Incubators, */* creatures and other rules text
 ```
 
 The `tools/` folder has developer scripts that measure the engine against real cards. They need a local checkout of the open-source [Forge](https://github.com/Card-Forge/forge) project's card scripts and precon lists, which are used only as test data and are not shipped:

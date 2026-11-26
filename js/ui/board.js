@@ -6,9 +6,12 @@ import { $, h, sheet, toast, manaSymbols, manaCost, sym } from './dom.js';
 import { sleep } from '../util.js';
 import { AIController } from '../ai.js';
 import { snapshot, restoreInto, gameFromSnapshot, writeSave, clearSave } from '../save.js';
-import { addHistory } from '../storage.js';
+import { addHistory, listHistory } from '../storage.js';
+import { checkAchievements } from '../achievements.js';
+import { roles } from '../analysis.js';
 import { tokenById, rulings } from '../scryfall.js';
 import * as fx from './fx.js';
+import { PREDEFINED, ROLES, COMMON_CREATURES } from '../tokens.js';
 
 export const SLEEVES = { gold: '#c9a23c', crimson: '#9b2f35', azure: '#2f6ea8', emerald: '#2f7a4f', onyx: '#2a2d33', violet: '#6a4a9c', pearl: '#d9d4c7' };
 export const MATS = { felt: 'Felt', midnight: 'Midnight', ocean: 'Ocean', ember: 'Ember', arcane: 'Arcane', slate: 'Slate' };
@@ -29,7 +32,7 @@ export class GameView {
     this.undo = []; this.saveTimer = null; this.ptr = null; this.suppressClick = false;
     this.human = new HumanController(this);
     const io = {
-      log: (msg, cls) => { if (cls === 'big' && !this.dead && / is out: | wins!|draw\./.test(msg || '')) toast(msg, 3200); this.queueRender(); },
+      log: (msg, cls) => { if (cls === 'big' && !this.dead && / is out: | wins!|draw\./.test(msg || '')) toast(msg, 3200); if (!this.dead) this.chatter(msg || ''); this.queueRender(); },
       update: () => this.queueRender(),
       pace: async (pl) => { if (this.dead) await new Promise(() => {}); if (pl?.isAI) { this.queueRender(); await sleep(this.settings.aiSpeed); } },
       assist: (info) => this.human.assist(info),
@@ -117,7 +120,7 @@ export class GameView {
 
   queueRender() { if (this.ptr) { this.renderDeferred = true; return; } if (this.pending || this.dead) return; this.pending = true; requestAnimationFrame(() => { this.pending = false; this.render(); }); }
 
-  setMode(m) { if (this.dead) return; this.mode = m; this.modeAt = performance.now(); this.render(); if (m?.kind === 'main' && !this.tipsShown) { this.tipsShown = true; this.firstGameTips(); } }
+  setMode(m) { if (this.dead) return; this.coachCard = null; this.mode = m; this.modeAt = performance.now(); this.render(); if (m?.kind === 'main' && !this.tipsShown) { this.tipsShown = true; this.firstGameTips(); } }
 
   findCard(id) {
     for (const p of this.game.players) for (const z of ['battlefield', 'hand', 'graveyard', 'exile', 'command', 'library']) { const c = p[z].find((x) => x.id === id); if (c) return c; }
@@ -145,7 +148,7 @@ export class GameView {
     const an = this.anim.get(c.id); const now = performance.now();
     const anOn = an && now - an.start < an.dur;
     if (anOn) extra += ` style="animation-delay:-${Math.round(now - an.start)}ms"`;
-    const cls = ['card', anOn ? an.cls : '', mini ? 'mini' : '', c.tapped ? 'tapped' : '', isTarget ? 'cand' : '', picked || atkSel || blkSel ? 'picked' : '', attacking ? 'attacking' : '', blocking ? 'blocking' : '', canAct ? 'can' : '', c.isCommander ? 'cmdr' : ''].join(' ');
+    const cls = ['card', anOn ? an.cls : '', mini ? 'mini' : '', c.tapped ? 'tapped' : '', isTarget ? 'cand' : '', picked || atkSel || blkSel ? 'picked' : '', attacking ? 'attacking' : '', blocking ? 'blocking' : '', canAct ? 'can' : '', c.isCommander ? 'cmdr' : '', this.coachCard === c.id ? 'coach' : ''].join(' ');
     const img = this.settings.showArt === false ? null : d.image?.small;
     const cre = c.zone === 'battlefield' && g.isCreature(c);
     const pt = cre ? `<span class="pt ${g.power(c) !== (parseInt(d.power, 10) || 0) || g.toughness(c) !== (parseInt(d.toughness, 10) || 0) ? 'mod' : ''}">${g.power(c)}/${g.toughness(c) - c.damage}</span>` : '';
@@ -170,6 +173,23 @@ export class GameView {
     return out.map(({ c, n }) => this.cardHtml(c, { mini: true, extra: n > 1 ? `data-n="${n}"` : '' }));
   }
 
+  groupTokens(cards) {
+    // Stack identical tokens ("Soldier ×12") so big token boards stay readable. Not while choosing.
+    const g = this.game; const m = this.mode;
+    if (m && ['target', 'attack', 'block'].includes(m.kind)) return cards.map((c) => this.cardHtml(c, { mini: true }));
+    const attached = new Set(g.allPerms().map((a) => a.attachedTo).filter(Boolean));
+    const fighting = new Set(g.combat ? g.combat.attackers.flatMap((a) => [a.attacker, ...a.blockers]) : []);
+    const out = []; const groups = new Map();
+    for (const c of cards) {
+      if (c.isToken && !Object.values(c.counters).some(Boolean) && !c.damage && !c.attachedTo && !attached.has(c) && !fighting.has(c)) {
+        const k = [c.def.name, c.def.power, c.tapped, c.sick, g.isCreature(c) ? g.power(c) + '/' + g.toughness(c) : ''].join('|');
+        if (groups.has(k)) { groups.get(k).n++; continue; }
+        const e = { c, n: 1 }; groups.set(k, e); out.push(e);
+      } else out.push({ c, n: 1 });
+    }
+    return out.map(({ c, n }) => this.cardHtml(c, { mini: true, extra: n > 1 ? `data-n="${n}"` : '' }));
+  }
+
   seatHtml(p) {
     const g = this.game; const m = this.mode;
     const cand = m?.kind === 'target' && m.cands.some((t) => t.kind === 'player' && t.player === p);
@@ -188,14 +208,14 @@ export class GameView {
           ${p.poison ? `<span class="stat poison" title="Poison">☣${p.poison}</span>` : ''}
           ${p.energy ? `<span class="stat" title="Energy">⚡${p.energy}</span>` : ''}
           ${cmdDmg ? `<span class="stat" title="Most commander damage taken">⚔${cmdDmg}</span>` : ''}
-          ${p.goldfish ? '<span class="stat">target dummy</span>' : `${fan}
+          ${p.goldfish ? `<span class="stat">${p.sparring ? 'fights back' : 'target dummy'}</span>` : `${fan}
           <span class="stat" title="Library">📚${p.library.length}</span>`}
           <span class="life">${p.lost ? '✕' : p.life}</span>
         </span>
       </header>
       ${p.lost ? `<div class="out">Out — ${h(p.lostReason)}</div>` : `
       <div class="field ${open ? 'open' : ''}">
-        <div class="row nonland">${others.map((c) => this.cardHtml(c, { mini: true })).join('') || `<span class="empty">${p.battlefield.some((x) => this.game.isLand(x)) ? 'Only lands in play' : 'Nothing in play yet'}</span>`}</div>
+        <div class="row nonland">${this.groupTokens(others).join('') || `<span class="empty">${p.battlefield.some((x) => this.game.isLand(x)) ? 'Only lands in play' : 'Nothing in play yet'}</span>`}</div>
         <div class="row lands">${this.groupLands(lands).join('')}</div>
         ${p.command.length && p !== this.me ? `<div class="row cz"><span class="lbl">Command</span>${p.command.map((c) => this.cardHtml(c, { mini: true, extra: `data-tax="${g.commanderTax(c)}"` })).join('')}</div>` : ''}
       </div>
@@ -214,7 +234,7 @@ export class GameView {
         const n = (this._acts || []).length;
         const cmdrOnly = n > 0 && this._acts.every((a) => a.card?.zone === 'command');
         const next = g.phase === 'main1' ? 'Go to combat' : 'End turn';
-        return `<div class="prompt"><p>${g.phase === 'main1' ? 'Your main phase' : 'Second main phase'}${cmdrOnly ? ' · <b>Your commander can be cast</b> — tap it in the Commander slot' : n ? ` · <b>${n}</b> play${n > 1 ? 's' : ''} available — tap or drag a glowing card` : ' · nothing to play — tap the gold button to move on'}</p><div class="btns">${this.canUndo() ? btn('undo', '↶ Undo', 'ghost') : ''}${g.phase === 'main1' ? btn('endturn', 'End turn', 'ghost') : ''}${btn('pass', next, 'go')}</div></div>`;
+        return `<div class="prompt"><p>${g.phase === 'main1' ? 'Your main phase' : 'Second main phase'}${cmdrOnly ? ' · <b>Your commander can be cast</b> — tap it in the Commander slot' : n ? ` · <b>${n}</b> play${n > 1 ? 's' : ''} available — tap or drag a glowing card` : ' · nothing to play — tap the gold button to move on'}</p><div class="btns">${this.canUndo() ? btn('undo', '↶ Undo', 'ghost') : ''}${this.coachOn() ? btn('hint', '💡 Hint', 'ghost') : ''}${g.phase === 'main1' ? btn('endturn', 'End turn', 'ghost') : ''}${btn('pass', next, 'go')}</div></div>`;
       }
       case 'instant': return `<div class="prompt"><p>${h(m.msg)}</p><div class="btns">${btn('pass', 'Continue', 'go')}</div></div>`;
       case 'attack': {
@@ -223,11 +243,11 @@ export class GameView {
         const chips = opps.map((o) => `<button class="chip ${m.defender === o && !m.pw ? 'on' : ''}" data-def="${o.id}">${h(o.name)} <small>${o.life}</small></button>`).join('')
           + pws.map((c) => `<button class="chip pw ${m.pw === c ? 'on' : ''}" data-def="pw:${c.id}">◆ ${h(c.def.name)} <small>${c.counters.loyalty || 0}</small></button>`).join('');
         const many = opps.length > 1 || pws.length;
-        return `<div class="prompt"><p>Tap creatures to attack${many ? '. New attackers go at:' : ''}</p>${many ? `<div class="chips">${chips}</div>` : ''}<div class="btns">${btn('attackall', 'All', 'ghost')}${btn('noattack', 'No attack', 'ghost')}${btn('attack', `Attack (${m.sel.size})`, 'go')}</div></div>`;
+        return `<div class="prompt"><p>Tap creatures to attack${many ? '. New attackers go at:' : ''}</p>${many ? `<div class="chips">${chips}</div>` : ''}<div class="btns">${this.coachOn() ? btn('hint', '💡', 'ghost') : ''}${btn('attackall', 'All', 'ghost')}${btn('noattack', 'No attack', 'ghost')}${btn('attack', `Attack (${m.sel.size})`, 'go')}</div></div>`;
       }
       case 'block': {
         const dmg = m.attackers.reduce((s, a) => s + (m.assignTo(a.attacker).length ? 0 : g.power(a.attacker)), 0);
-        return `<div class="prompt warn"><p>${m.picked ? `Now tap the attacker for <b>${h(m.picked.def.name)}</b> to block` : 'You are attacked. Tap your creature, then the attacker it blocks.'} · Unblocked damage: <b>${dmg}</b></p><div class="btns">${btn('clearblocks', 'Clear', 'ghost')}${btn('block', 'Done blocking', 'go')}</div></div>`;
+        return `<div class="prompt warn"><p>${m.picked ? `Now tap the attacker for <b>${h(m.picked.def.name)}</b> to block` : 'You are attacked. Tap your creature, then the attacker it blocks.'} · Unblocked damage: <b>${dmg}</b></p><div class="btns">${this.coachOn() ? btn('hint', '💡 Hint', 'ghost') : ''}${btn('clearblocks', 'Clear', 'ghost')}${btn('block', 'Done blocking', 'go')}</div></div>`;
       }
       case 'target': return `<div class="prompt"><p>${h(m.msg)} <small>(${m.picked.length}/${m.count})</small></p><div class="btns">${btn('cancel', m.upTo ? 'Skip' : 'Cancel', 'ghost')}${m.count > 1 || m.upTo ? btn('confirm', 'Confirm', 'go') : ''}</div></div>`;
       case 'assist': return `<div class="prompt assist"><p><b>Manual step — ${h(m.source.def.name)}</b>${m.player !== me ? ` <small>(${h(m.player.name)}'s card)</small>` : ''}</p><p class="ot">${manaSymbols(h(m.texts.join(' ')))}</p><p><small>The game can't do this part automatically. To apply it, use the card menus or Tools, then tap Done. <b>Not sure? Just tap Done</b> — the game continues without it.</small></p><div class="btns">${btn('skipcard', 'Skip for this card', 'ghost')}${btn('tools', 'Tools', 'ghost')}${btn('done', 'Done', 'go')}</div></div>`;
@@ -270,6 +290,7 @@ export class GameView {
           <div class="zones">
             <button class="zbtn" data-zone="graveyard">GY ${me.graveyard.length}</button>
             <button class="zbtn" data-zone="exile">Exile ${me.exile.length}</button>
+            ${me.library.length && me.battlefield.some((c) => c.def.flags?.peekTop) ? `<span class="peektop" title="Top of your library">${this.cardHtml(me.library[me.library.length - 1], { mini: true })}</span>` : ''}
             <button class="zbtn lib" data-zone="library" style="--sl:${me.sleeve || SLEEVES.gold}"><i></i>Library ${me.library.length}</button>
             ${me.command.length ? `<span class="czlbl">Commander${g.commanderTax(me.command[0]) ? `<b>+${g.commanderTax(me.command[0])} tax</b>` : ''}</span>${me.command.map((c) => this.cardHtml(c, { mini: true, extra: `data-tax="${g.commanderTax(c)}"` })).join('')}` : ''}
             ${pool}
@@ -469,6 +490,7 @@ export class GameView {
       case 'gameover': return this.gameOver(g.winner);
       case 'pass': if (m) done({ type: 'pass' }); return;
       case 'endturn': this.human.skipToEnd = g.turn; if (m) done({ type: 'pass' }); return;
+      case 'hint': return this.coachHint();
       case 'attack': if (m) done([...m.sel].map(([attacker, t]) => ({ attacker, defender: t.player, pw: t.pw && t.pw.zone === 'battlefield' ? t.pw : undefined }))); return;
       case 'attackall': if (m) { for (const c of this.me.battlefield) if (g.canAttack(c)) m.sel.set(c, { player: m.defender, pw: m.pw || null }); this.render(); } return;
       case 'noattack': if (m) done([]); return;
@@ -722,6 +744,91 @@ export class GameView {
     if (/^[1-9]$/.test(k)) { const c = this.me.hand[+k - 1]; if (c) this.cardSheet(c); }
   }
 
+  coachOn() { return this.settings.coach !== false; }
+
+  // Light table talk from the AI seats, reacting to big moments.
+  chatter(msg) {
+    if (this.settings.chatter === false || !this.game) return;
+    const g = this.game; const pick = (a) => a[Math.floor(Math.random() * a.length)];
+    const byName = (n) => g.players.find((p) => p.name === n);
+    let m; let who = null; let line = null;
+    if ((m = /^(.+) is out: |^(You) are out: /.exec(msg))) {
+      const p = m[2] ? this.me : byName(m[1]);
+      if (p?.isAI && !p.goldfish) { who = p; line = pick(['GG, well played.', 'I\'ll get you next time!', 'Ouch. Good game.', 'Tell my deck I loved it.']); }
+      else if (p === this.me) { who = g.alive.find((q) => q.isAI && !q.goldfish); line = pick(['One down!', 'Nothing personal.', 'Better luck next game.']); }
+    } else if ((m = /^(.+) wins!$/.exec(msg))) { const p = byName(m[1]); if (p?.isAI) { who = p; line = p.sparring ? 'Keep training. Rematch?' : pick(['Good game!', 'That was close.', 'Rematch?']); } }
+    else if ((m = /^(.+?) casts (.+?)(?: \(X=| targeting|\.$)/.exec(msg))) {
+      const p = byName(m[1]);
+      if (p?.isAI && p.command.concat(p.battlefield).some((c) => c.isCommander && c.def.name === m[2]) && Math.random() < 0.7) { who = p; line = pick(['Behold my champion!', 'Here comes trouble.', 'Let\'s get this party started.', 'Back again!']); }
+      else if (p?.isAI && / targeting (.+)\.$/.test(msg) && msg.includes(this.me.name) && Math.random() < 0.35) { who = p; line = pick(['Sorry, not sorry.', 'That one had to go.', 'Nothing personal!']); }
+    } else if ((m = /^Sparring partner (casts removal|counters|casts a board wipe)/.exec(msg))) { who = g.players.find((p) => p.sparring); line = m[1] === 'counters' ? pick(['Not today!', 'Denied.']) : m[1].includes('wipe') ? 'Too many eggs in one basket!' : pick(['Not so fast!', 'Gotcha.', 'Play around that!']); }
+    else if ((m = /deals (\d+) to (AI \d)/.exec(msg)) && +m[1] >= 7) { who = byName(m[2]); if (Math.random() < 0.5) line = pick(['Ouch!', 'Hey, that hurt!', 'Noted.']); }
+    if (!who || !line) return;
+    const now = Date.now(); this.lastChat = this.lastChat || {};
+    if (now - (this.lastChat[who.id] || 0) < 5000) return;
+    this.lastChat[who.id] = now;
+    setTimeout(() => this.bubble(who, line), 250);
+  }
+  bubble(p, text) {
+    if (this.dead) return;
+    const seat = this.root.querySelector(`[data-seat="${p.id}"] header`) || this.root.querySelector(`[data-seat="${p.id}"]`);
+    if (!seat) return;
+    const r = seat.getBoundingClientRect();
+    const b = document.createElement('div'); b.className = 'bubble'; b.textContent = text; b.style.setProperty('--bc', p.color || '#888');
+    b.style.left = Math.max(8, Math.min(window.innerWidth - 220, r.left + 40)) + 'px'; b.style.top = Math.max(8, r.top + 4) + 'px';
+    document.body.appendChild(b);
+    setTimeout(() => b.classList.add('out'), 2600); setTimeout(() => b.remove(), 3100);
+  }
+
+  // Coach: ask a strong AI what it would do in your seat, then explain it in plain words.
+  async coachHint() {
+    const g = this.game; const me = this.me; const m = this.mode; if (!m) return;
+    const ai = new AIController('hard'); ai.profile = { ...ai.profile, randomness: 0 };
+    if (m.kind === 'main') {
+      const a = await ai.mainAction(g, me, this._acts || g.legalActions(me));
+      if (!a || a.type === 'pass') { toast(g.phase === 'main1' ? (me.battlefield.some((c) => g.canAttack(c)) ? 'Coach: nothing worth casting right now — head to combat.' : 'Coach: nothing worth casting right now — end your turn.') : 'Coach: you\'re done for this turn — end it.', 4500); return; }
+      const c = a.card || a.perm; this.coachCard = c?.id || null; this.render();
+      toast('Coach: ' + this.coachReason(a), 6000);
+      return;
+    }
+    if (m.kind === 'attack') {
+      const list = await ai.declareAttackers(g, me);
+      m.sel.clear();
+      for (const x of list) m.sel.set(x.attacker, { player: x.defender, pw: x.pw || null });
+      this.render();
+      if (!list.length) { toast('Coach: hold back this turn — their blockers would trade badly with your creatures.', 5000); return; }
+      const targets = [...new Set(list.map((x) => x.defender.name))];
+      toast(`Coach picked ${list.length} attacker${list.length > 1 ? 's' : ''} at ${targets.join(' and ')}${list.some((x) => x.defender.life <= 15) ? ' (low on life)' : ''}. Change anything, then tap Attack.`, 6000);
+      return;
+    }
+    if (m.kind === 'block') {
+      const bl = await ai.declareBlockers(g, me, m.attackers);
+      m.assign.clear(); m.picked = null;
+      for (const b of bl) m.assign.set(b.blocker, b.attacker);
+      this.render();
+      const dmg = m.attackers.reduce((s2, a) => s2 + (m.assignTo(a.attacker).length ? 0 : g.power(a.attacker)), 0);
+      toast(bl.length ? `Coach set up ${bl.length} block${bl.length > 1 ? 's' : ''}; you'd take ${dmg}. Tap Done blocking to confirm.` : `Coach: no good blocks — take the ${dmg} damage (you're at ${me.life}).`, 6000);
+    }
+  }
+
+  coachReason(a) {
+    const g = this.game; const me = this.me;
+    if (a.type === 'land') return `play ${a.card.def.name} first — you get one land a turn, and more mana means bigger plays.`;
+    if (a.type === 'cycle') return `cycle ${a.card.def.name} — it isn't useful right now, so swap it for a fresh card.`;
+    if (a.type === 'equip') return `equip ${a.perm.def.name} to make a creature stronger.`;
+    if (a.type === 'activate' || a.type === 'loyalty') return `use ${a.perm.def.name}'s ability: "${String((a.type === 'loyalty' ? a.perm.def.loyaltyAbilities[a.index] : a.perm.def.activated[a.index])?.text || '').slice(0, 90)}".`;
+    if (a.type === 'crew') return `crew ${a.perm.def.name} so it can attack.`;
+    if (a.type !== 'cast') return 'this is the strongest play right now.';
+    const d = a.card.def; const r = roles(d);
+    if (a.card.zone === 'command') return `cast your commander, ${d.name} — it's the heart of your deck, and you can recast it if it dies.`;
+    if (r.has('wipes')) return `cast ${d.name} — you're behind on the board, and it resets everything.`;
+    if (r.has('removal')) return `cast ${d.name} to deal with an opponent's best threat.`;
+    if (r.has('ramp')) return `cast ${d.name} — extra mana now lets you cast big spells sooner.`;
+    if (r.has('draw')) return `cast ${d.name} to draw more cards so you don't run out of things to do.`;
+    if (d.isCreature) return `cast ${d.name} (${d.power}/${d.toughness}) to build your board.`;
+    return `cast ${d.name} — it's the best use of your ${me.battlefield.filter((c) => g.isLand(c)).length} lands this turn.`;
+  }
+
   legendSheet() {
     const rows = [
       ['Gold glow', 'You can play or use this now. Tap it, or drag it up from your hand.'],
@@ -749,6 +856,7 @@ export class GameView {
       <li><b>The gold button</b> in the bar above your hand moves the game along (to combat, end of turn…).</li>
       <li><b>Press and hold</b> any card to read it. Tap it for its menu.</li>
       <li><b>Sideways</b> means used this turn; <b>z</b> means it just arrived and can't attack yet.</li>
+      <li>Stuck? Tap <b>💡 Hint</b> and the coach suggests a play and explains why.</li>
       <li>Tap <b>?</b> at the top any time to see what the symbols mean.</li></ul>
       <div class="acts"><button class="btn go" data-k="ok">Let's play</button></div>`);
     s.el.addEventListener('click', (e) => { if (e.target.closest('[data-k=ok]')) s.close(); });
@@ -812,6 +920,7 @@ export class GameView {
     const g = this.game; const me = this.me;
     const s = sheet(`<h3>Tools</h3>
       <div class="acts">
+        <button class="btn ghost" data-k="tokens">Make tokens…</button>
         <button class="btn ghost" data-k="draw">Draw a card</button>
         <button class="btn ghost" data-k="untap">Untap all mine</button>
         <button class="btn ghost" data-k="search">Search my library</button>
@@ -819,25 +928,13 @@ export class GameView {
         <button class="btn ghost" data-k="gy">My graveyard</button>
         <button class="btn ghost" data-k="mana">Add mana to pool</button>
       </div>
-      <h4>Create token</h4>
-      <form class="tokform"><input name="name" placeholder="Name (e.g. Beast)" value="Beast"><input name="pt" placeholder="P/T" value="3/3" size="4"><input name="n" type="number" min="1" max="20" value="1"><select name="who">${g.alive.map((p) => `<option value="${p.id}">${h(p.name)}</option>`).join('')}</select><input name="kw" placeholder="Keywords (flying, trample)"><button class="btn go">Create</button></form>
       <p class="hint">For anything else, tap a card or a player to move it, add counters, or change life totals.</p>`);
-    s.el.querySelector('form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const f = new FormData(e.target);
-      const [pw, tg] = String(f.get('pt')).split('/');
-      const pl = g.players.find((p) => p.id === f.get('who'));
-      const kw = String(f.get('kw') || '').toLowerCase().split(/,\s*/).filter(Boolean);
-      this.markUndo();
-      for (let i = 0; i < (+f.get('n') || 1); i++) await g.createToken(pl, { name: String(f.get('name') || 'Token'), p: pw || '1', t: tg || '1', colors: [], keywords: kw });
-      g.log(`(Manual) ${pl.name} creates ${f.get('n')} ${f.get('name')} token(s).`);
-      s.close(); this.render();
-    });
     s.el.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-k]'); if (!b) return;
       s.close();
       const k = b.dataset.k;
       if (['draw', 'untap', 'shuffle', 'mana'].includes(k)) this.markUndo();
+      if (k === 'tokens') return this.tokenSheet();
       if (k === 'draw') { await g.draw(me, 1); g.log('(Manual) You draw a card.'); }
       if (k === 'untap') me.battlefield.forEach((c) => (c.tapped = false));
       if (k === 'search') this.zoneSheet(me, 'library');
@@ -845,6 +942,79 @@ export class GameView {
       if (k === 'gy') this.zoneSheet(me, 'graveyard');
       if (k === 'mana') { const c = await this.human.chooseColor(g, me, ['W', 'U', 'B', 'R', 'G', 'C']); me.pool.push(c); }
       this.render();
+    });
+  }
+
+  // The token maker: tokens your deck makes, predefined tokens, Roles, common creatures, copies and custom tokens.
+  async tokenSheet() {
+    const g = this.game; const me = this.me;
+    const mine = [...me.command, ...me.battlefield, ...me.hand, ...me.library, ...me.graveyard, ...me.exile];
+    const parts = new Map();
+    for (const c of mine) for (const t of c.def.tokenParts || []) if (!parts.has(t.id) && !/^(treasure|food|clue|blood|map|gold|powerstone|junk|lander|mutagen|shard|incubator)$/i.test(t.name)) parts.set(t.id, t);
+    const deckToks = [...parts.values()].slice(0, 24);
+    const chip = (k, label, sub = '') => `<button class="tchip" data-t="${k}">${label}${sub ? `<small>${sub}</small>` : ''}</button>`;
+    const preHelp = { treasure: 'sac: any mana', food: '{2}: gain 3', clue: '{2}: draw', blood: 'rummage', map: 'explore', powerstone: '{C} for artifacts', junk: 'impulse draw', lander: '{2}: fetch a basic', mutagen: '+1/+1 counter', gold: 'sac: any mana', shard: 'scry & draw', incubator: 'becomes a creature', walker: '2/2 Zombie' };
+    const s = sheet(`<h3>Make tokens</h3>
+      <div class="tokrow"><label>How many <input type="number" name="n" min="1" max="30" value="1"></label><label>For <select name="who">${g.alive.map((p) => `<option value="${p.id}">${h(p.name)}</option>`).join('')}</select></label></div>
+      ${deckToks.length ? `<h4>Your deck's tokens</h4><div class="tchips">${deckToks.map((t) => chip('sf:' + t.id, h(t.name))).join('')}</div>` : ''}
+      <h4>Predefined</h4><div class="tchips">${Object.keys(PREDEFINED).map((k) => chip('pre:' + k, PREDEFINED[k].name, preHelp[k])).join('')}</div>
+      <h4>Roles <small>(attach to a creature)</small></h4><div class="tchips">${Object.keys(ROLES).map((k) => chip('role:' + k, ROLES[k].name.replace(' Role', ''))).join('')}</div>
+      <h4>Creatures</h4><div class="tchips">${COMMON_CREATURES.map((c, i) => chip('cr:' + i, c.name.replace(' Token', ''), `${c.power}/${c.toughness}${c.keywords.length ? ' ' + c.keywords.join(', ') : ''}`)).join('')}</div>
+      <h4>Copies</h4><div class="tchips">${chip('copy', 'Copy a permanent')}${chip('populate', 'Populate')}</div>
+      <details class="custom"><summary>Custom token</summary>
+        <form class="tokform"><input name="name" placeholder="Name (e.g. Beast)" value="Beast"><input name="pt" placeholder="P/T" value="3/3" size="4">
+        <select name="col"><option value="">Colourless</option><option>W</option><option>U</option><option>B</option><option>R</option><option selected>G</option></select>
+        <input name="kw" placeholder="Keywords (flying, trample)"><input name="text" placeholder='Ability text (optional, e.g. "When this creature dies, draw a card.")'><button class="btn go">Create</button></form></details>`, { tall: true });
+    const opts = () => ({ n: Math.max(1, Math.min(30, +s.el.querySelector('[name=n]').value || 1)), who: g.players.find((p) => p.id === s.el.querySelector('[name=who]').value) || me });
+    const make = async (label, fn) => {
+      const { n, who } = opts();
+      this.markUndo(); s.close();
+      for (let i = 0; i < n; i++) await fn(who);
+      g.log(`(Manual) ${who.name} creates ${n} ${label}${n > 1 ? ' tokens' : ' token'}.`);
+      toast(`${n} ${label} token${n > 1 ? 's' : ''} created`);
+      this.render();
+    };
+    s.el.querySelector('form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const f = new FormData(e.target);
+      const [pw, tg] = String(f.get('pt')).split('/');
+      const kw = String(f.get('kw') || '').toLowerCase().split(/,\s*/).filter(Boolean);
+      const name = String(f.get('name') || 'Token').trim();
+      make(name, (who) => g.createToken(who, { name, subtypes: name.toLowerCase().split(/\s+/), p: pw || '1', t: tg || '1', colors: f.get('col') ? [f.get('col')] : [], keywords: kw, text: String(f.get('text') || '').replace(/^"|"$/g, '').toLowerCase() }));
+    });
+    s.el.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-t]'); if (!b) return;
+      const [kind, key] = b.dataset.t.split(/:(.*)/s);
+      if (kind === 'pre') return make(PREDEFINED[key].name, (who) => g.createToken(who, { kind: key, name: PREDEFINED[key].name }));
+      if (kind === 'cr') { const c = COMMON_CREATURES[+key]; return make(c.name.replace(' Token', ''), (who) => g.createToken(who, { sf: c, name: c.name })); }
+      if (kind === 'sf') {
+        b.disabled = true; b.textContent = 'Loading…';
+        const sf = await this.game.io.fetchToken?.(key);
+        if (!sf) { toast('Could not load that token (offline?) — use Custom token'); b.disabled = false; return; }
+        return make(sf.name.replace(/ Token$/, ''), (who) => g.createToken(who, { sf, name: sf.name }));
+      }
+      if (kind === 'role') {
+        const { who } = opts();
+        const cands = g.allPerms().filter((c) => g.isCreature(c));
+        if (!cands.length) { toast('No creatures to attach a Role to'); return; }
+        s.close();
+        const [tgt] = await this.human.chooseCards(g, me, { title: `Attach a ${ROLES[key].name} to…`, cards: cands, min: 1, max: 1 });
+        if (!tgt) return;
+        this.markUndo();
+        await g.runEffects([{ type: 'role', role: key, who: 'subject' }], { source: tgt, controller: who, targets: [], subject: tgt });
+        this.render(); return;
+      }
+      if (kind === 'copy' || kind === 'populate') {
+        const { n, who } = opts();
+        const cands = kind === 'copy' ? g.allPerms().filter((c) => c.def.sf) : who.battlefield.filter((c) => c.isToken && g.isCreature(c));
+        if (!cands.length) { toast(kind === 'copy' ? 'Nothing to copy' : 'No creature tokens to populate'); return; }
+        s.close();
+        const [src] = await this.human.chooseCards(g, me, { title: kind === 'copy' ? 'Copy which permanent?' : 'Populate: copy which token?', cards: cands, min: 1, max: 1 });
+        if (!src) return;
+        this.markUndo();
+        for (let i = 0; i < n; i++) await g.createTokenFromSf(who, src.def.sf, src.def);
+        this.render();
+      }
     });
   }
 
@@ -910,9 +1080,12 @@ export class GameView {
     if (this.deckId && !this.recorded) {
       this.recorded = true;
       addHistory({ deckId: this.deckId, kind: goldfish ? 'goldfish-play' : 'game', won: w === me, place, rounds, opponents: g.players.filter((p) => p !== me && !p.goldfish).map((p) => p.deckName) });
+      this.newAch = checkAchievements({ g, me, won: w === me, goldfish, sparring: g.players.some((p) => p.sparring), rounds, opps: g.players.filter((p) => p !== me && !p.goldfish).map((p) => ({ diff: p.ctrl?.difficulty })), gamesPlayed: listHistory().filter((x) => x.kind === 'game' || x.kind === 'goldfish-play').length });
     }
-    const s = sheet(`<h3>${goldfish ? (w === me ? `Goldfish killed on round ${rounds}` : 'Game over') : w ? (w === me ? 'You win! 🏆' : `${h(w.name)} wins`) : 'Game over'}</h3>
+    const ach = (this.newAch || []).length ? `<div class="achnew"><b>Achievement${this.newAch.length > 1 ? 's' : ''} unlocked!</b>${this.newAch.map((a) => `<div class="ach"><span>${a.icon}</span><div><b>${h(a.name)}</b><small>${h(a.desc)}</small></div></div>`).join('')}</div>` : '';
+    const s = sheet(`<h3>${goldfish ? (w === me ? (g.players.some((p) => p.sparring) ? `Sparring partner beaten on round ${rounds} 🥊` : `Goldfish killed on round ${rounds}`) : g.players.some((p) => p.sparring) ? 'The Sparring partner wins this one' : 'Game over') : w ? (w === me ? 'You win! 🏆' : `${h(w.name)} wins`) : 'Game over'}</h3>
       <div class="bignums small"><div><b>${rounds}</b><span>rounds</span></div>${goldfish ? '' : `<div><b>${place}</b><span>your place</span></div>`}<div><b>${myCasts.length}</b><span>spells you cast</span></div><div><b>${st.cmdrCast[me.index] ?? '—'}</b><span>commander first cast (round)</span></div><div><b>${st.dmg[me.index] || 0}</b><span>damage you dealt</span></div></div>
+      ${ach}
       ${this.lifeChart()}
       <ul class="results">${rows}</ul>
       <div class="acts"><button class="btn go" data-k="again">Rematch</button><button class="btn ghost" data-k="home">Home</button><button class="btn ghost" data-k="stay">Look at the board</button></div>`, { dismissable: false, tall: true });

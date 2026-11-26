@@ -6,7 +6,7 @@ import { bumpIds } from './util.js';
 import { Game } from './engine.js';
 
 const ZONES = ['library', 'hand', 'graveyard', 'exile', 'command', 'battlefield'];
-const PLAYER_FIELDS = ['name', 'isAI', 'deckName', 'color', 'life', 'poison', 'lost', 'lostReason', 'commanderDamage', 'commanderCasts', 'landsPlayed', 'landLimit', 'drewEmpty', 'mulligans', 'pool', 'turnsTaken', 'sleeve', 'energy', 'goldfish'];
+const PLAYER_FIELDS = ['name', 'isAI', 'deckName', 'color', 'life', 'poison', 'lost', 'lostReason', 'commanderDamage', 'commanderCasts', 'landsPlayed', 'landLimit', 'drewEmpty', 'mulligans', 'pool', 'turnsTaken', 'sleeve', 'energy', 'goldfish', 'sparring', 'spar'];
 const clone = (o) => JSON.parse(JSON.stringify(o ?? null));
 
 export function snapshot(game, extra = {}) {

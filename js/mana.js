@@ -21,6 +21,7 @@ export function manaSources(game, player, opts = {}) {
     // Choose the best usable ability (most units, then most colours).
     let best = null;
     for (const a of abilities) {
+      if (a.restrict === 'artifact' && !opts.artifact) continue;
       if (a.cost.tap && (p.tapped || (p.sick && game.isCreature(p) && !game.hasKw(p, 'haste')))) continue;
       if (a.cost.life && player.life <= a.cost.life) continue;
       const produce = a.dynamic ? Array.from({ length: p.counters[a.dynamic] || 0 }, () => a.produce[0]) : a.produce;

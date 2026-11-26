@@ -1,0 +1,163 @@
+// Token and rules-text checks. Run with: node tests/tokens.mjs
+import assert from 'node:assert/strict';
+import { makeDef } from '../js/cards.js';
+import { trim } from '../js/scryfall.js';
+import { Game } from '../js/engine.js';
+import { AIController } from '../js/ai.js';
+import { planPayment } from '../js/mana.js';
+import { snapshot, gameFromSnapshot } from '../js/save.js';
+import { byName, monoDeck } from './fixtures.mjs';
+
+let pass = 0; let fail = 0;
+const test = async (name, fn) => { try { await fn(); pass++; console.log('  ✓', name); } catch (e) { fail++; console.log('  ✗', name, '\n    ', e.stack.split('\n').slice(0, 4).join('\n     ')); } };
+const mkP = (name, deck) => ({ name, isAI: true, ctrl: new AIController('normal'), deck: { commanders: deck.commanders.map((c) => makeDef(trim(c))), cards: deck.cards.map((c) => makeDef(trim(c))) } });
+const card = (name, type_line, oracle_text, extra = {}) => makeDef({ name, type_line, oracle_text, oracle_id: 'o:' + name, cmc: extra.cmc ?? 2, color_identity: [], mana_cost: extra.mana_cost || '{2}', ...extra });
+function game() {
+  const g = new Game({ players: [mkP('A', monoDeck('Goreclaw, Terror of Qal Sisma', 'G', ['Grizzly Bears'])), mkP('B', monoDeck('Isamaru, Hound of Konda', 'W', ['Grizzly Bears']))], seed: 3, io: { assist: async () => {} } });
+  return g;
+}
+const onField = async (g, pl, def) => { const c = g.makeCard(def, pl); g.put(c, pl, 'battlefield'); await g.enterBattlefield(c, {}); return c; };
+const run = (g, pl, text, src) => g.runEffects(makeDef({ name: 'Test Spell', type_line: 'Sorcery', oracle_text: text, oracle_id: 'x' + text, cmc: 1, color_identity: [] }).spell.effects, { source: src || { def: { name: 'Test Spell' } }, controller: pl, targets: [] });
+const named = (pl, n) => pl.battlefield.filter((c) => c.def.name === n);
+
+console.log('Tokens');
+await test('predefined tokens have their rules text', async () => {
+  const g = game(); const a = g.players[0];
+  await run(g, a, 'Create a Map token. Create a Junk token. Create a Lander token. Create a Mutagen token. Create a Powerstone token. Create a Gold token.');
+  for (const n of ['Map', 'Junk', 'Lander', 'Mutagen', 'Powerstone', 'Gold']) assert.equal(named(a, n).length, 1, n);
+  assert.equal(named(a, 'Map')[0].def.activated[0].effects[0].type, 'explore');
+  assert.equal(named(a, 'Lander')[0].def.activated[0].effects[0].type, 'ramp');
+  assert.ok(named(a, 'Gold')[0].def.mana.length, 'gold makes mana');
+});
+await test('Powerstone mana only pays for artifacts', async () => {
+  const g = game(); const a = g.players[0];
+  await run(g, a, 'Create two Powerstone tokens.');
+  const two = { generic: 2, W: 0, U: 0, B: 0, R: 0, G: 0, C: 0, X: 0, hybrid: [], phyrexian: [] };
+  assert.ok(!planPayment(g, a, two), 'not for a nonartifact spell');
+  assert.ok(planPayment(g, a, two, 0, 0, { artifact: true }), 'ok for an artifact');
+});
+await test('Parallel Lives doubles, Ojer Taq triples creature tokens only', async () => {
+  const g = game(); const a = g.players[0];
+  await onField(g, a, card('Parallel Lives', 'Enchantment', 'If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.'));
+  await run(g, a, 'Create two 1/1 white Soldier creature tokens.');
+  assert.equal(named(a, 'Soldier Token').length, 4);
+  await onField(g, a, card('Ojer Taq, Deepest Foundation', 'Legendary Creature — God', 'If one or more creature tokens would be created under your control, three times that many of those tokens are created instead.', { power: '6', toughness: '6' }));
+  await run(g, a, 'Create a Treasure token.');
+  assert.equal(named(a, 'Treasure').length, 2, 'treasure only doubled');
+  await run(g, a, 'Create a 2/2 black Zombie creature token.');
+  assert.equal(named(a, 'Zombie Token').length, 6);
+});
+await test('quoted token abilities, names and "for each"', async () => {
+  const g = game(); const a = g.players[0];
+  for (let i = 0; i < 3; i++) await onField(g, a, makeDef(trim(byName.Forest)));
+  await run(g, a, 'Create a 0/1 green Plant creature token for each land you control.');
+  assert.equal(named(a, 'Plant Token').length, 3);
+  await run(g, a, 'Create a 1/1 colorless Eldrazi Spawn creature token with "Sacrifice this creature: Add {C}."');
+  assert.ok(named(a, 'Eldrazi Spawn Token')[0].def.mana.length, 'spawn makes mana');
+  await run(g, a, 'Create a 2/2 black Zombie creature token named Walker.');
+  assert.equal(named(a, 'Walker').length, 1);
+  await run(g, a, 'Create a 1/1 black and green Pest creature token with "When this creature dies, you gain 1 life."');
+  const pest = named(a, 'Pest Token')[0]; assert.equal(pest.def.triggers.length, 1);
+  const life = a.life; await g.destroy(pest); assert.equal(a.life, life + 1);
+});
+await test('Intangible Virtue pumps tokens only', async () => {
+  const g = game(); const a = g.players[0];
+  await onField(g, a, card('Intangible Virtue', 'Enchantment', 'Creature tokens you control get +1/+1 and have vigilance.'));
+  await run(g, a, 'Create a 1/1 white Soldier creature token.');
+  const bear = await onField(g, a, makeDef(trim(byName['Grizzly Bears'])));
+  const s = named(a, 'Soldier Token')[0];
+  assert.equal(g.power(s), 2); assert.ok(g.hasKw(s, 'vigilance')); assert.equal(g.power(bear), 2);
+});
+await test('Roles: Monster pumps, a new Role replaces the old one, Cursed sets base 1/1', async () => {
+  const g = game(); const a = g.players[0];
+  const bear = await onField(g, a, makeDef(trim(byName['Grizzly Bears'])));
+  await g.runEffects([{ type: 'role', role: 'monster', who: 'subject' }], { source: bear, controller: a, targets: [], subject: bear });
+  assert.equal(g.power(bear), 3); assert.ok(g.hasKw(bear, 'trample'));
+  await g.runEffects([{ type: 'role', role: 'cursed', who: 'subject' }], { source: bear, controller: a, targets: [], subject: bear });
+  assert.equal(g.power(bear), 1, 'cursed replaced monster'); assert.equal(g.allPerms().filter((p) => p.attachedTo === bear).length, 1);
+});
+await test('Sorcerer Role grants an attack trigger', async () => {
+  const g = game(); const a = g.players[0];
+  const bear = await onField(g, a, makeDef(trim(byName['Grizzly Bears'])));
+  await g.runEffects([{ type: 'role', role: 'sorcerer', who: 'subject' }], { source: bear, controller: a, targets: [], subject: bear });
+  let fired = false; const orig = g.runEffects.bind(g);
+  g.runEffects = async (eff, ctx) => { if (eff.some((e) => e.type === 'scry')) fired = true; return orig(eff, ctx); };
+  await g.fireTriggers('attacks', { subject: bear, player: a, defender: g.players[1] });
+  assert.ok(fired);
+});
+await test('Incubate makes an Incubator that transforms into a Phyrexian', async () => {
+  const g = game(); const a = g.players[0];
+  await run(g, a, 'Incubate 3.');
+  const inc = named(a, 'Incubator')[0]; assert.equal(inc.counters.p1p1, 3);
+  await g.runEffects(inc.def.activated[0].effects, { source: inc, controller: a, targets: [] });
+  assert.ok(g.isCreature(inc)); assert.equal(g.power(inc), 3);
+});
+await test('Amass, populate, copy except not legendary', async () => {
+  const g = game(); const a = g.players[0];
+  await run(g, a, 'Create a 3/3 green Beast creature token.'); await run(g, a, 'Populate.');
+  assert.equal(named(a, 'Beast Token').length, 2);
+  await run(g, a, 'Amass Orcs 2.'); await run(g, a, 'Amass Orcs 1.');
+  const army = a.battlefield.find((c) => c.def.subtypes.includes('army')); assert.equal(g.power(army), 3);
+  const leg = await onField(g, a, makeDef(trim(byName['Goreclaw, Terror of Qal Sisma'])));
+  await g.runEffects([{ type: 'copyToken', who: 'subject', nonLegendary: true }], { source: leg, controller: a, targets: [], subject: leg });
+  const copy = a.battlefield.find((c) => c.isToken && /Goreclaw/.test(c.def.name)); assert.ok(copy); assert.ok(!copy.def.isLegendary);
+});
+await test('Academy Manufactor makes all three', async () => {
+  const g = game(); const a = g.players[0];
+  await onField(g, a, card('Academy Manufactor', 'Artifact Creature — Assembly-Worker', 'If you would create a Clue, Food, or Treasure token, instead create one of each.', { power: '1', toughness: '3' }));
+  await run(g, a, 'Create a Treasure token.');
+  for (const n of ['Clue', 'Food', 'Treasure']) assert.equal(named(a, n).length, 1, n);
+});
+await test('tokens survive save/restore', async () => {
+  const g = game(); const a = g.players[0];
+  await run(g, a, 'Create a 1/1 colorless Eldrazi Spawn creature token with "Sacrifice this creature: Add {C}." Incubate 2.');
+  const g2 = gameFromSnapshot(JSON.parse(JSON.stringify(snapshot(g))), { io: {} });
+  const a2 = g2.players[0];
+  assert.ok(named(a2, 'Eldrazi Spawn Token')[0].def.mana.length); assert.equal(named(a2, 'Incubator')[0].counters.p1p1, 2);
+});
+
+console.log('Rules text');
+await test('*/* creatures and "gets +1/+1 for each"', async () => {
+  const g = game(); const a = g.players[0];
+  const jug = await onField(g, a, card('Darksteel Juggernaut', 'Artifact Creature — Juggernaut', "Darksteel Juggernaut's power and toughness are each equal to the number of artifacts you control.", { power: '*', toughness: '*' }));
+  await run(g, a, 'Create two Treasure tokens.');
+  assert.equal(g.power(jug), 3);
+  const body = await onField(g, a, card('Body of Knowledge', 'Creature — Avatar', "Body of Knowledge's power and toughness are each equal to the number of cards in your hand.", { power: '*', toughness: '*' }));
+  assert.equal(g.power(body), a.hand.length);
+});
+await test('Hardened Scales and Doubling Season on counters', async () => {
+  const g = game(); const a = g.players[0];
+  const bear = await onField(g, a, makeDef(trim(byName['Grizzly Bears'])));
+  await onField(g, a, card('Hardened Scales', 'Enchantment', 'If one or more +1/+1 counters would be put on a creature you control, that many plus one +1/+1 counters are put on it instead.'));
+  g.addCounters(bear, 'p1p1', 1); assert.equal(bear.counters.p1p1, 2);
+  await onField(g, a, card('Doubling Season', 'Enchantment', 'If an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that permanent instead.'));
+  g.addCounters(bear, 'p1p1', 1); assert.ok(bear.counters.p1p1 >= 5);
+});
+await test('"You may pay {1}. If you do" stops when you can\'t pay', async () => {
+  const g = game(); const a = g.players[0]; const hand = a.hand.length;
+  await run(g, a, 'You may pay {1}. If you do, draw a card.');
+  assert.equal(a.hand.length, hand, 'no mana, no draw');
+  await onField(g, a, makeDef(trim(byName.Forest)));
+  await run(g, a, 'You may pay {1}. If you do, draw a card.');
+  assert.equal(a.hand.length, hand + 1);
+});
+await test('explore, Brainstorm, multi-target and multi-edict parse to effects', async () => {
+  const g = game(); const a = g.players[0];
+  const bear = await onField(g, a, makeDef(trim(byName['Grizzly Bears'])));
+  const lib = a.library.length; const top = a.library[a.library.length - 1];
+  await g.runEffects([{ type: 'explore', who: 'subject' }], { source: bear, controller: a, targets: [], subject: bear });
+  if (top.def.isLand) assert.equal(a.library.length, lib - 1); else assert.equal(bear.counters.p1p1, 1);
+  const h0 = a.hand.length; await run(g, a, 'Draw three cards, then put two cards from your hand on top of your library in any order.');
+  assert.equal(a.hand.length, h0 + 1);
+  const b = g.players[1]; for (let i = 0; i < 3; i++) await onField(g, b, makeDef(trim(byName['Grizzly Bears'])));
+  await run(g, a, 'Each opponent sacrifices two creatures.');
+  assert.equal(b.battlefield.filter((c) => g.isCreature(c)).length, 1);
+});
+await test('Basalt Monolith stays tapped', async () => {
+  const g = game(); const a = g.players[0];
+  const m = await onField(g, a, card('Basalt Monolith', 'Artifact', "Basalt Monolith doesn't untap during your untap step.\n{T}: Add {C}{C}{C}."));
+  m.tapped = true; await g.runPhase(a, 'untap'); assert.ok(m.tapped);
+});
+
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

@@ -1,4 +1,5 @@
 // App shell: home, deck library, import, deck detail, game setup, settings.
+import { ACHIEVEMENTS, unlocked } from './achievements.js';
 import { parseDeckText, deckToText, deckCount } from './deckparse.js';
 import { fetchCards } from './scryfall.js';
 import { makeDef } from './cards.js';
@@ -32,7 +33,13 @@ function busy(msg) {
 }
 
 // ---------- routing ----------
-const routes = { home, decks, deck: deckView, import: importView, scan, setup, settings: settingsView, lab: labView, help: helpView };
+const routes = { home, decks, deck: deckView, import: importView, scan, setup, settings: settingsView, lab: labView, help: helpView, achievements: achView };
+
+function achView() {
+  const have = unlocked(); const n = ACHIEVEMENTS.filter((a) => have[a.id]).length;
+  screen('Achievements', `<p class="hint">${n} of ${ACHIEVEMENTS.length} unlocked. They're checked at the end of every game.</p>
+    <div class="achlist">${ACHIEVEMENTS.map((a) => `<div class="ach ${have[a.id] ? 'got' : ''}"><span>${have[a.id] ? a.icon : '🔒'}</span><div><b>${h(a.name)}</b><small>${h(a.desc)}${have[a.id] ? ` · ${new Date(have[a.id]).toLocaleDateString()}` : ''}</small></div></div>`).join('')}</div>`);
+}
 // The current game or scanner screen, so it can be shut down cleanly when you navigate away.
 let active = null;
 function setActive(x) { active = x; }
@@ -67,6 +74,7 @@ function home() {
       <button class="btn ghost big" data-go="decks">My decks <small>${ds.length}</small></button>
       <button class="btn ghost big" data-go="scan">Scan cards</button>
       <button class="btn ghost big" data-go="settings">Settings</button>
+      <button class="btn ghost big" data-go="achievements">Achievements <small>${ACHIEVEMENTS.filter((a) => unlocked()[a.id]).length}/${ACHIEVEMENTS.length}</small></button>
       <button class="btn ghost big" data-go="help">How to play</button>
     </div>
     ${ds.length ? `<h3 class="sub">Recent decks</h3><div class="decklist">${ds.slice(0, 3).map(deckRow).join('')}</div>` : `<p class="hint center">Start by importing a deck list from ManaBox, Moxfield or Archidekt, or scan your cards.</p>`}
@@ -231,7 +239,8 @@ function setup(deckId) {
   screen('New game', `
     <label class="field">Your deck<select id="mydeck">${ds.map((d) => `<option value="${d.id}" ${d.id === st.deckId ? 'selected' : ''}>${h(d.title)} — ${h(d.commanders.map((c) => c.name).join(' + '))}</option>`).join('')}</select></label>
     <div class="field">Opponents<div class="seg">${[0, 1, 2, 3].map((n) => `<button class="${st.n === n ? 'on' : ''}" data-n="${n}">${n === 0 ? 'Goldfish' : n}</button>`).join('')}</div></div>
-    ${st.n === 0 ? '<p class="hint">Goldfish: play your deck against a target dummy with 40 life that never acts. Great for checking speed and sequencing.</p>' : ''}
+    ${st.n === 0 ? `<div class="field">Goldfish style<div class="seg"><button class="${!st.spar ? 'on' : ''}" data-spar="0">Sitting duck</button><button class="${st.spar ? 'on' : ''}" data-spar="1">Sparring partner</button></div></div>
+      <p class="hint">${st.spar ? 'Sparring partner: a goldfish that fights back. Expect spot removal from round 3, the odd counterspell on big spells, a possible board wipe once you overextend, and a growing clock from round 4. Can you win before it wins?' : 'Sitting duck: play your deck against a target dummy with 40 life that never acts. Great for checking speed and sequencing.'}</p>` : ''}
     ${st.opps.slice(0, st.n).map(oppRow).join('')}
     <label class="field">Mulligans<select id="mull">${[['commander', 'Commander (first mulligan free)'], ['london', 'London (no free mulligan)'], ['unlimited', 'Casual (redraw 7 freely)']].map(([k, l]) => `<option value="${k}" ${(settings.mulligan || 'commander') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <button class="btn go big" id="start">Start game</button>
@@ -239,6 +248,7 @@ function setup(deckId) {
   $('#mydeck').onchange = (e) => { st.deckId = e.target.value; };
   $('#mull').onchange = (e) => { settings.mulligan = e.target.value; saveSettings(settings); };
   app.querySelectorAll('[data-n]').forEach((b) => (b.onclick = () => { st.n = +b.dataset.n; setup(); }));
+  app.querySelectorAll('[data-spar]').forEach((b) => (b.onclick = () => { st.spar = b.dataset.spar === '1'; setup(); }));
   app.querySelectorAll('[data-diff]').forEach((b) => (b.onclick = () => { st.opps[+b.dataset.o].diff = b.dataset.diff; setup(); }));
   app.querySelectorAll('select[data-f=src]').forEach((s) => (s.onchange = () => {
     const o = st.opps[+s.dataset.o];
@@ -311,7 +321,7 @@ async function startGame(again = false) {
       const build = () => [
         { name: settings.name || 'You', isAI: false, deck: myDefs, deckName: mine.title, color: SEAT_COLORS[0] },
         ...seats.map((s, i) => ({ name: s.name, isAI: true, ctrl: new AIController(s.diff), deck: s.defs, deckName: s.deckName, color: SEAT_COLORS[i + 1] })),
-        ...(st.n === 0 ? [{ name: 'Goldfish', isAI: true, goldfish: true, ctrl: new GoldfishController(), deck: { commanders: [], cards: [] }, deckName: 'Target dummy', color: '#8a8f96' }] : []),
+        ...(st.n === 0 ? [{ name: st.spar ? 'Sparring partner' : 'Goldfish', isAI: true, goldfish: true, sparring: !!st.spar, ctrl: new GoldfishController(), deck: { commanders: [], cards: [] }, deckName: st.spar ? 'Fights back' : 'Target dummy', color: '#8a8f96' }] : []),
       ];
       lastGame = build;
       players = build();
@@ -387,6 +397,16 @@ function helpView() {
       <li><b>Goldfish</b>: see how quickly your deck kills an empty board. Also available as a playable mode in New game.</li>
       <li><b>Test vs AI</b>: the AI pilots your deck for many games against precons and reports win rate, finishing place, and which cards showed up in wins.</li>
     </ul>
+    <h3>Ways to play</h3>
+    <ul>
+      <li><b>Against AI</b>: 1–3 opponents playing precons, EDHREC decks or your own decks, on Easy, Normal or Hard.</li>
+      <li><b>Goldfish — Sitting duck</b>: an opponent that does nothing, to see how fast your deck goes.</li>
+      <li><b>Goldfish — Sparring partner</b>: a goldfish that fights back with removal, the odd counterspell, a possible board wipe and a growing clock. Good practice for playing around interaction.</li>
+      <li><b>Coach</b>: tap <b>💡 Hint</b> during your turn, attacks or blocks and a strong AI suggests a play and explains why.</li>
+      <li><b>Achievements</b>: goals like "Kill the goldfish by round 5" or "Create 60 tokens in one game". See them from the home screen.</li>
+    </ul>
+    <h3>Tokens</h3>
+    <p>Cards that make tokens do it automatically, with real token art when it's available. Treasure, Food, Clue, Blood, Map, Powerstone, Junk, Lander, Mutagen, Gold, Shard, Incubator and Role tokens all work, and so do token doublers like Doubling Season, Parallel Lives and Ojer Taq. Identical tokens stack ("Soldier ×12"). To make tokens yourself, open <b>Tools → Make tokens…</b>: it lists the tokens your deck makes, every predefined token, Roles, common creatures, copies and custom tokens.</p>
     <h3>Words you'll see</h3>
     <dl class="gloss">
       <dt>Mana</dt><dd>What you spend to play cards. Lands (and some other cards) make it; the game pays for you.</dd>
@@ -416,6 +436,8 @@ function settingsView() {
       <label class="field">Your name<input name="name" value="${h(s.name)}"></label>
       <label class="field">AI speed<select name="aiSpeed">${[[150, 'Fast'], [650, 'Normal'], [1200, 'Slow']].map(([v, l]) => `<option value="${v}" ${+s.aiSpeed === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="check"><input type="checkbox" name="animations" ${s.animations !== false ? 'checked' : ''}> Animations (attacks, tokens, counters, spells)</label>
+      <label class="check"><input type="checkbox" name="coach" ${s.coach !== false ? 'checked' : ''}> Coach: show the 💡 Hint button</label>
+      <label class="check"><input type="checkbox" name="chatter" ${s.chatter !== false ? 'checked' : ''}> AI table talk (short reactions from opponents)</label>
       <label class="check"><input type="checkbox" name="showArt" ${s.showArt !== false ? 'checked' : ''}> Show card art (turn off to save mobile data)</label>
       <label class="check"><input type="checkbox" name="stopForInstants" ${s.stopForInstants ? 'checked' : ''}> Stop so I can respond when I hold an instant</label>
       <label class="check"><input type="checkbox" name="autoCommandZone" ${s.autoCommandZone ? 'checked' : ''}> Send my commander to the command zone automatically</label>
@@ -432,7 +454,7 @@ function settingsView() {
   $('form.settings').onsubmit = (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
-    settings = { ...settings, name: f.get('name') || 'You', aiSpeed: +f.get('aiSpeed'), showArt: !!f.get('showArt'), animations: !!f.get('animations'), stopForInstants: !!f.get('stopForInstants'), autoCommandZone: !!f.get('autoCommandZone'), aiAssist: f.get('aiAssist'), myAssist: f.get('myAssist'), playmat: f.get('playmat') || 'felt', sleeve: f.get('sleeve') || 'gold', edhrecProxy: String(f.get('edhrecProxy') || '').trim() };
+    settings = { ...settings, name: f.get('name') || 'You', aiSpeed: +f.get('aiSpeed'), showArt: !!f.get('showArt'), animations: !!f.get('animations'), coach: !!f.get('coach'), chatter: !!f.get('chatter'), stopForInstants: !!f.get('stopForInstants'), autoCommandZone: !!f.get('autoCommandZone'), aiAssist: f.get('aiAssist'), myAssist: f.get('myAssist'), playmat: f.get('playmat') || 'felt', sleeve: f.get('sleeve') || 'gold', edhrecProxy: String(f.get('edhrecProxy') || '').trim() };
     saveSettings(settings); edhrec.setProxy(settings.edhrecProxy); toast('Saved');
   };
   $('#clearcache').onclick = () => { indexedDB.deleteDatabase('edh-sim-cards'); toast('Card cache cleared'); };

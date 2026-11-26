@@ -456,3 +456,30 @@ dl.gloss dd { margin: 2px 0 0 0; color: var(--muted); }
 .topbar .icon[data-ui=legend] { width: 28px; height: 28px; font-size: 16px; border: 1px solid #fff3; flex: none; }
 .logbtn { flex: none; padding: 3px 8px; font-size: 12px; min-height: 28px; }
 @media (max-width: 400px) { .phases span { font-size: 10px; padding: 5px 2px; } .phases { gap: 1px; } }
+
+/* ---- token maker (v11) ---- */
+.tokrow { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-bottom: 4px; }
+.tokrow input[type=number] { width: 56px; }
+.tchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.tchip { border: 1px solid #fff3; background: #ffffff0d; color: inherit; border-radius: 10px; padding: 6px 10px; font-size: 13px; cursor: pointer; display: flex; flex-direction: column; align-items: flex-start; min-height: 40px; justify-content: center; }
+.tchip small { color: var(--muted); font-size: 10px; }
+.tchip:active { background: var(--gold); color: #241a08; }
+details.custom { margin-top: 12px; }
+details.custom summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+.peektop { display: inline-flex; outline: 1px dashed var(--gold); border-radius: 6px; }
+
+/* ---- achievements (v11) ---- */
+.achlist { display: grid; gap: 8px; }
+.ach { display: flex; gap: 12px; align-items: center; background: #ffffff0a; border: 1px solid #ffffff14; border-radius: 12px; padding: 10px 12px; }
+.ach > span { font-size: 26px; width: 34px; text-align: center; filter: grayscale(1); opacity: .5; }
+.ach.got > span, .achnew .ach > span { filter: none; opacity: 1; }
+.ach div { display: flex; flex-direction: column; }
+.ach small { color: var(--muted); }
+.achnew { border: 1px solid var(--gold); border-radius: 12px; padding: 10px; margin: 8px 0; background: #f0c86014; animation: achpop .6s ease-out; }
+.achnew > b { color: var(--gold); display: block; margin-bottom: 6px; }
+@keyframes achpop { from { transform: scale(.9); opacity: 0; } to { transform: none; opacity: 1; } }
+.card.coach { outline: 3px solid #5ec8ff; outline-offset: 2px; animation: coachpulse 1.2s ease-in-out infinite; z-index: 3; }
+@keyframes coachpulse { 50% { outline-color: #5ec8ff55; } }
+.bubble { position: fixed; z-index: 60; max-width: 210px; background: #fff; color: #1b1e24; font-size: 13px; font-weight: 600; padding: 7px 11px; border-radius: 14px 14px 14px 4px; box-shadow: 0 4px 14px #0007; border-left: 4px solid var(--bc); pointer-events: none; animation: bubin .25s ease-out; transition: opacity .4s, transform .4s; }
+.bubble.out { opacity: 0; transform: translateY(-8px); }
+@keyframes bubin { from { transform: scale(.6) translateY(6px); opacity: 0; } }
