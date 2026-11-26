@@ -1,0 +1,439 @@
+// Heuristic AI opponent. It reads the same legal-action list as the human player, scores each option,
+// and plays the best one. Multiplayer awareness: it tracks who is the biggest threat and who has been
+// attacking it ("grudges"), holds counterspells and instant-speed removal on harder settings, keeps
+// blockers back when the crack-back would be dangerous, and goes for lethal when it sees it.
+import { totalAvailable, colorsAvailable } from './mana.js';
+import { sum, maxBy, minBy } from './util.js';
+
+const PROFILES = {
+  easy: { aggression: 0.35, holdInstants: false, smartBlocks: false, randomness: 0.5, counterThreshold: 99 },
+  normal: { aggression: 0.55, holdInstants: true, smartBlocks: true, randomness: 0.15, counterThreshold: 6 },
+  hard: { aggression: 0.7, holdInstants: true, smartBlocks: true, randomness: 0.03, counterThreshold: 4.5 },
+};
+
+export class AIController {
+  constructor(difficulty = 'normal') {
+    this.profile = PROFILES[difficulty] || PROFILES.normal;
+    this.difficulty = difficulty;
+    this.grudge = {}; this.usedThisTurn = new Map(); this.turnSeen = -1;
+  }
+
+  // ----- valuations -----
+  permValue(g, p) {
+    if (!p || p.zone !== 'battlefield') return 0;
+    let v = 0;
+    if (g.isCreature(p)) {
+      const kw = g.keywords(p);
+      const pw = g.power(p); const tg = g.toughness(p);
+      v = pw + tg * 0.5;
+      if (kw.has('flying')) v += 1 + pw * 0.3;
+      if (kw.has('deathtouch')) v += 1.2;
+      if (kw.has('lifelink')) v += 0.5;
+      if (kw.has('double strike')) v += pw;
+      if (kw.has('trample')) v += 0.4;
+      if (kw.has('indestructible')) v += 2;
+      if (kw.has('hexproof')) v += 1;
+      if (kw.has('unblockable')) v += pw * 0.5;
+    } else if (g.isLand(p)) v = p.def.supertypes.includes('basic') ? 0.4 : 0.8;
+    else if (p.def.types.includes('planeswalker')) v = 3 + (p.counters.loyalty || 0) * 0.6;
+    else v = 1 + p.def.cmc * 0.7;
+    v += p.def.triggers.length * 0.8 + p.def.statics.length * 1.2 + p.def.activated.filter((a) => a.kind !== 'equip').length * 0.5;
+    if (p.def.mana.length && !g.isLand(p)) v += 1.5;
+    if (p.isCommander) v += 3;
+    if (p.isToken && !g.isCreature(p)) v = 0.5;
+    return v;
+  }
+  boardValue(g, pl) { return sum(pl.battlefield, (p) => this.permValue(g, p)); }
+  boardPower(g, pl) { return sum(pl.battlefield.filter((p) => g.isCreature(p)), (p) => Math.max(0, g.power(p))); }
+
+  threat(g, me, op) {
+    let t = this.boardValue(g, op) * 0.6 + this.boardPower(g, op) * 0.8 + op.hand.length * 0.3;
+    t += (this.grudge[op.id] || 0) * 1.5;
+    t -= Math.max(0, 20 - op.life) * 0.15; // weak players are less of a threat (but easier to finish)
+    if (op.battlefield.some((p) => p.isCommander)) t += 2;
+    return t;
+  }
+  mostThreatening(g, me, among = g.opponents(me)) { return maxBy(among, (o) => this.threat(g, me, o)); }
+
+  noteAttack(g, attacker, defender) { /* called via declareBlockers */ }
+
+  newTurnCheck(g) { if (g.turn !== this.turnSeen) { this.turnSeen = g.turn; this.usedThisTurn.clear(); } }
+
+  // How much would these effects help me? (Used for spells, abilities and modes.)
+  effectsValue(g, me, effects, source, { combat = false } = {}) {
+    let v = 0;
+    const opps = g.opponents(me);
+    for (const e of effects) {
+      const n = typeof e.n === 'number' ? e.n : (/^\d+$/.test(String(e.n)) ? +e.n : { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5 }[e.n] ?? (e.n === 'x' ? Math.max(1, totalAvailable(g, me) - (source?.def?.cmc || 0)) : 1));
+      switch (e.type) {
+        case 'draw': v += e.who === 'each' ? n * 0.5 : e.who === 'target' ? n * 1.5 : n * 1.6; break;
+        case 'damage':
+          if (e.who === 'eachOpponent') v += n * 0.7 * opps.length;
+          else if (e.who === 'all') v += sum(g.allPerms().filter((p) => g.matchesFilter(p, e.filter, me, source) && g.toughness(p) - p.damage <= n), (p) => (p.controller === me ? -this.permValue(g, p) : this.permValue(g, p) * 0.8));
+          else if (e.target) v += this.bestTargetScore(g, me, e, source).score;
+          break;
+        case 'destroy': case 'exile': v += this.bestTargetScore(g, me, e, source).score * (e.type === 'exile' ? 1.1 : 1); break;
+        case 'bounce': v += this.bestTargetScore(g, me, e, source).score * 0.5; break;
+        case 'destroyAll': case 'exileAll': case 'bounceAll': {
+          const hit = g.allPerms().filter((p) => g.matchesFilter(p, e.filter, me, source) && !(e.type === 'destroyAll' && g.hasKw(p, 'indestructible')));
+          const mine = sum(hit.filter((p) => p.controller === me), (p) => this.permValue(g, p));
+          const theirs = sum(hit.filter((p) => p.controller !== me), (p) => this.permValue(g, p));
+          v += (theirs / Math.max(1, opps.length)) * 1.2 - mine * 1.3 - 2;
+          break;
+        }
+        case 'gainLife': v += n * (me.life < 15 ? 0.4 : 0.12); break;
+        case 'loseLife': v += e.who === 'eachOpponent' ? n * 0.6 * opps.length : e.who === 'you' ? -n * 0.15 : n * 0.6; break;
+        case 'ramp': v += (me.battlefield.filter((p) => g.isLand(p)).length < 9 ? 3 : 1) * n * (e.dest === 'battlefield' ? 1 : 0.6); break;
+        case 'tutor': v += 3; break;
+        case 'token': v += e.kind ? (e.kind === 'treasure' ? 1.2 : 0.8) * n : n * Math.max(1, ((parseInt(e.p, 10) || 1) + (parseInt(e.t, 10) || 1)) / 2 + (e.keywords?.length || 0) * 0.5); break;
+        case 'counters': v += n * (e.who === 'allYours' ? me.battlefield.filter((p) => g.isCreature(p)).length : 1) * 1.1; break;
+        case 'pump': v += combat ? 2 : 0; break;
+        case 'reanimate': { const pool = e.from === 'any' ? g.alive.flatMap((p) => p.graveyard) : me.graveyard; const best = maxBy(pool.filter((c) => g.cardMatchesText(c.def, e.filter)), (c) => this.defValue(g, c.def)); v += best ? this.defValue(g, best.def) * (e.dest === 'battlefield' ? 1 : 0.6) : -5; break; }
+        case 'scry': v += n * 0.3; break;
+        case 'mill': v += e.who === 'you' ? 0.1 * n : 0.15 * n; break;
+        case 'discard': v += n * 0.9 * (e.who === 'eachOpponent' ? opps.length : 1); break;
+        case 'edict': v += 2.2 * (e.who === 'player' ? opps.length - 1 : opps.length); break;
+        case 'tap': v += combat ? 1.5 : 0.2; break;
+        case 'fight': case 'bite': v += this.bestTargetScore(g, me, { ...e, type: 'destroy' }, source).score * 0.7; break;
+        case 'proliferate': v += 1; break;
+        case 'manual': v += 1; break;
+        case 'modal': v += Math.max(0, ...e.modes.map((m) => this.effectsValue(g, me, m.effects, source))); break;
+        default: break;
+      }
+    }
+    return v;
+  }
+
+  defValue(g, def) {
+    let v = def.cmc * 0.8;
+    if (def.isCreature) v = (parseInt(def.power, 10) || 0) + (parseInt(def.toughness, 10) || 0) * 0.5 + def.keywords.size * 0.6 + def.triggers.length;
+    if (def.edhrecRank) v += Math.max(0, 2 - def.edhrecRank / 3000);
+    return v;
+  }
+
+  isNegative(e) { return ['damage', 'destroy', 'exile', 'bounce', 'tap', 'loseLife', 'discard', 'mill', 'edict', 'fight', 'bite', 'counter'].includes(e.type) || (e.type === 'aura' && e.negative) || (e.type === 'pump' && (String(e.p).startsWith('-'))); }
+
+  bestTargetScore(g, me, e, source) {
+    const cands = g.legalTargets(e.target, me, source);
+    let best = { score: -1, target: null };
+    const n = typeof e.n === 'number' ? e.n : parseInt(e.n, 10) || ({ a: 1, one: 1, two: 2, three: 3, four: 4, five: 5 }[e.n] ?? 3);
+    for (const c of cands) {
+      let s = -1;
+      if (c.kind === 'perm') {
+        const p = c.perm;
+        if (p.controller === me) continue;
+        if (e.type === 'damage' && g.isCreature(p) && g.toughness(p) - p.damage > n && !(source && g.hasKw(source, 'deathtouch'))) continue;
+        if ((e.type === 'destroy') && g.hasKw(p, 'indestructible')) continue;
+        s = this.permValue(g, p) + this.threat(g, me, p.controller) * 0.05;
+      } else if (c.kind === 'player') {
+        if (c.player === me) continue;
+        if (e.type === 'damage') s = c.player.life <= n ? 50 : n * 0.5 + (this.grudge[c.player.id] || 0) * 0.3;
+        else s = 1 + this.threat(g, me, c.player) * 0.05;
+      }
+      if (s > best.score) best = { score: s, target: c };
+    }
+    return best;
+  }
+
+  // ----- mulligans and simple choices -----
+  async keepHand(g, pl, hand, n) {
+    if (n >= 2) return true;
+    const lands = hand.filter((c) => c.def.isLand || c.def.backLand).length;
+    const ramp = hand.filter((c) => c.def.mana.length && !c.def.isLand && c.def.cmc <= 3).length;
+    return lands >= 2 && lands <= 5 || (lands === 1 && ramp >= 2 && n >= 1);
+  }
+
+  neededColors(g, pl) {
+    const need = {};
+    for (const c of [...pl.hand, ...pl.command]) for (const k of ['W', 'U', 'B', 'R', 'G']) need[k] = (need[k] || 0) + (c.def.cost[k] || 0);
+    const have = colorsAvailable(g, pl);
+    for (const k of Object.keys(need)) if (have.has(k)) need[k] *= 0.3;
+    return need;
+  }
+  landProduces(def) { return new Set(def.mana.flatMap((m) => m.produce.flat())); }
+
+  async chooseCards(g, pl, { cards, min, max, purpose }) {
+    const lands = pl.battlefield.filter((p) => g.isLand(p)).length;
+    let ranked;
+    const val = (c) => this.defValue(g, c.def);
+    if (purpose === 'ramp') {
+      const need = this.neededColors(g, pl);
+      ranked = [...cards].sort((a, b) => sum([...this.landProduces(b.def)], (k) => need[k] || 0) - sum([...this.landProduces(a.def)], (k) => need[k] || 0) || (a.def.entersTapped - b.def.entersTapped));
+      // Avoid picking two copies of the same need if a different colour is available.
+      const out = []; const seen = new Set();
+      for (const c of ranked) { if (out.length >= max) break; if (!seen.has(c.def.name) || ranked.length <= max) { out.push(c); seen.add(c.def.name); } }
+      for (const c of ranked) if (out.length < max && !out.includes(c)) out.push(c);
+      return out.slice(0, max);
+    }
+    if (purpose === 'tutor') {
+      const avail = totalAvailable(g, pl) + 1;
+      ranked = [...cards].sort((a, b) => (val(b) + (b.def.cmc <= avail ? 2 : 0)) - (val(a) + (a.def.cmc <= avail ? 2 : 0)));
+      return ranked.slice(0, Math.max(min, 1)).slice(0, max);
+    }
+    if (purpose === 'reanimate' || purpose === 'regrow') return [maxBy(cards, val)].filter(Boolean);
+    if (purpose === 'sacrifice') return [minBy(cards, (c) => this.permValue(g, c) + (c.isCommander ? 5 : 0))].filter(Boolean);
+    if (purpose === 'scry' || purpose === 'surveil') {
+      return cards.filter((c) => (c.def.isLand ? lands >= 6 : lands <= 2 && c.def.cmc >= 5)).slice(0, max);
+    }
+    // bottom / discard: get rid of extra lands when flooded, otherwise the most expensive spells.
+    const handLands = cards.filter((c) => c.def.isLand).length;
+    ranked = [...cards].sort((a, b) => {
+      const sa = a.def.isLand ? (handLands + lands > 6 ? -5 : 5) : -a.def.cmc + val(a) * 0.3;
+      const sb = b.def.isLand ? (handLands + lands > 6 ? -5 : 5) : -b.def.cmc + val(b) * 0.3;
+      return sa - sb;
+    });
+    return ranked.slice(0, min);
+  }
+
+  async chooseTargets(g, pl, spec, cands, effect, source) {
+    const count = spec.count || 1;
+    const neg = this.isNegative(effect || {});
+    const score = (c) => {
+      if (c.kind === 'spell') return c.item.controller === pl ? -99 : this.defValue(g, c.item.card.def) + this.threat(g, pl, c.item.controller) * 0.1;
+      if (c.kind === 'player') {
+        if (!neg) return c.player === pl ? 10 : -10;
+        if (c.player === pl) return -99;
+        if (effect?.type === 'damage') { const n = parseInt(effect.n, 10) || 1; return c.player.life <= n ? 60 : n * 0.4 + this.threat(g, pl, c.player) * 0.1; }
+        return 1 + this.threat(g, pl, c.player) * 0.1;
+      }
+      const p = c.perm;
+      if (neg) {
+        if (p.controller === pl) return -50 - this.permValue(g, p);
+        if (effect?.type === 'damage') { const n = parseInt(effect.n, 10) || 1; if (g.isCreature(p) && g.toughness(p) - p.damage > n) return -1; }
+        return this.permValue(g, p) + this.threat(g, pl, p.controller) * 0.05;
+      }
+      if (effect?.type === 'equip' || effect?.type === 'fightMine') return p.controller === pl ? g.power(p) + this.permValue(g, p) * 0.3 + (g.hasKw(p, 'flying') ? 2 : 0) : -50;
+      return p.controller === pl ? this.permValue(g, p) : -50;
+    };
+    const sorted = [...cands].sort((a, b) => score(b) - score(a));
+    const out = sorted.filter((c) => score(c) > -40).slice(0, count);
+    if (!out.length && !spec.upTo) return sorted.slice(0, count);
+    return out;
+  }
+
+  async chooseModes(g, pl, modes, pick, source) {
+    const ranked = [...modes].sort((a, b) => this.effectsValue(g, pl, b.effects, source) - this.effectsValue(g, pl, a.effects, source));
+    const k = pick === -1 ? Math.min(2, ranked.length) : Math.min(pick, ranked.length);
+    return ranked.slice(0, k);
+  }
+  async chooseX(g, pl, card, max) { return max; }
+  async yesNo() { return true; }
+  async chooseColor(g, pl, colors) { const need = this.neededColors(g, pl); return maxBy(colors, (c) => need[c] || 0) || colors[0]; }
+  async commanderToCommandZone() { return true; }
+
+  // ----- main phase -----
+  scoreAction(g, pl, a, { instant = false, combat = false } = {}) {
+    const rnd = (Math.random() - 0.5) * 2 * this.profile.randomness * 3;
+    if (a.type === 'land') return 100;
+    if (a.type === 'cast') {
+      const d = a.card.def;
+      let v;
+      if (d.spell) {
+        if (d.spell.effects.some((e) => e.type === 'counter')) return -1; // only in response
+        v = this.effectsValue(g, pl, d.spell.effects, a.card, { combat }) + (d.spell.unhandled.length ? d.cmc * 0.5 : 0);
+        const removal = d.spell.effects.some((e) => ['destroy', 'exile', 'damage', 'bounce'].includes(e.type) && e.target);
+        const fast = d.types.includes('instant') || d.keywords.has('flash');
+        if (removal && v < (fast && !instant && this.profile.holdInstants ? 4.5 : 2.5)) return -1;
+        if (fast && !instant && this.profile.holdInstants && !removal) v -= 2; // prefer casting at end of turn
+      } else {
+        v = this.defValue(g, d) + 1;
+        if (d.mana.length && !d.isLand) v += pl.battlefield.filter((p) => g.isLand(p)).length < 7 ? 3 : 0.5;
+        if (a.card.zone === 'command') v += 3;
+        if (d.statics.some((s) => s.kind === 'anthem')) v += pl.battlefield.filter((p) => g.isCreature(p)).length * 0.7;
+        if (d.enchant && d.statics.some((s) => s.kind === 'pacifism')) { const b = this.bestTargetScore(g, pl, { type: 'destroy', target: { types: ['creature'], count: 1 } }, a.card); if (b.score < 2.5) return -1; v = b.score; }
+        if (d.isLegendary && pl.battlefield.some((p) => p.def.name === d.name)) return -1;
+        if (d.keywords.has('flash') && !instant && this.profile.holdInstants && d.isCreature) v -= 0.5;
+      }
+      return v + d.cmc * 0.6 + rnd;
+    }
+    if (a.type === 'activate') {
+      const ab = a.perm.def.activated[a.index];
+      const key = a.perm.id + ':' + a.index;
+      if ((this.usedThisTurn.get(key) || 0) >= 2) return -1;
+      if (ab.effects.some((e) => e.type === 'addMana')) return -1;
+      let v = this.effectsValue(g, pl, ab.effects, a.perm, { combat }) + (ab.unhandled.length ? 0.5 : 0);
+      if (ab.cost.sacSelf) v -= this.permValue(g, a.perm) * 0.8;
+      if (ab.cost.life) v -= ab.cost.life * 0.2;
+      if (ab.cost.mana) v -= 0.3;
+      return v + rnd;
+    }
+    if (a.type === 'loyalty') {
+      const ab = a.perm.def.loyaltyAbilities[a.index];
+      const loy = a.perm.counters.loyalty || 0;
+      const c = typeof ab.cost === 'number' ? ab.cost : 0;
+      let v = this.effectsValue(g, pl, ab.effects, a.perm) + c * 0.6;
+      if (loy + c <= 0) v -= 3;
+      return v + 1 + rnd;
+    }
+    if (a.type === 'equip') {
+      if (a.perm.attachedTo && g.isCreature(a.perm.attachedTo)) return -1;
+      const s = a.perm.def.statics.find((x) => x.kind === 'attached');
+      return (s ? s.p + s.t * 0.5 + s.keywords.length : 1) + 0.5;
+    }
+    return -1;
+  }
+
+  async mainAction(g, pl, acts) {
+    this.newTurnCheck(g);
+    // Land first: choose the one that best fixes colours.
+    const lands = acts.filter((a) => a.type === 'land');
+    if (lands.length) {
+      const need = this.neededColors(g, pl);
+      const spellsCastable = acts.some((a) => a.type === 'cast');
+      const best = maxBy(lands, (a) => {
+        const def = a.back ? a.card.def.backLand : a.card.def;
+        let s = sum([...this.landProduces(def)], (k) => need[k] || 0) + this.landProduces(def).size * 0.2;
+        if (def.entersTapped) s += spellsCastable ? -1.5 : 1;
+        if (a.back) s -= 2; // keep MDFC spells as spells when possible
+        if (!def.mana.length) s -= 0.5;
+        return s;
+      });
+      return best;
+    }
+    // Hold up a counterspell on hard difficulty.
+    const reserve = this.profile.holdInstants ? this.reserveForInstants(g, pl) : 0;
+    let best = null; let bestS = 0.4;
+    for (const a of acts) {
+      let s = this.scoreAction(g, pl, a);
+      if (s <= bestS) continue;
+      if (reserve && a.type === 'cast' && !a.card.def.isLand) {
+        const after = totalAvailable(g, pl) - a.card.def.cmc;
+        if (after < reserve && s < 6) s -= 2;
+      }
+      if (s > bestS) { best = a; bestS = s; }
+    }
+    if (best && best.type === 'activate') this.usedThisTurn.set(best.perm.id + ':' + best.index, (this.usedThisTurn.get(best.perm.id + ':' + best.index) || 0) + 1);
+    return best || { type: 'pass' };
+  }
+
+  reserveForInstants(g, pl) {
+    const ctr = pl.hand.filter((c) => c.def.spell?.effects.some((e) => e.type === 'counter'));
+    if (!ctr.length || this.difficulty !== 'hard') return 0;
+    return Math.min(...ctr.map((c) => c.def.cmc));
+  }
+
+  async instantAction(g, pl, acts, when) {
+    this.newTurnCheck(g);
+    const combat = when === 'combat';
+    // End step: use instants on the turn of the player before me (or any end step with spare mana).
+    const nextIsMe = g.turnOrderFrom(g.activePlayer())[1] === pl;
+    if (when === 'end' && !nextIsMe && g.activePlayer() !== pl && this.profile.holdInstants) {
+      // still use removal on big threats
+    }
+    let best = null; let bestS = combat ? 2.5 : (when === 'end' && (nextIsMe || g.activePlayer() === pl) ? 1 : 3);
+    for (const a of acts) {
+      if (a.type !== 'cast' && a.type !== 'activate') continue;
+      if (a.type === 'cast' && a.card.def.spell?.effects.some((e) => e.type === 'counter')) continue;
+      if (combat && a.type === 'cast' && a.card.def.isCreature) continue;
+      if (combat && g.combat) {
+        const myCreatureIn = g.combat.attackers.some((x) => x.attacker.controller === pl || x.blockers.some((b) => b.controller === pl)) || g.combat.attackers.some((x) => x.defender === pl);
+        if (!myCreatureIn) continue;
+      }
+      const s = this.scoreAction(g, pl, a, { instant: true, combat });
+      if (s > bestS) { best = a; bestS = s; }
+    }
+    if (best && best.type === 'activate') this.usedThisTurn.set(best.perm.id + ':' + best.index, (this.usedThisTurn.get(best.perm.id + ':' + best.index) || 0) + 1);
+    return best || { type: 'pass' };
+  }
+
+  async respond(g, pl, acts, top) {
+    if (top.controller === pl) return { type: 'pass' };
+    const counters = acts.filter((a) => a.type === 'cast' && a.card.def.spell?.effects.some((e) => e.type === 'counter' && g.counterMatches(e, top)));
+    if (!counters.length) return { type: 'pass' };
+    const d = top.card.def;
+    let danger = this.defValue(g, d) + d.cmc * 0.5;
+    // Is it aimed at me or my stuff?
+    const ts = (top.chosen?.targets || []).flat().filter(Boolean);
+    if (ts.some((t) => (t.kind === 'player' && t.player === pl) || (t.kind === 'perm' && t.perm.controller === pl))) danger += 3;
+    if (d.spell?.effects.some((e) => e.type === 'destroyAll' || e.type === 'exileAll')) danger += this.boardValue(g, pl) * 0.5;
+    if (top.card.isCommander) danger += 2;
+    danger += this.threat(g, pl, top.controller) * 0.05;
+    if (danger >= this.profile.counterThreshold + Math.random() * 2) return minBy(counters, (a) => a.card.def.cmc);
+    return { type: 'pass' };
+  }
+
+  // ----- combat -----
+  canKill(g, a, b) { return g.power(a) >= g.toughness(b) - b.damage || (g.hasKw(a, 'deathtouch') && g.power(a) > 0); }
+  blockersFor(g, att, defender) { return defender.battlefield.filter((b) => g.canBlock(b, att)); }
+
+  async declareAttackers(g, pl) {
+    const opps = g.opponents(pl);
+    const mine = pl.battlefield.filter((p) => g.canAttack(p));
+    if (!mine.length || !opps.length) return [];
+    // Lethal check against each opponent: total evasive/unblockable damage.
+    for (const o of [...opps].sort((a, b) => a.life - b.life)) {
+      const blockers = o.battlefield.filter((b) => g.isCreature(b) && !b.tapped);
+      const total = sum(mine, (p) => g.power(p));
+      const evasive = sum(mine.filter((p) => !blockers.some((b) => g.canBlock(b, p))), (p) => g.power(p));
+      const cmdrLethal = mine.some((p) => p.isCommander && (o.commanderDamage[p.id] || 0) + g.power(p) >= 21 && !blockers.some((b) => g.canBlock(b, p)));
+      if (evasive >= o.life || cmdrLethal || (total - blockers.length * 3 >= o.life && blockers.length < mine.length)) return mine.map((p) => ({ attacker: p, defender: o }));
+    }
+    // Danger: how much could hit me back next turn?
+    const crack = sum(opps, (o) => this.boardPower(g, o)) / Math.max(1, opps.length) * 1.3;
+    const keepBack = pl.life <= crack + 4 ? 1 + Math.floor(crack / 6) : 0;
+    const out = [];
+    const sortedMine = [...mine].sort((a, b) => this.permValue(g, a) - this.permValue(g, b));
+    const defenders = sortedMine.filter((p) => !g.hasKw(p, 'vigilance'));
+    const reserved = new Set(keepBack ? defenders.slice(-keepBack) : []);
+    for (const p of mine) {
+      if (reserved.has(p)) continue;
+      if (g.power(p) <= 0) continue;
+      // Pick the opponent where this creature is safest / most useful.
+      let bestO = null; let bestS = -Infinity;
+      for (const o of opps) {
+        const bl = this.blockersFor(g, p, o);
+        const killers = bl.filter((b) => this.canKill(g, b, p) && !this.canKill(g, p, b));
+        const traders = bl.filter((b) => this.canKill(g, b, p));
+        let s = this.threat(g, pl, o) * 0.15 + (this.grudge[o.id] || 0) * 0.8 - o.life * 0.03;
+        if (!bl.length) s += 4; else if (!killers.length && !traders.length) s += 3; else if (killers.length) s -= 6; else s -= 2 * (1 - this.profile.aggression);
+        if (p.isCommander) s += (o.commanderDamage[p.id] || 0) * 0.15;
+        if (s > bestS) { bestS = s; bestO = o; }
+      }
+      const threshold = -2 + (1 - this.profile.aggression) * 3;
+      if (bestO && bestS > threshold) out.push({ attacker: p, defender: bestO });
+    }
+    return out;
+  }
+
+  async declareBlockers(g, pl, attackers) {
+    for (const a of attackers) this.grudge[a.attacker.controller.id] = (this.grudge[a.attacker.controller.id] || 0) + 1;
+    const avail = pl.battlefield.filter((b) => g.isCreature(b) && !b.tapped);
+    if (!avail.length) return [];
+    const incoming = sum(attackers, (a) => g.power(a.attacker));
+    const poisonIn = sum(attackers.filter((a) => g.hasKw(a.attacker, 'infect')), (a) => g.power(a.attacker));
+    const blocks = []; const used = new Set();
+    const lethalCmdr = attackers.some((a) => a.attacker.isCommander && (pl.commanderDamage[a.attacker.id] || 0) + g.power(a.attacker) >= 21);
+    let mustPrevent = Math.max(0, incoming - pl.life + 1);
+    if (poisonIn + pl.poison >= 10) mustPrevent = Math.max(mustPrevent, 1);
+    const sortedAtt = [...attackers].sort((x, y) => g.power(y.attacker) - g.power(x.attacker));
+    // 1) Good blocks: kill the attacker and survive.
+    if (this.profile.smartBlocks) {
+      for (const a of sortedAtt) {
+        const att = a.attacker;
+        const good = avail.filter((b) => !used.has(b) && g.canBlock(b, att) && this.canKill(g, b, att) && !this.canKill(g, att, b));
+        if (good.length && !(g.hasKw(att, 'menace'))) { const b = minBy(good, (x) => this.permValue(g, x)); blocks.push({ blocker: b, attacker: att }); used.add(b); mustPrevent -= g.power(att); }
+      }
+      // 2) Fair trades against more valuable attackers.
+      for (const a of sortedAtt) {
+        if (blocks.some((x) => x.attacker === a.attacker)) continue;
+        const att = a.attacker;
+        const trade = avail.filter((b) => !used.has(b) && g.canBlock(b, att) && this.canKill(g, b, att) && this.permValue(g, b) < this.permValue(g, att));
+        if (trade.length && !g.hasKw(att, 'menace')) { const b = minBy(trade, (x) => this.permValue(g, x)); blocks.push({ blocker: b, attacker: att }); used.add(b); mustPrevent -= g.power(att); }
+      }
+    }
+    // 3) Chump block if the damage would kill me (or commander damage would).
+    for (const a of sortedAtt) {
+      if (mustPrevent <= 0 && !(lethalCmdr && a.attacker.isCommander)) break;
+      if (blocks.some((x) => x.attacker === a.attacker)) continue;
+      const att = a.attacker;
+      const can = avail.filter((b) => !used.has(b) && g.canBlock(b, att));
+      if (!can.length) continue;
+      if (g.hasKw(att, 'menace')) {
+        if (can.length >= 2) { const two = [...can].sort((x, y) => this.permValue(g, x) - this.permValue(g, y)).slice(0, 2); two.forEach((b) => { blocks.push({ blocker: b, attacker: att }); used.add(b); }); }
+        else continue;
+      } else { const b = minBy(can, (x) => this.permValue(g, x)); blocks.push({ blocker: b, attacker: att }); used.add(b); }
+      mustPrevent -= g.hasKw(att, 'trample') ? 1 : g.power(att);
+    }
+    return blocks;
+  }
+}

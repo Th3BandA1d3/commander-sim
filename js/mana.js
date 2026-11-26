@@ -1,0 +1,162 @@
+// Mana sources and automatic cost payment.
+// Each untapped mana source becomes one or more "units" (one per mana it makes). Colored pips are
+// matched to units with a bipartite matching so colour fixing is solved correctly, then generic
+// costs are filled from what is left, preferring basic lands and keeping Treasures for last.
+import { costTotal } from './cards.js';
+
+const COLORS = ['W', 'U', 'B', 'R', 'G'];
+
+function commanderColors(player) {
+  const ci = new Set();
+  for (const c of [...player.command, ...player.battlefield, ...player.graveyard, ...player.exile, ...player.hand]) if (c.isCommander) c.def.ci.forEach((x) => ci.add(x));
+  return ci.size ? [...ci] : ['C'];
+}
+
+export function manaSources(game, player) {
+  const out = [];
+  const ci = commanderColors(player);
+  for (const p of player.battlefield) {
+    const abilities = p.def.mana || [];
+    if (!abilities.length) continue;
+    // Choose the best usable ability (most units, then most colours).
+    let best = null;
+    for (const a of abilities) {
+      if (a.cost.tap && (p.tapped || (p.sick && game.isCreature(p) && !game.hasKw(p, 'haste')))) continue;
+      if (a.cost.life && player.life <= a.cost.life) continue;
+      const net = a.produce.length - (a.cost.mana ? costTotal(a.cost.mana) : 0);
+      if (net <= 0) continue;
+      const units = a.produce.slice(a.produce.length - net).map((u) => (u.includes('CI') ? ci : u));
+      const score = units.length * 10 + new Set(units.flat()).size;
+      if (!best || score > best.score) best = { a, units, score };
+    }
+    if (!best) continue;
+    const flex = new Set(best.units.flat()).size;
+    let pref = 0;
+    if (game.isLand(p)) pref = flex === 1 ? 0 : 1;
+    else if (game.isCreature(p)) pref = 3;
+    else pref = 2;
+    if (best.a.cost.sacSelf) pref = 5;
+    if (best.a.cost.life) pref += 1;
+    out.push({ perm: p, ability: best.a, units: best.units, pref, flex });
+  }
+  out.sort((a, b) => a.pref - b.pref || a.flex - b.flex);
+  return out;
+}
+
+export function totalAvailable(game, player) {
+  return player.pool.length + manaSources(game, player).reduce((s, x) => s + x.units.length, 0);
+}
+export function colorsAvailable(game, player) {
+  const s = new Set(player.pool);
+  for (const src of manaSources(game, player)) for (const u of src.units) u.forEach((c) => s.add(c));
+  return s;
+}
+
+// Returns a payment plan or null. cost: parsed cost object. x: value chosen for X.
+export function planPayment(game, player, cost, x = 0, extraGeneric = 0) {
+  const sources = manaSources(game, player);
+  const units = [];
+  player.pool.forEach((c, i) => units.push({ opts: [c], src: null, poolIdx: i, pref: -1 }));
+  sources.forEach((s, si) => s.units.forEach((u) => units.push({ opts: u, src: si, pref: s.pref })));
+  units.sort((a, b) => a.pref - b.pref || a.opts.length - b.opts.length);
+
+  // Requirements that need a specific colour.
+  const reqs = [];
+  for (const c of [...COLORS, 'C']) for (let i = 0; i < (cost[c] || 0); i++) reqs.push([c]);
+  let generic = (cost.generic || 0) + (cost.X || 0) * x + extraGeneric;
+  let lifePaid = 0;
+  for (const p of cost.phyrexian || []) {
+    if (units.some((u) => u.opts.includes(p))) reqs.push([p]); else lifePaid += 2;
+  }
+  const hybridReqs = [];
+  for (const h of cost.hybrid || []) hybridReqs.push(h);
+  // Hybrid: pay with either colour; "2/W" can also be two generic.
+  for (const h of hybridReqs) {
+    if (h[0] === '2') { if (units.some((u) => u.opts.includes(h[1]))) reqs.push([h[1]]); else generic += 2; }
+    else reqs.push(h);
+  }
+  if (lifePaid && player.life <= lifePaid) return null;
+
+  // Kuhn's matching: reqs -> units.
+  const match = new Array(units.length).fill(-1);
+  const tryReq = (ri, seen) => {
+    for (let ui = 0; ui < units.length; ui++) {
+      if (seen[ui] || !units[ui].opts.some((c) => reqs[ri].includes(c))) continue;
+      seen[ui] = true;
+      if (match[ui] === -1 || tryReq(match[ui], seen)) { match[ui] = ri; return true; }
+    }
+    return false;
+  };
+  // Hardest requirements first.
+  const order = reqs.map((r, i) => [i, units.filter((u) => u.opts.some((c) => r.includes(c))).length]).sort((a, b) => a[1] - b[1]).map((a) => a[0]);
+  for (const ri of order) if (!tryReq(ri, new Array(units.length).fill(false))) return null;
+
+  const used = new Set(match.map((m, i) => (m >= 0 ? i : -1)).filter((i) => i >= 0));
+  // Generic: prefer units from sources already being tapped, then cheapest.
+  const tappedSrc = new Set([...used].map((i) => units[i].src).filter((s) => s !== null));
+  const free = units.map((u, i) => i).filter((i) => !used.has(i));
+  free.sort((a, b) => {
+    const ua = units[a]; const ub = units[b];
+    const ta = ua.src === null || tappedSrc.has(ua.src) ? 0 : 1;
+    const tb = ub.src === null || tappedSrc.has(ub.src) ? 0 : 1;
+    return ta - tb || ua.pref - ub.pref || ua.opts.length - ub.opts.length;
+  });
+  for (let k = 0; k < generic; k++) {
+    // Re-evaluate so sources tapped for generic also become "already tapped".
+    const i = free.shift();
+    if (i === undefined) return null;
+    used.add(i); if (units[i].src !== null) tappedSrc.add(units[i].src);
+    free.sort((a, b) => {
+      const ua = units[a]; const ub = units[b];
+      const ta = ua.src === null || tappedSrc.has(ua.src) ? 0 : 1;
+      const tb = ub.src === null || tappedSrc.has(ub.src) ? 0 : 1;
+      return ta - tb || ua.pref - ub.pref;
+    });
+  }
+  const srcIdx = [...new Set([...used].map((i) => units[i].src).filter((s) => s !== null))];
+  const poolUsed = [...used].filter((i) => units[i].src === null).map((i) => units[i].poolIdx);
+  // Units of tapped sources that were not needed float in the mana pool.
+  const floating = [];
+  for (const si of srcIdx) sources[si].units.forEach((u, k) => {
+    const idx = units.findIndex((x, j) => x.src === si && !used.has(j) && x.opts === u);
+    if (idx >= 0) { floating.push(u[0]); used.add(idx); }
+  });
+  return { sources: srcIdx.map((i) => sources[i]), poolUsed, floating, lifePaid };
+}
+
+export async function executePayment(game, player, plan) {
+  if (!plan) return false;
+  player.pool = player.pool.filter((_, i) => !plan.poolUsed.includes(i));
+  for (const s of plan.sources) {
+    const c = s.ability.cost;
+    if (c.tap) s.perm.tapped = true;
+    if (c.life) game.loseLife(player, c.life, null, true);
+    if (c.sacSelf) await game.sacrifice(s.perm);
+  }
+  if (plan.lifePaid) game.loseLife(player, plan.lifePaid, null, true);
+  player.pool.push(...plan.floating);
+  return true;
+}
+
+// Largest X the player could pay for a cost.
+export function maxX(game, player, cost) {
+  if (!cost.X) return 0;
+  let lo = 0; let hi = totalAvailable(game, player);
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (planPayment(game, player, cost, mid)) lo = mid; else hi = mid - 1;
+  }
+  return lo;
+}
+
+// Tap a single source manually for mana (from the UI).
+export async function tapForMana(game, player, perm, color) {
+  const src = manaSources(game, player).find((s) => s.perm === perm);
+  if (!src) return false;
+  const c = src.ability.cost;
+  if (c.tap) perm.tapped = true;
+  if (c.life) game.loseLife(player, c.life, null, true);
+  for (const u of src.units) player.pool.push(color && u.includes(color) ? color : u[0]);
+  if (c.sacSelf) await game.sacrifice(perm);
+  return true;
+}

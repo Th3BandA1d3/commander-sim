@@ -1,0 +1,135 @@
+// Scryfall API client with a local IndexedDB cache.
+// Scryfall is the card database behind ManaBox, Moxfield, Archidekt and EDHREC, and has new sets
+// (including spoilers) within hours of release. Docs: https://scryfall.com/docs/api
+import { normName, sleep } from './util.js';
+
+const API = 'https://api.scryfall.com';
+const mem = new Map(); // normName -> trimmed card
+let dbp = null;
+
+function db() {
+  if (typeof indexedDB === 'undefined') return null;
+  if (!dbp) {
+    dbp = new Promise((res, rej) => {
+      const r = indexedDB.open('edh-sim-cards', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('cards');
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    }).catch(() => null);
+  }
+  return dbp;
+}
+async function idbGet(key) {
+  const d = await db(); if (!d) return undefined;
+  return new Promise((res) => { const t = d.transaction('cards').objectStore('cards').get(key); t.onsuccess = () => res(t.result); t.onerror = () => res(undefined); });
+}
+async function idbPut(key, val) {
+  const d = await db(); if (!d) return;
+  return new Promise((res) => { const tx = d.transaction('cards', 'readwrite'); tx.objectStore('cards').put(val, key); tx.oncomplete = res; tx.onerror = res; });
+}
+
+// Keep only fields the simulator uses so the cache stays small.
+export function trim(c) {
+  const img = (o) => o?.image_uris ? { small: o.image_uris.small, normal: o.image_uris.normal, art: o.image_uris.art_crop } : undefined;
+  return {
+    id: c.id, oracle_id: c.oracle_id, name: c.name, layout: c.layout,
+    mana_cost: c.mana_cost ?? c.card_faces?.[0]?.mana_cost ?? '', cmc: c.cmc ?? 0,
+    type_line: c.type_line ?? c.card_faces?.map((f) => f.type_line).join(' // ') ?? '',
+    oracle_text: c.oracle_text ?? '', power: c.power, toughness: c.toughness, loyalty: c.loyalty,
+    colors: c.colors ?? c.card_faces?.[0]?.colors ?? [], color_identity: c.color_identity ?? [],
+    keywords: c.keywords ?? [], produced_mana: c.produced_mana ?? [],
+    legalities: { commander: c.legalities?.commander }, set: c.set, collector_number: c.collector_number,
+    edhrec_rank: c.edhrec_rank, image: img(c),
+    card_faces: c.card_faces?.map((f) => ({
+      name: f.name, mana_cost: f.mana_cost ?? '', type_line: f.type_line ?? '', oracle_text: f.oracle_text ?? '',
+      power: f.power, toughness: f.toughness, loyalty: f.loyalty, colors: f.colors, image: img(f),
+    })),
+    all_parts: c.all_parts?.filter((p) => p.component === 'token').map((p) => ({ id: p.id, name: p.name })),
+  };
+}
+
+async function remember(card, ...aliases) {
+  const t = card.layout ? card : trim(card);
+  const keys = new Set([normName(t.name), ...aliases.map(normName)]);
+  if (t.card_faces) keys.add(normName(t.card_faces[0].name));
+  for (const k of keys) { mem.set(k, t); await idbPut(k, t); }
+  return t;
+}
+
+let lastCall = 0;
+async function call(path, opts = {}) {
+  // Scryfall asks for 50–100 ms between requests.
+  const wait = lastCall + 110 - Date.now();
+  if (wait > 0) await sleep(wait);
+  lastCall = Date.now();
+  const r = await fetch(API + path, { ...opts, headers: { Accept: 'application/json', ...(opts.body ? { 'Content-Type': 'application/json' } : {}) } });
+  if (r.status === 429) { await sleep(1000); return call(path, opts); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok && r.status !== 404) throw new Error(j.details || `Scryfall error ${r.status}`);
+  return j;
+}
+
+export async function getCached(name) {
+  const k = normName(name);
+  if (mem.has(k)) return mem.get(k);
+  const v = await idbGet(k);
+  if (v) mem.set(k, v);
+  return v;
+}
+
+// Look up many cards by name (optionally with set + collector number). Returns { found: Map(name -> card), missing: [] }
+export async function fetchCards(entries, onProgress = () => {}) {
+  const found = new Map(); const need = [];
+  for (const e of entries) {
+    const front = e.name.split(' // ')[0];
+    const c = (await getCached(e.name)) || (await getCached(front));
+    if (c) found.set(e.name, c); else need.push(e);
+  }
+  let done = entries.length - need.length;
+  onProgress(done, entries.length);
+  for (let i = 0; i < need.length; i += 75) {
+    const batch = need.slice(i, i + 75);
+    const identifiers = batch.map((e) => (e.set && e.num ? { set: e.set, collector_number: String(e.num) } : { name: e.name.split(' // ')[0] }));
+    const j = await call('/cards/collection', { method: 'POST', body: JSON.stringify({ identifiers }) });
+    const got = j.data || [];
+    // Match results back to the requested entries.
+    for (const e of batch) {
+      const front = normName(e.name.split(' // ')[0]);
+      const c = got.find((g) => (e.set && e.num && g.set === e.set && String(g.collector_number) === String(e.num))
+        || normName(g.name) === normName(e.name) || normName(g.name.split(' // ')[0]) === front);
+      if (c) found.set(e.name, await remember(c, e.name));
+    }
+    done += batch.length; onProgress(done, entries.length);
+  }
+  // Retry what is still missing with a fuzzy name lookup (fixes typos and OCR errors).
+  const missing = [];
+  for (const e of entries) {
+    if (found.has(e.name)) continue;
+    const c = await fuzzy(e.name);
+    if (c) found.set(e.name, c); else missing.push(e.name);
+  }
+  return { found, missing };
+}
+
+export async function fuzzy(name) {
+  if (!name || name.length < 3) return null;
+  const cached = await getCached(name);
+  if (cached) return cached;
+  const j = await call('/cards/named?fuzzy=' + encodeURIComponent(name));
+  if (j.object !== 'card') return null;
+  return remember(j, name);
+}
+
+export async function autocomplete(q) {
+  if (q.length < 2) return [];
+  const j = await call('/cards/autocomplete?q=' + encodeURIComponent(q));
+  return j.data || [];
+}
+
+export async function tokenById(id) {
+  const j = await call('/cards/' + id);
+  return j.object === 'card' ? trim(j) : null;
+}
+
+// Used by tests to preload fixture cards without network.
+export function preload(cards) { for (const c of cards) { const t = trim(c); mem.set(normName(t.name), t); } }

@@ -1,0 +1,179 @@
+// Camera card scanner: reads the card's title line with on-device OCR (Tesseract.js), matches it
+// against Scryfall's fuzzy search, and builds a deck list you can save or download as a .txt file
+// in the same format the importer reads.
+import { fuzzy, autocomplete } from '../scryfall.js';
+import { deckToText } from '../deckparse.js';
+import { $, h, toast, download } from './dom.js';
+
+const TESS = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+const KEY = 'edhsim.scan.v1';
+let workerP = null;
+
+function loadTesseract() {
+  if (workerP) return workerP;
+  workerP = new Promise((res, rej) => {
+    if (window.Tesseract) return res();
+    const s = document.createElement('script'); s.src = TESS; s.onload = res; s.onerror = () => rej(new Error('Could not load the text-recognition library (needs internet the first time).'));
+    document.head.appendChild(s);
+  }).then(async () => {
+    const w = await window.Tesseract.createWorker('eng');
+    await w.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz ,'-áéíóúâû" });
+    return w;
+  });
+  workerP.catch(() => { workerP = null; });
+  return workerP;
+}
+
+// Grayscale + contrast stretch; invert light-on-dark title bars.
+function prep(src, sx, sy, sw, sh) {
+  const scale = Math.max(1, 900 / sw);
+  const c = document.createElement('canvas');
+  c.width = Math.round(sw * scale); c.height = Math.round(sh * scale);
+  const x = c.getContext('2d', { willReadFrequently: true });
+  x.drawImage(src, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  const d = x.getImageData(0, 0, c.width, c.height); const p = d.data;
+  let mn = 255; let mx = 0; let sum = 0;
+  for (let i = 0; i < p.length; i += 4) { const l = 0.3 * p[i] + 0.59 * p[i + 1] + 0.11 * p[i + 2]; p[i] = l; sum += l; if (l < mn) mn = l; if (l > mx) mx = l; }
+  const mean = sum / (p.length / 4);
+  const inv = mean < 110;
+  const range = Math.max(1, mx - mn);
+  for (let i = 0; i < p.length; i += 4) { let v = ((p[i] - mn) / range) * 255; if (inv) v = 255 - v; p[i] = p[i + 1] = p[i + 2] = v; }
+  x.putImageData(d, 0, 0);
+  return c;
+}
+
+function cleanText(t) {
+  const line = t.split('\n').map((s) => s.trim()).sort((a, b) => b.length - a.length)[0] || '';
+  return line.replace(/[^A-Za-z ,'\-áéíóúâû]/g, '').replace(/\s+/g, ' ').replace(/^[^A-Za-z]+|[^A-Za-z]+$/g, '').trim();
+}
+
+export class Scanner {
+  constructor(root, { onSaveDeck, onBack }) {
+    this.root = root; this.onSaveDeck = onSaveDeck; this.onBack = onBack;
+    this.list = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } })();
+    this.auto = false; this.busy = false; this.last = { name: '', t: 0 }; this.stream = null;
+    this.render();
+  }
+  persist() { try { localStorage.setItem(KEY, JSON.stringify(this.list)); } catch { /* ignore */ } }
+
+  render() {
+    const total = this.list.reduce((s, e) => s + e.qty, 0);
+    this.root.innerHTML = `
+      <div class="screen scan">
+        <header class="bar"><button class="icon" data-k="back">‹</button><h2>Scan cards</h2><span class="count">${total}</span></header>
+        <div class="cam">
+          <video playsinline muted autoplay></video>
+          <div class="frame"><div class="title-strip"></div><span>Line the card's name up with the bright strip</span></div>
+          <div class="camstate">${this.stream ? '' : '<button class="btn go" data-k="start">Start camera</button><label class="btn ghost">Take a photo<input type="file" accept="image/*" capture="environment" hidden></label>'}</div>
+        </div>
+        <div class="camctl">
+          <button class="btn go big" data-k="snap" ${this.stream ? '' : 'disabled'}>Scan</button>
+          <label class="tog"><input type="checkbox" data-k="auto" ${this.auto ? 'checked' : ''}> Auto-scan</label>
+          <span class="status" aria-live="polite"></span>
+        </div>
+        <form class="addform"><input name="q" placeholder="Or type a card name…" autocomplete="off" list="ac"><datalist id="ac"></datalist><button class="btn ghost">Add</button></form>
+        <ul class="scanlist">${this.list.map((e, i) => `<li><img src="${h(e.img || '')}" alt="" loading="lazy"><span class="nm">${h(e.name)}${e.cmdr ? ' <b class="tag">Commander</b>' : ''}</span>
+          <span class="qty"><button data-i="${i}" data-k="minus">−</button><b>${e.qty}</b><button data-i="${i}" data-k="plus">+</button></span><button class="icon" data-i="${i}" data-k="cmdr" title="Set as commander">★</button></li>`).join('') || '<li class="empty">Scanned cards appear here.</li>'}</ul>
+        <div class="scanactions">
+          <button class="btn go" data-k="save" ${total ? '' : 'disabled'}>Save as deck</button>
+          <button class="btn ghost" data-k="txt" ${total ? '' : 'disabled'}>Download .txt</button>
+          <button class="btn ghost" data-k="clear" ${total ? '' : 'disabled'}>Clear</button>
+        </div>
+      </div>`;
+    const v = $('video', this.root); if (this.stream) v.srcObject = this.stream;
+    this.bind();
+  }
+
+  status(t) { const s = $('.status', this.root); if (s) s.textContent = t; }
+
+  bind() {
+    this.root.onclick = async (e) => {
+      const b = e.target.closest('[data-k]'); if (!b) return;
+      const k = b.dataset.k; const i = +b.dataset.i;
+      if (k === 'back') { this.stop(); this.onBack(); }
+      if (k === 'start') this.startCam();
+      if (k === 'snap') this.snap();
+      if (k === 'auto') { this.auto = b.checked; if (this.auto) this.loop(); }
+      if (k === 'plus') { this.list[i].qty++; this.persist(); this.render(); }
+      if (k === 'minus') { if (--this.list[i].qty <= 0) this.list.splice(i, 1); this.persist(); this.render(); }
+      if (k === 'cmdr') { this.list[i].cmdr = !this.list[i].cmdr; this.persist(); this.render(); }
+      if (k === 'txt') download('scanned-deck.txt', deckToText(this.toDeck()));
+      if (k === 'save') { const d = this.toDeck(); d.title = `Scanned deck ${new Date().toLocaleDateString()}`; this.stop(); this.onSaveDeck(d); }
+      if (k === 'clear') { this.list = []; this.persist(); this.render(); }
+    };
+    const file = $('input[type=file]', this.root);
+    if (file) file.onchange = () => this.fromPhoto(file.files[0]);
+    const form = $('.addform', this.root);
+    const inp = form.querySelector('input');
+    let t;
+    inp.oninput = () => { clearTimeout(t); t = setTimeout(async () => { const r = await autocomplete(inp.value).catch(() => []); $('#ac', this.root).innerHTML = r.map((n) => `<option value="${h(n)}">`).join(''); }, 250); };
+    form.onsubmit = async (e) => { e.preventDefault(); const c = await fuzzy(inp.value).catch(() => null); if (c) this.add(c); else toast('No card found with that name.'); };
+  }
+
+  toDeck() {
+    return { title: 'Scanned deck', commanders: this.list.filter((e) => e.cmdr).map((e) => ({ name: e.name, qty: 1 })), cards: this.list.filter((e) => !e.cmdr).map((e) => ({ name: e.name, qty: e.qty })), sideboard: [], warnings: [] };
+  }
+
+  add(card) {
+    const ex = this.list.find((e) => e.name === card.name);
+    if (ex) ex.qty++; else this.list.unshift({ name: card.name, qty: 1, img: card.image?.small || card.card_faces?.[0]?.image?.small });
+    this.persist(); this.render();
+    this.status(`Added ${card.name}`);
+    if (navigator.vibrate) navigator.vibrate(30);
+  }
+
+  async startCam() {
+    try {
+      this.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+      this.render();
+      loadTesseract().catch((e) => toast(e.message, 5000));
+    } catch (e) { toast('Camera unavailable: ' + e.message + '. Use "Take a photo" instead.', 5000); }
+  }
+  stop() { this.auto = false; this.stream?.getTracks().forEach((t) => t.stop()); this.stream = null; }
+
+  async loop() { while (this.auto && this.stream) { await this.snap(true); await new Promise((r) => setTimeout(r, 1300)); } }
+
+  // Map the on-screen title strip to video pixel coordinates (video uses object-fit: cover).
+  stripRect(video) {
+    const strip = $('.title-strip', this.root).getBoundingClientRect();
+    const vr = video.getBoundingClientRect();
+    const vw = video.videoWidth; const vh = video.videoHeight;
+    const scale = Math.max(vr.width / vw, vr.height / vh);
+    const ox = (vw * scale - vr.width) / 2; const oy = (vh * scale - vr.height) / 2;
+    return { x: (strip.left - vr.left + ox) / scale, y: (strip.top - vr.top + oy) / scale, w: strip.width / scale, h: strip.height / scale };
+  }
+
+  async snap(silent = false) {
+    if (this.busy) return;
+    const v = $('video', this.root);
+    if (!v || !v.videoWidth) return;
+    this.busy = true; this.status('Reading…');
+    try {
+      const r = this.stripRect(v);
+      await this.recognize(prep(v, r.x, r.y, r.w, r.h), silent);
+    } catch (e) { this.status(e.message); } finally { this.busy = false; }
+  }
+
+  async fromPhoto(file) {
+    if (!file) return;
+    this.status('Reading photo…');
+    const img = new Image(); img.src = URL.createObjectURL(file);
+    await img.decode();
+    // Assume the card fills most of the photo: the name sits in the top ~10%.
+    const w = img.naturalWidth; const hgt = img.naturalHeight;
+    try { await this.recognize(prep(img, w * 0.06, hgt * 0.035, w * 0.72, hgt * 0.075), false); } catch (e) { this.status(e.message); }
+  }
+
+  async recognize(canvas, silent) {
+    const w = await loadTesseract();
+    const { data } = await w.recognize(canvas);
+    const text = cleanText(data.text);
+    if (text.length < 3) { if (!silent) this.status('No name found — try more light or hold steadier.'); else this.status(''); return; }
+    let card = await fuzzy(text).catch(() => null);
+    if (!card) { const ac = await autocomplete(text.split(' ').slice(0, 2).join(' ')).catch(() => []); if (ac[0]) card = await fuzzy(ac[0]).catch(() => null); }
+    if (!card) { this.status(`Couldn't match "${text}"`); return; }
+    if (silent && card.name === this.last.name && Date.now() - this.last.t < 4000) { this.status(`${card.name} (already added — show the next card)`); return; }
+    this.last = { name: card.name, t: Date.now() };
+    this.add(card);
+  }
+}
