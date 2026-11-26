@@ -2,7 +2,7 @@
 // sentence templates used by the fix builder. Safe to import in Node and Web Workers (no DOM).
 import { SHIPPED_FIXES } from './rulefixes.js';
 
-export const APP_VERSION = 'v15'; // keep in step with VERSION in sw.js
+export const APP_VERSION = 'v16'; // keep in step with VERSION in sw.js
 const FIXES = 'edhsim.dev.fixes.v1';
 const FOUND = 'edhsim.dev.found.v1';
 const DEV = 'edhsim.dev.on';
@@ -33,11 +33,47 @@ function fixTable() {
   for (const f of localFixes()) if (f.enabled !== false) table.set(normRule(f.match), f);
   return table;
 }
+// Number wildcards: a fix whose text contains {n1}, {n2}… matches the same wording with any numbers.
+const NUMW = '(\\d+|x|a|an|one|two|three|four|five|six|seven|eight|nine|ten)';
+let patterns = null;
+function patternList() {
+  if (patterns) return patterns;
+  patterns = [];
+  for (const f of fixTable().values()) {
+    const k = normRule(f.match);
+    if (!/\{n\d*\}/.test(k)) continue;
+    const names = [];
+    const src = k.replace(/\{n(\d*)\}/g, (_, d) => `\u0001${d}\u0002`).replace(/[.*+?^$()|[\]\\{}]/g, '\\$&').replace(/\u0001(\d*)\u0002/g, (_, d) => { names.push('n' + d); return NUMW; });
+    const re = new RegExp('^' + src + '$');
+    patterns.push({ re, names, f });
+  }
+  return patterns;
+}
+let preview = null; // a fix being tried out in the editor
+export function setPreviewFix(f) { preview = f ? { ...f, key: normRule(f.match) } : null; patterns = null; }
 // The replacement text for a sentence or paragraph, or null when there is no fix.
-export function fixFor(text) { const f = fixTable().get(normRule(text)); return f ? f.replace : null; }
+export function fixFor(text) {
+  const k = normRule(text);
+  if (preview && preview.key === k) return preview.replace;
+  const f = fixTable().get(k); if (f) return f.replace;
+  for (const p of patternList()) {
+    const m = p.re.exec(k); if (!m) continue;
+    let out = p.f.replace; p.names.forEach((nm, i) => { out = out.split('{' + nm + '}').join(m[i + 1]); });
+    return out;
+  }
+  return null;
+}
+// Turn the numbers in a fix into wildcards: "deals 3 damage" → "deals {n1} damage" (and the same number in the replacement).
+export function wildcardFix(match, replace) {
+  const nums = []; let i = 0;
+  const m2 = match.replace(/\b(\d+|two|three|four|five|six|seven|eight|nine|ten)\b/gi, (w) => { nums.push(w.toLowerCase()); i++; return `{n${i}}`; });
+  let r2 = replace;
+  nums.forEach((w, j) => { r2 = r2.replace(new RegExp(`\\b${w}\\b`, 'i'), `{n${j + 1}}`); });
+  return { match: m2, replace: r2, count: nums.length };
+}
 export function shippedFixes() { return SHIPPED_FIXES; }
 export function localFixes() { return read(FIXES, []); }
-export function saveLocalFixes(list) { write(FIXES, list); table = null; }
+export function saveLocalFixes(list) { write(FIXES, list); table = null; patterns = null; }
 export function upsertFix(fix) {
   const list = localFixes().filter((f) => normRule(f.match) !== normRule(fix.match));
   list.unshift({ ...fix, updated: Date.now() });
@@ -45,14 +81,14 @@ export function upsertFix(fix) {
 }
 
 // Text the game had to hand to the player ("Manual step") or flagged as not automated.
-export function recordFound({ card, text, oracle, where }) {
+export function recordFound({ card, text, oracle, where, typeLine }) {
   if (!devOn() || !text) return;
   const list = read(FOUND, []);
   const k = normRule(text);
   let e = list.find((x) => normRule(x.text) === k);
   if (!e) { e = { text, cards: [], oracle: {}, where, count: 0, first: Date.now() }; list.unshift(e); }
   e.count++; e.last = Date.now();
-  if (card && !e.cards.includes(card)) { e.cards.push(card); if (oracle) e.oracle[card] = oracle; }
+  if (card && !e.cards.includes(card)) { e.cards.push(card); if (oracle) e.oracle[card] = oracle; if (typeLine) { e.types = e.types || {}; e.types[card] = typeLine; } }
   write(FOUND, list.slice(0, 400));
 }
 export function listFound() { return read(FOUND, []); }
@@ -96,10 +132,89 @@ export const TEMPLATES = [
   T('Tap / untap', [{ name: 'a', label: 'Action', type: 'select', options: ['Tap', 'Untap'] }, { name: 't', label: 'What', type: 'select', options: ['target creature', 'target permanent', 'target artifact', 'target land'] }], (v) => `${v.a} ${v.t}.`),
   T('Add mana', [{ name: 'm', label: 'Mana', type: 'select', options: ['{C}', '{C}{C}', '{W}', '{U}', '{B}', '{R}', '{G}', 'one mana of any color'] }], (v) => `Add ${v.m}.`),
   T('Proliferate', [], () => 'Proliferate.'),
+  T('Investigate (make a Clue)', [], () => 'Investigate.'),
+  T('Become the monarch', [], () => 'You become the monarch.'),
+  T('Explore (target creature you control)', [], () => 'Target creature you control explores.'),
+  T('Amass', [{ name: 'ty', label: 'Army type', type: 'text', def: 'Orcs' }, N], (v) => `Amass ${v.ty} ${v.n}.`),
+  T('Incubate', [N], (v) => `Incubate ${v.n}.`),
+  T('Role token', [{ name: 'r', label: 'Role', type: 'select', options: ['Monster', 'Royal', 'Wicked', 'Cursed', 'Sorcerer', 'Virtuous', 'Young Hero'] }], (v) => `Create a ${v.r} Role token attached to target creature you control.`),
+  T('Populate', [], () => 'Populate.'),
+  T('Copy a creature (token)', [{ name: 't', label: 'Of', type: 'select', options: ['target creature you control', 'this card (~)'] }], (v) => `Create a token that's a copy of ${v.t.includes('~') ? '~' : v.t}.`),
+  T('Cast a spell from hand for free', [{ name: 'mv', label: 'Up to mana value', type: 'number', def: 3 }], (v) => `You may cast a spell with mana value ${v.mv} or less from your hand without paying its mana cost.`),
+  T('Return this card from graveyard', [{ name: 'to', label: 'To', type: 'select', options: ['your hand', 'the battlefield'] }], (v) => `Return ~ from your graveyard to ${v.to}.`),
+  T('Return a permanent card by mana value', [{ name: 'mv', label: 'Up to mana value', type: 'number', def: 3 }, { name: 'to', label: 'To', type: 'select', options: ['the battlefield', 'your hand'] }], (v) => `Return target permanent card with mana value ${v.mv} or less from your graveyard to ${v.to}.`),
+  T('Destroy each permanent by mana value', [{ name: 'mv', label: 'Up to mana value', type: 'number', def: 2 }], (v) => `Destroy each nonland permanent with mana value ${v.mv} or less.`),
+  T('Return several to hand', [{ name: 'n', label: 'How many', type: 'number', def: 2 }, { name: 't', label: 'What', type: 'select', options: ['nonland permanents', 'creatures', 'artifacts'] }], (v) => `Return ${word(v.n)} target ${v.t} to their owners' hands.`),
+  T('Opponents\' creatures shrink', [{ name: 'p', label: '−Power', type: 'number', def: 1 }, { name: 'tt', label: '−Toughness', type: 'number', def: 1 }], (v) => `Creatures your opponents control get -${v.p}/-${v.tt} until end of turn.`),
+  T('All creatures shrink', [{ name: 'p', label: '−Power', type: 'number', def: 2 }, { name: 'tt', label: '−Toughness', type: 'number', def: 2 }], (v) => `All creatures get -${v.p}/-${v.tt} until end of turn.`),
+  T('Your permanents gain a keyword', [{ name: 'k', label: 'Keyword', type: 'select', options: ['indestructible', 'hexproof'] }], (v) => `Permanents you control gain ${v.k} until end of turn.`),
+  T('Sacrifice one of your own', [{ name: 't', label: 'What', type: 'select', options: ['creature', 'artifact', 'land', 'permanent'] }], (v) => `Sacrifice a ${v.t}.`),
+  T('Prevent all combat damage (Fog)', [], () => 'Prevent all combat damage that would be dealt this turn.'),
+  T('Manifest the top card', [], () => 'Manifest the top card of your library.'),
+  T('Draw equal to greatest power', [], () => 'Draw cards equal to the greatest power among creatures you control.'),
+  T('Counters on each of up to N creatures', [{ name: 'k', label: 'Creatures', type: 'number', def: 2 }], (v) => `Put a +1/+1 counter on each of up to ${word(v.k)} target creatures.`),
+  T('Counters on each creature of a type', [{ name: 'ty', label: 'Type', type: 'text', def: 'Elf' }], (v) => `Put a +1/+1 counter on each ${v.ty.toLowerCase()} you control.`),
+  T('Reveal top: if it\'s a type, put it in hand', [{ name: 'ty', label: 'Card type', type: 'select', options: ['land', 'creature', 'artifact', 'instant', 'sorcery'] }], (v) => `Reveal the top card of your library. If it's a ${v.ty} card, put it into your hand.`),
+  T('Brainstorm (draw, put back)', [{ name: 'n', label: 'Draw', type: 'number', def: 3 }, { name: 'k', label: 'Put back', type: 'number', def: 2 }], (v) => `Draw ${word(v.n)} cards, then put ${word(v.k)} cards from your hand on top of your library in any order.`),
   T('Ignore this text (do nothing)', [], () => ''),
 ];
 // Openings for whole abilities ("paragraph" fixes). The effect sentence goes after the comma.
-export const TRIGGERS = ['When ~ enters,', 'When ~ dies,', 'Whenever ~ attacks,', 'Whenever ~ deals combat damage to a player,', 'At the beginning of your upkeep,', 'At the beginning of your end step,', 'At the beginning of combat on your turn,', 'Whenever you cast a noncreature spell,', 'Whenever a creature you control enters,', 'Whenever another creature you control dies,', 'Whenever you gain life,', 'Whenever you draw a card,'];
+export const TRIGGERS = ['When ~ enters,', 'When ~ dies,', 'When ~ leaves the battlefield,', 'Whenever ~ attacks,', 'Whenever ~ deals combat damage to a player,', 'Whenever you attack,', 'Whenever a creature you control attacks,', 'Whenever one or more creatures you control deal combat damage to a player,',
+  'At the beginning of your upkeep,', 'At the beginning of each upkeep,', 'At the beginning of your draw step,', 'At the beginning of combat on your turn,', 'At the beginning of your end step,', 'At the beginning of each end step,',
+  'Whenever you cast a spell,', 'Whenever you cast a creature spell,', 'Whenever you cast a noncreature spell,', 'Whenever you cast an instant or sorcery spell,', 'Whenever an opponent casts a spell,',
+  'Whenever a creature you control enters,', 'Whenever another creature you control enters,', 'Whenever ~ or another creature you control enters,', 'Whenever a land you control enters,',
+  'Whenever a creature you control dies,', 'Whenever another creature you control dies,', 'Whenever a creature an opponent controls dies,',
+  'Whenever you gain life,', 'Whenever you draw a card,', 'Whenever you cycle or discard a card,'];
+// "Only if …" conditions (the effect happens only when true).
+export const CONDITIONS = [
+  ['you control your commander', 'you control your commander'],
+  ['you control N or more of a type', (v) => `you control ${word(v.n)} or more ${v.ty}`, [N, { name: 'ty', label: 'Of', type: 'text', def: 'artifacts' }]],
+  ['you control a creature with power N+', (v) => `you control a creature with power ${v.n} or greater`, [{ ...N, def: 4 }]],
+  ['you control no …', (v) => `you control no ${v.ty}`, [{ name: 'ty', label: 'Type', type: 'text', def: 'creatures' }]],
+  ['you have N or more life', (v) => `you have ${v.n} or more life`, [{ ...N, def: 40 }]],
+  ['you have N or less life', (v) => `you have ${v.n} or less life`, [{ ...N, def: 10 }]],
+  ['you have no cards in hand', 'you have no cards in hand'],
+  ['it\'s your turn', "it's your turn"],
+  ['it\'s not your turn', "it's not your turn"],
+  ['an opponent controls more creatures', 'an opponent controls more creatures than you'],
+  ['N or more creature cards in your graveyard', (v) => `there are ${word(v.n)} or more creature cards in your graveyard`, [{ ...N, def: 3 }]],
+];
+// "… for each X" multipliers.
+export const COUNTS = ['creature you control', 'other creature you control', 'artifact you control', 'enchantment you control', 'land you control', 'creature you control with power 4 or greater', 'card in your hand', 'creature card in your graveyard', 'card in your graveyard', 'opponent you have', 'player', 'creature on the battlefield', '+1/+1 counter on ~'];
+// Whole static abilities.
+export const STATICS = [
+  T('Anthem (your creatures +N/+N)', [{ name: 'w', label: 'Which', type: 'select', options: ['Other creatures', 'Creatures', 'Creature tokens'] }, { name: 'p', label: '+Power', type: 'number', def: 1 }, { name: 'tt', label: '+Toughness', type: 'number', def: 1 }], (v) => `${v.w} you control get +${v.p}/+${v.tt}.`),
+  T('Type anthem (e.g. Elves +1/+1)', [{ name: 'ty', label: 'Type', type: 'text', def: 'Elf' }, { name: 'p', label: '+Power', type: 'number', def: 1 }, { name: 'tt', label: '+Toughness', type: 'number', def: 1 }], (v) => `Other ${v.ty} creatures you control get +${v.p}/+${v.tt}.`),
+  T('Your creatures have a keyword', [{ name: 'k', label: 'Keyword', type: 'select', options: ['flying', 'trample', 'haste', 'lifelink', 'deathtouch', 'vigilance', 'menace', 'hexproof', 'indestructible'] }], (v) => `Creatures you control have ${v.k}.`),
+  T('Keyword on this card', [{ name: 'k', label: 'Keyword', type: 'select', options: ['Flying', 'Trample', 'Haste', 'Lifelink', 'Deathtouch', 'Vigilance', 'Menace', 'Hexproof', 'Indestructible', 'Reach', 'First strike', 'Double strike', 'Defender'] }], (v) => `${v.k}`),
+  T('Cost reduction', [{ name: 'ty', label: 'Spells', type: 'select', options: ['Creature', 'Artifact', 'Enchantment', 'Instant and sorcery', 'Noncreature', 'Dragon', 'Elf', 'Zombie', 'Angel'] }, { name: 'n', label: 'Less', type: 'number', def: 1 }], (v) => `${v.ty} spells you cast cost {${v.n}} less to cast.`),
+  T('Tax opponents\' spells', [{ name: 'ty', label: 'Spells', type: 'select', options: ['Noncreature', 'Creature', 'Instant and sorcery'] }, { name: 'n', label: 'More', type: 'number', def: 1 }], (v) => `${v.ty} spells your opponents cast cost {${v.n}} more to cast.`),
+  T('Extra land each turn', [], () => 'You may play an additional land on each of your turns.'),
+  T('Can\'t be blocked', [], () => "~ can't be blocked."),
+  T('Can\'t be blocked by small creatures', [{ name: 'n', label: 'Power or less', type: 'number', def: 2 }], (v) => `~ can't be blocked by creatures with power ${v.n} or less.`),
+  T('Can\'t block', [], () => "~ can't block."),
+  T('Attack tax (Propaganda)', [{ name: 'n', label: 'Pay per attacker', type: 'number', def: 2 }], (v) => `Creatures can't attack you unless their controller pays {${v.n}} for each creature they control that's attacking you.`),
+  T('Your lands tap for any colour', [], () => 'Lands you control have "{T}: Add one mana of any color."'),
+  T('Extra life when gaining life', [{ name: 'n', label: 'Plus', type: 'number', def: 1 }], (v) => `If you would gain life, you gain that much life plus ${v.n} instead.`),
+  T('Token doubler', [{ name: 'k', label: 'Times', type: 'select', options: ['twice', 'three times'] }], (v) => `If one or more tokens would be created under your control, ${v.k} that many of those tokens are created instead.`),
+  T('+1/+1 counter doubler', [], () => 'If one or more +1/+1 counters would be put on a creature you control, twice that many +1/+1 counters are put on it instead.'),
+  T('Enters with +1/+1 counters', [N], (v) => `~ enters with ${word(v.n)} +1/+1 ${plural(v.n, 'counter')} on it.`),
+  T('Enters tapped', [], () => '~ enters tapped.'),
+  T('Doesn\'t untap normally', [], () => "~ doesn't untap during your untap step."),
+  T('P/T equal to a count', [{ name: 'c', label: 'Count', type: 'select', options: ['creatures you control', 'artifacts you control', 'lands you control', 'cards in your hand', 'creature cards in your graveyard'] }], (v) => `~'s power and toughness are each equal to the number of ${v.c}.`),
+  T('Gets +1/+1 for each …', [{ name: 'c', label: 'For each', type: 'select', options: ['other creature you control', 'artifact you control', 'land you control', 'card in your hand', 'creature card in your graveyard'] }], (v) => `~ gets +1/+1 for each ${v.c}.`),
+  T('Equipment / Aura bonus', [{ name: 'w', label: 'For', type: 'select', options: ['Equipped', 'Enchanted'] }, { name: 'p', label: '+Power', type: 'number', def: 2 }, { name: 'tt', label: '+Toughness', type: 'number', def: 2 }, { name: 'k', label: 'and has (optional)', type: 'text', def: '' }], (v) => `${v.w} creature gets +${v.p}/+${v.tt}${v.k ? ' and has ' + v.k : ''}.`),
+  T('Ignore (no effect)', [], () => ''),
+];
+// Activated abilities: cost parts.
+export const COST_PARTS = [['tap', '{T}'], ['sacself', 'Sacrifice ~'], ['saccre', 'Sacrifice a creature'], ['sacart', 'Sacrifice an artifact'], ['life', 'Pay N life'], ['discard', 'Discard a card'], ['tapcre', 'Tap an untapped creature you control']];
+export function buildCost({ mana, parts, life }) {
+  const out = [];
+  const sy = String(mana || '').toUpperCase().replace(/[{}\s]/g, '').match(/\d+|[WUBRGCX]/g);
+  if (sy) out.push(sy.map((t) => `{${t}}`).join(''));
+  for (const [k, label] of COST_PARTS) if (parts.includes(k)) out.push(k === 'life' ? `Pay ${life || 2} life` : label);
+  return out.join(', ');
+}
 
 // The bundle that goes back for review: everything needed to turn fixes into shipped rules.
 export function exportBundle(version) {

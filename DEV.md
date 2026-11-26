@@ -11,6 +11,8 @@ so one fix covers every card with that wording.
 - `level: 'sentence'` — replaces one sentence inside an ability (checked in `parseEffectText`).
 - `level: 'paragraph'` — replaces a whole ability, e.g. a trigger (checked in `parseAbilities`).
 - `replace: ""` — ignore the text.
+- `{n1}`, `{n2}` … in `match` are number wildcards (digits, x, or number words); the same placeholders in `replace` are filled with the matched numbers.
+- Replacement text can use conditions ("If you control three or more artifacts, …") and multipliers ("… for each creature you control"); see `CONDITIONS` and `COUNTS` in `js/devfixes.js`.
 
 Local fixes live in `localStorage` (`edhsim.dev.fixes.v1`). Shipped fixes live in `js/rulefixes.js`.
 

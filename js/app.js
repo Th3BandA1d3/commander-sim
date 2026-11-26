@@ -415,7 +415,7 @@ async function scanDecks() {
       for (const d of [...defs.commanders, ...defs.cards]) {
         if (seen.has(d.name)) continue; seen.add(d.name);
         const texts = [...(d.spell?.unhandled || []), ...d.unhandledStatic, ...d.triggers.flatMap((t) => t.unhandled), ...d.activated.flatMap((a) => a.unhandled || []), ...d.loyaltyAbilities.flatMap((a) => a.unhandled)];
-        for (const t of texts) { recordFound({ card: d.name, text: t, oracle: d.oracle, where: 'deck' }); n++; }
+        for (const t of texts) { recordFound({ card: d.name, text: t, oracle: d.oracle, typeLine: d.typeLine, where: 'deck' }); n++; }
       }
     }
   } finally { b.close(); }

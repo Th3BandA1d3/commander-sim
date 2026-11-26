@@ -566,3 +566,17 @@ details.builder select, details.builder input { margin: 4px 0; }
 .tplfields label { display: flex; flex-direction: column; color: var(--muted); }
 .btn.small { padding: 4px 10px; font-size: 12px; min-height: 30px; }
 textarea { width: 100%; box-sizing: border-box; background: #0003; color: inherit; border: 1px solid #fff3; border-radius: 8px; padding: 8px; font: inherit; }
+/* dev editor (v16) */
+.sugg { display: grid; gap: 6px; margin: 6px 0; }
+.sugg > small { color: var(--muted); }
+.sug { text-align: left; background: #8fd19e14; border: 1px solid #8fd19e55; color: inherit; border-radius: 8px; padding: 6px 10px; cursor: pointer; display: flex; flex-direction: column; }
+.sug small { color: var(--muted); font-size: 11px; }
+.tabs.small button { padding: 6px 2px; font-size: 12px; }
+.brow { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: flex-end; margin: 6px 0; font-size: 13px; }
+.brow > select { flex: 1 1 100%; }
+.brow label { display: flex; flex-direction: column; color: var(--muted); }
+.brow label.ck { flex-direction: row; align-items: center; gap: 4px; color: inherit; }
+.devcheck div { margin: 2px 0; }
+.devfilter { display: flex; gap: 10px; align-items: center; margin: 8px 0; }
+.devfilter .search { flex: 1; }
+.cardpv { font-size: 13px; }

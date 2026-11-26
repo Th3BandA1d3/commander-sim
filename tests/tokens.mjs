@@ -7,7 +7,7 @@ import { AIController } from '../js/ai.js';
 import { planPayment } from '../js/mana.js';
 import { snapshot, gameFromSnapshot } from '../js/save.js';
 import { byName, monoDeck } from './fixtures.mjs';
-import { upsertFix, saveLocalFixes, fixFor } from '../js/devfixes.js';
+import { upsertFix, saveLocalFixes, fixFor, wildcardFix } from '../js/devfixes.js';
 
 let pass = 0; let fail = 0;
 const test = async (name, fn) => { try { await fn(); pass++; console.log('  ✓', name); } catch (e) { fail++; console.log('  ✗', name, '\n    ', e.stack.split('\n').slice(0, 4).join('\n     ')); } };
@@ -195,11 +195,11 @@ await test('Ghalta costs less with big creatures; Lathliss pumps Dragons', async
 console.log('Dev rule fixes');
 await test('a fix rewrites an unparsed sentence, a whole ability, or ignores text', async () => {
   const mem = new Map(); globalThis.localStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
-  const odd = 'Spell Thing deals 1 damage to each opponent for each Goblin you control.';
+  const odd = 'Roll a six-sided die and Spell Thing deals that much damage to each opponent.';
   let d = makeDef({ name: 'Spell Thing', type_line: 'Sorcery', oracle_text: odd, oracle_id: 'st1', cmc: 1, color_identity: [] });
   assert.equal(d.spell.unhandled.length, 1, 'unparsed before the fix');
-  upsertFix({ match: '~ deals 1 damage to each opponent for each Goblin you control.', replace: '~ deals 2 damage to each opponent.', level: 'sentence' });
-  assert.ok(fixFor('~ deals 1 damage to each opponent for each goblin you control') != null, 'case and full stop ignored');
+  upsertFix({ match: 'Roll a six-sided die and ~ deals that much damage to each opponent.', replace: '~ deals 3 damage to each opponent.', level: 'sentence' });
+  assert.ok(fixFor('roll a six-sided die and ~ deals that much damage to each opponent') != null, 'case and full stop ignored');
   d = makeDef({ name: 'Spell Thing', type_line: 'Sorcery', oracle_text: odd, oracle_id: 'st2', cmc: 1, color_identity: [] });
   assert.equal(d.spell.unhandled.length, 0); assert.equal(d.spell.effects[0].type, 'damage');
   const para = 'At the beginning of each combat, if you control three or more Goblins, Goblin Boss gets +2/+0.';
@@ -209,6 +209,84 @@ await test('a fix rewrites an unparsed sentence, a whole ability, or ignores tex
   assert.equal(d.unhandledStatic.length, 0); assert.equal(d.triggers[0].on[0].event, 'combat');
   upsertFix({ match: 'Goblin Boss is a very cool Goblin.', replace: '', level: 'paragraph' });
   saveLocalFixes([]); delete globalThis.localStorage;
+});
+
+await test('wildcard fixes match the same wording with other numbers', async () => {
+  const mem = new Map(); globalThis.localStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+  const w = wildcardFix('Roll a die and ~ deals 3 damage to each opponent, then you gain 3 life.', '~ deals 3 damage to each opponent. You gain 3 life.');
+  assert.equal(w.match, 'Roll a die and ~ deals {n1} damage to each opponent, then you gain {n2} life.');
+  upsertFix({ match: w.match, replace: w.replace, level: 'sentence' });
+  assert.equal(fixFor('roll a die and ~ deals 5 damage to each opponent, then you gain 2 life.'), '~ deals 5 damage to each opponent. You gain 2 life.');
+  upsertFix({ match: 'Pay {n1} and add {2}{G} to it.', replace: 'Draw {n1} cards.', level: 'sentence' });
+  assert.equal(fixFor('pay 4 and add {2}{g} to it.'), 'Draw 4 cards.', 'mana symbols in the text are matched literally');
+  saveLocalFixes([]); delete globalThis.localStorage;
+});
+
+console.log('Common rules text (batch 2)');
+const spell = (text) => makeDef({ name: 'Test Spell', type_line: 'Sorcery', oracle_text: text, oracle_id: 'sp:' + text, cmc: 1, color_identity: [] });
+await test('conditions: "if you control …" gate the effect', async () => {
+  const g = game(); const a = g.players[0];
+  const d = spell('If you control an artifact, draw a card.');
+  assert.equal(d.spell.unhandled.length, 0);
+  let h = a.hand.length; await run(g, a, 'If you control an artifact, draw a card.'); assert.equal(a.hand.length, h, 'no artifact, no card');
+  await run(g, a, 'Create a Treasure token.');
+  h = a.hand.length; await run(g, a, 'If you control an artifact, draw a card.'); assert.equal(a.hand.length, h + 1);
+  h = a.hand.length; await run(g, a, 'If you control three or more lands, draw a card.'); assert.equal(a.hand.length, h, 'no lands');
+});
+await test('"for each" multiplies, including power filters', async () => {
+  const g = game(); const a = g.players[0];
+  for (let i = 0; i < 2; i++) await onField(g, a, card('Big', 'Creature — Beast', '', { power: '5', toughness: '5' }));
+  await onField(g, a, makeDef(trim(byName['Grizzly Bears'])));
+  const l = a.life; await run(g, a, 'Ferocious — You gain 2 life for each creature you control with power 4 or greater.');
+  assert.equal(a.life, l + 4);
+  const h = a.hand.length; await run(g, a, 'Draw cards equal to the greatest power among creatures you control.'); assert.equal(a.hand.length, h + 5);
+});
+await test('graveyard abilities, reanimation by mana value, free casts', async () => {
+  const g = game(); const a = g.players[0];
+  const sk = g.makeCard(card('Reassembling Skeleton', 'Creature — Skeleton', '{1}{B}: Return Reassembling Skeleton from your graveyard to the battlefield tapped.', { power: '1', toughness: '1' }), a);
+  g.put(sk, a, 'graveyard'); for (let i = 0; i < 2; i++) await onField(g, a, card('Swamp', 'Basic Land — Swamp', '({T}: Add {B}.)'));
+  g.phase = 'main1'; g.active = 0;
+  const act = g.legalActions(a).find((x) => x.type === 'activate' && x.perm === sk);
+  assert.ok(act, 'can activate from the graveyard'); await g.activate(a, sk, act.index);
+  assert.equal(sk.zone, 'battlefield'); assert.ok(sk.tapped);
+  const titan = g.makeCard(card('Old Guy', 'Creature — Human', '', { cmc: 5, power: '5', toughness: '5' }), a); g.put(titan, a, 'graveyard');
+  const small = g.makeCard(card('Little Guy', 'Creature — Human', '', { cmc: 2, power: '2', toughness: '2' }), a); g.put(small, a, 'graveyard');
+  await run(g, a, 'Return target permanent card with mana value 3 or less from your graveyard to the battlefield.');
+  assert.equal(small.zone, 'battlefield'); assert.equal(titan.zone, 'graveyard');
+});
+await test('Fog, Propaganda, evasion by power', async () => {
+  const g = game(); const [a, b] = g.players;
+  await run(g, b, 'Prevent all combat damage that would be dealt this turn.'); assert.equal(g.fogTurn, g.turn);
+  const prop = await onField(g, b, card('Propaganda', 'Enchantment', "Creatures can't attack you unless their controller pays {2} for each creature they control that's attacking you."));
+  assert.equal(prop.def.statics[0].kind, 'attackTax');
+  const slime = await onField(g, a, card('Slime', 'Creature — Ooze', "Slime can't be blocked by creatures with power 2 or less.", { power: '3', toughness: '3' }));
+  const bear = await onField(g, b, makeDef(trim(byName['Grizzly Bears'])));
+  assert.ok(!g.canBlock(bear, slime));
+});
+await test('Chromatic Lantern and Wild Growth fix mana', async () => {
+  const g = game(); const a = g.players[0];
+  const forest = await onField(g, a, makeDef(trim(byName.Forest)));
+  const blue = { generic: 0, W: 0, U: 1, B: 0, R: 0, G: 0, C: 0, X: 0, hybrid: [], phyrexian: [] };
+  assert.ok(!planPayment(g, a, blue));
+  await onField(g, a, card('Chromatic Lantern', 'Artifact', 'Lands you control have "{T}: Add one mana of any color."'));
+  assert.ok(planPayment(g, a, blue), 'Forest makes blue with Lantern');
+  const g2 = game(); const a2 = g2.players[0];
+  const f2 = await onField(g2, a2, makeDef(trim(byName.Forest)));
+  const wg = g2.makeCard(card('Wild Growth', 'Enchantment — Aura', 'Enchant land\nWhenever enchanted land is tapped for mana, its controller adds an additional {G}.'), a2);
+  g2.put(wg, a2, 'battlefield'); await g2.enterBattlefield(wg, { attachTo: f2 });
+  assert.ok(planPayment(g2, a2, { generic: 0, W: 0, U: 0, B: 0, R: 0, G: 2, C: 0, X: 0, hybrid: [], phyrexian: [] }), 'one Forest makes GG');
+});
+await test('delve, manifest, any-combination mana, War Room', async () => {
+  const g = game(); const a = g.players[0];
+  const tc = g.makeCard(card('Treasure Cruise', 'Sorcery', 'Delve\nDraw three cards.', { mana_cost: '{7}{U}', cmc: 8 }), a);
+  for (let i = 0; i < 5; i++) g.put(g.makeCard(makeDef(trim(byName.Forest)), a), a, 'graveyard');
+  assert.equal(g.castCost(tc, {}).cost.generic, 2);
+  await run(g, a, 'Manifest the top card of your library.');
+  assert.equal(named(a, 'Manifest Token').length + named(a, 'Manifest').length, 1);
+  const slag = card('Molten Slagheap', 'Land', '{T}: Add {C}.\n{1}, {T}: Add two mana in any combination of {B} and/or {R}.');
+  assert.equal(slag.mana.length, 2);
+  const wr = card('War Room', 'Land', "{T}: Add {C}.\n{3}, {T}, Pay life equal to the number of colors in your commanders' color identity: Draw a card.");
+  assert.ok(wr.activated[0] && !wr.activated[0].cost.unhandled);
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

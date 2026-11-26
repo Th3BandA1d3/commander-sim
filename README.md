@@ -123,8 +123,13 @@ EDHREC has no official public API. The app reads the same JSON its website uses,
 
 Settings → tap the version number seven times → enter the dev passcode. The Dev menu appears on the home screen of that device only.
 
-- **Found:** every piece of card text the game couldn't automate, collected from your games (manual steps) and from **Scan my decks**.
-- **Fix:** rewrite the text into rules text the game understands, using the builder (trigger openings and effects) or by typing. A live check shows whether the game understands it. Fixes work on your device straight away, even mid-game (**🛠 Fix rule** on a manual step).
+- **Found:** every piece of card text the game couldn't automate, collected from your games (manual steps) and from **Scan my decks**. Search it, or show only what still needs a fix.
+- **Fix:** rewrite the text into rules text the game understands.
+  - **Suggestions:** the editor simplifies the original wording (drops an "if" clause, uses a number for X, ignores "for each", keeps the parts that work…) and offers versions the game already understands — one tap to use.
+  - **Builders:** *Effect* (53 effects, with an optional "Only if…" condition and "For each…" multiplier), *Triggered* (29 trigger openings), *Static* (22 static abilities: anthems, cost reductions, evasion, doublers, attack taxes…) and *Activated* (mana, {T}, sacrifice, life, discard costs, sorcery/once-per-turn limits).
+  - A live check marks each sentence or ability ✓/✗, and a preview shows whether the whole card becomes fully automated.
+  - **Any numbers:** one fix can cover the same wording with different numbers ("deals {n1} damage…").
+  - Fixes work on your device straight away, even mid-game (**🛠 Fix rule** on a manual step).
 - **Send:** **Copy for Claude**, download a file or open a GitHub issue. Fixes are reviewed, built into `js/rulefixes.js` or the parser, and reach everyone's app on its next update. See `DEV.md`.
 
 ## Development

@@ -15,6 +15,8 @@ function commanderColors(player) {
 export function manaSources(game, player, opts = {}) {
   const out = [];
   const ci = commanderColors(player);
+  const anyColor = player.battlefield.some((c) => c.def.statics.some((s) => s.kind === 'landsAnyColor'));
+  const auras = game.allPerms().filter((a) => a.attachedTo && a.def.statics.some((s) => s.kind === 'attachedMana'));
   for (const p of player.battlefield) {
     const abilities = p.def.mana || [];
     if (!abilities.length) continue;
@@ -33,6 +35,8 @@ export function manaSources(game, player, opts = {}) {
       if (!best || score > best.score) best = { a, units, score };
     }
     if (!best) continue;
+    if (anyColor && game.isLand(p)) best = { ...best, units: best.units.map(() => COLORS) };
+    if (best.a.cost.tap && game.isLand(p)) for (const a of auras) if (a.attachedTo === p) for (const s of a.def.statics) if (s.kind === 'attachedMana') best = { ...best, units: [...best.units, ...Array.from({ length: s.n }, () => (s.color ? [s.color] : COLORS))] };
     const flex = new Set(best.units.flat()).size;
     let pref = 0;
     if (game.isLand(p)) pref = flex === 1 ? 0 : 1;

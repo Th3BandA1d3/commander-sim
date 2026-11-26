@@ -42,8 +42,8 @@ export class GameView {
       log: (msg, cls) => { if (cls === 'big' && !this.dead && / is out: | wins!|draw\./.test(msg || '')) toast(msg, 3200); if (!this.dead) this.chatter(msg || ''); this.queueRender(); },
       update: () => this.queueRender(),
       pace: async (pl) => { if (this.dead) await new Promise(() => {}); if (this.watch) { this.queueRender(); if (this.watch.mode === 'paced') await this.watchWait(this.watch.speed * 0.5); else await sleep(40); return; } if (pl?.isAI) { this.queueRender(); await sleep(this.settings.aiSpeed); } },
-      assist: (info) => { for (const t of info.texts || []) recordFound({ card: info.source?.def?.name, text: t, oracle: info.source?.def?.oracle, where: 'game' }); return this.human.assist(info); },
-      noteUnhandled: (card, texts) => { for (const t of texts) recordFound({ card: card.def.name, text: t, oracle: card.def.oracle, where: 'game' }); },
+      assist: (info) => { for (const t of info.texts || []) recordFound({ card: info.source?.def?.name, text: t, oracle: info.source?.def?.oracle, typeLine: info.source?.def?.typeLine, where: 'game' }); return this.human.assist(info); },
+      noteUnhandled: (card, texts) => { for (const t of texts) recordFound({ card: card.def.name, text: t, oracle: card.def.oracle, typeLine: card.def.typeLine, where: 'game' }); },
       gameOver: (w) => { clearSave(); this.gameOver(w); },
       checkpoint: (g) => this.autosave(g),
       fx: (type, data) => this.playFx(type, data),
@@ -504,7 +504,7 @@ export class GameView {
       case 'pass': if (m) done({ type: 'pass' }); return;
       case 'endturn': this.human.skipToEnd = g.turn; if (m) done({ type: 'pass' }); return;
       case 'hint': return this.coachHint();
-      case 'devfix': if (m?.kind === 'assist') fixEditor(m.texts, { card: m.source.def.name, oracle: m.source.def.oracle }, () => this.reparseAll()); return;
+      case 'devfix': if (m?.kind === 'assist') fixEditor(m.texts, { card: m.source.def.name, oracle: m.source.def.oracle, typeLine: m.source.def.typeLine }, () => this.reparseAll()); return;
       case 'attack': if (m) done([...m.sel].map(([attacker, t]) => ({ attacker, defender: t.player, pw: t.pw && t.pw.zone === 'battlefield' ? t.pw : undefined }))); return;
       case 'attackall': if (m) { for (const c of this.me.battlefield) if (g.canAttack(c)) m.sel.set(c, { player: m.defender, pw: m.pw || null }); this.render(); } return;
       case 'noattack': if (m) done([]); return;
