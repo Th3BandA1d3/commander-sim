@@ -50,7 +50,8 @@ export class GameView {
     this.dead = true;
     document.removeEventListener('keydown', this.keyH);
     this.root.removeEventListener('click', this.onClickH);
-    for (const [ev, fn] of this.ptrHandlers || []) this.root.removeEventListener(ev, fn);
+    for (const [t, ev, fn] of this.ptrHandlers || []) t.removeEventListener(ev, fn);
+    this.hidePeek();
     if (!this.game.over) this.saveNow();
   }
 
@@ -454,12 +455,11 @@ export class GameView {
     const end = async (e, cancel) => {
       const st = this.ptr; if (!st || e.pointerId !== st.id) return;
       this.ptr = null; clearTimeout(st.timer);
-      if (st.peek) { this.hidePeek(); this.suppressClick = true; return; }
+      if (st.peek) { this.hidePeek(); this.swallowNextClick(); return; }
       if (!st.drag) return;
-      this.suppressClick = true;
+      this.swallowNextClick();
       st.ghost.remove(); st.el.classList.remove('dragging');
       this.root.querySelectorAll('.drop').forEach((x) => x.classList.remove('drop'));
-      setTimeout(() => { this.suppressClick = false; }, 350);
       if (cancel) return;
       const t = this.dropTarget(e.clientX, e.clientY);
       if (t) await this.drop(st.c, t);
@@ -470,8 +470,15 @@ export class GameView {
       if (this.ptr?.peek) return;
       const c = this.findCard(el.dataset.card); if (c && e.pointerType !== 'touch') this.cardSheet(c);
     };
-    this.ptrHandlers = [['pointerdown', down], ['pointermove', move], ['pointerup', (e) => end(e)], ['pointercancel', (e) => end(e, true)], ['contextmenu', ctx]];
-    for (const [ev, fn] of this.ptrHandlers) root.addEventListener(ev, fn, ev === 'pointermove' ? { passive: false } : undefined);
+    // Move/up/cancel are watched on the whole window: the board redraws while a finger is down
+    // (AI actions, timers), which removes the touched element, so its own release event would be lost.
+    const hideAll = () => { if (this.ptr) { clearTimeout(this.ptr.timer); this.ptr.ghost?.remove(); this.ptr = null; } this.hidePeek(); };
+    const vis = () => { if (document.hidden) hideAll(); };
+    this.ptrHandlers = [
+      [root, 'pointerdown', down], [window, 'pointermove', move], [window, 'pointerup', (e) => end(e)],
+      [window, 'pointercancel', (e) => end(e, true)], [root, 'contextmenu', ctx], [window, 'blur', hideAll], [document, 'visibilitychange', vis],
+    ];
+    for (const [t, ev, fn] of this.ptrHandlers) t.addEventListener(ev, fn, ev === 'pointermove' ? { passive: false } : undefined);
   }
 
   dropTarget(x, y) {
@@ -513,10 +520,19 @@ export class GameView {
     const el = document.createElement('div');
     el.className = 'peek';
     el.innerHTML = img ? `<img src="${h(img)}" alt="${h(d.name)}">` : `<div class="peektxt"><h3>${h(d.name)} ${manaCost(d.manaCostStr)}</h3><p class="type">${h(d.typeLine)}</p><p>${manaSymbols(h(d.oracle)).replace(/\n/g, '<br>')}</p>${d.power != null ? `<b>${h(d.power)}/${h(d.toughness)}</b>` : ''}</div>`;
+    // Fallback: if the release is ever missed, any tap on the preview closes it.
+    el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.hidePeek(); this.swallowNextClick(); });
     document.body.appendChild(el);
     if (navigator.vibrate) navigator.vibrate(15);
   }
   hidePeek() { document.querySelectorAll('.peek').forEach((x) => x.remove()); }
+
+  // Eat the synthetic click that follows a long-press or drag, but only briefly so a later real tap still works.
+  swallowNextClick() {
+    this.suppressClick = true;
+    clearTimeout(this.swallowT);
+    this.swallowT = setTimeout(() => { this.suppressClick = false; }, 400);
+  }
 
   // ---------- keyboard shortcuts ----------
   onKey(e) {

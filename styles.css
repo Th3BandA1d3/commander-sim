@@ -256,7 +256,8 @@ input.title { margin-bottom: 8px; }
 .card.dragging { opacity: .35; }
 .dragghost { position: fixed; left: 0; top: 0; width: 84px !important; z-index: 90; pointer-events: none; box-shadow: 0 12px 28px #000c; transition: none; }
 .drop { outline: 2px dashed var(--gold2) !important; outline-offset: -2px; background-color: #d8a8421a !important; }
-.peek { position: fixed; inset: 0; z-index: 95; display: grid; place-items: center; background: #000b; pointer-events: none; padding: 20px; }
+.peek { position: fixed; inset: 0; z-index: 95; display: grid; place-items: center; background: #000b; padding: 20px; -webkit-user-select: none; user-select: none; }
+.peek * { pointer-events: none; }
 .peek img { width: min(78vw, 360px); max-height: 82dvh; object-fit: contain; border-radius: 16px; box-shadow: 0 20px 50px #000; }
 .peektxt { width: min(80vw, 340px); background: linear-gradient(#2d3a44, #1d262d); border: 2px solid var(--line); border-radius: 16px; padding: 16px; }
 .peektxt h3 { display: flex; justify-content: space-between; gap: 6px; }
