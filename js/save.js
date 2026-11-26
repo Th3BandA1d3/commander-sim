@@ -30,7 +30,7 @@ export function snapshot(game, extra = {}) {
           id: c.id, d: defRef(c.def), o: pIdx(c.owner), c: pIdx(c.controller), z, zo: pl.index,
           t: c.tapped || undefined, s: c.sick || undefined, n: Object.keys(c.counters).length ? c.counters : undefined,
           dm: c.damage || undefined, dt: c.deathtouched || undefined, at: c.attachedTo?.id, tok: c.isToken || undefined,
-          cmd: c.isCommander || undefined, tmp: c.temp.length ? c.temp : undefined, ts: c.ts, f: Object.keys(c.flags).length ? c.flags : undefined,
+          cmd: c.isCommander || undefined, tmp: c.temp.length ? c.temp : undefined, ts: c.ts, f: Object.keys(c.flags).length ? c.flags : undefined, gd: c.goadedBy || undefined,
         });
       }
     }
@@ -70,7 +70,7 @@ export function restoreInto(game, snap, makeCtrl) {
     const c = game.makeCard(defs[r.d], game.players[r.o]);
     Object.assign(c, {
       id: r.id, controller: game.players[r.c] || c.owner, zone: r.z, zoneOwner: pl, tapped: !!r.t, sick: !!r.s,
-      counters: clone(r.n) || {}, damage: r.dm || 0, deathtouched: !!r.dt, isToken: !!r.tok, isCommander: !!r.cmd,
+      counters: clone(r.n) || {}, goadedBy: r.gd || null, damage: r.dm || 0, deathtouched: !!r.dt, isToken: !!r.tok, isCommander: !!r.cmd,
       temp: clone(r.tmp) || [], ts: r.ts || 0, flags: clone(r.f) || {},
     });
     c._at = r.at;

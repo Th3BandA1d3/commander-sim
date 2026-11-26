@@ -289,5 +289,57 @@ await test('delve, manifest, any-combination mana, War Room', async () => {
   assert.ok(wr.activated[0] && !wr.activated[0].cost.unhandled);
 });
 
+console.log('Common rules text (batch 3)');
+await test('flashback with life, escape, retrace and overload costs parse and apply', async () => {
+  const deep = card('Deep Analysis', 'Sorcery', 'Target player draws two cards.\nFlashback—{1}{U}, Pay 3 life.', { mana_cost: '{3}{U}', cmc: 4 });
+  assert.equal(deep.kw.flashback, '{1}{u}, pay 3 life');
+  const g = game(); const a = g.players[0];
+  const c = g.makeCard(deep, a); g.put(c, a, 'graveyard');
+  for (let i = 0; i < 2; i++) await onField(g, a, card('Island', 'Basic Land — Island', '({T}: Add {U}.)'));
+  g.phase = 'main1'; g.active = 0;
+  const act = g.legalActions(a).find((x) => x.card === c);
+  assert.ok(act && act.flashback === 'flashback', 'flashback offered');
+  const life = a.life; await g.castSpell(a, c, { flashback: 'flashback' });
+  assert.equal(a.life, life - 3, 'paid 3 life'); assert.equal(c.zone, 'exile');
+  const vb = card('Vandalblast', 'Sorcery', "Destroy target artifact you don't control.\nOverload {4}{R}", { mana_cost: '{R}', cmc: 1 });
+  assert.ok(vb.overloadSpell && !vb.overloadSpell.unhandled.length, 'overload version parses');
+  assert.equal(vb.overloadSpell.effects[0].type, 'destroyAll');
+  assert.equal(card('Throes of Chaos', 'Sorcery', 'Cascade\nRetrace', { cmc: 5 }).kw.retrace, true);
+});
+await test('"that creature" follow-ups, goad, copy a spell', async () => {
+  const g = game(); const [a, b] = g.players;
+  const bear = await onField(g, b, makeDef(trim(byName['Grizzly Bears'])));
+  const d = spell('Tap target creature. Metalcraft — If you control three or more artifacts, destroy that creature.');
+  assert.equal(d.spell.unhandled.length, 0);
+  await g.runEffects(d.spell.effects, { source: { def: d }, controller: a, targets: [[{ kind: 'perm', perm: bear }], []] });
+  assert.ok(bear.tapped); assert.equal(bear.zone, 'battlefield', 'no artifacts, not destroyed');
+  await run(g, a, 'Create three Treasure tokens.');
+  await g.runEffects(d.spell.effects, { source: { def: d }, controller: a, targets: [[{ kind: 'perm', perm: bear }], []] });
+  assert.equal(bear.zone, 'graveyard', 'metalcraft destroyed it');
+  const b2 = await onField(g, b, makeDef(trim(byName['Grizzly Bears'])));
+  await g.runEffects([{ type: 'goad', target: {} }], { source: { def: d }, controller: a, targets: [[{ kind: 'perm', perm: b2 }]] });
+  assert.equal(b2.goadedBy, a.id);
+  const rev = spell('Copy target instant or sorcery spell. You may choose new targets for the copy.');
+  assert.equal(rev.spell.unhandled.length, 0); assert.equal(rev.spell.effects[0].type, 'copySpell');
+});
+await test('echo, vanishing, backup, sacrifice triggers, lands from the top', async () => {
+  const g = game(); const a = g.players[0];
+  const fam = await onField(g, a, card('Raven Familiar', 'Creature — Bird', 'Flying\nEcho {2}{U}', { power: '1', toughness: '2' }));
+  assert.ok(fam.flags.echoDue);
+  await g.runPhase(a, 'upkeep'); assert.equal(fam.zone, 'graveyard', 'echo unpaid → sacrificed');
+  const her = await onField(g, a, card('Hermit', 'Creature — Avatar', 'Vanishing 2', { power: '1', toughness: '1' }));
+  assert.equal(her.counters.time, 2);
+  const bp = card('Backup Guy', 'Creature — Human', 'Backup 2', { power: '2', toughness: '2' });
+  assert.equal(bp.triggers[0].effects[0].type, 'counters');
+  const tracker = await onField(g, a, card('Tireless Tracker', 'Creature — Human Scout', 'Whenever you sacrifice a Clue, put a +1/+1 counter on Tireless Tracker.', { power: '3', toughness: '2' }));
+  await run(g, a, 'Investigate.');
+  const clue = a.battlefield.find((c) => c.def.name === 'Clue'); await g.sacrifice(clue);
+  assert.equal(tracker.counters.p1p1, 1);
+  await onField(g, a, card('Courser of Kruphix', 'Enchantment Creature — Centaur', 'Play with the top card of your library revealed.\nYou may play lands from the top of your library.', { power: '2', toughness: '4' }));
+  a.library.push(g.makeCard(makeDef(trim(byName.Forest)), a)); a.library[a.library.length - 1].zone = 'library';
+  g.phase = 'main1'; g.active = 0; a.landsPlayed = 0;
+  assert.ok(g.legalActions(a).some((x) => x.type === 'land' && /top of library/.test(x.label)));
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

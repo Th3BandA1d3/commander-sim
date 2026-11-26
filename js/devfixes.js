@@ -2,7 +2,7 @@
 // sentence templates used by the fix builder. Safe to import in Node and Web Workers (no DOM).
 import { SHIPPED_FIXES } from './rulefixes.js';
 
-export const APP_VERSION = 'v16'; // keep in step with VERSION in sw.js
+export const APP_VERSION = 'v17'; // keep in step with VERSION in sw.js
 const FIXES = 'edhsim.dev.fixes.v1';
 const FOUND = 'edhsim.dev.found.v1';
 const DEV = 'edhsim.dev.on';
