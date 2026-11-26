@@ -30,6 +30,7 @@ export const DEFAULT_SETTINGS = {
   name: 'You',
   playmat: 'felt',
   showArt: true,
+  animations: true,
   sleeve: 'gold',
 };
 export function getSettings() { return { ...DEFAULT_SETTINGS, ...read(SETTINGS, {}) }; }

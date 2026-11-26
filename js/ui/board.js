@@ -8,6 +8,7 @@ import { AIController } from '../ai.js';
 import { snapshot, restoreInto, gameFromSnapshot, writeSave, clearSave } from '../save.js';
 import { addHistory } from '../storage.js';
 import { tokenById, rulings } from '../scryfall.js';
+import * as fx from './fx.js';
 
 export const SLEEVES = { gold: '#c9a23c', crimson: '#9b2f35', azure: '#2f6ea8', emerald: '#2f7a4f', onyx: '#2a2d33', violet: '#6a4a9c', pearl: '#d9d4c7' };
 export const MATS = { felt: 'Felt', midnight: 'Midnight', ocean: 'Ocean', ember: 'Ember', arcane: 'Arcane', slate: 'Slate' };
@@ -23,6 +24,8 @@ export class GameView {
     this.root = root; this.settings = settings; this.onRematch = onRematch; this.deckId = deckId; this.skipCards = new Set();
     this.onExit = () => { this.destroy(); onExit(); };
     this.mode = null; this.logOpen = false; this.pending = false; this.expanded = new Set();
+    this.anim = new Map(); this.fxPrev = null; this.rects = new Map(); this.htmlCache = new Map();
+    fx.setFx(settings.animations !== false);
     this.undo = []; this.saveTimer = null; this.ptr = null; this.suppressClick = false;
     this.human = new HumanController(this);
     const io = {
@@ -32,6 +35,7 @@ export class GameView {
       assist: (info) => this.human.assist(info),
       gameOver: (w) => { clearSave(); this.gameOver(w); },
       checkpoint: (g) => this.autosave(g),
+      fx: (type, data) => this.playFx(type, data),
       fetchToken: (id) => (TOKEN_CACHE.has(id) ? TOKEN_CACHE.get(id) : TOKEN_CACHE.set(id, tokenById(id).catch(() => null)).get(id)),
     };
     if (snap) {
@@ -138,7 +142,10 @@ export class GameView {
     const atkSel = m?.kind === 'attack' && m.sel.has(c);
     const blkSel = m?.kind === 'block' && (m.picked === c || m.assign.has(c));
     const canAct = (this._acts || []).some((a) => (a.card || a.perm) === c);
-    const cls = ['card', mini ? 'mini' : '', c.tapped ? 'tapped' : '', isTarget ? 'cand' : '', picked || atkSel || blkSel ? 'picked' : '', attacking ? 'attacking' : '', blocking ? 'blocking' : '', canAct ? 'can' : '', c.isCommander ? 'cmdr' : ''].join(' ');
+    const an = this.anim.get(c.id); const now = performance.now();
+    const anOn = an && now - an.start < an.dur;
+    if (anOn) extra += ` style="animation-delay:-${Math.round(now - an.start)}ms"`;
+    const cls = ['card', anOn ? an.cls : '', mini ? 'mini' : '', c.tapped ? 'tapped' : '', isTarget ? 'cand' : '', picked || atkSel || blkSel ? 'picked' : '', attacking ? 'attacking' : '', blocking ? 'blocking' : '', canAct ? 'can' : '', c.isCommander ? 'cmdr' : ''].join(' ');
     const img = this.settings.showArt === false ? null : d.image?.small;
     const cre = c.zone === 'battlefield' && g.isCreature(c);
     const pt = cre ? `<span class="pt ${g.power(c) !== (parseInt(d.power, 10) || 0) || g.toughness(c) !== (parseInt(d.toughness, 10) || 0) ? 'mod' : ''}">${g.power(c)}/${g.toughness(c) - c.damage}</span>` : '';
@@ -236,6 +243,7 @@ export class GameView {
     const pool = me.pool.length ? `<span class="pool">${me.pool.map((c) => sym(c)).join('')}</span>` : '';
     const hand = me.hand.map((c) => this.cardHtml(c, {})).join('');
     const lastLog = g.logLines.slice(-3).map((l) => `<div class="${l.cls || ''}">${h(l.msg)}</div>`).join('');
+    const after = this.diffForFx();
     const keep = new Map();
     this.root.querySelectorAll('.hand, .opps, .seat, .mid, .field .row').forEach((el) => {
       const seat = el.closest('[data-seat]')?.dataset.seat || '';
@@ -273,6 +281,88 @@ export class GameView {
       if (v) { el.scrollLeft = v[0]; el.scrollTop = v[1]; }
     });
     const lines = $('.logpanel .lines', this.root); if (lines) lines.scrollTop = lines.scrollHeight;
+    after();
+  }
+
+  // ---------- animations ----------
+  // Compare the game with the last drawn state: new permanents, tokens, taps, counters, draws,
+  // cards leaving play and life changes each get a short animation.
+  diffForFx() {
+    const g = this.game; const now = performance.now();
+    const cur = { zone: new Map(), tapped: new Map(), ctr: new Map(), life: new Map(), owner: new Map() };
+    for (const p of g.players) {
+      cur.life.set(p.id, p.life);
+      for (const z of ['battlefield', 'hand', 'graveyard', 'exile', 'command']) for (const c of p[z]) { cur.zone.set(c.id, z); cur.owner.set(c.id, p); }
+      for (const c of p.battlefield) { cur.tapped.set(c.id, c.tapped); cur.ctr.set(c.id, Object.values(c.counters).reduce((a, b) => a + b, 0)); }
+    }
+    const prev = this.fxPrev; this.fxPrev = cur;
+    const leaving = []; const lifeDiffs = [];
+    if (prev && fx.fxOn()) {
+      for (const [id, z] of cur.zone) {
+        const was = prev.zone.get(id);
+        const c = z === 'battlefield' || z === 'hand' ? this.findCard(id) : null;
+        if (z === 'battlefield' && was !== 'battlefield' && c) this.anim.set(id, { cls: c.isToken ? 'fx-token' : 'fx-enter', start: now, dur: c.isToken ? 700 : 480 });
+        else if (z === 'battlefield' && prev.tapped.has(id) && prev.tapped.get(id) !== cur.tapped.get(id)) this.anim.set(id, { cls: cur.tapped.get(id) ? 'fx-tap' : 'fx-untap', start: now, dur: 300 });
+        else if (z === 'battlefield' && (cur.ctr.get(id) || 0) > (prev.ctr.get(id) || 0)) this.anim.set(id, { cls: 'fx-counter', start: now, dur: 650 });
+        else if (z === 'hand' && was !== 'hand' && c?.owner === this.me) this.anim.set(id, { cls: 'fx-draw', start: now, dur: 420 });
+      }
+      for (const [id, z] of prev.zone) if (z === 'battlefield' && cur.zone.get(id) !== 'battlefield' && this.rects.has(id)) leaving.push({ id, to: cur.zone.get(id), owner: cur.owner.get(id) || prev.owner.get(id) });
+      for (const [pid, l] of cur.life) { const d = l - (prev.life.get(pid) ?? l); if (d) lifeDiffs.push([pid, d]); }
+    }
+    for (const [id, a] of this.anim) if (now - a.start > a.dur) this.anim.delete(id);
+    const oldRects = this.rects; const oldHtml = this.htmlCache;
+    return () => {
+      for (const l of leaving) {
+        const toEl = l.owner === this.me ? this.root.querySelector(`[data-zone=${l.to === 'exile' ? 'exile' : 'graveyard'}]`) : this.root.querySelector(`[data-seat=${l.owner?.id}] header`);
+        fx.leave(oldRects.get(l.id), oldHtml.get(l.id), toEl, l.to);
+      }
+      for (const [pid, d] of lifeDiffs) {
+        const el = this.root.querySelector(`[data-seat=${pid}] .life`);
+        fx.floatText(el, (d > 0 ? '+' : '') + d, d > 0 ? 'pos' : 'neg');
+        if (d < 0) fx.shake(el, 3);
+      }
+      // Remember where every permanent is drawn, for "leaves the battlefield" animations.
+      this.rects = new Map(); this.htmlCache = new Map();
+      if (fx.fxOn()) for (const el of this.root.querySelectorAll('.seat [data-card]')) { const r = el.getBoundingClientRect(); if (r.width) { this.rects.set(el.dataset.card, r); this.htmlCache.set(el.dataset.card, el.outerHTML.replace(/ fx-\w+/g, '').replace(/ style="animation-delay:[^"]*"/, '')); } }
+    };
+  }
+
+  cardEl(c) { return c ? this.root.querySelector(`.seat [data-card="${c.id}"], .stack [data-card="${c.id}"]`) : null; }
+  targetEl(t) {
+    if (!t) return null;
+    if (t.kind === 'player') return this.root.querySelector(`[data-seat=${t.player.id}] .life`);
+    if (t.kind === 'perm') return this.cardEl(t.perm);
+    return null;
+  }
+
+  async playFx(type, data) {
+    if (this.dead || !fx.fxOn()) return;
+    if (this.pending) { this.pending = false; }
+    this.render();
+    const fast = this.settings.aiSpeed < 300;
+    try {
+      if (type === 'attack') {
+        await fx.lunge(data.attackers.map((a) => ({ el: this.cardEl(a.attacker), target: a.pw ? this.cardEl(a.pw) : this.root.querySelector(`[data-seat=${a.defender.id}] header`) })));
+      } else if (type === 'hits') {
+        // One bump per attacker (blocked attackers hit their first blocker; unblocked ones hit the player).
+        const seen = new Set(); const jobs = [];
+        for (const [src, tgt] of data.hits) {
+          if (seen.has(src) || src.controller !== this.game.combat?.attacker) continue;
+          seen.add(src);
+          jobs.push(fx.bump(this.cardEl(src), this.targetEl(tgt), { sparkColor: tgt.kind === 'player' ? '#ff6b5a' : '#ffd27a' }));
+        }
+        await Promise.all(jobs);
+      } else if (type === 'cast') {
+        const { card, player } = data;
+        if (player === this.me) return;
+        const d = card.def;
+        const html = `<b>${h(d.name)}</b>${manaCost(d.manaCostStr)}<small>${h(d.typeLine)}</small><p>${manaSymbols(h(d.oracle.slice(0, 160)))}</p>`;
+        await fx.castReveal(this.settings.showArt === false ? null : d.image?.normal, html, this.root.querySelector(`[data-seat=${player.id}] header`), fast ? 300 : 700);
+      } else if (type === 'zap') {
+        const from = data.source?.zone === 'battlefield' ? this.cardEl(data.source) : this.root.querySelector(`[data-seat=${(data.source?.controller || data.source?.owner)?.id}] header`);
+        await fx.zap(from, this.targetEl(data.target));
+      }
+    } catch (e) { console.warn('fx', e); }
   }
 
   // ---------- input ----------
@@ -697,6 +787,7 @@ export class GameView {
       <button class="btn ghost" data-k="log">Game log</button>
       ${this.canUndo() ? '<button class="btn ghost" data-k="undo">Undo last action</button>' : ''}
       <button class="btn ghost" data-k="keys">Keyboard shortcuts</button>
+      <button class="btn ghost" data-k="anim">Animations: ${this.settings.animations !== false ? 'On' : 'Off'}</button>
       <button class="btn ghost" data-k="speed">AI speed: ${this.settings.aiSpeed < 300 ? 'Fast' : this.settings.aiSpeed < 900 ? 'Normal' : 'Slow'}</button>
       <button class="btn ghost" data-k="concede">Concede</button>
       <button class="btn ghost" data-k="exit">Save &amp; leave</button></div><p class="hint">Games save automatically. Resume from the home screen.</p>`);
@@ -708,6 +799,7 @@ export class GameView {
       if (k === 'undo') this.doUndo();
       if (k === 'keys') this.keysSheet();
       if (k === 'log') { this.logOpen = true; this.render(); }
+      if (k === 'anim') { this.settings.animations = this.settings.animations === false; fx.setFx(this.settings.animations); toast(`Animations ${this.settings.animations ? 'on' : 'off'}`); }
       if (k === 'speed') { this.settings.aiSpeed = this.settings.aiSpeed < 300 ? 650 : this.settings.aiSpeed < 900 ? 1200 : 150; toast('AI speed changed'); }
       if (k === 'concede') this.concede();
       if (k === 'exit') { this.onExit(); toast('Game saved — resume it from Home'); }

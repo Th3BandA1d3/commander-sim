@@ -702,6 +702,7 @@ export class Game {
     this.stack.push(item);
     this.log(`${pl.name} casts ${def.name}${x ? ` (X=${x})` : ''}${this.describeTargets(chosen.targets)}.`, 'cast');
     this.io.update();
+    await this.io.fx?.('cast', { card, player: pl });
     await this.fireTriggers('cast', { player: pl, subject: card });
     if (def.kw?.cascade || def.keywords.has('cascade')) await this.cascade(pl, card);
     await this.resolveStack();
@@ -1018,7 +1019,7 @@ export class Game {
         else if (e.who === 'subjectController') { const c = ctx.subject?.controller; if (c && !c.lost) this.dealDamage(source, { kind: 'player', player: c }, n); }
         else if (e.who === 'subject') { if (ctx.subject?.zone === 'battlefield') this.dealDamage(source, { kind: 'perm', perm: ctx.subject }, n); }
         else if (e.who === 'all') { for (const p of this.allPerms().filter((p) => this.matchesFilter(p, e.filter, pl, source))) this.dealDamage(source, { kind: 'perm', perm: p }, n); if (e.players) for (const o of this.alive) this.dealDamage(source, { kind: 'player', player: o }, n); }
-        else for (const z of t) if (this.targetStillLegal(z)) { this.dealDamage(source, z, n); if (z.kind === 'perm') this.log(`${source.def.name} deals ${n} to ${z.perm.def.name}.`); }
+        else for (const z of t) if (this.targetStillLegal(z)) { await this.io.fx?.('zap', { source, target: z }); this.dealDamage(source, z, n); if (z.kind === 'perm') this.log(`${source.def.name} deals ${n} to ${z.perm.def.name}.`); }
         return;
       }
       case 'destroy': for (const p of perms) { this.log(`${p.def.name} is destroyed.`); await this.destroy(p); } return;
@@ -1326,6 +1327,7 @@ export class Game {
     for (const a of this.combat.attackers) { const k = a.pw ? `${a.pw.def.name} (${a.defender.name})` : a.defender.name; byDef.set(k, (byDef.get(k) || []).concat(a.attacker.def.name)); }
     for (const [d, names] of byDef) this.log(`${pl.name} attacks ${d} with ${names.join(', ')}.`, 'combat');
     this.io.update();
+    await this.io.fx?.('attack', { attackers: this.combat.attackers });
     await this.io.pace(pl);
     // Exalted: a creature attacking alone gets +1/+1 for each exalted instance its controller has.
     if (this.combat.attackers.length === 1) {
@@ -1400,6 +1402,7 @@ export class Game {
       }
       for (const b of alive) if (deals(b) && this.power(b) > 0) hits.push([b, { kind: 'perm', perm: atk }, this.power(b)]);
     }
+    if (hits.length) await this.io.fx?.('hits', { hits });
     const playerHits = [];
     for (const [src, tgt, n] of hits) {
       this.dealDamage(src, tgt, n, { combat: true });
