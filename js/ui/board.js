@@ -9,6 +9,9 @@ import { snapshot, restoreInto, gameFromSnapshot, writeSave, clearSave } from '.
 import { addHistory, listHistory } from '../storage.js';
 import { checkAchievements } from '../achievements.js';
 import { roles } from '../analysis.js';
+import { devOn, recordFound } from '../devfixes.js';
+import { fixEditor } from './devui.js';
+import { parseAbilities } from '../cards.js';
 import { tokenById, rulings } from '../scryfall.js';
 import * as fx from './fx.js';
 import { PREDEFINED, ROLES, COMMON_CREATURES } from '../tokens.js';
@@ -39,7 +42,8 @@ export class GameView {
       log: (msg, cls) => { if (cls === 'big' && !this.dead && / is out: | wins!|draw\./.test(msg || '')) toast(msg, 3200); if (!this.dead) this.chatter(msg || ''); this.queueRender(); },
       update: () => this.queueRender(),
       pace: async (pl) => { if (this.dead) await new Promise(() => {}); if (this.watch) { this.queueRender(); if (this.watch.mode === 'paced') await this.watchWait(this.watch.speed * 0.5); else await sleep(40); return; } if (pl?.isAI) { this.queueRender(); await sleep(this.settings.aiSpeed); } },
-      assist: (info) => this.human.assist(info),
+      assist: (info) => { for (const t of info.texts || []) recordFound({ card: info.source?.def?.name, text: t, oracle: info.source?.def?.oracle, where: 'game' }); return this.human.assist(info); },
+      noteUnhandled: (card, texts) => { for (const t of texts) recordFound({ card: card.def.name, text: t, oracle: card.def.oracle, where: 'game' }); },
       gameOver: (w) => { clearSave(); this.gameOver(w); },
       checkpoint: (g) => this.autosave(g),
       fx: (type, data) => this.playFx(type, data),
@@ -257,7 +261,7 @@ export class GameView {
         return `<div class="prompt warn"><p>${m.picked ? `Now tap the attacker for <b>${h(m.picked.def.name)}</b> to block` : 'You are attacked. Tap your creature, then the attacker it blocks.'} · Unblocked damage: <b>${dmg}</b></p><div class="btns">${this.coachOn() ? btn('hint', '💡 Hint', 'ghost') : ''}${btn('clearblocks', 'Clear', 'ghost')}${btn('block', 'Done blocking', 'go')}</div></div>`;
       }
       case 'target': return `<div class="prompt"><p>${h(m.msg)} <small>(${m.picked.length}/${m.count})</small></p><div class="btns">${btn('cancel', m.upTo ? 'Skip' : 'Cancel', 'ghost')}${m.count > 1 || m.upTo ? btn('confirm', 'Confirm', 'go') : ''}</div></div>`;
-      case 'assist': return `<div class="prompt assist"><p><b>Manual step — ${h(m.source.def.name)}</b>${m.player !== me ? ` <small>(${h(m.player.name)}'s card)</small>` : ''}</p><p class="ot">${manaSymbols(h(m.texts.join(' ')))}</p><p><small>The game can't do this part automatically. To apply it, use the card menus or Tools, then tap Done. <b>Not sure? Just tap Done</b> — the game continues without it.</small></p><div class="btns">${btn('skipcard', 'Skip for this card', 'ghost')}${btn('tools', 'Tools', 'ghost')}${btn('done', 'Done', 'go')}</div></div>`;
+      case 'assist': return `<div class="prompt assist"><p><b>Manual step — ${h(m.source.def.name)}</b>${m.player !== me ? ` <small>(${h(m.player.name)}'s card)</small>` : ''}</p><p class="ot">${manaSymbols(h(m.texts.join(' ')))}</p><p><small>The game can't do this part automatically. To apply it, use the card menus or Tools, then tap Done. <b>Not sure? Just tap Done</b> — the game continues without it.</small></p><div class="btns">${devOn() ? btn('devfix', '🛠 Fix rule', 'ghost') : ''}${btn('skipcard', 'Skip for this card', 'ghost')}${btn('tools', 'Tools', 'ghost')}${btn('done', 'Done', 'go')}</div></div>`;
       default: return '';
     }
   }
@@ -500,6 +504,7 @@ export class GameView {
       case 'pass': if (m) done({ type: 'pass' }); return;
       case 'endturn': this.human.skipToEnd = g.turn; if (m) done({ type: 'pass' }); return;
       case 'hint': return this.coachHint();
+      case 'devfix': if (m?.kind === 'assist') fixEditor(m.texts, { card: m.source.def.name, oracle: m.source.def.oracle }, () => this.reparseAll()); return;
       case 'attack': if (m) done([...m.sel].map(([attacker, t]) => ({ attacker, defender: t.player, pw: t.pw && t.pw.zone === 'battlefield' ? t.pw : undefined }))); return;
       case 'attackall': if (m) { for (const c of this.me.battlefield) if (g.canAttack(c)) m.sel.set(c, { player: m.defender, pw: m.pw || null }); this.render(); } return;
       case 'noattack': if (m) done([]); return;
@@ -777,6 +782,15 @@ export class GameView {
       const off = () => { this.hidePeek(); window.removeEventListener('pointerdown', off, true); };
       setTimeout(() => window.addEventListener('pointerdown', off, true), 50);
     });
+  }
+
+  // After a rule fix is saved mid-game, re-read every card so the fix applies right away.
+  reparseAll() {
+    const g = this.game; const defs = new Set();
+    for (const p of g.players) for (const z of ['library', 'hand', 'battlefield', 'graveyard', 'exile', 'command']) for (const c of p[z]) defs.add(c.def);
+    for (const s of g.stack) defs.add(s.card.def);
+    for (const d of defs) { try { parseAbilities(d); } catch (e) { console.warn('reparse', d.name, e); } }
+    this.render();
   }
 
   coachOn() { return this.settings.coach !== false; }

@@ -7,6 +7,7 @@ import { AIController } from '../js/ai.js';
 import { planPayment } from '../js/mana.js';
 import { snapshot, gameFromSnapshot } from '../js/save.js';
 import { byName, monoDeck } from './fixtures.mjs';
+import { upsertFix, saveLocalFixes, fixFor } from '../js/devfixes.js';
 
 let pass = 0; let fail = 0;
 const test = async (name, fn) => { try { await fn(); pass++; console.log('  ✓', name); } catch (e) { fail++; console.log('  ✗', name, '\n    ', e.stack.split('\n').slice(0, 4).join('\n     ')); } };
@@ -189,6 +190,25 @@ await test('Ghalta costs less with big creatures; Lathliss pumps Dragons', async
   assert.equal(named(a, 'Dragon Token').length, 1, 'Lathliss made a 5/5');
   await g.runEffects(lath.def.activated[0].effects, { source: lath, controller: a, targets: [] });
   assert.equal(g.power(lath), 7); assert.equal(g.power(a.battlefield.find((c) => c.def.name === 'Big Thing')), 7, 'non-Dragon not pumped');
+});
+
+console.log('Dev rule fixes');
+await test('a fix rewrites an unparsed sentence, a whole ability, or ignores text', async () => {
+  const mem = new Map(); globalThis.localStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+  const odd = 'Spell Thing deals 1 damage to each opponent for each Goblin you control.';
+  let d = makeDef({ name: 'Spell Thing', type_line: 'Sorcery', oracle_text: odd, oracle_id: 'st1', cmc: 1, color_identity: [] });
+  assert.equal(d.spell.unhandled.length, 1, 'unparsed before the fix');
+  upsertFix({ match: '~ deals 1 damage to each opponent for each Goblin you control.', replace: '~ deals 2 damage to each opponent.', level: 'sentence' });
+  assert.ok(fixFor('~ deals 1 damage to each opponent for each goblin you control') != null, 'case and full stop ignored');
+  d = makeDef({ name: 'Spell Thing', type_line: 'Sorcery', oracle_text: odd, oracle_id: 'st2', cmc: 1, color_identity: [] });
+  assert.equal(d.spell.unhandled.length, 0); assert.equal(d.spell.effects[0].type, 'damage');
+  const para = 'At the beginning of each combat, if you control three or more Goblins, Goblin Boss gets +2/+0.';
+  upsertFix({ match: '~' + para.slice(para.indexOf(',')).replace('Goblin Boss', '~'), replace: '', level: 'paragraph' });
+  upsertFix({ match: 'At the beginning of each combat, if you control three or more Goblins, ~ gets +2/+0.', replace: 'At the beginning of combat on your turn, ~ gets +2/+0 until end of turn.', level: 'paragraph' });
+  d = makeDef({ name: 'Goblin Boss', type_line: 'Creature — Goblin', oracle_text: para, oracle_id: 'gb', cmc: 2, color_identity: [], power: '2', toughness: '2' });
+  assert.equal(d.unhandledStatic.length, 0); assert.equal(d.triggers[0].on[0].event, 'combat');
+  upsertFix({ match: 'Goblin Boss is a very cool Goblin.', replace: '', level: 'paragraph' });
+  saveLocalFixes([]); delete globalThis.localStorage;
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

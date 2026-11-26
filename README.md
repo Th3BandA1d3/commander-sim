@@ -119,6 +119,14 @@ All levels track who the biggest threat is and who has been attacking them.
 
 EDHREC has no official public API. The app reads the same JSON its website uses, from `json.edhrec.com`. If your browser blocks this, deploy the tiny proxy in `worker/edhrec-proxy.js` to a free Cloudflare Worker (instructions are in the file). Then paste `https://<worker>.workers.dev/?url=` into **Settings → EDHREC proxy**. Your own decks and Scryfall lookups don't need the proxy.
 
+## Dev menu (owner only)
+
+Settings → tap the version number seven times → enter the dev passcode. The Dev menu appears on the home screen of that device only.
+
+- **Found:** every piece of card text the game couldn't automate, collected from your games (manual steps) and from **Scan my decks**.
+- **Fix:** rewrite the text into rules text the game understands, using the builder (trigger openings and effects) or by typing. A live check shows whether the game understands it. Fixes work on your device straight away, even mid-game (**🛠 Fix rule** on a manual step).
+- **Send:** **Copy for Claude**, download a file or open a GitHub issue. Fixes are reviewed, built into `js/rulefixes.js` or the parser, and reach everyone's app on its next update. See `DEV.md`.
+
 ## Development
 
 Plain ES modules with no build step. Serve the folder with any static server (`python3 -m http.server`) and open it in a browser.

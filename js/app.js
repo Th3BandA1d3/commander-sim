@@ -1,6 +1,8 @@
 // App shell: home, deck library, import, deck detail, game setup, settings.
 import { ACHIEVEMENTS, unlocked } from './achievements.js';
 import { STARTERS, starterByKey, loadStarterDeck } from './starters.js';
+import { devOn, checkDevCode, recordFound, APP_VERSION } from './devfixes.js';
+import { devScreen, devUnlock } from './ui/devui.js';
 import { parseDeckText, deckToText, deckCount } from './deckparse.js';
 import { fetchCards } from './scryfall.js';
 import { makeDef } from './cards.js';
@@ -34,7 +36,7 @@ function busy(msg) {
 }
 
 // ---------- routing ----------
-const routes = { watch: watchSetup, learn: learnView, home, decks, deck: deckView, import: importView, scan, setup, settings: settingsView, lab: labView, help: helpView, achievements: achView };
+const routes = { dev: () => devScreen(app, { screen, go, scanDecks }), watch: watchSetup, learn: learnView, home, decks, deck: deckView, import: importView, scan, setup, settings: settingsView, lab: labView, help: helpView, achievements: achView };
 
 function achView() {
   const have = unlocked(); const n = ACHIEVEMENTS.filter((a) => have[a.id]).length;
@@ -79,6 +81,7 @@ function home() {
       <button class="btn ghost big" data-go="settings">Settings</button>
       <button class="btn ghost big" data-go="achievements">Achievements <small>${ACHIEVEMENTS.filter((a) => unlocked()[a.id]).length}/${ACHIEVEMENTS.length}</small></button>
       <button class="btn ghost big" data-go="help">How to play</button>
+      ${devOn() ? '<button class="btn ghost big devbtn" data-go="dev">🛠 Dev <small>rule fixes</small></button>' : ''}
     </div>
     ${ds.length ? `<h3 class="sub">Recent decks</h3><div class="decklist">${ds.slice(0, 3).map(deckRow).join('')}</div>` : `<p class="hint center">Start by importing a deck list from ManaBox, Moxfield or Archidekt, or scan your cards.</p>`}
   </div>`;
@@ -401,6 +404,24 @@ async function startLearnGame(key, mode) {
   } catch (e) { b.close(); toast(e.message, 6000); console.error(e); }
 }
 
+// ---------- dev: scan saved decks for text the game can't automate ----------
+async function scanDecks() {
+  const ds = listDecks(); let n = 0;
+  const b = busy('Scanning your decks…');
+  try {
+    for (let i = 0; i < ds.length; i++) {
+      const defs = await loadDefs(ds[i], (d, t) => b.set(`Scanning ${ds[i].title}… ${d}/${t}`, (i + d / t) / ds.length));
+      const seen = new Set();
+      for (const d of [...defs.commanders, ...defs.cards]) {
+        if (seen.has(d.name)) continue; seen.add(d.name);
+        const texts = [...(d.spell?.unhandled || []), ...d.unhandledStatic, ...d.triggers.flatMap((t) => t.unhandled), ...d.activated.flatMap((a) => a.unhandled || []), ...d.loyaltyAbilities.flatMap((a) => a.unhandled)];
+        for (const t of texts) { recordFound({ card: d.name, text: t, oracle: d.oracle, where: 'deck' }); n++; }
+      }
+    }
+  } finally { b.close(); }
+  return n;
+}
+
 // ---------- watch: two AIs ----------
 let watchState = null;
 function watchSetup() {
@@ -621,7 +642,10 @@ function settingsView() {
     </form>
     <div class="acts"><button class="btn ghost" id="clearcache">Clear card cache</button></div>
     <p class="hint">Keyboard: press <kbd>?</kbd> during a game for shortcuts.</p>
-    <p class="hint">Card data and images come from Scryfall. Precons, average decks and suggestions come from EDHREC. This is an unofficial fan project, not affiliated with Wizards of the Coast.</p>`);
+    <p class="hint">Card data and images come from Scryfall. Precons, average decks and suggestions come from EDHREC. This is an unofficial fan project, not affiliated with Wizards of the Coast.</p>
+    <p class="hint center"><span id="appver">Commander Sim ${APP_VERSION}</span>${devOn() ? ' · <a href="#" data-go="dev">Dev menu</a>' : ''}</p>`)
+  let taps = 0; let tapT = 0;
+  $('#appver').onclick = () => { const now = Date.now(); taps = now - tapT < 800 ? taps + 1 : 1; tapT = now; if (taps >= 7) { taps = 0; if (devOn()) go('dev'); else devUnlock(checkDevCode, () => go('dev')); } };;
   $('form.settings').onsubmit = (e) => {
     e.preventDefault();
     const f = new FormData(e.target);

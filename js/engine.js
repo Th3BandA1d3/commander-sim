@@ -218,7 +218,7 @@ export class Game {
     for (const s of card.def.statics) if (s.kind === 'etbCounters') card.counters[s.counter] = (card.counters[s.counter] || 0) + wordToNum(s.n);
     if (card.def.types.includes('planeswalker')) card.counters.loyalty = parseInt(card.def.loyalty, 10) || 0;
     if (opts.attachTo && opts.attachTo.zone === 'battlefield') card.attachedTo = opts.attachTo;
-    if (card.def.unhandledStatic?.length && !card.isToken) this.log(`Note: ${card.def.name} has text that isn't automated — use the manual tools if it matters.`, 'warn');
+    if (card.def.unhandledStatic?.length && !card.isToken) { this.log(`Note: ${card.def.name} has text that isn't automated — use the manual tools if it matters.`, 'warn'); this.io.noteUnhandled?.(card, card.def.unhandledStatic); }
     if (card.def.kw?.toxic || card.def.kw?.annihilator) { /* combat keywords, handled in combat */ }
     await this.fireTriggers('etb', { subject: card, player: card.controller });
   }

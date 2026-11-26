@@ -1,6 +1,7 @@
 // Turns Scryfall card data into a simulator card definition, and parses Oracle text into
 // automated effects. Anything the parser does not understand is kept as "unhandled" text,
 // which the game shows to the player so they can resolve it with the manual tools.
+import { fixFor } from './devfixes.js';
 import { wordToNum } from './util.js';
 import { trim } from './scryfall.js';
 
@@ -272,7 +273,7 @@ function splitSentences(text) {
   return text.split(/(?<=\."?)\s+(?=[A-Z~•]|if you do\b|then\b|otherwise\b)|\n+/).map((s) => s.trim()).filter(Boolean);
 }
 
-export function parseEffectText(text) {
+export function parseEffectText(text, depth = 0) {
   const effects = []; const unhandled = [];
   const t = stripReminder(text);
   const dig = parseDig(t);
@@ -285,6 +286,9 @@ export function parseEffectText(text) {
   }
   for (let s of splitSentences(t)) {
     const orig = s;
+    // Rule fixes can rewrite one sentence ("" means ignore it).
+    const fix = depth < 2 ? fixFor(orig) : null;
+    if (fix != null) { if (fix.trim()) { const r = parseEffectText(fix, depth + 1); effects.push(...r.effects); unhandled.push(...r.unhandled); } continue; }
     s = s.toLowerCase().replace(/\.$/, '').replace(/^then,? /, '').replace(/^(if you do|you may)(,)? /, '').trim();
     if (!s) continue;
     let xCount = null; let mx;
@@ -420,6 +424,13 @@ export function parseAbilities(def) {
   const paras = [];
   for (const line of text.split('\n').map((x) => x.trim()).filter(Boolean)) {
     if (/^•/.test(line) && paras.length) paras[paras.length - 1] += ' ' + line; else paras.push(line);
+  }
+  // Rule fixes (Dev menu / js/rulefixes.js) can rewrite a whole ability into text the parser knows.
+  for (let i = paras.length - 1; i >= 0; i--) {
+    const f = fixFor(paras[i]);
+    if (f == null) continue;
+    const rep = selfRefText(f, name).split('\n').map((x) => x.trim()).filter(Boolean);
+    paras.splice(i, 1, ...rep);
   }
   for (let para of paras) {
     const raw = para;
