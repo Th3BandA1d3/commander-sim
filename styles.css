@@ -580,3 +580,16 @@ textarea { width: 100%; box-sizing: border-box; background: #0003; color: inheri
 .devfilter { display: flex; gap: 10px; align-items: center; margin: 8px 0; }
 .devfilter .search { flex: 1; }
 .cardpv { font-size: 13px; }
+/* Dev: keywords and syntax tabs */
+.devfilter select { background: #ffffff10; color: inherit; border: 1px solid #ffffff22; border-radius: 8px; padding: 6px; }
+ul.kwlist li small { display: block; opacity: .8; }
+.kwmore { margin-top: 8px; border-top: 1px solid #ffffff14; padding-top: 6px; font-size: 13px; cursor: default; }
+.kwmore p { margin: 4px 0; }
+.kwmore code, dl.syntax code { background: #ffffff12; padding: 1px 4px; border-radius: 4px; }
+dl.syntax dt { font-weight: 600; margin-top: 10px; }
+dl.syntax dd { margin: 2px 0 0; opacity: .9; font-size: 14px; }
+.devorig .simlink { font-size: 12px; display: inline-block; margin-top: 4px; }
+.devtabs-wrap .tabs, .tabs { flex-wrap: wrap; }
+.devfilter { flex-wrap: wrap; }
+.devfilter .ksearch { flex: 1 1 100%; min-width: 0; }
+a.btn { text-decoration: none; }

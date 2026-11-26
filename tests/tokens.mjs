@@ -403,5 +403,21 @@ await test('edicts, counter doubling, second main and end-step triggers', async 
   assert.equal(c.counters.p1p1, 6);
 });
 
+await test('keyword expansions and keyword actions: afterlife, bushido, mobilize, bolster, connive, discover', async () => {
+  const g = game(); const a = g.players[0];
+  const al = card('Spirit Guy', 'Creature — Human Cleric', 'Afterlife 2 (When this creature dies, create two 1/1 white and black Spirit creature tokens with flying.)', { power: '1', toughness: '1' });
+  assert.equal(al.triggers.length, 1); assert.equal(al.triggers[0].on[0].event, 'dies');
+  const bu = card('Samurai Guy', 'Creature — Human Samurai', 'Bushido 1', { power: '2', toughness: '2' });
+  assert.deepEqual(bu.triggers[0].on.map((o) => o.event), ['blocks', 'blocked']);
+  const mo = card('Mobile Guy', 'Creature — Human Warrior', 'Mobilize 2', { power: '2', toughness: '2' });
+  assert.equal(mo.triggers[0].unhandled.length, 0);
+  for (const o of ['Bolster 2.', 'Support 2.', 'Discover 3.', 'Learn.', 'Venture into the dungeon.', 'Detain target creature an opponent controls.'])
+    assert.equal(spell(o).spell.unhandled.length, 0, o);
+  const b1 = await onField(g, a, makeDef(trim(byName['Grizzly Bears'])));
+  const b2 = await onField(g, a, card('Wall Guy', 'Creature — Wall', '', { power: '0', toughness: '4' }));
+  await g.runEffects(spell('Bolster 2.').spell.effects, { source: { def: {} }, controller: a, targets: [] });
+  assert.equal(b1.counters.p1p1, 2); assert.ok(!b2.counters.p1p1);
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

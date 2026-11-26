@@ -1,6 +1,7 @@
 // Dev menu screens: the list of text that wasn't automated, the rule-fix editor and the export.
 import { $, h, sheet, toast, download } from './dom.js';
-import { parseEffectText, makeDef } from '../cards.js';
+import { parseEffectText, makeDef, KW_EXPAND } from '../cards.js';
+import { KEYWORDS } from '../data/keywords.js';
 import { TEMPLATES, TRIGGERS, CONDITIONS, COUNTS, STATICS, COST_PARTS, buildCost, wildcardFix, setPreviewFix, normRule, fixFor, localFixes, saveLocalFixes, upsertFix, listFound, saveFound, shippedFixes, exportBundle, APP_VERSION, devOn, setDev } from '../devfixes.js';
 
 const REPO = 'Th3BandA1d3/commander-sim';
@@ -24,6 +25,57 @@ function check(text, level) {
   });
   return { ok: rows.every((r) => r.ok), html: rows.map((r) => `<div>${r.html}</div>`).join('') };
 }
+
+// Scryfall searches: cards whose rules text reads like this one (numbers can differ).
+const scry = (q) => `https://scryfall.com/search?q=${encodeURIComponent(q)}&unique=cards&order=edhrec`;
+export function similarQuery(text) {
+  const t = text.toLowerCase().replace(/\([^)]*\)/g, '').replace(/[.]$/, '').trim().slice(0, 90).replace(/\s+\S*$/, (x) => (text.length > 90 ? '' : x));
+  const re = t.replace(/[\\^$.*+?()[\]{}|/]/g, (c) => '\\' + c).replace(/\\\{[^}]*\\\}/g, '\\{[^}]+\\}').replace(/\b\d+\b/g, '\\d+');
+  return `o:/${re}/`;
+}
+export const similarUrl = (text) => scry(similarQuery(text));
+
+// Is a keyword understood by the parser? Tests its sample line.
+const kwCache = new Map();
+export function kwStatus(k) {
+  if (kwCache.has(k.n)) return kwCache.get(k.n);
+  let st;
+  if (k.k === 'abilityWord') st = { s: 'label', why: 'An ability word is only a name. The text after the dash is what the game reads.' };
+  else if (['Enchant', 'Partner', 'Devoid', 'Changeling', 'Equip'].includes(k.n)) st = { s: 'auto', why: 'Handled by the deck and attachment rules.' };
+  else if (!k.p) st = { s: 'core', why: 'A basic game action, or something a simple simulator skips.' };
+  else {
+    let un = []; let what = [];
+    try {
+      if (k.k === 'action' && !/^\{/.test(k.p)) { const r = parseEffectText(k.p, 2); un = r.effects.length ? r.unhandled : [k.p]; what = r.effects.map((e) => e.type); }
+      else {
+        const d = makeDef({ name: 'Test Card', type_line: 'Creature — Test', oracle_text: k.p.replace(/~/g, 'Test Card'), oracle_id: 'kw:' + k.n, cmc: 2, color_identity: [], power: '2', toughness: '2' });
+        un = [...d.unhandledStatic, ...(d.spell?.unhandled || []), ...d.triggers.flatMap((t) => t.unhandled), ...d.activated.flatMap((a) => [...(a.unhandled || []), ...(a.cost?.unhandled ? ['cost'] : [])])];
+        what = [...d.triggers.map(() => 'trigger'), ...d.activated.map(() => 'ability'), ...d.statics.map((x) => x.kind), ...Object.keys(d.kw)];
+      }
+    } catch { un = ['error']; }
+    const exp = KW_EXPAND.find(([re]) => re.test(k.p.toLowerCase()));
+    if (un.length) st = { s: 'manual', why: 'Not automated yet: it shows up as a manual step.' };
+    else if (exp && exp[2]) st = { s: 'approx', why: `Approximated: ${exp[2]}.` };
+    else if (exp || what.length || k.e) st = { s: 'auto', why: 'Automated.' };
+    else st = { s: 'label', why: 'Recognised, but it has no effect in the game yet.' };
+  }
+  kwCache.set(k.n, st); return st;
+}
+const KW_TAG = { auto: ['ok', 'automated'], approx: ['mine', 'approximated'], label: ['', 'label only'], manual: ['todo', 'not automated'], core: ['', 'core / skipped'] };
+
+const SYNTAX_TIPS = [
+  ['This card', 'Write <code>~</code> for the card’s own name. "this creature", "this artifact" and the card name all work too.'],
+  ['One sentence, one effect', 'The game reads text a sentence at a time. Split long sentences: "Draw a card. You gain 2 life." Start a follow-up with <code>Then</code> if it needs the first part.'],
+  ['Triggers', 'Begin with <b>When</b>, <b>Whenever</b> or <b>At the beginning of</b>, then a comma: <code>Whenever ~ attacks, draw a card.</code> Use <b>enters</b>, not "enters the battlefield" (both work).'],
+  ['Activated abilities', 'Cost, colon, effect: <code>{2}{G}, {T}, Sacrifice ~: Draw two cards.</code> Add <code>Activate only as a sorcery.</code> as its own sentence.'],
+  ['Conditions', 'Put the condition first: <code>If you control a commander, draw a card.</code> Conditions listed in the builder are the ones the game can check.'],
+  ['Counting', 'End with <code>for each …</code> or use <code>X, where X is …</code> with one of the counts in the builder (creatures you control, cards in your hand, your life total…).'],
+  ['Targets', '<code>target creature</code>, <code>target creature an opponent controls</code>, <code>up to two target creatures</code>, <code>target player</code>. Words like nontoken, nonland, attacking and tapped are understood.'],
+  ['Tokens', '<code>Create two 1/1 white Soldier creature tokens with flying.</code> Named tokens (Treasure, Food, Clue, Blood, Map) can be created just by name.'],
+  ['Keywords', 'Keyword lines ("Flying, haste") and keyword actions (scry, surveil, mill, goad, proliferate, explore, connive, bolster…) are read directly. See the Keywords tab.'],
+  ['Ignoring text', 'Leave the replacement empty to ignore reminder-style text that has no game effect. Use the notes box to say what it should really do.'],
+  ['Any numbers', 'Tick <b>any numbers</b> so one fix covers "Draw 2", "Draw 3" and so on. Scryfall’s "Find similar cards" link shows which cards share the wording.'],
+];
 
 // Automatic suggestions: simplify the original wording until the game understands it.
 const SIMPLIFY = [
@@ -83,8 +135,9 @@ export function fixEditor(texts, info = {}, onSaved) {
   const existing = (t) => localFixes().find((f) => normRule(f.match) === normRule(t));
   const s = sheet(`<h3>Fix a rule</h3>
     ${info.card ? `<p class="hint"><b>${h(info.card)}</b>${info.typeLine ? ` · ${h(info.typeLine)}` : ''}${info.oracle ? `<br><small class="oracle">${h(info.oracle)}</small>` : ''}</p>` : ''}
+    ${info.hint ? `<p class="hint">Simple version: ${h(info.hint)}</p>` : ''}
     ${texts.length > 1 ? `<label class="field">Which text<select name="which">${texts.map((t, i) => `<option value="${i}">${h(t.slice(0, 90))}</option>`).join('')}</select></label>` : ''}
-    <div class="devorig"><small>Not automated</small><p class="orig"></p></div>
+    <div class="devorig"><small>Not automated</small><p class="orig"></p><a class="simlink" target="_blank" rel="noopener">Find similar cards on Scryfall ↗</a></div>
     <div class="sugg"></div>
     <div class="field">Fix<div class="seg"><button data-lv="sentence">This sentence</button><button data-lv="paragraph">Whole ability</button></div></div>
     <p class="hint lvhint"></p>
@@ -147,6 +200,7 @@ export function fixEditor(texts, info = {}, onSaved) {
   const load = () => {
     const t = texts[idx];
     el.querySelector('.orig').textContent = t;
+    el.querySelector('.simlink').href = similarUrl(t);
     const f = existing(t);
     rep.value = f ? f.replace : ''; notes.value = f?.notes || ''; wild.checked = false;
     el.querySelector('[data-k=del]').style.display = f ? '' : 'none';
@@ -211,6 +265,29 @@ export function devScreen(app, { screen, go, scanDecks }) {
         <div class="acts"><button class="btn ghost" data-k="scan">Scan my decks</button><button class="btn ghost" data-k="clearfound">Clear fixed ones</button></div>
         <div class="devfilter"><input class="search" placeholder="Search text or card" value="${h(state.q || '')}"><label class="check"><input type="checkbox" data-k="todo" ${state.onlyTodo ? 'checked' : ''}> Needs fix only</label></div>
         ${shown.length ? `<ul class="devlist">${shown.map((f, i) => `<li data-i="${i}"><div class="dt">${h(f.text)}</div><small>${h(f.cards.slice(0, 3).join(', '))}${f.cards.length > 3 ? ` +${f.cards.length - 3}` : ''} · seen ${f.count}×</small>${status(f.text)}</li>`).join('')}</ul>` : '<p class="hint">Nothing yet. Play a game, or tap <b>Scan my decks</b>.</p>'}`;
+    } else if (state.tab === 'keywords') {
+      const kq = (state.kq || '').toLowerCase();
+      const all = KEYWORDS.map((k) => ({ k, st: kwStatus(k) }));
+      const counts = all.reduce((o, x) => { o[x.st.s] = (o[x.st.s] || 0) + 1; return o; }, {});
+      const list = all.filter(({ k, st }) => (!state.kk || k.k === state.kk) && (!state.ks || st.s === state.ks) && (!kq || (k.n + ' ' + k.s + ' ' + k.c).toLowerCase().includes(kq)));
+      const sel = (name, val, opts) => `<select data-ksel="${name}">${opts.map(([v, l]) => `<option value="${v}" ${val === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+      body = `<p class="hint">Every keyword, keyword action and ability word, and whether the game understands it. ${counts.auto || 0} automated · ${counts.approx || 0} approximated · ${counts.manual || 0} not automated · ${counts.label || 0} label only.</p>
+        <div class="devfilter"><input class="search ksearch" placeholder="Search keywords" value="${h(state.kq || '')}">
+          ${sel('kk', state.kk || '', [['', 'All kinds'], ['ability', 'Keyword abilities'], ['action', 'Keyword actions'], ['abilityWord', 'Ability words']])}
+          ${sel('ks', state.ks || '', [['', 'Any status'], ['manual', 'Not automated'], ['approx', 'Approximated'], ['label', 'Label only'], ['auto', 'Automated'], ['core', 'Core / skipped']])}</div>
+        <ul class="devlist kwlist">${list.slice(0, 200).map(({ k, st }, i) => `<li data-kw="${h(k.n)}"><div class="dt"><b>${h(k.n)}</b> <small>${k.k === 'abilityWord' ? 'ability word' : k.k === 'action' ? 'action' : 'keyword'} · ${h(k.c)}${k.r ? ` · ${h(k.r)}` : ''}</small></div><small>${h(k.s)}</small><span class="tag ${KW_TAG[st.s][0]}">${KW_TAG[st.s][1]}</span>
+          ${state.kopen === k.n ? `<div class="kwmore"><p><b>Status:</b> ${h(st.why)}</p>${k.a ? `<p><b>Simple version:</b> ${h(k.a)}</p>` : ''}${k.p ? `<p><b>Test line:</b> <code>${h(k.p)}</code></p>` : ''}
+            <div class="acts"><a class="btn ghost small" target="_blank" rel="noopener" href="${scry(k.k === 'ability' ? `keyword:"${k.n}"` : `o:"${k.n.toLowerCase()}"`)}">Cards with it ↗</a>${k.p && st.s !== 'auto' ? `<button class="btn ghost small" data-kfix="${h(k.n)}">Fix this keyword</button>` : ''}</div></div>` : ''}</li>`).join('')}</ul>
+        ${list.length > 200 ? `<p class="hint">Showing 200 of ${list.length}. Search to narrow it down.</p>` : ''}`;
+    } else if (state.tab === 'syntax') {
+      body = `<p class="hint">How to write replacement text the game understands. The builder in the fix editor writes these forms for you.</p>
+        <dl class="syntax">${SYNTAX_TIPS.map(([t, d]) => `<dt>${h(t)}</dt><dd>${d}</dd>`).join('')}</dl>
+        <h4>Scryfall searches that help</h4><ul class="tips">
+          <li><a target="_blank" rel="noopener" href="${scry('is:commander f:commander')}">Commander-legal commanders</a></li>
+          <li><a target="_blank" rel="noopener" href="${scry('o:/whenever ~ attacks/ f:commander')}">Cards with "Whenever ~ attacks"</a> (<code>~</code> means the card's name)</li>
+          <li><a target="_blank" rel="noopener" href="${scry('o:/create (a|\\d+|one|two|three) .* tokens?/ f:commander')}">Cards that make tokens</a></li>
+          <li><a target="_blank" rel="noopener" href="${scry('is:etb o:"draw a card" f:commander')}">Enters-the-battlefield card draw</a></li>
+        </ul>`;
     } else if (state.tab === 'fixes') {
       body = `<p class="hint">Fixes saved on this device. They apply to your games right away. ${shipped.length} fix${shipped.length === 1 ? '' : 'es'} already ship with the app.</p>
         ${fixes.length ? `<ul class="devlist">${fixes.map((f, i) => `<li data-fx="${i}" class="${f.enabled === false ? 'off' : ''}"><div class="dt">${h(f.match)}</div><div class="arrow">→ ${f.replace ? h(f.replace) : '<i>ignored</i>'}</div><small>${h(f.card || '')} · ${f.level === 'paragraph' ? 'whole ability' : 'sentence'}${f.notes ? ' · note' : ''}</small>
@@ -226,12 +303,18 @@ export function devScreen(app, { screen, go, scanDecks }) {
         <div class="acts col"><button class="btn go" data-k="copy">Copy for Claude</button><button class="btn ghost" data-k="file">Download fixes file</button><button class="btn ghost" data-k="issue">Open a GitHub issue</button></div>
         <h4>Developer mode</h4><div class="acts"><button class="btn ghost" data-k="lock">Turn off Dev menu on this device</button></div>`;
     }
-    screen('Dev', `<div class="tabs">${[['found', `Found${todo ? ` (${todo})` : ''}`], ['fixes', `My fixes (${fixes.length})`], ['send', 'Send']].map(([k, l]) => `<button class="${state.tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>${body}`);
-    const sb = app.querySelector('.devfilter .search');
+    screen('Dev', `<div class="tabs">${[['found', `Found${todo ? ` (${todo})` : ''}`], ['fixes', `Fixes (${fixes.length})`], ['keywords', 'Keywords'], ['syntax', 'Syntax'], ['send', 'Send']].map(([k, l]) => `<button class="${state.tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>${body}`);
+    const ks = app.querySelector('.ksearch');
+    if (ks) { ks.oninput = () => { state.kq = ks.value; const pos = ks.selectionStart; render(); const nb = app.querySelector('.ksearch'); nb.focus(); nb.setSelectionRange(pos, pos); }; }
+    app.querySelectorAll('[data-ksel]').forEach((sl) => { sl.onchange = () => { state[sl.dataset.ksel] = sl.value; render(); }; });
+    const sb = app.querySelector('.devfilter .search:not(.ksearch)');
     if (sb) { sb.oninput = () => { state.q = sb.value; const pos = sb.selectionStart; render(); const nb = app.querySelector('.devfilter .search'); nb.focus(); nb.setSelectionRange(pos, pos); }; }
     app.onclick = async (e) => {
       if (e.target.closest('[data-k=todo]')) { state.onlyTodo = !state.onlyTodo; return render(); }
       const tab = e.target.closest('[data-tab]'); if (tab) { state.tab = tab.dataset.tab; return render(); }
+      if (e.target.closest('a, select, input')) return;
+      const kf = e.target.closest('[data-kfix]'); if (kf) { const k = KEYWORDS.find((x) => x.n === kf.dataset.kfix); return fixEditor([k.p], { card: `${k.n} (sample line)`, typeLine: k.k === 'action' ? 'Sorcery' : 'Creature — Test', hint: k.a }, () => { kwCache.clear(); render(); }); }
+      const kli = e.target.closest('[data-kw]'); if (kli) { state.kopen = state.kopen === kli.dataset.kw ? null : kli.dataset.kw; return render(); }
       const tog = e.target.closest('[data-tog]'); if (tog) { const list = localFixes(); const f = list[+tog.dataset.tog]; f.enabled = f.enabled === false; saveLocalFixes(list); return render(); }
       const li = e.target.closest('[data-i]'); if (li) { const f = shown[+li.dataset.i]; return fixEditor([f.text], { card: f.cards[0], oracle: f.oracle?.[f.cards[0]], typeLine: f.types?.[f.cards[0]] }, render); }
       const lf = e.target.closest('[data-fx]'); if (lf && !e.target.closest('[data-tog]')) { const f = fixes[+lf.dataset.fx]; return fixEditor([f.match], { card: f.card, oracle: f.oracle, typeLine: f.typeLine }, render); }

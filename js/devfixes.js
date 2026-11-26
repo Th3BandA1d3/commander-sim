@@ -2,7 +2,7 @@
 // sentence templates used by the fix builder. Safe to import in Node and Web Workers (no DOM).
 import { SHIPPED_FIXES } from './rulefixes.js';
 
-export const APP_VERSION = 'v18'; // keep in step with VERSION in sw.js
+export const APP_VERSION = 'v19'; // keep in step with VERSION in sw.js
 const FIXES = 'edhsim.dev.fixes.v1';
 const FOUND = 'edhsim.dev.found.v1';
 const DEV = 'edhsim.dev.on';
@@ -159,8 +159,8 @@ export const TEMPLATES = [
   T('Ignore this text (do nothing)', [], () => ''),
 ];
 // Openings for whole abilities ("paragraph" fixes). The effect sentence goes after the comma.
-export const TRIGGERS = ['When ~ enters,', 'When ~ dies,', 'When ~ leaves the battlefield,', 'Whenever ~ attacks,', 'Whenever ~ deals combat damage to a player,', 'Whenever you attack,', 'Whenever a creature you control attacks,', 'Whenever one or more creatures you control deal combat damage to a player,',
-  'At the beginning of your upkeep,', 'At the beginning of each upkeep,', 'At the beginning of your draw step,', 'At the beginning of combat on your turn,', 'At the beginning of your end step,', 'At the beginning of each end step,',
+export const TRIGGERS = ['When ~ enters,', 'When ~ dies,', 'When ~ leaves the battlefield,', 'Whenever ~ attacks,', 'Whenever ~ blocks,', 'Whenever ~ becomes blocked,', 'Whenever ~ attacks or blocks,', 'Whenever ~ deals combat damage to a player,', 'Whenever you attack,', 'Whenever a creature you control attacks,', 'Whenever one or more creatures you control deal combat damage to a player,',
+  'At the beginning of your upkeep,', 'At the beginning of each upkeep,', 'At the beginning of your draw step,', 'At the beginning of combat on your turn,', 'At the beginning of your second main phase,', 'At the beginning of your end step,', 'At the beginning of each end step,',
   'Whenever you cast a spell,', 'Whenever you cast a creature spell,', 'Whenever you cast a noncreature spell,', 'Whenever you cast an instant or sorcery spell,', 'Whenever an opponent casts a spell,',
   'Whenever a creature you control enters,', 'Whenever another creature you control enters,', 'Whenever ~ or another creature you control enters,', 'Whenever a land you control enters,',
   'Whenever a creature you control dies,', 'Whenever another creature you control dies,', 'Whenever a creature an opponent controls dies,',

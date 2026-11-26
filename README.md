@@ -126,10 +126,13 @@ Settings → tap the version number seven times → enter the dev passcode. The 
 - **Found:** every piece of card text the game couldn't automate, collected from your games (manual steps) and from **Scan my decks**. Search it, or show only what still needs a fix.
 - **Fix:** rewrite the text into rules text the game understands.
   - **Suggestions:** the editor simplifies the original wording (drops an "if" clause, uses a number for X, ignores "for each", keeps the parts that work…) and offers versions the game already understands — one tap to use.
-  - **Builders:** *Effect* (53 effects, with an optional "Only if…" condition and "For each…" multiplier), *Triggered* (29 trigger openings), *Static* (22 static abilities: anthems, cost reductions, evasion, doublers, attack taxes…) and *Activated* (mana, {T}, sacrifice, life, discard costs, sorcery/once-per-turn limits).
+  - **Builders:** *Effect* (60+ effects, with an optional "Only if…" condition and "For each…" multiplier), *Triggered* (29 trigger openings), *Static* (22 static abilities: anthems, cost reductions, evasion, doublers, attack taxes…) and *Activated* (mana, {T}, sacrifice, life, discard costs, sorcery/once-per-turn limits).
   - A live check marks each sentence or ability ✓/✗, and a preview shows whether the whole card becomes fully automated.
   - **Any numbers:** one fix can cover the same wording with different numbers ("deals {n1} damage…").
   - Fixes work on your device straight away, even mid-game (**🛠 Fix rule** on a manual step).
+  - **Find similar cards on Scryfall:** every not-automated text links to a Scryfall search for cards with the same wording (numbers can differ), so you can see how many cards one fix will cover.
+- **Keywords:** all 329 keywords, keyword actions and ability words with a short plain-English summary, the rule number, a "simple version" for a simulator, and a live status — automated, approximated, not automated or label only (recognised but no effect yet). Filter by kind or status, open **Cards with it** on Scryfall, or tap **Fix this keyword** to write a fix starting from a sample line.
+- **Syntax:** a cheat sheet of the wording the game understands (triggers, costs, conditions, counting, targets, tokens) plus handy Scryfall searches.
 - **Send:** **Copy for Claude**, download a file or open a GitHub issue. Fixes are reviewed, built into `js/rulefixes.js` or the parser, and reach everyone's app on its next update. See `DEV.md`.
 
 ## Development

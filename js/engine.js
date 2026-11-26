@@ -1082,12 +1082,12 @@ export class Game {
     return true;
   }
 
-  async cascade(pl, card) {
+  async cascade(pl, card, limit = card.def.cmc - 1) {
     const exiled = [];
     let hit = null;
     while (pl.library.length) {
       const c = pl.library.pop(); exiled.push(c); c.zone = 'exile'; c.zoneOwner = pl;
-      if (!c.def.isLand && c.def.cmc < card.def.cmc) { hit = c; break; }
+      if (!c.def.isLand && c.def.cmc <= limit) { hit = c; break; }
     }
     this.log(`${card.def.name} cascades${hit ? ` into ${hit.def.name}` : ''}.`);
     let cast = false;
@@ -1420,6 +1420,22 @@ export class Game {
       }
       case 'fog': this.fogTurn = this.turn; this.log('All combat damage this turn will be prevented.'); return;
       case 'pumpOpp': for (const o of this.opponents(pl)) for (const p of o.battlefield) if (this.isCreature(p)) p.temp.push({ p: this.signed(e.p, x), t: this.signed(e.t, x) }); return;
+      case 'bolster': {
+        const mine = pl.battlefield.filter((p) => this.isCreature(p)); if (!mine.length) return;
+        const low = Math.min(...mine.map((p) => this.toughness(p))); const c = mine.find((p) => this.toughness(p) === low);
+        this.addCounters(c, 'p1p1', this.num(e.n, x)); this.log(`${pl.name} bolsters ${c.def.name}.`); return;
+      }
+      case 'connive': {
+        const list = e.who === 'self' ? [source] : e.who === 'subject' ? [ctx.subject] : perms;
+        for (const c of list.filter((p) => p?.zone === 'battlefield')) {
+          await this.draw(c.controller, 1);
+          const [d] = await c.controller.ctrl.chooseCards(this, c.controller, { title: 'Connive: discard a card', cards: c.controller.hand, min: Math.min(1, c.controller.hand.length), max: 1, purpose: 'discard' });
+          if (d) { await this.moveCard(d, 'graveyard'); if (!d.def.isLand) this.addCounters(c, 'p1p1', 1); }
+          this.log(`${c.def.name} connives.`);
+        }
+        return;
+      }
+      case 'discover': await this.cascade(pl, source || { def: { name: 'Discover', cmc: 0 } }, this.num(e.n, x)); return;
       case 'multCounters': {
         const list = e.who === 'self' ? [source].filter((p) => p?.zone === 'battlefield') : e.who === 'allYours' ? pl.battlefield.filter((p) => this.isCreature(p)) : perms;
         for (const p of list) for (const k of Object.keys(p.counters)) {
@@ -1803,6 +1819,10 @@ export class Game {
       for (const a of mine) if (this.hasKw(a.attacker, 'menace') && a.blockers.length === 1) a.blockers = [];
       const blocked = mine.filter((a) => a.blockers.length);
       if (blocked.length) this.log(`${d.name} blocks: ${blocked.map((a) => `${a.blockers.map((b) => b.def.name).join(' + ')} → ${a.attacker.def.name}`).join('; ')}.`, 'combat');
+      for (const a of blocked) {
+        await this.fireTriggers('blocked', { subject: a.attacker, player: pl });
+        for (const b of a.blockers) await this.fireTriggers('blocks', { subject: b, player: d, that: a.attacker });
+      }
     }
     this.io.update();
     // Combat tricks: defenders first, then the attacker.
