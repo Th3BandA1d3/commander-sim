@@ -62,10 +62,21 @@ export class Game {
   // ---------- static abilities: power, toughness, keywords ----------
   staticMods(p) {
     let pw = 0; let tg = 0; const kw = new Set(); let base = null;
+    const condOk = (s, src) => { if (!s.cond) return true; if (this._condEval) return false; this._condEval = true; try { return this.condMet(src.controller, s.cond, src, 0); } catch { return false; } finally { this._condEval = false; } };
+    for (const s of p.def.statics) if (s.kind === 'selfIf' && condOk(s, p)) { pw += s.p; tg += s.t; s.keywords.forEach((k) => kw.add(k)); }
     for (const s of p.def.statics) if (s.kind === 'perEach') { const k = this.countFor(p.controller, s.count, p); pw += s.p * k; tg += s.t * k; }
-    for (const src of p.controller.battlefield) {
+    for (const src of this.allPerms()) {
       for (const s of src.def.statics) {
         if (s.kind !== 'anthem' || !this.isCreature(p)) continue;
+        if (s.cond && !condOk(s, src)) continue;
+        if (s.filter) {
+          // Group anthems ("modified creatures you control have flying"). Checked against printed stats to avoid loops.
+          this._staticEval = (this._staticEval || 0) + 1;
+          let ok; try { ok = this.matchesFilter(p, s.filter, src.controller, src); } finally { this._staticEval--; }
+          if (ok) { pw += s.p; tg += s.t; s.keywords.forEach((k) => kw.add(k)); }
+          continue;
+        }
+        if (src.controller !== p.controller) continue;
         if (s.other && src === p) continue;
         if (s.tokenOnly && !p.isToken) continue;
         const sub = s.subtype === '@chosen' ? src.flags.chosenType : s.subtype;
@@ -84,6 +95,7 @@ export class Game {
           if (s.perEach) { const k = this.countFor(a.controller, s.perEach.count, a); pw += s.perEach.p * k; tg += s.perEach.t * k; }
         }
         if (s.kind === 'pacifism') kw.add('pacified');
+        if (s.kind === 'attachedIf' && condOk(s, a)) { pw += s.p; tg += s.t; s.keywords.forEach((k) => kw.add(k)); }
       }
     }
     for (const s of p.def.statics) if (s.kind === 'selfKeyword') s.keywords.forEach((k) => kw.add(k)); else if (s.kind === 'cantBlock') kw.add('cantblock');
@@ -179,6 +191,7 @@ export class Game {
     return Math.min(k, 120);
   }
   keywords(p) {
+    if (p.temp?.some((t) => t.keywords?.includes('noabilities'))) { const s = new Set(); for (const t of p.temp) (t.keywords || []).forEach((k) => k !== 'noabilities' && s.add(k)); return s; }
     const s = new Set(p.def.keywords); for (const k of this.staticMods(p).kw) s.add(k);
     for (const st of p.def.statics) if (st.kind === 'selfKwIf') {
       const on = st.when === "it's untapped" ? !p.tapped : st.when === "it's tapped" ? p.tapped : st.when === "it's your turn" ? this.activePlayer() === p.controller : st.when === "it's not your turn" ? this.activePlayer() !== p.controller : (this.combat?.attackers || []).some((a) => a.attacker === p);
@@ -310,6 +323,7 @@ export class Game {
       if (combat && srcPerm?.isCommander) pl.commanderDamage[srcPerm.id] = (pl.commanderDamage[srcPerm.id] || 0) + n;
     } else {
       const p = target.perm;
+      if (srcPerm && this.protFrom(p, srcPerm)) { this.log(`${p.def.name} has protection — damage prevented.`); return 0; }
       if (p.zone !== 'battlefield') return 0;
       if (p.def.types.includes('planeswalker') && !this.isCreature(p)) p.counters.loyalty = Math.max(0, (p.counters.loyalty || 0) - n);
       else if (infect || (srcPerm && this.hasKw(srcPerm, 'wither'))) p.counters.m1m1 = (p.counters.m1m1 || 0) + n;
@@ -468,6 +482,7 @@ export class Game {
         pl.landsPlayed = 0;
         pl.landLimit = 1 + pl.battlefield.reduce((n2, c) => n2 + c.def.statics.filter((st) => st.kind === 'extraLand').length, 0);
         for (const q of this.allPerms()) if (q.goadedBy === pl.id) q.goadedBy = null;
+        for (const q of this.allPerms()) if (q.temp.some((t) => t.until === pl.id)) q.temp = q.temp.filter((t) => t.until !== pl.id);
         for (const p of pl.battlefield) { if (!p.flags.noUntap && !p.def.statics.some((s) => s.kind === 'noUntap')) p.tapped = false; p.sick = false; p.flags.loyaltyUsed = false; }
         return;
       case 'upkeep':
@@ -509,7 +524,7 @@ export class Game {
           const cards = await pl.ctrl.chooseCards(this, pl, { title: `Discard ${n} card(s) (hand size)`, cards: pl.hand, min: n, max: n, purpose: 'discard' });
           for (const c of cards) await this.moveCard(c, 'graveyard');
         }
-        for (const p of this.allPerms()) { p.damage = 0; p.deathtouched = false; p.temp = []; if (p.flags.animatedEOT) { p.flags.animated = false; } }
+        for (const p of this.allPerms()) { p.damage = 0; p.deathtouched = false; p.temp = p.temp.filter((t) => t.until); if (p.flags.animatedEOT) { p.flags.animated = false; } }
         this.io.update();
       }
     }
@@ -746,6 +761,8 @@ export class Game {
       if (spec.legendary && !p.def.isLegendary) continue;
       if (spec.attacking && !(this.combat && this.combat.attackers.some((a) => a.attacker === p))) continue;
       if (spec.notColor && p.def.colors.includes(spec.notColor)) continue;
+      if (!this.matchesExtra(p, { ...spec, tapped: false, notColor: null, legendary: false, nontoken: false }, source)) continue;
+      if (this.protFrom(p, source)) continue;
       if (spec.maxCmc != null && p.def.cmc > spec.maxCmc) continue;
       if (spec.minPower != null && this.power(p) < spec.minPower) continue;
       if (spec.maxPower != null && this.power(p) > spec.maxPower) continue;
@@ -1129,7 +1146,7 @@ export class Game {
 
   hasSubtype(c, sub) {
     sub = sub.toLowerCase().replace(/s$/, '');
-    return c.def.subtypes.includes(sub) || c.def.subtypes.includes(sub + 's') || (c.def.isCreature && c.def.keywords?.has('changeling'));
+    return c.def.subtypes.includes(sub) || c.def.subtypes.includes(sub + 's') || (c.def.isCreature && c.def.keywords?.has('changeling')) || !!c.temp?.some((t) => t.keywords?.includes('changeling'));
   }
 
   async fireTriggers(event, ctx) {
@@ -1141,6 +1158,7 @@ export class Game {
     const granted = new Map();
     for (const a of srcs) if (a.attachedTo) for (const s of a.def.statics) if (s.grant) { if (!granted.has(a.attachedTo)) granted.set(a.attachedTo, []); granted.get(a.attachedTo).push(s.grant); }
     for (const src of srcs) {
+      if (src.temp?.some((t) => t.keywords?.includes('noabilities'))) continue;
       for (const t of granted.has(src) ? src.def.triggers.concat(granted.get(src)) : src.def.triggers) {
         if (!t.on) continue;
         if (t.on.some((on) => this.trigMatches(on, src, event, ctx))) list.push([src, t, src.zone === 'battlefield' ? src.controller : (ctx.player || src.owner)]);
@@ -1191,6 +1209,51 @@ export class Game {
     this.io.update();
   }
 
+  // Extra filter words shared by targets and groups (modified, equipped, tokens, counters, types, colours…).
+  matchesExtra(p, f, source) {
+    if (f.modified && !this.isModified(p)) return false;
+    if (f.equipped && !this.allPerms().some((a) => a.attachedTo === p && a.def.subtypes.includes('equipment'))) return false;
+    if (f.enchanted && !this.allPerms().some((a) => a.attachedTo === p && a.def.subtypes.includes('aura'))) return false;
+    if (f.token && !p.isToken) return false;
+    if (f.nontoken && p.isToken) return false;
+    if (f.untapped && p.tapped) return false;
+    if (f.tapped && !p.tapped) return false;
+    if (f.blocking && !(this.combat?.attackers || []).some((a) => a.blockers?.includes(p))) return false;
+    if (f.legendary && !p.def.isLegendary) return false;
+    if (f.commander && !p.isCommander) return false;
+    if (f.counters === 'p1p1' && !(p.counters.p1p1 > 0)) return false;
+    if (f.counters === 'any' && !Object.values(p.counters).some((n) => n > 0)) return false;
+    if (f.subtype && !this.hasSubtype(p, f.subtype)) return false;
+    if (f.color && !p.def.colors.includes(f.color)) return false;
+    if (f.notColor && p.def.colors.includes(f.notColor)) return false;
+    if (f.colorless && p.def.colors.length) return false;
+    if (f.multicolored && p.def.colors.length < 2) return false;
+    const st = this._staticEval > 0;
+    const pow = () => (st ? +p.def.power || 0 : this.power(p)); const kwh = (k) => (st ? p.def.keywords.has(k) : this.hasKw(p, k));
+    if (f.maxPower != null && pow() > f.maxPower) return false;
+    if (f.hasKw && !kwh(f.hasKw)) return false;
+    if (f.noKw && kwh(f.noKw)) return false;
+    if (f.unblocked && !(this.combat?.attackers || []).some((a) => a.attacker === p && !a.blockers?.length)) return false;
+    if (f.nonartifact && this.isType(p, 'artifact')) return false;
+    return true;
+  }
+  protColorFor(pl) {
+    const n = {}; for (const o of this.opponents(pl)) for (const p of o.battlefield) for (const c of p.def.colors) n[c] = (n[c] || 0) + 1;
+    return Object.keys(n).sort((a, b) => n[b] - n[a])[0];
+  }
+  // Modified: has counters, or is equipped, or is enchanted by an Aura its controller controls.
+  isModified(p) {
+    if (Object.values(p.counters).some((n) => n > 0)) return true;
+    return this.allPerms().some((a) => a.attachedTo === p && (a.def.subtypes.includes('equipment') || (a.def.subtypes.includes('aura') && a.controller === p.controller)));
+  }
+  // Protection: "prot:R" (a colour), "prot:all" (everything), "prot:creatures".
+  protFrom(p, src) {
+    if (!src?.def || src === p) return false;
+    const kw = this.keywords(p); if (!kw.size) return false;
+    if (kw.has('prot:all')) return true;
+    if (kw.has('prot:creatures') && src.def.isCreature) return true;
+    return (src.def.colors || []).some((c) => kw.has('prot:' + c));
+  }
   matchesFilter(p, f, controller, source) {
     if (f.other && p === source) return false;
     if (f.noFlying && this.hasKw(p, 'flying')) return false;
@@ -1199,9 +1262,10 @@ export class Game {
     if (f.controller === 'you' && p.controller !== controller) return false;
     if (f.nonland && this.isLand(p)) return false;
     if (f.noncreature && this.isCreature(p)) return false;
-    if (f.minPower != null && this.power(p) < f.minPower) return false;
+    if (f.minPower != null && (this._staticEval > 0 ? +p.def.power || 0 : this.power(p)) < f.minPower) return false;
     if (f.maxCmc != null && p.def.cmc > f.maxCmc) return false;
     if (f.minCmc != null && p.def.cmc < f.minCmc) return false;
+    if (!this.matchesExtra(p, f, source)) return false;
     if (!f.types?.length) return true;
     return f.types.some((t) => (t === 'creature' ? this.isCreature(p) : this.isType(p, t)));
   }
@@ -1524,7 +1588,16 @@ export class Game {
       }
       case 'pump': {
         const list = e.who === 'self' ? [source].filter((p) => p.zone === 'battlefield') : e.who === 'subject' ? [ctx.subject].filter((p) => p?.zone === 'battlefield') : e.who === 'allYours' ? pl.battlefield.filter((p) => this.isCreature(p) && (!e.subtype || this.hasSubtype(p, e.subtype)) && (e.minPower == null || this.power(p) >= e.minPower) && !(e.other && p === source)) : e.who === 'allPerms' ? [...pl.battlefield] : e.who === 'attacking' ? (this.combat?.attackers || []).map((a) => a.attacker).filter((p) => p.controller === pl && p.zone === 'battlefield') : perms;
-        for (const p of list) p.temp.push({ p: this.signed(e.p, x), t: this.signed(e.t, x), keywords: e.keywords });
+        const grp = e.who === 'group' ? this.allPerms().filter((p) => this.matchesFilter(p, e.filter, pl, source) && (e.filter.types.includes('creature') ? this.isCreature(p) : true))
+          : e.who === 'attached' ? [source?.attachedTo].filter((p) => p?.zone === 'battlefield') : null;
+        const kws = [...(e.keywords || [])];
+        if (e.choice?.length) {
+          const picked = await pl.ctrl.chooseModes(this, pl, e.choice.map((k) => ({ text: k[0].toUpperCase() + k.slice(1), effects: [{ type: 'pump', p: '+0', t: '+0', keywords: [k], who: 'self' }], k })), 1, source || { def: { name: 'Choose' } });
+          if (picked?.[0]) kws.push(picked[0].k);
+        }
+        if (e.protChoice) { const c = await pl.ctrl.chooseColor(this, pl, ['W', 'U', 'B', 'R', 'G']); if (c) kws.push('prot:' + (pl.isAI ? this.protColorFor(pl) || c : c)); }
+        for (const p of grp || list) p.temp.push({ p: this.signed(e.p, x), t: this.signed(e.t, x), keywords: kws, ...(e.dur === 'next' ? { until: pl.id } : {}) });
+        if (kws.length && (grp || list).length) this.log(`${(grp || list).length === 1 ? (grp || list)[0].def.name : `${(grp || list).length} creatures`} gain${(grp || list).length === 1 ? 's' : ''} ${kws.map((k) => k.replace(/^prot:/, 'protection from ').replace('cantblock', "can't block")).join(', ')}${e.dur === 'next' ? ' until your next turn' : ''}.`);
         return;
       }
       case 'reanimate': {
@@ -1753,6 +1826,7 @@ export class Game {
     if (!this.isCreature(blocker) || blocker.tapped) return false;
     for (const s of attacker.def.statics) { if (s.kind === 'evadePower' && this.power(blocker) <= s.n) return false; if (s.kind === 'evadeLess' && this.power(blocker) < this.power(attacker)) return false; }
     const bk = this.keywords(blocker); const ak = this.keywords(attacker);
+    if (this.protFrom(attacker, blocker)) return false;
     if (bk.has('pacified') || bk.has('cantblock')) return false;
     if (ak.has('unblockable')) return false;
     if (ak.has('flying') && !bk.has('flying') && !bk.has('reach')) return false;

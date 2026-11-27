@@ -593,3 +593,5 @@ dl.syntax dd { margin: 2px 0 0; opacity: .9; font-size: 14px; }
 .devfilter { flex-wrap: wrap; }
 .devfilter .ksearch { flex: 1 1 100%; min-width: 0; }
 a.btn { text-decoration: none; }
+.devcheck .explain { font-size: 12px; opacity: .85; margin: 2px 0 4px 14px; }
+.gprev { font-style: italic; }

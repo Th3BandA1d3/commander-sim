@@ -45,6 +45,7 @@ export function parseTarget(phrase) {
   let m;
   if ((m = /^up to (one|two|three|four|five|six|seven|eight|nine|ten|\d+) /.exec(p))) { spec.upTo = true; spec.count = wordToNum(m[1]); p = p.slice(m[0].length); }
   else if ((m = /^(two|three|four|five|six|seven|eight|nine|ten|\d+) /.exec(p))) { spec.count = wordToNum(m[1]); p = p.slice(m[0].length); }
+  p = p.replace(/^another target /, 'other target ');
   if (p.startsWith('any target') || p.startsWith('any other target')) return { ...spec, any: true, types: ['creature', 'planeswalker', 'battle'], players: true };
   if (!/^(other )?targets? /.test(p) && !/^target/.test(p)) return null;
   p = p.replace(/^(other )?targets? /, '');
@@ -57,6 +58,14 @@ export function parseTarget(phrase) {
   if (/\btapped\b/.test(p)) spec.tapped = true;
   if (/\battacking\b/.test(p)) spec.attacking = true;
   if (/\blegendary\b/.test(p)) spec.legendary = true;
+  if (/\bmodified\b/.test(p)) spec.modified = true;
+  if (/\bequipped\b/.test(p)) spec.equipped = true;
+  if (/\benchanted\b/.test(p)) spec.enchanted = true;
+  if (/\buntapped\b/.test(p)) { spec.untapped = true; delete spec.tapped; }
+  if (/\bblocking\b/.test(p)) spec.blocking = true;
+  if (/\btoken\b/.test(p) && !/\bnontoken\b/.test(p)) spec.token = true;
+  if (/with (?:a |one or more )?\+1\/\+1 counters? on/.test(p)) spec.counters = 'p1p1';
+  else if (/with (?:a counter|counters|one or more counters) on/.test(p)) spec.counters = 'any';
   const col = /\bnon(white|blue|black|red|green)\b/.exec(p);
   if (col) spec.notColor = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' }[col[1]];
   if ((m = /mana value (\d+) or less/.exec(p))) spec.maxCmc = +m[1];
@@ -95,6 +104,97 @@ function kwList(s) {
 // Each rule: [regex, (match) => effect]. Sentences are lower-cased with the card's own name as "~".
 const R = [];
 const rule = (re, fn) => R.push([re, fn]);
+
+// ---------- Groups and grants ----------
+// "each modified creature you control", "Elves you control", "creature tokens you control", "other attacking creatures"…
+// Returns a filter, or null if any word isn't understood (so nothing is silently misread).
+const COLOR_WORDS = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
+const PLURALS = { elves: 'elf', dwarves: 'dwarf', wolves: 'wolf', werewolves: 'werewolf', faeries: 'faerie', mice: 'mouse', foxes: 'fox', sphinxes: 'sphinx', allies: 'ally', merfolk: 'merfolk', pegasi: 'pegasus', homunculi: 'homunculus', fungi: 'fungus', octopi: 'octopus', zombies: 'zombie', vampires: 'vampire', humans: 'human', knights: 'knight' };
+const GROUP_STOP = new Set(['a', 'an', 'the', 'it', 'its', 'that', 'this', 'they', 'them', 'those', 'target', 'and', 'or', 'of', 'to', 'player', "player's", 'players', 'card', 'cards', 'spell', 'spells', 'you', 'your', 'opponent', 'opponents', 'each', 'all', 'up', 'one', 'two', 'three', 'x', 'chosen', 'type', 'name', 'named', 'enters', 'dies', 'this', 'turn', 'combat', 'damage', 'creatures', 'creature']);
+export function parseGroup(phrase) {
+  let p = ` ${phrase.toLowerCase().trim().replace(/^(each|all) /, '')} `;
+  const f = { types: [] };
+  const take = (re, fn) => { const m = re.exec(p); if (!m) return; fn(m); p = p.slice(0, m.index) + ' ' + p.slice(m.index + m[0].length); };
+  take(/ (you control|your opponents control|an opponent controls|you don't control|target player controls|target opponent controls|that player controls)\b/, (m) => { f.controller = m[1] === 'you control' ? 'you' : 'opponent'; });
+  take(/ with power (\d+) or greater\b/, (m) => { f.minPower = +m[1]; });
+  take(/ with power (\d+) or less\b/, (m) => { f.maxPower = +m[1]; });
+  take(/ with mana value (\d+) or less\b/, (m) => { f.maxCmc = +m[1]; });
+  take(/ with mana value (\d+) or greater\b/, (m) => { f.minCmc = +m[1]; });
+  take(/ with (?:a |one or more )?\+1\/\+1 counters? on (?:it|them)\b/, () => { f.counters = 'p1p1'; });
+  take(/ with (?:a counter|counters|one or more counters) on (?:it|them)\b/, () => { f.counters = 'any'; });
+  take(/ with (flying|trample|deathtouch|lifelink|haste|vigilance|reach|menace|first strike|defender|indestructible)\b/, (m) => { f.hasKw = m[1]; });
+  take(/ without (flying|defender)\b/, (m) => { f.noKw = m[1]; });
+  take(/ that (?:are|is|'s) (attacking|blocking|tapped|untapped)\b/, (m) => { f[m[1]] = true; });
+  let sub = null;
+  for (const w of p.trim().split(/\s+/).filter(Boolean)) {
+    if (w === 'other' || w === 'another') f.other = true;
+    else if (['modified', 'equipped', 'enchanted', 'attacking', 'blocking', 'tapped', 'untapped', 'legendary', 'nontoken', 'unblocked'].includes(w)) f[w] = true;
+    else if (w === 'token' || w === 'tokens') f.token = true;
+    else if (w === 'commander' || w === 'commanders') f.commander = true;
+    else if (COLOR_WORDS[w]) f.color = COLOR_WORDS[w];
+    else if (/^non(white|blue|black|red|green)$/.test(w)) f.notColor = COLOR_WORDS[w.slice(3)];
+    else if (w === 'colorless') f.colorless = true;
+    else if (w === 'multicolored') f.multicolored = true;
+    else if (/^(creature|artifact|enchantment|land|planeswalker|permanent)s?$/.test(w)) { const t = w.replace(/s$/, ''); if (t !== 'permanent' && !f.types.includes(t)) f.types.push(t); if (t === 'permanent') f.anyType = true; }
+    else if (/^non(creature|land|artifact)$/.test(w)) f['non' + w.slice(3)] = true;
+    else if (/^[a-z]+$/.test(w) && !GROUP_STOP.has(w) && !sub) sub = PLURALS[w] || w.replace(/s$/, '');
+    else return null;
+  }
+  if (sub) f.subtype = sub;
+  if (!f.types.length && !f.anyType) f.types = ['creature'];
+  delete f.anyType;
+  if (f.nonland) delete f.nonland, f.nonland = true;
+  if (!f.subtype && !f.controller && f.types.length === 1 && f.types[0] === 'creature' && !Object.keys(f).some((k) => !['types', 'other'].includes(k)) && !/creature/.test(phrase)) return null;
+  return f;
+}
+
+// "+2/+2 and gains flying", "flying and trample", "your choice of flying or lifelink", "protection from red".
+const PROT_RE = /^protection from (white|blue|black|red|green|the color of your choice|everything|each color|all colors|creatures)$/;
+export function parseGrant(body) {
+  let b = body.trim(); const g = { p: '+0', t: '+0', keywords: [] }; let m;
+  b = b.replace(/ until end of turn and /, ' and ');
+  if ((m = /^([+-](?:\d+|x))\/([+-](?:\d+|x)) and (can't be blocked|can't block)$/.exec(b))) return { ...g, p: m[1], t: m[2], keywords: [m[3] === "can't block" ? 'cantblock' : 'unblockable'] };
+  if (b === 'all creature types') return { ...g, keywords: ['changeling'] };
+  if ((m = /^([+-](?:\d+|x))\/([+-](?:\d+|x))(?:,? and (?:gains?|has|have) (.+))?$/.exec(b))) { g.p = m[1]; g.t = m[2]; if (!m[3]) return g; b = m[3]; }
+  if ((m = /^your choice of (.+)$/.exec(b))) {
+    const opts = m[1].replace(/,? or /g, ', ').split(/,\s*/).map((x) => x.trim()).filter(Boolean);
+    if (!opts.every((k) => KEYWORDS.includes(k))) return null;
+    g.choice = opts; return g;
+  }
+  const parts = b.replace(/,? and /g, ', ').split(/,\s*/).map((x) => x.trim()).filter(Boolean);
+  for (const k of parts) {
+    if (KEYWORDS.includes(k)) g.keywords.push(k);
+    else if (/^hexproof from /.test(k)) g.keywords.push('hexproof');
+    else if ((m = PROT_RE.exec(k))) {
+      if (m[1] === 'the color of your choice') g.protChoice = true;
+      else if (COLOR_WORDS[m[1]]) g.keywords.push('prot:' + COLOR_WORDS[m[1]]);
+      else if (m[1] === 'creatures') g.keywords.push('prot:creatures');
+      else g.keywords.push('prot:all');
+    } else if (k === "can't block" || k === "can't be blocked") g.keywords.push(k === "can't block" ? 'cantblock' : 'unblockable');
+    else return null;
+  }
+  return g;
+}
+
+// One rule for "X gains/gets … until end of turn" with any group, target or attached creature. Runs first; returns null
+// (letting older, narrower rules try) when it doesn't fully understand the sentence.
+rule(/^(?:until end of turn, |this turn, )?(.+?) (gains?|gets?|gain|get|can't block|can't be blocked|loses? all abilities)(?: (.+?))?(?: (until end of turn|until your next turn|until end of combat|this turn))?$/, (m) => {
+  let [, who, verb, rest, dur] = m;
+  if (rest && !dur && /^(until end of turn|until your next turn|until end of combat|this turn)$/.test(rest)) { dur = rest; rest = undefined; }
+  if (!dur && !/^(until end of turn|this turn), /.test(m[0])) return null;
+  let g;
+  if (/^can't/.test(verb)) { if (rest) return null; g = { p: '+0', t: '+0', keywords: [verb === "can't block" ? 'cantblock' : 'unblockable'] }; }
+  else if (/^loses? all abilities$/.test(verb)) { if (rest) return null; g = { p: '+0', t: '+0', keywords: ['noabilities'] }; }
+  else { if (!rest) return null; g = parseGrant(/^gets?$|^get$/.test(verb) ? rest : rest.replace(/^(.+)$/, (x) => (/^[+-]/.test(x) ? x : x))); if (!g) return null; if (/^gain/.test(verb) && /^[+-]/.test(rest)) return null; }
+  const eff = { type: 'pump', ...g };
+  if (dur === 'until your next turn') eff.dur = 'next';
+  if (/^(it|that creature|they|those creatures|that permanent|the creature)$/.test(who)) return { ...eff, onPrev: true };
+  if (/^(~|this creature)$/.test(who)) return { ...eff, who: 'self' };
+  if (/^(equipped|enchanted) creature$/.test(who)) return { ...eff, who: 'attached' };
+  if (/\btarget\b/.test(who)) { const t = parseTarget(who); return t ? { ...eff, target: t } : null; }
+  const f = parseGroup(who); if (!f) return null;
+  return { ...eff, who: 'group', filter: f };
+});
 
 rule(new RegExp(`^(?:you )?draw ${NUM} cards?(?: and (?:you )?lose ${NUM} life)?$`), (m) => [{ type: 'draw', n: m[1], who: 'you' }, ...(m[2] ? [{ type: 'loseLife', n: m[2], who: 'you' }] : [])]);
 rule(new RegExp(`^target player draws ${NUM} cards?$`), (m) => ({ type: 'draw', n: m[1], who: 'target', target: { playersOnly: true, count: 1 } }));
@@ -641,7 +741,13 @@ export function parseAbilities(def) {
           if (name === 'ward') kws.add('ward');
           if (name === 'equip') def.activated.push({ kind: 'equip', cost: { mana: parseCost(arg.startsWith('{') ? arg : `{${arg || 0}}`) }, text: raw, effects: [], unhandled: [] });
         } else if (/walk$/.test(k)) kws.add(k);
-        else kws.add(k.replace(/^protection from.*/, 'protection'));
+        else if (/^protection from/.test(k)) {
+          kws.add('protection');
+          for (const [w, c] of Object.entries(COLOR_WORDS)) if (new RegExp(`\\b${w}\\b`).test(k)) kws.add('prot:' + c);
+          if (/everything/.test(k)) kws.add('prot:all');
+          if (/each color|all colors/.test(k)) for (const c of 'WUBRG') kws.add('prot:' + c);
+          if (/creatures/.test(k)) kws.add('prot:creatures');
+        } else kws.add(k);
       }
       continue;
     }
@@ -824,6 +930,37 @@ function parseTrigger(p) {
 function parseStatic(l) {
   l = l.replace(/\.$/, '');
   let m;
+  // "~ has flying as long as you control an artifact", "~ gets +2/+2 as long as it's your turn", "during your turn, ~ has first strike".
+  {
+    let mm = /^(?:as long as (.+?), )(.+?) (gets? [+-]\d+\/[+-]\d+(?: and (?:has|have) .+)?|(?:has|have) .+)$/.exec(l);
+    let cond = mm && mm[1]; let who = mm && mm[2]; let what = mm && mm[3];
+    if (!mm && (mm = /^(~|equipped creature|enchanted creature) (gets? [+-]\d+\/[+-]\d+(?: and (?:has|have) .+?)?|has .+?) as long as (.+)$/.exec(l))) { who = mm[1]; what = mm[2]; cond = mm[3]; }
+    if (!mm && (mm = /^during your turn, (~|equipped creature|enchanted creature|creatures you control|other creatures you control) (gets? [+-]\d+\/[+-]\d+(?: and (?:has|have) .+)?|(?:has|have) .+)$/.exec(l))) { who = mm[1]; what = mm[2]; cond = "it's your turn"; }
+    if (!mm && (mm = /^~ (gets? [+-]\d+\/[+-]\d+(?: and has .+)?|has .+)$/.exec(l))) { who = '~'; what = mm[1]; cond = null; }
+    if (mm) {
+      const c = cond == null ? {} : cond === "it's your turn" ? { k: 'myTurn' } : cond === "it's not your turn" ? { k: 'notMyTurn' } : parseCond(cond);
+      const pm = /^gets? ([+-]\d+)\/([+-]\d+)(?: and (?:has|have) (.+))?$/.exec(what);
+      const g = pm ? (pm[3] ? parseGrant(pm[3]) : { keywords: [] }) : parseGrant(what.replace(/^(has|have) /, ''));
+      if (c && g && !g.choice && !g.protChoice) {
+        const base = { p: pm ? +pm[1] : 0, t: pm ? +pm[2] : 0, keywords: g.keywords, ...(c.k ? { cond: c } : {}) };
+        if (who === '~' || who === 'this creature') return { kind: 'selfIf', ...base };
+        if (/^(equipped|enchanted) creature$/.test(who)) return { kind: 'attachedIf', ...base };
+        const f = parseGroup(who);
+        if (f && (f.controller || /creatures?|tokens?/.test(who))) return { kind: 'anthem', filter: f, ...base };
+      }
+    }
+  }
+  // Any group the shared group parser understands: "modified creatures you control have flying", "Elves you control get +1/+1",
+  // "other attacking nontoken creatures you control get +1/+0", "creatures your opponents control get -1/-0".
+  if ((m = /^(?!~|it |this |enchanted |equipped |each creature with mana value)(.+?) (?:get|gets) ([+-]\d+)\/([+-]\d+)(?: and (?:have|has) (.+))?$/.exec(l)) || (m = /^(?!~|it |this |enchanted |equipped )(.+?) (?:have|has) (.+)$/.exec(l))) {
+    const twoPart = m.length === 5;
+    const f = parseGroup(m[1]);
+    const g = twoPart ? (m[4] ? parseGrant(m[4]) : { keywords: [] }) : parseGrant(m[2]);
+    if (f && g && !g.choice && !g.protChoice && (f.controller || /\bcreatures?\b|\btokens?\b/.test(m[1])) && (twoPart || g.keywords.length)) {
+      const legacy = !Object.keys(f).some((k) => !['types', 'controller', 'other', 'subtype', 'token'].includes(k)) && f.controller === 'you' && f.types.length === 1 && /creatures you control/.test(m[1]);
+      if (!legacy) return { kind: 'anthem', filter: f, p: twoPart ? +m[2] : 0, t: twoPart ? +m[3] : 0, keywords: g.keywords };
+    }
+  }
   if ((m = /^(other )?(?:([a-z]+) )?creatures you control get ([+-]\d+)\/([+-]\d+)(?: and have ([a-z ,]+))?$/.exec(l)) && (!m[2] || !['nontoken', 'attacking'].includes(m[2]) || true)) {
     return { kind: 'anthem', other: !!m[1], subtype: m[2] && !['nontoken', 'attacking', 'tapped', 'untapped'].includes(m[2]) ? m[2] : null, attackingOnly: m[2] === 'attacking', p: +m[3], t: +m[4], keywords: kwList(m[5]) };
   }

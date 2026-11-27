@@ -467,6 +467,7 @@ export class GameView {
     const ak = this.game.keywords(a); const bk = this.game.keywords(b);
     if (ak.has('flying') && !bk.has('flying') && !bk.has('reach')) return ' (it has flying — only flyers or reach can block it)';
     if (ak.has('unblockable')) return " (it can't be blocked)";
+    if (this.game.protFrom(a, b)) return ' (it has protection from that blocker)';
     if (bk.has('pacified') || bk.has('cantblock')) return ' (something stops it from blocking)';
     if (ak.has('fear') || ak.has('intimidate') || ak.has('skulk') || ak.has('shadow')) return ` (${[...ak].find((k) => ['fear', 'intimidate', 'skulk', 'shadow'].includes(k))} limits who can block it)`;
     if ([...ak].some((k) => /walk$/.test(k))) return ' (landwalk — you control that land type)';
@@ -526,7 +527,12 @@ export class GameView {
     const src = onBf && c.controller === me ? manaSources(g, me).find((s2) => s2.perm === c) : null;
     const big = this.settings.showArt === false ? null : d.image?.normal;
     const zones = ['hand', 'battlefield', 'graveyard', 'exile', 'library', 'library-bottom', ...(c.isCommander ? ['command'] : [])].filter((z) => z !== c.zone);
-    const kw = onBf ? [...g.keywords(c)].filter((k) => !['pacified', 'cantblock'].includes(k)) : [];
+    const PROTN = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green', all: 'everything', creatures: 'creatures' };
+    const kwSet = onBf ? g.keywords(c) : new Set();
+    const kw = [...kwSet].filter((k) => !['pacified', 'noabilities', 'protection'].includes(k) && !k.startsWith('prot:')).map((k) => (k === 'cantblock' ? "can't block" : k));
+    const prots = [...kwSet].filter((k) => k.startsWith('prot:')).map((k) => PROTN[k.slice(5)]);
+    if (prots.length) kw.push(`protection from ${prots.join(', ')}`);
+    if (kwSet.has('noabilities')) kw.push('has lost its abilities');
     const CN = { p1p1: '+1/+1', m1m1: '−1/−1', loyalty: 'Loyalty' };
     const counters = Object.entries(c.counters).filter(([, v]) => v > 0);
     const tokens = (d.tokenParts || []).filter((t) => t.id);

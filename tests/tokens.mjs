@@ -419,5 +419,41 @@ await test('keyword expansions and keyword actions: afterlife, bushido, mobilize
   assert.equal(b1.counters.p1p1, 2); assert.ok(!b2.counters.p1p1);
 });
 
+await test('temporary grants: groups (modified, tokens, Elves), protection, until your next turn, can\'t block', async () => {
+  const g = game(); const [a, b] = g.players;
+  const bear = await onField(g, a, makeDef(trim(byName['Grizzly Bears'])));
+  const pumped = await onField(g, a, card('Counter Guy', 'Creature — Human', '', { power: '1', toughness: '1' })); pumped.counters.p1p1 = 1;
+  const elf = await onField(g, a, card('Elf Guy', 'Creature — Elf Druid', '', { power: '1', toughness: '1' }));
+  const run = (o) => g.runEffects(spell(o).spell.effects, { source: { def: { name: 'Test', colors: [] } }, controller: a, targets: [] });
+  await run('Each modified creature you control gains flying until end of turn.');
+  assert.ok(g.hasKw(pumped, 'flying')); assert.ok(!g.hasKw(bear, 'flying'));
+  await run('Elves you control gain trample until end of turn.');
+  assert.ok(g.hasKw(elf, 'trample')); assert.ok(!g.hasKw(bear, 'trample'));
+  // protection from red: no red targeting, no red damage, red creatures can't block it
+  const red = await onField(g, b, card('Red Guy', 'Creature — Goblin', '', { power: '3', toughness: '3', colors: ['R'] }));
+  red.def.colors = ['R'];
+  bear.temp.push({ p: 0, t: 0, keywords: ['prot:R'] });
+  assert.ok(g.protFrom(bear, red)); assert.equal(g.dealDamage(red, { kind: 'perm', perm: bear }, 3), 0); assert.ok(!g.canBlock(red, bear));
+  // until your next turn survives cleanup
+  await run('Target creature gains hexproof until your next turn.'.replace('Target creature', 'Creatures you control'));
+  bear.temp = bear.temp.filter((t) => t.until); assert.ok(g.hasKw(bear, 'hexproof'));
+  const cb = spell("Target creature can't block this turn.").spell; assert.equal(cb.unhandled.length, 0); assert.deepEqual(cb.effects[0].keywords, ['cantblock']);
+});
+
+await test('static group anthems and "as long as" statics', async () => {
+  const g = game(); const [a, b] = g.players;
+  const bear = await onField(g, a, makeDef(trim(byName['Grizzly Bears'])));
+  const pumped = await onField(g, a, card('Counter Guy', 'Creature — Human', '', { power: '1', toughness: '1' })); pumped.counters.p1p1 = 1;
+  await onField(g, a, card('Sky Lord', 'Enchantment', 'Modified creatures you control have flying.'));
+  assert.ok(g.hasKw(pumped, 'flying')); assert.ok(!g.hasKw(bear, 'flying'));
+  const opp = await onField(g, b, card('Their Guy', 'Creature — Goblin', '', { power: '2', toughness: '2' }));
+  await onField(g, a, card('Shrinker', 'Enchantment', 'Creatures your opponents control get -1/-0.'));
+  assert.equal(g.power(opp), 1); assert.equal(g.power(bear), 2);
+  const cond = await onField(g, a, card('Cond Guy', 'Creature — Knight', 'Cond Guy has first strike as long as you control an artifact.', { power: '2', toughness: '2' }));
+  assert.ok(!g.hasKw(cond, 'first strike'));
+  await onField(g, a, card('Some Rock', 'Artifact', ''));
+  assert.ok(g.hasKw(cond, 'first strike'));
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -130,6 +130,9 @@ Settings → tap the version number seven times → enter the dev passcode. The 
   - A live check marks each sentence or ability ✓/✗, and a preview shows whether the whole card becomes fully automated.
   - **Any numbers:** one fix can cover the same wording with different numbers ("deals {n1} damage…").
   - Fixes work on your device straight away, even mid-game (**🛠 Fix rule** on a manual step).
+  - **Grant builder:** give creatures a bonus, keywords, protection, "can't block" and so on — to a target, this creature, equipped/enchanted creature, or any group (other, modified, equipped, tokens, attacking, legendary, with counters, a creature type, a colour, power N+) — until end of turn, until your next turn, or always (static), optionally "only if …".
+  - **Plain-English check:** every ✓ line explains what the game will actually do ("modified creatures you control: flying until end of turn"), so you can tell a fix is right, not just understood.
+  - **Note for Claude = sent to Claude:** saving a fix with a note sends it as a GitHub issue; Claude checks hourly, builds it in for everyone and closes the issue (the fix shows **built in ✓**). Add a GitHub token under Send to skip the GitHub page.
   - **Find similar cards on Scryfall:** every not-automated text links to a Scryfall search for cards with the same wording (numbers can differ), so you can see how many cards one fix will cover.
 - **Keywords:** all 329 keywords, keyword actions and ability words with a short plain-English summary, the rule number, a "simple version" for a simulator, and a live status — automated, approximated, not automated or label only (recognised but no effect yet). Filter by kind or status, open **Cards with it** on Scryfall, or tap **Fix this keyword** to write a fix starting from a sample line.
 - **Syntax:** a cheat sheet of the wording the game understands (triggers, costs, conditions, counting, targets, tokens) plus handy Scryfall searches.

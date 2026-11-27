@@ -2,7 +2,7 @@
 // sentence templates used by the fix builder. Safe to import in Node and Web Workers (no DOM).
 import { SHIPPED_FIXES } from './rulefixes.js';
 
-export const APP_VERSION = 'v19'; // keep in step with VERSION in sw.js
+export const APP_VERSION = 'v20'; // keep in step with VERSION in sw.js
 const FIXES = 'edhsim.dev.fixes.v1';
 const FOUND = 'edhsim.dev.found.v1';
 const DEV = 'edhsim.dev.on';
@@ -223,4 +223,110 @@ export function exportBundle(version) {
     fixes: localFixes().map(({ match, replace, level, card, oracle, notes, enabled }) => ({ match, replace, level, card, oracle, notes, enabled })),
     unfixed: listFound().filter((f) => fixFor(f.text) == null).slice(0, 80).map((f) => ({ text: f.text, cards: f.cards, count: f.count, oracle: f.oracle })),
   };
+}
+
+// ---------- Grant builder: "X gains/gets … until end of turn" ----------
+export const GRANT_WHO = [
+  ['target', 'Target creature', 1], ['targetYou', 'Target creature you control', 1], ['targetOpp', 'Target creature an opponent controls', 1], ['upTo2', 'Up to two target creatures', 2],
+  ['self', 'This creature (~)', 1], ['equipped', 'Equipped creature', 1], ['enchanted', 'Enchanted creature', 1], ['it', 'It / that creature (the one just chosen)', 1],
+  ['yours', 'Creatures you control', 2], ['theirs', 'Creatures your opponents control', 2], ['all', 'All creatures', 2],
+];
+export const GRANT_FLAGS = [['other', 'other'], ['modified', 'modified'], ['equipped', 'equipped'], ['enchanted', 'enchanted'], ['token', 'tokens only'], ['nontoken', 'nontoken'], ['attacking', 'attacking'], ['blocking', 'blocking'], ['legendary', 'legendary'], ['untapped', 'untapped'], ['tapped', 'tapped'], ['p1p1', 'with +1/+1 counters'], ['anyCounter', 'with any counters']];
+export const GRANT_KWS = ['flying', 'trample', 'haste', 'vigilance', 'lifelink', 'deathtouch', 'first strike', 'double strike', 'menace', 'reach', 'indestructible', 'hexproof', 'shroud'];
+export const GRANT_PROT = ['', 'white', 'blue', 'black', 'red', 'green', 'the color of your choice', 'everything'];
+const COLORS_ADJ = ['', 'white', 'blue', 'black', 'red', 'green', 'colorless'];
+export { COLORS_ADJ as GRANT_COLORS };
+
+const lowerFirstW = (x) => (x ? x[0].toLowerCase() + x.slice(1) : x);
+const listAnd = (xs, word = 'and') => (xs.length <= 2 ? xs.join(` ${word} `) : `${xs.slice(0, -1).join(', ')}, ${word} ${xs[xs.length - 1]}`);
+// v: { who, flags:[], type, color, minPower, p, t, kws:[], choice, prot, cantBlock, unblockable, loseAll, dur }
+export function grantSentence(v) {
+  const flags = new Set(v.flags || []); const plural = (GRANT_WHO.find((w) => w[0] === v.who) || [0, 0, 1])[2] === 2;
+  const adj = ['other', 'modified', 'equipped', 'enchanted', 'attacking', 'blocking', 'legendary', 'untapped', 'tapped', 'nontoken'].filter((f) => flags.has(f));
+  if (v.color) adj.push(v.color);
+  const type = (v.type || '').trim().toLowerCase().replace(/s$/, '');
+  const noun = (pl) => `${type ? type[0].toUpperCase() + type.slice(1) + ' ' : ''}${flags.has('token') ? 'creature token' : 'creature'}${pl ? 's' : ''}`;
+  const tail = (pl) => [flags.has('p1p1') ? `with +1/+1 counters on ${pl ? 'them' : 'it'}` : flags.has('anyCounter') ? `with counters on ${pl ? 'them' : 'it'}` : '', +v.minPower > 0 ? `with power ${+v.minPower} or greater` : ''].filter(Boolean).join(' ');
+  const np = (pl) => [adj.join(' '), noun(pl)].filter(Boolean).join(' ');
+  const who = {
+    target: () => `Target ${np(false)}${tail(false) ? ' ' + tail(false) : ''}`.replace('Target other', 'Another target'),
+    targetYou: () => `Target ${np(false)} you control${tail(false) ? ' ' + tail(false) : ''}`.replace('Target other', 'Another target'),
+    targetOpp: () => `Target ${np(false)} an opponent controls`, upTo2: () => `Up to two target ${np(true)}`,
+    self: () => '~', equipped: () => 'Equipped creature', enchanted: () => 'Enchanted creature', it: () => 'It',
+    yours: () => `${np(true)} you control${tail(true) ? ' ' + tail(true) : ''}`, theirs: () => `${np(true)} your opponents control`, all: () => `All ${np(true)}${tail(true) ? ' ' + tail(true) : ''}`,
+  }[v.who || 'target']();
+  const W = who[0].toUpperCase() + who.slice(1);
+  const out = [];
+  if (v.dur === 'always') {
+    // A static ability: always on while the card is on the battlefield (optionally "as long as …").
+    const g = []; if ((v.kws || []).length) g.push(listAnd(v.kws)); if (v.prot && v.prot !== 'the color of your choice') g.push(`protection from ${v.prot}`);
+    const p = +v.p || 0; const t = +v.t || 0; const sg = (n) => (n < 0 ? String(n) : '+' + n);
+    const pl = plural && !['self', 'equipped', 'enchanted', 'it'].includes(v.who);
+    let body = p || t ? `${W} ${pl ? 'get' : 'gets'} ${sg(p)}/${sg(t)}${g.length ? ` and ${pl ? 'have' : 'has'} ${g.join(' and ')}` : ''}` : g.length ? `${W} ${pl ? 'have' : 'has'} ${g.join(' and ')}` : '';
+    if (!body) return '';
+    if (v.cond) body = `As long as ${v.cond}, ${body[0] === '~' ? body : lowerFirstW(body)}`;
+    return body + '.';
+  }
+  const dur = v.dur || 'until end of turn';
+  const kws = [...(v.kws || [])];
+  const grant = [];
+  if (kws.length) grant.push(v.choice && kws.length > 1 ? `your choice of ${listAnd(kws, 'or')}` : listAnd(kws));
+  if (v.prot) grant.push(`protection from ${v.prot}`);
+  const p = +v.p || 0; const t = +v.t || 0; const s = (n) => (n < 0 ? String(n) : '+' + n);
+  if (p || t) out.push(`${W} ${plural ? 'get' : 'gets'} ${s(p)}/${s(t)}${grant.length ? ` and ${plural ? 'gain' : 'gains'} ${grant.join(' and ')}` : ''} ${dur}.`);
+  else if (grant.length) out.push(`${W} ${plural ? 'gain' : 'gains'} ${grant.join(' and ')} ${dur}.`);
+  if (v.cantBlock) out.push(`${W} can't block this turn.`);
+  if (v.unblockable) out.push(`${W} can't be blocked this turn.`);
+  if (v.loseAll) out.push(`${W} ${plural ? 'lose' : 'loses'} all abilities ${dur}.`);
+  const res = out.join(' ');
+  return v.cond && res ? `If ${v.cond}, ${res[0] === '~' ? res : lowerFirstW(res)}` : res;
+}
+
+// ---------- Sending a single fix to Claude ----------
+// A fix saved with a note for Claude is sent as a GitHub issue labelled "rule-fix". A scheduled Claude task picks these
+// up, builds the fix into the app properly (using the note), pushes a new version, and closes the issue.
+export const REPO = 'Th3BandA1d3/commander-sim';
+const TOKEN_KEY = 'edhsim.dev.ghtoken';
+export const ghToken = () => { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; } };
+export const setGhToken = (t) => { try { if (t) localStorage.setItem(TOKEN_KEY, t.trim()); else localStorage.removeItem(TOKEN_KEY); } catch { /* private mode */ } };
+
+export function fixIssue(fix) {
+  const short = (fix.match || '').replace(/\s+/g, ' ').slice(0, 60);
+  const payload = { kind: 'commander-sim-rule-fix', appVersion: APP_VERSION, fix: { match: fix.match, replace: fix.replace, level: fix.level, wildcard: !!fix.wildcard, card: fix.card, typeLine: fix.typeLine, oracle: fix.oracle, notes: fix.notes } };
+  const body = `**Note for Claude:** ${fix.notes}\n\n**Card:** ${fix.card || '—'}${fix.typeLine ? ` (${fix.typeLine})` : ''}\n\n**Not automated:** ${fix.match}\n\n**My fix (${fix.level === 'paragraph' ? 'whole ability' : 'sentence'}):** ${fix.replace || '(ignore this text)'}\n\n<details><summary>Data</summary>\n\n\`\`\`json\n${JSON.stringify(payload, null, 1)}\n\`\`\`\n</details>\n`;
+  return { title: `Rule fix: ${fix.card ? fix.card + ' — ' : ''}${short}`, body, labels: ['rule-fix'] };
+}
+
+export function manualIssueUrl(fix) {
+  const issue = fixIssue(fix);
+  return `https://github.com/${REPO}/issues/new?labels=rule-fix&title=${encodeURIComponent(issue.title)}&body=${encodeURIComponent(issue.body.slice(0, 6500))}`;
+}
+// Returns { ok, number, url } when posted with a token, or { ok, manual: true, url } for a prefilled issue page.
+export async function sendFixToClaude(fix) {
+  const issue = fixIssue(fix);
+  const token = ghToken();
+  if (token) {
+    try {
+      const r = await fetch(`https://api.github.com/repos/${REPO}/issues`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' }, body: JSON.stringify(issue) });
+      if (r.ok) { const j = await r.json(); return { ok: true, number: j.number, url: j.html_url }; }
+      return { ok: false, error: `GitHub said ${r.status}${r.status === 401 ? ' (token not accepted)' : r.status === 403 || r.status === 404 ? ' (token needs Issues: read and write on this repo)' : ''}` };
+    } catch (e) { return { ok: false, error: 'No connection to GitHub' }; }
+  }
+  return { ok: true, manual: true, url: manualIssueUrl(fix) };
+}
+
+// Status of sent fixes ("open" while waiting, "closed" once Claude has built it in).
+export async function sentStatus(numbers) {
+  const out = {};
+  await Promise.all(numbers.map(async (n) => {
+    try { const r = await fetch(`https://api.github.com/repos/${REPO}/issues/${n}`, { headers: { Accept: 'application/vnd.github+json', ...(ghToken() ? { Authorization: `Bearer ${ghToken()}` } : {}) } }); if (r.ok) { const j = await r.json(); out[n] = j.state; } } catch { /* offline */ }
+  }));
+  return out;
+}
+
+// A condition's wording with its default values (for quick builders).
+export function condDefaultText(i) {
+  const c = CONDITIONS[i]; if (!c) return '';
+  if (typeof c[1] === 'string') return c[1];
+  const v = {}; for (const f of c[2] || []) v[f.name] = f.def ?? 2; return c[1](v);
 }

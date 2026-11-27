@@ -2,9 +2,9 @@
 import { $, h, sheet, toast, download } from './dom.js';
 import { parseEffectText, makeDef, KW_EXPAND } from '../cards.js';
 import { KEYWORDS } from '../data/keywords.js';
-import { TEMPLATES, TRIGGERS, CONDITIONS, COUNTS, STATICS, COST_PARTS, buildCost, wildcardFix, setPreviewFix, normRule, fixFor, localFixes, saveLocalFixes, upsertFix, listFound, saveFound, shippedFixes, exportBundle, APP_VERSION, devOn, setDev } from '../devfixes.js';
+import { explainEffect } from './explain.js';
+import { TEMPLATES, TRIGGERS, CONDITIONS, COUNTS, STATICS, COST_PARTS, buildCost, GRANT_WHO, GRANT_FLAGS, GRANT_KWS, GRANT_PROT, GRANT_COLORS, grantSentence, condDefaultText, wildcardFix, setPreviewFix, normRule, fixFor, localFixes, saveLocalFixes, upsertFix, listFound, saveFound, shippedFixes, exportBundle, APP_VERSION, devOn, setDev, REPO, ghToken, setGhToken, sendFixToClaude, sentStatus, manualIssueUrl } from '../devfixes.js';
 
-const REPO = 'Th3BandA1d3/commander-sim';
 
 // Check replacement text sentence by sentence: returns { ok, html }.
 function check(text, level) {
@@ -12,14 +12,14 @@ function check(text, level) {
   if (!t) return { ok: true, html: '✓ The text will be <b>ignored</b> (no effect).' };
   if (level === 'sentence') {
     const sents = t.split(/(?<=\.)\s+/).filter(Boolean);
-    const rows = sents.map((x) => { const r = parseEffectText(x, 2); const ok = !r.unhandled.length && r.effects.length; return { ok, html: `${ok ? '✓' : '✗'} <i>${h(x)}</i>${ok ? ` → ${r.effects.map((e) => `<code>${h(e.type)}${e.cond ? ' (if)' : ''}${e.xCount ? ' ×' : ''}</code>`).join(' ')}` : ' — not understood'}` }; });
+    const rows = sents.map((x) => { const r = parseEffectText(x, 2); const ok = !r.unhandled.length && r.effects.length; return { ok, html: `${ok ? '✓' : '✗'} <i>${h(x)}</i>${ok ? ` → ${r.effects.map((e) => `<code>${h(e.type)}${e.cond ? ' (if)' : ''}${e.xCount ? ' ×' : ''}</code>`).join(' ')}<div class="explain">${r.effects.map((e) => h(explainEffect(e))).join('<br>')}</div>` : ' — not understood'}` }; });
     return { ok: rows.every((r) => r.ok), html: rows.map((r) => `<div>${r.html}</div>`).join('') };
   }
   const lines = t.split(/\n+/).filter(Boolean);
   const rows = lines.map((line) => {
     const d = makeDef({ name: 'Test Card', type_line: 'Creature — Test', oracle_text: line.replace(/~/g, 'Test Card'), oracle_id: 'dev:' + line, cmc: 2, color_identity: [], power: '2', toughness: '2' });
     const un = [...d.unhandledStatic, ...d.triggers.flatMap((x) => x.unhandled), ...d.activated.flatMap((a) => [...(a.unhandled || []), ...(a.cost?.unhandled ? ['cost: ' + a.cost.raw] : [])]), ...(d.spell?.unhandled || [])];
-    const got = [...d.triggers.map((x) => `trigger <code>${h(x.on?.[0]?.event || '?')}</code> → ${x.effects.map((e) => `<code>${h(e.type)}</code>`).join(' ')}`), ...d.activated.map((a) => `${a.fromGy ? 'graveyard ' : ''}ability → ${(a.effects || []).map((e) => `<code>${h(e.type)}</code>`).join(' ')}`), ...d.mana.map(() => 'mana ability'), ...d.statics.map((x) => `static <code>${h(x.kind)}</code>`), ...[...d.keywords].map((k) => `keyword <code>${h(k)}</code>`), ...(d.entersTapped ? ['enters tapped'] : []), ...(d.etbCounters ? ['enters with counters'] : [])];
+    const got = [...d.triggers.map((x) => `trigger <code>${h(x.on?.[0]?.event || '?')}</code> → ${x.effects.map((e) => `<code>${h(e.type)}</code>`).join(' ')}<div class="explain">${x.effects.map((e) => h(explainEffect(e))).join('<br>')}</div>`), ...d.activated.map((a) => `${a.fromGy ? 'graveyard ' : ''}ability → ${(a.effects || []).map((e) => `<code>${h(e.type)}</code>`).join(' ')}<div class="explain">${(a.effects || []).map((e) => h(explainEffect(e))).join('<br>')}</div>`), ...d.mana.map(() => 'mana ability'), ...d.statics.map((x) => `static <code>${h(x.kind)}</code>`), ...[...d.keywords].map((k) => `keyword <code>${h(k)}</code>`), ...(d.entersTapped ? ['enters tapped'] : []), ...(d.etbCounters ? ['enters with counters'] : [])];
     const ok = !un.length && got.length;
     return { ok, html: `${ok ? '✓' : '✗'} <i>${h(line)}</i>${ok ? ` → ${got.join('; ')}` : ` — not understood${un.length ? `: ${h(un.join(' '))}` : ''}`}` };
   });
@@ -145,11 +145,11 @@ export function fixEditor(texts, info = {}, onSaved) {
     <div class="devcheck"></div>
     <p class="hint cardpv"></p>
     <details class="builder" open><summary>Build it</summary>
-      <div class="tabs small">${[['effect', 'Effect'], ['ability', 'Triggered'], ['static', 'Static'], ['activated', 'Activated']].map(([k, l]) => `<button data-tab="${k}">${l}</button>`).join('')}</div>
+      <div class="tabs small">${[['effect', 'Effect'], ['grant', 'Grant'], ['ability', 'Triggered'], ['static', 'Static'], ['activated', 'Activated']].map(([k, l]) => `<button data-tab="${k}">${l}</button>`).join('')}</div>
       <div class="bpanel"></div>
     </details>
     <label class="check"><input type="checkbox" name="wild"> Also fix the same wording with <b>any numbers</b> <small class="wildpv"></small></label>
-    <label class="field">Notes for Claude <small>(what it should really do, if your fix is an approximation)</small><textarea name="notes" rows="2"></textarea></label>
+    <label class="field">Notes for Claude <small>(what it should really do — if you write a note, saving also <b>sends this fix to Claude</b> to build in properly)</small><textarea name="notes" rows="2" placeholder="e.g. Only modified creatures should get flying, not all of them"></textarea></label>
     <div class="acts"><button class="btn go" data-k="save">Save fix</button><button class="btn ghost" data-k="del">Delete fix</button></div>`, { tall: true });
   const el = s.el; const rep = el.querySelector('[name=rep]'); const notes = el.querySelector('[name=notes]'); const wild = el.querySelector('[name=wild]');
   let level = 'sentence';
@@ -167,6 +167,17 @@ export function fixEditor(texts, info = {}, onSaved) {
   };
   const panels = {
     effect: () => `${effectBuilder('e')}<div class="acts"><button class="btn ghost" data-k="addeff">Add to text</button><button class="btn ghost" data-k="clear">Clear text</button></div>`,
+    grant: () => `<p class="hint">Give creatures a bonus or keywords for a while — e.g. "modified creatures you control gain flying until end of turn".</p>
+      <div class="brow"><label>Who <select data-g="who">${GRANT_WHO.map(([k, l]) => `<option value="${k}">${h(l)}</option>`).join('')}</select></label></div>
+      <div class="brow">${GRANT_FLAGS.map(([k, l]) => `<label class="ck"><input type="checkbox" data-gf="${k}"> ${h(l)}</label>`).join('')}</div>
+      <div class="brow"><label>Creature type <input data-g="type" placeholder="e.g. Elf" size="8"></label><label>Colour <select data-g="color">${GRANT_COLORS.map((c) => `<option value="${c}">${c || 'any'}</option>`).join('')}</select></label><label>Power ≥ <input data-g="minPower" type="number" min="0" max="20" style="width:52px"></label></div>
+      <div class="brow"><label>Power <input data-g="p" type="number" value="0" min="-20" max="20" style="width:56px"></label><label>Toughness <input data-g="t" type="number" value="0" min="-20" max="20" style="width:56px"></label></div>
+      <div class="brow">${GRANT_KWS.map((k) => `<label class="ck"><input type="checkbox" data-gk="${k}"> ${h(k)}</label>`).join('')}<label class="ck"><input type="checkbox" data-g2="choice"> <b>choose one</b> of the ticked keywords</label></div>
+      <div class="brow"><label>Protection from <select data-g="prot">${GRANT_PROT.map((c) => `<option value="${c}">${c || '—'}</option>`).join('')}</select></label><label class="ck"><input type="checkbox" data-g2="cantBlock"> can't block</label><label class="ck"><input type="checkbox" data-g2="unblockable"> can't be blocked</label><label class="ck"><input type="checkbox" data-g2="loseAll"> loses all abilities</label></div>
+      <div class="brow"><label>For <select data-g="dur"><option>until end of turn</option><option>until your next turn</option><option value="always">always (static ability)</option></select></label><label>Only if <select data-g="condi"><option value="">always</option>${CONDITIONS.map((c, i) => `<option value="${i}">${h(c[0])}</option>`).join('')}</select></label></div>
+      <div class="brow"><select data-g="trig"><option value="">No trigger — just this effect</option>${TRIGGERS.map((t) => `<option>${h(t)}</option>`).join('')}</select><label>or cost <input data-g="cost" placeholder="e.g. {1}{W}, {T}" size="12"></label></div>
+      <p class="hint gprev"></p>
+      <div class="acts"><button class="btn ghost" data-k="addgrant">Add to text</button><button class="btn ghost" data-k="clear">Clear text</button></div>`,
     ability: () => `<div class="brow"><select data-b="trig">${TRIGGERS.map((t) => `<option>${h(t)}</option>`).join('')}</select></div>${effectBuilder('a')}<div class="acts"><button class="btn ghost" data-k="addab">Add ability</button><button class="btn ghost" data-k="clear">Clear text</button></div>`,
     static: () => `<div class="brow"><select data-b="st">${STATICS.map((t, i) => `<option value="${i}">${h(t.label)}</option>`).join('')}</select><div class="tplfields" data-tf="s"></div></div><div class="acts"><button class="btn ghost" data-k="addst">Add ability</button><button class="btn ghost" data-k="clear">Clear text</button></div>`,
     activated: () => `<div class="brow"><label>Mana <input data-b="mana" placeholder="e.g. 2G" size="6"></label>${COST_PARTS.map(([k, l]) => `<label class="ck"><input type="checkbox" data-cp="${k}"> ${h(l.replace('~', 'this'))}</label>`).join('')}<label>Life <input data-b="life" type="number" value="2" min="1" max="20" style="width:52px"></label></div>
@@ -177,6 +188,7 @@ export function fixEditor(texts, info = {}, onSaved) {
   const renderPanel = () => {
     el.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
     el.querySelector('.bpanel').innerHTML = panels[tab]();
+    grantPreview();
     const st = el.querySelector('[data-b=st]'); if (st) { const f = () => { el.querySelector('[data-tf=s]').innerHTML = fieldHtml(STATICS[+st.value].fields, 's'); }; st.onchange = f; f(); }
   };
   const setLevel = (lv, quiet) => {
@@ -206,6 +218,18 @@ export function fixEditor(texts, info = {}, onSaved) {
     el.querySelector('[data-k=del]').style.display = f ? '' : 'none';
     setLevel(f?.level || (/^(when|whenever|at the beginning)/i.test(t) || /^[^.]*:/.test(t) ? 'paragraph' : 'sentence'));
   };
+  const grantText = () => {
+    const v = { flags: [...el.querySelectorAll('[data-gf]:checked')].map((c) => c.dataset.gf), kws: [...el.querySelectorAll('[data-gk]:checked')].map((c) => c.dataset.gk) };
+    el.querySelectorAll('[data-g]').forEach((i) => { v[i.dataset.g] = i.value; });
+    el.querySelectorAll('[data-g2]').forEach((i) => { v[i.dataset.g2] = i.checked; });
+    if (v.condi !== '' && v.condi != null) v.cond = condDefaultText(+v.condi);
+    let sent = grantSentence(v); if (!sent) return null;
+    if (v.dur === 'always') return sent;
+    if (v.cost.trim()) sent = `${v.cost.trim().replace(/:$/, '')}: ${sent}`;
+    else if (v.trig) sent = `${v.trig} ${lowerFirst(sent.replace(/^~/, '~'))}`;
+    return sent;
+  };
+  const grantPreview = () => { const g = el.querySelector('.gprev'); if (g) { const t = grantText(); g.textContent = t ? `Will add: ${t}` : 'Tick a keyword, a bonus or an option.'; } };
   const add = (line) => { if (line == null) { toast('Choose an effect first'); return; } rep.value = level === 'paragraph' ? [rep.value.trim(), line].filter(Boolean).join('\n') : (rep.value.trim() + ' ' + line).trim(); upd(); };
   el.querySelector('[name=which]')?.addEventListener('change', (e) => { idx = +e.target.value; load(); });
   el.addEventListener('change', (e) => {
@@ -215,13 +239,20 @@ export function fixEditor(texts, info = {}, onSaved) {
     if (/cond$/.test(k)) { const c = CONDITIONS[+b.value]; el.querySelector(`[data-cf="${p}"]`).innerHTML = c && c[2] ? fieldHtml(c[2], p + 'c') : ''; }
   });
   rep.addEventListener('input', upd);
-  el.addEventListener('click', (e) => {
+  el.addEventListener('input', (e) => { if (e.target.closest('[data-g],[data-gf],[data-gk],[data-g2]')) grantPreview(); });
+  el.addEventListener('change', (e) => { if (e.target.closest('[data-g],[data-gf],[data-gk],[data-g2]')) grantPreview(); });
+  el.addEventListener('click', async (e) => {
     const lv = e.target.closest('[data-lv]'); if (lv) { setLevel(lv.dataset.lv); return; }
     const tb = e.target.closest('[data-tab]'); if (tb) { tab = tb.dataset.tab; renderPanel(); return; }
     const sg = e.target.closest('[data-sug]'); if (sg) { rep.value = JSON.parse(el.querySelector('.sugg').dataset.list)[+sg.dataset.sug]; upd(); return; }
     const b = e.target.closest('[data-k]'); if (!b) return;
     const k = b.dataset.k;
     if (k === 'addeff') return add(effectText('e'));
+    if (k === 'addgrant') {
+      const t = grantText(); if (!t) { toast('Tick a keyword, a bonus or an option first'); return; }
+      if (/^(when|whenever|at )/i.test(t) || /^\{|^[^.]*:/.test(t)) { if (level !== 'paragraph') setLevel('paragraph', true); }
+      return add(t);
+    }
     if (k === 'addab') { const eff = effectText('a'); if (eff == null) { toast('Choose an effect first'); return; } return add(`${el.querySelector('[data-b=trig]').value} ${lowerFirst(eff)}`); }
     if (k === 'addst') { const t = STATICS[+el.querySelector('[data-b=st]').value]; return add(t.make(readFields(el.querySelector('[data-tf=s]'), 's'))); }
     if (k === 'addact') {
@@ -238,8 +269,20 @@ export function fixEditor(texts, info = {}, onSaved) {
       if (!c.ok && !notes.value.trim()) { toast('The game doesn\'t understand part of that yet. Try a suggestion or the builder — or add a note and save it for Claude.', 4500); return; }
       let match = texts[idx]; let replace = rep.value.trim();
       if (wild.checked) { const w = wildcardFix(match, replace); if (w.count) { match = w.match; replace = w.replace; } }
-      upsertFix({ match, replace, level, card: info.card || '', oracle: info.oracle || '', typeLine: info.typeLine || '', notes: notes.value.trim(), enabled: true, wildcard: wild.checked });
-      toast('Fix saved — it works on this device now. Send it from the Dev menu to share it.', 3800);
+      const prev = localFixes().find((f) => normRule(f.match) === normRule(match));
+      const fix = { match, replace, level, card: info.card || '', oracle: info.oracle || '', typeLine: info.typeLine || '', notes: notes.value.trim(), enabled: true, wildcard: wild.checked, sent: prev?.sent };
+      upsertFix(fix);
+      const noteChanged = fix.notes && (fix.notes !== prev?.notes || fix.replace !== prev?.replace || !prev?.sent);
+      if (noteChanged && !ghToken()) {
+        // Open GitHub straight away (still inside the tap, so the browser allows the new tab).
+        window.open(manualIssueUrl(fix), '_blank'); upsertFix({ ...fix, sent: { manual: true, at: Date.now() } });
+        toast('Fix saved. GitHub opened with it filled in — tap Submit there to send it to Claude. (Add a GitHub token under Dev → Send to skip this step.)', 6000);
+      } else if (noteChanged) {
+        const r = await sendFixToClaude(fix);
+        if (r.ok && !r.manual) { upsertFix({ ...fix, sent: { n: r.number, at: Date.now() } }); toast(`Fix saved and sent to Claude (#${r.number}). It will be built in and shipped in a coming update.`, 4500); }
+        else if (r.ok) { upsertFix({ ...fix, sent: { manual: true, at: Date.now() } }); window.open(r.url, '_blank'); toast('Fix saved. GitHub opened with it filled in — tap Submit there to send it to Claude. (Add a GitHub token under Dev → Send to skip this step.)', 6000); }
+        else toast(`Fix saved here, but sending failed: ${r.error}. Try again from Dev → Fixes.`, 5000);
+      } else toast('Fix saved — it works on this device now.' + (fix.notes ? '' : ' Add a note for Claude to have it built in for everyone.'), 3800);
       if (texts.length > 1 && idx < texts.length - 1) { idx++; const w = el.querySelector('[name=which]'); if (w) w.value = idx; load(); onSaved?.(); return; }
       s.close(); onSaved?.();
     }
@@ -289,9 +332,11 @@ export function devScreen(app, { screen, go, scanDecks }) {
           <li><a target="_blank" rel="noopener" href="${scry('is:etb o:"draw a card" f:commander')}">Enters-the-battlefield card draw</a></li>
         </ul>`;
     } else if (state.tab === 'fixes') {
+      const nums = fixes.map((f) => f.sent?.n).filter(Boolean);
+      if (nums.length && !state.issueState && !state.loadingIssues) { state.loadingIssues = true; sentStatus(nums).then((st) => { state.issueState = st; state.loadingIssues = false; if (state.tab === 'fixes') render(); }); }
       body = `<p class="hint">Fixes saved on this device. They apply to your games right away. ${shipped.length} fix${shipped.length === 1 ? '' : 'es'} already ship with the app.</p>
-        ${fixes.length ? `<ul class="devlist">${fixes.map((f, i) => `<li data-fx="${i}" class="${f.enabled === false ? 'off' : ''}"><div class="dt">${h(f.match)}</div><div class="arrow">→ ${f.replace ? h(f.replace) : '<i>ignored</i>'}</div><small>${h(f.card || '')} · ${f.level === 'paragraph' ? 'whole ability' : 'sentence'}${f.notes ? ' · note' : ''}</small>
-          <span class="rowbtns"><button class="btn ghost small" data-tog="${i}">${f.enabled === false ? 'Turn on' : 'Turn off'}</button></span></li>`).join('')}</ul>` : '<p class="hint">No fixes yet.</p>'}
+        ${fixes.length ? `<ul class="devlist">${fixes.map((f, i) => `<li data-fx="${i}" class="${f.enabled === false ? 'off' : ''}"><div class="dt">${h(f.match)}</div><div class="arrow">→ ${f.replace ? h(f.replace) : '<i>ignored</i>'}</div><small>${h(f.card || '')} · ${f.level === 'paragraph' ? 'whole ability' : 'sentence'}${f.notes ? ' · note' : ''}</small>${f.sent ? (f.sent.n ? `<span class="tag ${state.issueState?.[f.sent.n] === 'closed' ? 'ok' : 'mine'}">${state.issueState?.[f.sent.n] === 'closed' ? 'built in ✓' : `sent #${f.sent.n}`}</span>` : '<span class="tag mine">sent via GitHub</span>') : f.notes ? '<span class="tag todo">not sent</span>' : ''}
+          <span class="rowbtns"><button class="btn ghost small" data-tog="${i}">${f.enabled === false ? 'Turn on' : 'Turn off'}</button>${f.notes && !f.sent?.n ? `<button class="btn ghost small" data-resend="${i}">Send to Claude</button>` : ''}</span></li>`).join('')}</ul>` : '<p class="hint">No fixes yet.</p>'}
         ${fixes.some((f) => shipped.some((x) => normRule(x.match) === normRule(f.match))) ? '<div class="acts"><button class="btn ghost" data-k="pruneshipped">Remove fixes that now ship with the app</button></div>' : ''}`;
     } else {
       const n = fixes.length;
@@ -301,6 +346,10 @@ export function devScreen(app, { screen, go, scanDecks }) {
         <li>Everyone's app updates the next time it's opened. Then tap <b>Remove fixes that now ship with the app</b> under My fixes.</li></ol>
         <p class="hint">${n} fix${n === 1 ? '' : 'es'} ready · ${todo} text${todo === 1 ? '' : 's'} still unfixed (sent too, so they can be automated).</p>
         <div class="acts col"><button class="btn go" data-k="copy">Copy for Claude</button><button class="btn ghost" data-k="file">Download fixes file</button><button class="btn ghost" data-k="issue">Open a GitHub issue</button></div>
+        <h4>Send fixes to Claude automatically</h4>
+        <p class="hint">When you save a fix with a <b>note for Claude</b>, it's sent as a GitHub issue. Claude checks for new ones every hour, builds the fix in properly and pushes an update; the fix then shows <b>built in ✓</b> under Fixes. Without a token, GitHub opens with the fix filled in and you tap Submit. With a token it's sent silently. To make one: GitHub → Settings → Developer settings → Fine-grained tokens → only this repository → Issues: Read and write.</p>
+        <label class="field">GitHub token <small>(kept on this device only)</small><input name="ghtoken" type="password" placeholder="github_pat_…" value="${h(ghToken())}"></label>
+        <div class="acts"><button class="btn ghost" data-k="savetoken">Save token</button>${ghToken() ? '<button class="btn ghost" data-k="cleartoken">Remove token</button>' : ''}</div>
         <h4>Developer mode</h4><div class="acts"><button class="btn ghost" data-k="lock">Turn off Dev menu on this device</button></div>`;
     }
     screen('Dev', `<div class="tabs">${[['found', `Found${todo ? ` (${todo})` : ''}`], ['fixes', `Fixes (${fixes.length})`], ['keywords', 'Keywords'], ['syntax', 'Syntax'], ['send', 'Send']].map(([k, l]) => `<button class="${state.tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>${body}`);
@@ -313,6 +362,7 @@ export function devScreen(app, { screen, go, scanDecks }) {
       if (e.target.closest('[data-k=todo]')) { state.onlyTodo = !state.onlyTodo; return render(); }
       const tab = e.target.closest('[data-tab]'); if (tab) { state.tab = tab.dataset.tab; return render(); }
       if (e.target.closest('a, select, input')) return;
+      const rs = e.target.closest('[data-resend]'); if (rs) { const f = localFixes()[+rs.dataset.resend]; if (!ghToken()) { window.open(manualIssueUrl(f), '_blank'); upsertFix({ ...f, sent: { manual: true, at: Date.now() } }); return render(); } const r = await sendFixToClaude(f); if (r.ok && !r.manual) { upsertFix({ ...f, sent: { n: r.number, at: Date.now() } }); toast(`Sent to Claude (#${r.number})`); } else if (r.ok) { upsertFix({ ...f, sent: { manual: true, at: Date.now() } }); window.open(r.url, '_blank'); } else toast(r.error, 4000); return render(); }
       const kf = e.target.closest('[data-kfix]'); if (kf) { const k = KEYWORDS.find((x) => x.n === kf.dataset.kfix); return fixEditor([k.p], { card: `${k.n} (sample line)`, typeLine: k.k === 'action' ? 'Sorcery' : 'Creature — Test', hint: k.a }, () => { kwCache.clear(); render(); }); }
       const kli = e.target.closest('[data-kw]'); if (kli) { state.kopen = state.kopen === kli.dataset.kw ? null : kli.dataset.kw; return render(); }
       const tog = e.target.closest('[data-tog]'); if (tog) { const list = localFixes(); const f = list[+tog.dataset.tog]; f.enabled = f.enabled === false; saveLocalFixes(list); return render(); }
@@ -327,6 +377,8 @@ export function devScreen(app, { screen, go, scanDecks }) {
       const text = `Commander Sim — rule fixes from the Dev menu (app ${APP_VERSION}). Please review these and build them into the app for everyone.\n\n\`\`\`json\n${JSON.stringify(bundle, null, 1)}\n\`\`\``;
       if (k === 'copy') { try { await navigator.clipboard.writeText(text); toast('Copied — paste it into your chat with Claude'); } catch { download('commander-sim-rule-fixes.json', JSON.stringify(bundle, null, 1)); toast('Clipboard blocked — downloaded the file instead'); } }
       if (k === 'file') download(`commander-sim-rule-fixes-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(bundle, null, 1));
+      if (k === 'savetoken') { setGhToken(app.querySelector('[name=ghtoken]').value); toast(ghToken() ? 'Token saved on this device' : 'Token removed'); return render(); }
+      if (k === 'cleartoken') { setGhToken(''); toast('Token removed'); return render(); }
       if (k === 'issue') {
         const body = text.length < 6000 ? text : `Commander Sim rule fixes (app ${APP_VERSION}): ${bundle.fixes.length} fixes, ${bundle.unfixed.length} unfixed texts. The list is too long for a link — the file is attached.`;
         if (text.length >= 6000) download('commander-sim-rule-fixes.json', JSON.stringify(bundle, null, 1));

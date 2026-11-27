@@ -34,3 +34,33 @@ For each fix, either:
 
 `unfixed` lists text that was seen but not fixed yet — candidates for new parser rules.
 Add a test to `tests/tokens.mjs`, bump `VERSION` in `sw.js` and `APP_VERSION` in `js/devfixes.js`, push.
+
+## Fixes sent straight to Claude (rule-fix issues)
+Saving a fix in the editor **with a note for Claude** sends it as a GitHub issue labelled `rule-fix` (silently with a
+fine-grained token saved under Dev → Send, otherwise by opening a prefilled issue page). The issue body has the note,
+the card, the original text, the owner's replacement, and a JSON block (`kind: 'commander-sim-rule-fix'`).
+
+A scheduled Claude task checks open `rule-fix` issues every hour. For each one it:
+1. Reads the note: it says what the card should *really* do; the replacement is the owner's approximation.
+2. Implements the behaviour properly — a general parser `rule(...)`, `parseStatic` / `parseGroup` / `parseGrant`
+   support, a `KW_EXPAND` entry, or engine support — so every card with that wording benefits. Only if that isn't
+   practical, adds the fix to `SHIPPED_FIXES` in `js/rulefixes.js`.
+3. Adds a test in `tests/tokens.mjs`, runs `node tests/run.mjs` and `node tests/tokens.mjs`.
+4. Bumps `APP_VERSION` (js/devfixes.js) and `VERSION` (sw.js), commits, pushes to `main`.
+5. Comments on the issue with what changed and the version, adds the `built-in` label, and closes it.
+   The Dev menu's Fixes tab then shows **built in ✓**.
+If a note is unclear or the change is risky, it comments with a question and leaves the issue open.
+
+## Temporary and conditional grants
+- `parseGroup(phrase)` (js/cards.js) turns "other attacking modified Elf creatures you control with power 3 or greater"
+  into a filter; it returns null if any word is unknown, so nothing is silently misread. `Game.matchesExtra` checks it.
+- `parseGrant(body)` handles "+2/+2 and gains flying", keyword lists, "your choice of …", protection (a colour, the colour
+  of your choice, everything), "can't block", "can't be blocked", "all creature types".
+- One rule at the top of the effect rules handles "WHO gains/gets … until end of turn / this turn / until your next
+  turn" for targets, groups, `~`, "it", and equipped/enchanted creature. "Until your next turn" bonuses carry `until`
+  and are removed at that player's untap step.
+- Statics: group anthems (`anthem` with `filter`), `selfIf` / `attachedIf` and conditional anthems
+  ("… as long as <condition>", "during your turn, …") use `parseCond`.
+- Protection uses pseudo-keywords `prot:W|U|B|R|G|all|creatures` (`Game.protFrom`): no targeting, no blocking, no damage.
+- The fix editor's **Grant** tab builds all of these; every combination is verified to parse (`/tmp/gs.mjs`).
+  Each ✓ line in the editor also explains in plain English what the game will do.
