@@ -1,7 +1,7 @@
 // App shell: home, deck library, import, deck detail, game setup, settings.
 import { ACHIEVEMENTS, unlocked } from './achievements.js';
 import { STARTERS, starterByKey, loadStarterDeck } from './starters.js';
-import { devOn, checkDevCode, recordFound, APP_VERSION } from './devfixes.js';
+import { devOn, devUnlocked, lockDev, checkDevCode, recordFound, APP_VERSION } from './devfixes.js';
 import { devScreen, devUnlock } from './ui/devui.js';
 import { parseDeckText, deckToText, deckCount } from './deckparse.js';
 import { fetchCards } from './scryfall.js';
@@ -79,6 +79,7 @@ function home() {
       <button class="btn ghost big" data-go="decks">My decks <small>${ds.length}</small></button>
       <button class="btn ghost big" data-go="scan">Scan cards</button>
       <button class="btn ghost big" data-go="settings">Settings</button>
+      ${devUnlocked() ? '<button class="btn ghost big devbtn" data-go="dev">🛠 Dev <small>until you close the app</small></button>' : ''}
       <button class="btn ghost big" data-go="achievements">Achievements <small>${ACHIEVEMENTS.filter((a) => unlocked()[a.id]).length}/${ACHIEVEMENTS.length}</small></button>
       <button class="btn ghost big" data-go="help">How to play</button>
     </div>
@@ -661,7 +662,7 @@ function settingsView() {
     <p class="hint">Card data and images come from Scryfall. Precons, average decks and suggestions come from EDHREC. This is an unofficial fan project, not affiliated with Wizards of the Coast.</p>
     <p class="hint center"><span id="appver">Commander Sim ${APP_VERSION}</span></p>`)
   let taps = 0; let tapT = 0;
-  $('#appver').onclick = () => { const now = Date.now(); taps = now - tapT < 800 ? taps + 1 : 1; tapT = now; if (taps >= 7) { taps = 0; if (devOn()) go('dev'); else devUnlock(checkDevCode, () => go('dev')); } };;
+  $('#appver').onclick = () => { const now = Date.now(); taps = now - tapT < 800 ? taps + 1 : 1; tapT = now; if (taps >= 7) { taps = 0; if (devUnlocked()) { lockDev(); toast('Dev menu locked'); go('home'); } else devUnlock(checkDevCode, () => go('dev')); } };;
   $('form.settings').onsubmit = (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
