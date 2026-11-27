@@ -262,7 +262,7 @@ export class GameView {
         return `<div class="prompt warn"><p>${m.picked ? `Now tap the attacker for <b>${h(m.picked.def.name)}</b> to block` : 'You are attacked. Tap your creature, then the attacker it blocks.'} · Unblocked damage: <b>${dmg}</b></p><div class="btns">${this.coachOn() ? btn('hint', '💡 Hint', 'ghost') : ''}${btn('clearblocks', 'Clear', 'ghost')}${btn('block', 'Done blocking', 'go')}</div></div>`;
       }
       case 'target': return `<div class="prompt"><p>${h(m.msg)} <small>(${m.picked.length}/${m.count})</small></p><div class="btns">${btn('cancel', m.upTo ? 'Skip' : 'Cancel', 'ghost')}${m.count > 1 || m.upTo ? btn('confirm', 'Confirm', 'go') : ''}</div></div>`;
-      case 'assist': return `<div class="prompt assist"><p><b>Manual step — ${h(m.source.def.name)}</b>${m.player !== me ? ` <small>(${h(m.player.name)}'s card)</small>` : ''}</p><p class="ot">${manaSymbols(h(m.texts.join(' ')))}</p><p><small>The game can't do this part automatically. To apply it, use the card menus or Tools, then tap Done. <b>Not sure? Just tap Done</b> — the game continues without it.</small></p><div class="btns">${devUnlocked() ? btn('devfix', '🛠 Fix rule', 'ghost') : ''}${btn('skipcard', 'Skip for this card', 'ghost')}${btn('tools', 'Tools', 'ghost')}${btn('done', 'Done', 'go')}</div></div>`;
+      case 'assist': return `<div class="prompt assist"><p><b>Manual step — ${h(m.source.def.name)}</b>${m.player !== me ? ` <small>(${h(m.player.name)}'s card)</small>` : ''}</p><p class="ot">${manaSymbols(h(m.texts.join(' ')))}</p><p><small>The game can't do this part automatically. To apply it, use the card menus or Tools, then tap Done. <b>Not sure? Just tap Done</b> — the game continues without it.</small></p><div class="btns">${devUnlocked() ? btn('devfix', '🛠 Fix rule', 'ghost') : ''}${btn('flag', '🚩 Flag', 'ghost')}${btn('skipcard', 'Skip for this card', 'ghost')}${btn('tools', 'Tools', 'ghost')}${btn('done', 'Done', 'go')}</div></div>`;
       default: return '';
     }
   }
@@ -515,6 +515,7 @@ export class GameView {
       case 'cancel': if (m) done([]); return;
       case 'confirm': if (m) done(m.picked); return;
       case 'done': if (m) done(true); return;
+      case 'flag': if (m?.kind === 'assist') reportIssue({ game: this.game, card: m.source.def.name, texts: m.texts, oracle: m.source.def.oracle }); return;
       case 'skipcard': if (m) { this.skipCards.add(m.source.def.name); toast(`Won't stop for ${m.source.def.name} again this game.`); done(true); } return;
     }
   }
@@ -566,7 +567,7 @@ export class GameView {
             ${zones.map((z) => `<button class="btn ghost" data-move="${z}">→ ${z === 'library-bottom' ? 'Library bottom' : z === 'library' ? 'Library top' : ZONE_LABEL[z]}</button>`).join('')}
           </div></details>` : ''}
         <details class="manual rulings"><summary>Rulings &amp; legality</summary><div class="rul">${legal}<p class="hint">Loading…</p></div></details>
-        ${devUnlocked() && !c.isToken ? '<div class="acts"><button class="btn ghost" data-devcard>🛠 Edit this card (Dev)</button></div>' : ''}
+        <div class="acts"><button class="btn ghost" data-flagcard>🚩 Report a problem with this card</button>${devUnlocked() && !c.isToken ? '<button class="btn ghost" data-devcard>🛠 Edit this card (Dev)</button>' : ''}</div>
       </div>`, { tall: true });
     s.el.querySelector('.rulings').addEventListener('toggle', async (e) => {
       if (!e.target.open || e.target.dataset.done) return;
@@ -584,6 +585,7 @@ export class GameView {
     });
     s.el.addEventListener('click', async (e) => {
       const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.flagcard != null) { s.close(); reportIssue({ game: this.game, card: c.isToken ? '' : c.def.name, oracle: c.def.oracle }); return; }
       if (b.dataset.devcard != null) { s.close(); cardLab(c.def.name, { onSaved: () => this.applyCardEdit(c.def.name) }); return; }
       if (b.dataset.a != null) { const a = acts[+b.dataset.a]; s.close(); const m = this.mode; if (m && (m.kind === 'main' || m.kind === 'instant')) { this.mode = null; this.render(); m.resolve(a); } return; }
       if (b.dataset.ctr) { this.markUndo(); g.adjustCounter(c, b.dataset.ctr, +b.dataset.v); await g.checkSBA(); s.close(); this.render(); if (c.zone === 'battlefield') this.cardSheet(c); return; }

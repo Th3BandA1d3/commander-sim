@@ -3,6 +3,7 @@ import { $, h, sheet, toast, download } from './dom.js';
 import { parseEffectText, makeDef, KW_EXPAND } from '../cards.js';
 import { KEYWORDS } from '../data/keywords.js';
 import { fuzzy, autocomplete, rulings } from '../scryfall.js';
+import { inbox, saveInbox, addToInbox, githubReports, reportText, sendReportToClaude, KINDS } from './report.js';
 import { localCards, upsertCard, deleteCard, saveLocalCards, cardOverride, setPreviewCard, sendCardToClaude, manualCardIssueUrl } from '../devfixes.js';
 import { explainEffect, describeFilter } from './explain.js';
 import { TEMPLATES, TRIGGERS, CONDITIONS, COUNTS, STATICS, COST_PARTS, buildCost, GRANT_WHO, GRANT_FLAGS, GRANT_KWS, GRANT_PROT, GRANT_COLORS, grantSentence, condDefaultText, toGameWords, WORD_CHIPS, devUnlocked, lockDev, checkDevCode, wildcardFix, setPreviewFix, normRule, fixFor, localFixes, saveLocalFixes, upsertFix, listFound, saveFound, shippedFixes, exportBundle, APP_VERSION, devOn, setDev, REPO, ghToken, setGhToken, sendFixToClaude, sentStatus, manualIssueUrl } from '../devfixes.js';
@@ -399,6 +400,20 @@ export function devScreen(app, { screen, go, scanDecks, testCard }) {
         <form class="cardsearch"><input name="cq" list="cq-list" placeholder="Card name" autocomplete="off" value="${h(state.cq || '')}"><datalist id="cq-list"></datalist><button class="btn go">Open</button></form>
         ${edits.length ? `<h4>Your card edits</h4><ul class="devlist">${edits.map((c, i) => `<li data-card="${h(c.name)}"><div class="dt"><b>${h(c.name)}</b></div><small>${h((c.oracle_text || '').slice(0, 90))}${c.notes ? ' · note' : ''}</small>${c.enabled === false ? '<span class="tag">off</span>' : '<span class="tag mine">on</span>'}${c.sent ? `<span class="tag mine">${c.sent.n ? `sent #${c.sent.n}` : 'sent via GitHub'}</span>` : ''}<span class="acts"><button class="btn ghost small" data-ctog="${i}">${c.enabled === false ? 'Turn on' : 'Turn off'}</button></span></li>`).join('')}</ul>` : ''}
         ${recent.length ? `<h4>Cards from Found</h4><div class="chipgrp">${recent.map((n) => `<button type="button" class="chip" data-card="${h(n)}">${h(n)}</button>`).join('')}</div>` : ''}`;
+    } else if (state.tab === 'reports') {
+      const all = inbox(); const show = all.filter((r) => state.rAll || r.status === 'new' || r.status === 'claude');
+      if (!state.ghr && !state.ghrLoading) { state.ghrLoading = true; githubReports().then((l) => { state.ghr = l || []; state.ghrLoading = false; if (state.tab === 'reports') render(); }); }
+      const kl = (k) => (KINDS.find((x) => x[0] === k) || KINDS[2])[1];
+      const st = { new: ['todo', 'to review'], claude: ['mine', 'sent to Claude'], fixed: ['ok', 'fixed'], dismissed: ['', 'dismissed'] };
+      body = `<p class="hint">Issues your playtesters flagged. They arrive when you tap the link they send you (or paste it below). Review each one: <b>Fix it</b> yourself in the card editor, <b>Send to Claude</b> with your note (built in by the morning run), or dismiss it. Nothing goes to Claude unless you send it.</p>
+        ${show.length ? `<ul class="devlist rlist">${show.map((r) => `<li data-rid="${h(r.id)}"><div class="dt"><b>${h(r.card || kl(r.kind))}</b> <small>${h(r.from || 'someone')} · ${new Date(r.at).toLocaleDateString()} · ${h(r.app || '')}</small></div>
+          <small>${h(r.what)}${r.should ? ` <br><i>Should:</i> ${h(r.should)}` : ''}</small>${r.texts?.length ? `<small class="oracle">Not automated: ${h(r.texts.join(' '))}</small>` : ''}<span class="tag ${st[r.status]?.[0] || ''}">${st[r.status]?.[1] || r.status}${r.issue ? ` #${r.issue}` : ''}</span>
+          ${state.ropen === r.id ? `${r.log?.length ? `<details><summary>Game log</summary><pre class="rlog">${h(r.log.join('\n'))}</pre></details>` : ''}<label class="field">Your note for Claude <small>(optional)</small><textarea data-rnote rows="2" placeholder="What should it really do?">${h(r.note || '')}</textarea></label>` : ''}
+          <span class="rowbtns">${state.ropen === r.id ? `${r.card || r.texts?.length ? '<button class="btn ghost small" data-ra="fix">Fix it</button>' : ''}<button class="btn go small" data-ra="claude">Send to Claude</button><button class="btn ghost small" data-ra="fixed">Mark fixed</button><button class="btn ghost small" data-ra="dismiss">Dismiss</button><button class="btn ghost small" data-ra="copy">Copy</button>` : '<button class="btn ghost small" data-ra="open">Review</button>'}</span></li>`).join('')}</ul>` : '<p class="hint">No reports waiting.</p>'}
+        <div class="acts"><button class="btn ghost small" data-k="rall">${state.rAll ? 'Hide fixed & dismissed' : `Show all (${all.length})`}</button></div>
+        <h4>Add a report link</h4><p class="hint">If tapping the link opened a different browser than your app, paste the link or message here.</p>
+        <textarea class="rpaste" rows="2" placeholder="https://…#report=…"></textarea><div class="acts"><button class="btn ghost" data-k="rpaste">Add</button></div>
+        <h4>Posted on GitHub</h4>${state.ghrLoading ? '<p class="hint">Loading…</p>' : state.ghr?.length ? `<ul class="devlist">${state.ghr.map((i) => `<li><div class="dt"><a href="${h(i.url)}" target="_blank" rel="noopener">#${i.n} ${h(i.title)}</a></div><small>${h(i.at.slice(0, 10))} · the morning run lists these for you to review with Claude</small></li>`).join('')}</ul>` : '<p class="hint">None open.</p>'}`;
     } else if (state.tab === 'keywords') {
       const kq = (state.kq || '').toLowerCase();
       const all = KEYWORDS.map((k) => ({ k, st: kwStatus(k) }));
@@ -443,7 +458,7 @@ export function devScreen(app, { screen, go, scanDecks, testCard }) {
         <div class="acts"><button class="btn ghost" data-k="savetoken">Save token</button>${ghToken() ? '<button class="btn ghost" data-k="cleartoken">Remove token</button>' : ''}</div>
         <h4>Developer mode</h4><p class="hint">The Dev menu locks every time the app is reopened; enter the passcode again to come back.</p><div class="acts"><button class="btn ghost" data-k="relock">Lock now</button><button class="btn ghost" data-k="lock">Turn off Dev menu on this device</button></div>`;
     }
-    screen('Dev', `<div class="tabs">${[['found', `Found${todo ? ` (${todo})` : ''}`], ['cards', 'Cards'], ['fixes', `Fixes (${fixes.length})`], ['keywords', 'Keywords'], ['syntax', 'Syntax'], ['send', 'Send']].map(([k, l]) => `<button class="${state.tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>${body}`);
+    screen('Dev', `<div class="tabs">${[['found', `Found${todo ? ` (${todo})` : ''}`], ['reports', `Reports${inbox().filter((r) => r.status === 'new').length ? ` (${inbox().filter((r) => r.status === 'new').length})` : ''}`], ['cards', 'Cards'], ['fixes', `Fixes (${fixes.length})`], ['keywords', 'Keywords'], ['syntax', 'Syntax'], ['send', 'Send']].map(([k, l]) => `<button class="${state.tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>${body}`);
     const ks = app.querySelector('.ksearch');
     if (ks) { ks.oninput = () => { state.kq = ks.value; const pos = ks.selectionStart; render(); const nb = app.querySelector('.ksearch'); nb.focus(); nb.setSelectionRange(pos, pos); }; }
     app.querySelectorAll('[data-ksel]').forEach((sl) => { sl.onchange = () => { state[sl.dataset.ksel] = sl.value; render(); }; });
@@ -457,6 +472,24 @@ export function devScreen(app, { screen, go, scanDecks, testCard }) {
     }
     app.onclick = async (e) => {
       const ct = e.target.closest('[data-ctog]'); if (ct) { const l = localCards(); const c = l[+ct.dataset.ctog]; c.enabled = c.enabled === false; saveLocalCards(l); return render(); }
+      const ra = e.target.closest('[data-ra]'); if (ra) {
+        const id = ra.closest('[data-rid]').dataset.rid; const list = inbox(); const r = list.find((x) => x.id === id); if (!r) return;
+        const note = ra.closest('li').querySelector('[data-rnote]')?.value.trim() ?? r.note; r.note = note;
+        const a = ra.dataset.ra;
+        if (a === 'open') { state.ropen = id; return render(); }
+        if (a === 'fix') { saveInbox(list); return r.texts?.length ? fixEditor(r.texts, { card: r.card, oracle: r.oracle }, render) : cardLab(r.card, { testCard, onSaved: render }); }
+        if (a === 'copy') { try { await navigator.clipboard.writeText(reportText(r)); toast('Copied'); } catch { toast('Copy not allowed here'); } return; }
+        if (a === 'fixed' || a === 'dismiss') { r.status = a === 'fixed' ? 'fixed' : 'dismissed'; state.ropen = null; saveInbox(list); return render(); }
+        if (a === 'claude') {
+          const res = await sendReportToClaude(r, note);
+          if (res.ok && res.manual) { window.open(res.url, '_blank'); r.status = 'claude'; toast('GitHub opened with it filled in — tap Submit. (A token under Send skips this.)', 5000); }
+          else if (res.ok) { r.status = 'claude'; r.issue = res.number; toast(`Sent to Claude (#${res.number}) — built in by the morning run.`, 4000); }
+          else { toast(res.error, 4000); }
+          state.ropen = null; saveInbox(list); return render();
+        }
+      }
+      if (e.target.closest('[data-k=rall]')) { state.rAll = !state.rAll; return render(); }
+      if (e.target.closest('[data-k=rpaste]')) { const v = app.querySelector('.rpaste').value; try { const r = await addToInbox(v); toast(r.added ? `${r.added} report${r.added > 1 ? 's' : ''} added` : 'Already added'); } catch { toast('That isn\'t a report link'); } return render(); }
       const oc = e.target.closest('[data-card]'); if (oc) return cardLab(oc.dataset.card, { testCard, onSaved: render });
       if (e.target.closest('[data-k=todo]')) { state.onlyTodo = !state.onlyTodo; return render(); }
       const tab = e.target.closest('[data-tab]'); if (tab) { state.tab = tab.dataset.tab; return render(); }

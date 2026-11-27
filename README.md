@@ -115,9 +115,13 @@ Open a deck and tap **Deck Lab**.
 
 All levels track who the biggest threat is and who has been attacking them.
 
-## Report an issue
+## Playtesting and reporting issues
 
-Found a card that didn't work or a bug? Tap **Report an issue** on the home screen (just under Settings) or in the ☰ menu during a game. Say what happened and what should have happened, and optionally include the last lines of the game log. It opens a prefilled GitHub issue; if you don't have a GitHub account, use **Share** or **Copy** and send it to the owner. Reports are reviewed before anything changes.
+Share the app link with your playtester. On Android: open it in Chrome, tap ⋮ → **Add to Home screen** (or **Install app**) so it runs full-screen like an app. On iPhone: Safari → Share → **Add to Home Screen**.
+
+To flag a problem, use **Settings → Report issues → 🚩 Report an issue**. You can also flag from the ☰ menu in a game, the **🚩 Report a problem with this card** button on a card's details, or **🚩 Flag** on a "Manual step" box. Say what happened. The card, the text the game couldn't automate and the last lines of the game log are added for you.
+
+Flags stay on the phone until you tap **Send to the owner** (now, or later from Settings). That opens the phone's share sheet so you can send it by text, WhatsApp, email and so on. The message has a short list and a link. When the owner taps the link, the reports open in their app for review. No accounts are needed.
 
 ## If EDHREC won't load
 

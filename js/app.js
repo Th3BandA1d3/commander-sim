@@ -2,7 +2,7 @@
 import { ACHIEVEMENTS, unlocked } from './achievements.js';
 import { STARTERS, starterByKey, loadStarterDeck } from './starters.js';
 import { devOn, devUnlocked, lockDev, checkDevCode, recordFound, APP_VERSION } from './devfixes.js';
-import { reportIssue } from './ui/report.js';
+import { reportIssue, flags, reportSettingsHtml, bindReportSettings, importFromHash } from './ui/report.js';
 import { devScreen, devUnlock } from './ui/devui.js';
 import { parseDeckText, deckToText, deckCount } from './deckparse.js';
 import { fetchCards, fuzzy } from './scryfall.js';
@@ -80,7 +80,7 @@ function home() {
       <button class="btn ghost big" data-go="decks">My decks <small>${ds.length}</small></button>
       <button class="btn ghost big" data-go="scan">Scan cards</button>
       <button class="btn ghost big" data-go="settings">Settings</button>
-      <button class="btn ghost big" data-k="report">Report an issue <small>a card or bug</small></button>
+      <button class="btn ghost big" data-k="report">🚩 Report an issue <small>${(() => { const n = flags().filter((f) => !f.sent).length; return n ? `${n} flagged, not sent yet` : 'a card or bug'; })()}</small></button>
       ${devUnlocked() ? '<button class="btn ghost big devbtn" data-go="dev">🛠 Dev <small>until you close the app</small></button>' : ''}
       <button class="btn ghost big" data-go="achievements">Achievements <small>${ACHIEVEMENTS.filter((a) => unlocked()[a.id]).length}/${ACHIEVEMENTS.length}</small></button>
       <button class="btn ghost big" data-go="help">How to play</button>
@@ -89,7 +89,7 @@ function home() {
   </div>`;
   bindNav();
   app.querySelector('[data-k=resume]')?.addEventListener('click', () => resumeGame(sv));
-  app.querySelector('[data-k=report]')?.addEventListener('click', () => reportIssue());
+  app.querySelector('[data-k=report]')?.addEventListener('click', () => (flags().some((f) => !f.sent) ? go('settings', 'reports') : reportIssue({ onDone: () => go('home') })));
 }
 
 function resumeGame(snap) {
@@ -678,7 +678,7 @@ function helpView() {
 }
 
 // ---------- settings ----------
-function settingsView() {
+function settingsView(arg) {
   const s = settings;
   screen('Settings', `
     <form class="settings">
@@ -697,6 +697,7 @@ function settingsView() {
       <label class="field">EDHREC proxy (only if EDHREC won't load)<input name="edhrecProxy" placeholder="https://your-worker.workers.dev/?url=" value="${h(s.edhrecProxy)}"></label>
       <button class="btn go">Save</button>
     </form>
+    <div class="reportsec">${reportSettingsHtml()}</div>
     <div class="acts"><button class="btn ghost" id="clearcache">Clear card cache</button></div>
     <p class="hint">Keyboard: press <kbd>?</kbd> during a game for shortcuts.</p>
     <p class="hint">Card data and images come from Scryfall. Precons, average decks and suggestions come from EDHREC. This is an unofficial fan project, not affiliated with Wizards of the Coast.</p>
@@ -710,7 +711,13 @@ function settingsView() {
     saveSettings(settings); edhrec.setProxy(settings.edhrecProxy); toast('Saved');
   };
   $('#clearcache').onclick = () => { indexedDB.deleteDatabase('edh-sim-cards'); toast('Card cache cleared'); };
+  const rs = $('.reportsec'); bindReportSettings(rs, () => { rs.innerHTML = reportSettingsHtml(); });
+  if (arg === 'reports') rs.scrollIntoView({ block: 'start' });
 }
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 go('home');
+// A playtester's report link ("…#report=…"): save the reports for review in Dev → Reports.
+const openReview = () => { (devScreen.state ||= { tab: 'found' }).tab = 'reports'; go('dev'); };
+importFromHash(openReview);
+addEventListener('hashchange', () => importFromHash(openReview));

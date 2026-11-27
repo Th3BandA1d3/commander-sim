@@ -602,3 +602,8 @@ details.chips summary { font-size: 13px; color: var(--muted); cursor: pointer; }
 .chipgrp small { width: 100%; color: var(--muted); font-size: 11px; }
 .chip { border: 1px solid var(--line); background: var(--panel2); border-radius: 999px; padding: 6px 10px; font-size: 12px; cursor: pointer; text-align: left; }
 .plain:empty { display: none; }
+/* Playtest reports */
+.rlog { max-height: 180px; overflow: auto; font-size: 11px; white-space: pre-wrap; background: rgba(0,0,0,.25); padding: 6px; border-radius: 6px; }
+.sendtext { width: 100%; font-size: 12px; }
+.rlist li small.oracle { display: block; opacity: .8; }
+.reportsec { margin-top: 18px; }

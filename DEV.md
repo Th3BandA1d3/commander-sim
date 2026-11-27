@@ -66,7 +66,19 @@ Claude fixes the engine errors and the most common unfinished cards (with tests)
 files the report as a GitHub issue "Daily report YYYY-MM-DD" (label `daily-report`) listing what it fixed, and closes
 the previous day's.
 
-**Player reports** come from *Report an issue* on the home menu (under Settings) or the in-game ☰ menu. They are issues
+**Playtest reports (v31).** Playtesters flag issues from Settings → Report issues, the in-game ☰ menu, a card's
+details or a Manual-step box. Flags stay on their device until they send them. The phone's share sheet sends a message
+with a `#report=…` link (deflate-compressed, base64url). Opening that link on the owner's device saves the reports to
+Dev → **Reports** (localStorage `edhsim.inbox.v1`). If the link opened in a different browser, paste it in there
+instead. For each report the owner can:
+- **Fix it**: opens the fix editor for the text that wasn't automated, or the card editor;
+- **Send to Claude**: makes a "Rule fix: …" issue (label `rule-fix`) with the report and the owner's note, which the
+  morning run builds in;
+- **Mark fixed** or **Dismiss**.
+
+Claude only acts on reports the owner sends this way. The Reports tab also lists any "Player report:" issues posted on GitHub.
+
+**Player reports on GitHub** (older path) come from *Report an issue* on the home menu (under Settings) or the in-game ☰ menu. They are issues
 titled "Player report: …" with label `user-report`. With a token saved under Dev → Send they post silently; otherwise
 the player opens a prefilled GitHub page, or uses Share / Copy to send it to the owner. **Claude never changes code for a
 player report on its own**: the daily report lists them, Claude comments that they're awaiting review, and they are
