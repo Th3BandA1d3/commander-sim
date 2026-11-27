@@ -5,7 +5,7 @@ import { devOn, checkDevCode, recordFound, APP_VERSION } from './devfixes.js';
 import { devScreen, devUnlock } from './ui/devui.js';
 import { parseDeckText, deckToText, deckCount } from './deckparse.js';
 import { fetchCards } from './scryfall.js';
-import { makeDef } from './cards.js';
+import { makeDef, partnerInfo, pairProblem, canBeSecondCommander } from './cards.js';
 import { validateDeck } from './engine.js';
 import * as edhrec from './edhrec.js';
 import { AIController, GoldfishController } from './ai.js';
@@ -145,7 +145,7 @@ function importView() {
   $('#save').onclick = () => {
     const d = parseDeckText(ta.value);
     if (!d.cards.length && !d.commanders.length) return toast('No cards found in that list.');
-    const saved = saveDeck({ title: $('#dname').value.trim() || d.title || (d.commanders[0] ? `${d.commanders[0].name.split(',')[0]} deck` : 'Imported deck'), commanders: d.commanders, cards: d.cards, source: 'import' });
+    const saved = saveDeck({ title: $('#dname').value.trim() || d.title || (d.commanders[0] ? `${d.commanders[0].name.split(',')[0]} deck` : 'Imported deck'), commanders: d.commanders, cards: d.cards, source: 'import', ...(d.commanders.length ? {} : { pickCommander: true }) });
     go('deck', saved.id);
   };
 }
@@ -165,6 +165,11 @@ async function deckView(id) {
   const groups = {};
   const order = ['creature', 'planeswalker', 'instant', 'sorcery', 'artifact', 'enchantment', 'battle', 'land'];
   for (const d of defs.cards) { const t = order.find((o) => d.types.includes(o)) || 'other'; (groups[t] ||= new Map()).set(d.name, { d, n: (groups[t].get(d.name)?.n || 0) + 1 }); }
+  // One commander with a partner-style ability: say a second one can be added.
+  if (defs.commanders.length === 1 && canBeSecondCommander(defs.commanders[0]) && !partnerInfo(defs.commanders[0]).isBackground) {
+    const c = defs.commanders[0]; const mates = [...new Map(defs.cards.filter((d) => d.isLegendary && !pairProblem(c, d)).map((d) => [d.name, d])).values()];
+    if (mates.length) warns.push(`${c.name} can share the command zone: ${mates.slice(0, 4).map((d) => d.name).join(', ')} ${mates.length === 1 ? 'is' : 'are'} in this list. Tap Set commander to add one.`);
+  }
   const cmdImg = defs.commanders.map((c) => settings.showArt !== false && c.image?.normal ? `<img src="${h(c.image.normal)}" alt="${h(c.name)}">` : '').join('');
   screen(h(deck.title || 'Deck'), `
     <div class="deckhead">${cmdImg ? `<div class="cmdimgs">${cmdImg}</div>` : ''}<div><p class="dc">${h(defs.commanders.map((c) => c.name).join(' + ') || 'No commander')}</p>${pips(ci)}<p>${defs.commanders.length + defs.cards.length} cards</p></div></div>
@@ -186,12 +191,22 @@ async function deckView(id) {
     s.el.onclick = (e) => { const b = e.target.closest('[data-k]'); if (!b) return; s.close(); if (b.dataset.k === 'y') { deleteDeck(id); go('decks'); } };
   };
   $('#cmdr').onclick = () => {
-    const legends = [...new Map([...defs.commanders, ...defs.cards].filter((d) => d.isLegendary && (d.isCreature || /can be your commander/i.test(d.oracle))).map((d) => [d.name, d])).values()];
+    const legends = [...new Map([...defs.commanders, ...defs.cards].filter((d) => d.isLegendary && (d.isCreature || /can be your commander/i.test(d.oracle) || partnerInfo(d).isBackground)).map((d) => [d.name, d])).values()];
+    const byN = new Map(legends.map((d) => [d.name, d]));
     const cur = new Set(deck.commanders.map((c) => c.name));
-    const s = sheet(`<h3>Choose commander(s)</h3><p class="hint">Pick one, or two for partners/backgrounds.</p><div class="acts col">${legends.map((d) => `<button class="btn ghost mode ${cur.has(d.name) ? 'on' : ''}" data-n="${h(d.name)}">${h(d.name)}</button>`).join('') || '<p>No legendary creatures in this list.</p>'}</div><div class="acts"><button class="btn go" data-k="ok">Save</button></div>`, { tall: true });
+    const tag = (d) => { const p = partnerInfo(d); return p.variant ? `Partner—${p.variant}` : p.with ? 'Partner with' : p.partner ? 'Partner' : p.friends ? 'Friends forever' : p.background ? 'Choose a Background' : p.isBackground ? 'Background' : p.companion ? "Doctor's companion" : p.isDoctor ? 'Doctor' : ''; };
+    const s = sheet(`<h3>Choose commander(s)</h3><p class="hint">Pick one, or two that can share the command zone (matching Partner abilities, Friends forever, a Background, a Doctor and companion).</p><div class="acts col">${legends.map((d) => `<button class="btn ghost mode ${cur.has(d.name) ? 'on' : ''}" data-n="${h(d.name)}">${h(d.name)}${tag(d) ? ` <small>${h(tag(d))}</small>` : ''}</button>`).join('') || '<p>No legendary creatures in this list.</p>'}</div><p class="hint" id="pairmsg"></p><div class="acts"><button class="btn go" data-k="ok">Save</button></div>`, { tall: true });
+    const pairMsg = () => {
+      const on = [...s.el.querySelectorAll('[data-n].on')].map((x) => byN.get(x.dataset.n)).filter(Boolean);
+      const one = on.length === 1 ? on[0] : null;
+      // With one chosen, show which others can join it.
+      s.el.querySelectorAll('[data-n]').forEach((x) => { const d = byN.get(x.dataset.n); x.style.opacity = one && d !== one && pairProblem(one, d) ? '0.55' : ''; });
+      $('#pairmsg', s.el).textContent = on.length === 2 ? pairProblem(on[0], on[1]) || '✓ These two can be commanders together.' : on.length > 2 ? 'Choose at most two.' : '';
+    };
+    pairMsg();
     s.el.onclick = (e) => {
       const b = e.target.closest('[data-n]');
-      if (b) { b.classList.toggle('on'); return; }
+      if (b) { b.classList.toggle('on'); pairMsg(); return; }
       if (e.target.closest('[data-k=ok]')) {
         const chosen = [...s.el.querySelectorAll('[data-n].on')].map((x) => x.dataset.n).slice(0, 2);
         const all = [...deck.commanders, ...deck.cards];
@@ -202,6 +217,8 @@ async function deckView(id) {
       }
     };
   };
+  // A new import with no commander found: ask straight away.
+  if (deck.pickCommander) { delete deck.pickCommander; saveDeck(deck); $('#cmdr').onclick(); }
   $('#sugg').onclick = async () => {
     if (!defs.commanders.length) return toast('Set a commander first.');
     const b = busy('Asking EDHREC…');

@@ -290,6 +290,24 @@ export function fixEditor(texts, info = {}, onSaved) {
   load();
 }
 
+// Text recorded by an older version may be automated now: re-check it against the current parser.
+const autoCache = new Map();
+export function nowAutomated(f) {
+  const k = normRule(f.text);
+  if (autoCache.has(k)) return autoCache.get(k);
+  let ok = false;
+  try {
+    const cards = (f.cards || []).filter((c) => f.oracle?.[c]);
+    if (cards.length) ok = cards.every((c) => {
+      const d = makeDef({ name: c, type_line: f.types?.[c] || (/^(when|whenever|at the|\{)/im.test(f.oracle[c]) ? 'Creature — Test' : 'Sorcery'), oracle_text: f.oracle[c], oracle_id: 'na:' + c, cmc: 2, color_identity: [], power: '2', toughness: '2' });
+      const un = [...(d.spell?.unhandled || []), ...d.unhandledStatic, ...d.triggers.flatMap((t) => t.unhandled), ...d.activated.flatMap((a) => a.unhandled || []), ...d.loyaltyAbilities.flatMap((a) => a.unhandled)];
+      return !un.some((t) => { const u = normRule(t); return u && (u === k || u.includes(k) || k.includes(u)); });
+    });
+    else { const r = parseEffectText(f.text, 2); ok = !!r.effects.length && !r.unhandled.length; }
+  } catch { ok = false; }
+  autoCache.set(k, ok); return ok;
+}
+
 // The Dev screen (rendered into the app's main element).
 export function devScreen(app, { screen, go, scanDecks }) {
   if (!devOn()) { go('settings'); return; }
@@ -298,16 +316,16 @@ export function devScreen(app, { screen, go, scanDecks }) {
     const found = listFound().sort((a, b) => b.count - a.count);
     const fixes = localFixes();
     const shipped = shippedFixes();
-    const status = (t) => (shipped.some((f) => normRule(f.match) === normRule(t)) ? '<span class="tag ok">shipped</span>' : fixFor(t) != null ? '<span class="tag mine">fixed here</span>' : '<span class="tag todo">needs fix</span>');
-    const todo = found.filter((f) => fixFor(f.text) == null).length;
+    const status = (t, f) => (f && fixFor(t) == null && nowAutomated(f) ? '<span class="tag ok">automated now</span>' : shipped.some((f) => normRule(f.match) === normRule(t)) ? '<span class="tag ok">shipped</span>' : fixFor(t) != null ? '<span class="tag mine">fixed here</span>' : '<span class="tag todo">needs fix</span>');
+    const todo = found.filter((f) => fixFor(f.text) == null && !nowAutomated(f)).length;
     const q = (state.q || '').toLowerCase();
-    const shown = found.filter((f) => (!state.onlyTodo || fixFor(f.text) == null) && (!q || (f.text + ' ' + f.cards.join(' ')).toLowerCase().includes(q)));
+    const shown = found.filter((f) => (!state.onlyTodo || (fixFor(f.text) == null && !nowAutomated(f))) && (!q || (f.text + ' ' + f.cards.join(' ')).toLowerCase().includes(q)));
     let body = '';
     if (state.tab === 'found') {
       body = `<p class="hint">Rules text the game couldn't automate, from your games (manual steps) and deck scans. Tap one to fix it.</p>
         <div class="acts"><button class="btn ghost" data-k="scan">Scan my decks</button><button class="btn ghost" data-k="clearfound">Clear fixed ones</button></div>
         <div class="devfilter"><input class="search" placeholder="Search text or card" value="${h(state.q || '')}"><label class="check"><input type="checkbox" data-k="todo" ${state.onlyTodo ? 'checked' : ''}> Needs fix only</label></div>
-        ${shown.length ? `<ul class="devlist">${shown.map((f, i) => `<li data-i="${i}"><div class="dt">${h(f.text)}</div><small>${h(f.cards.slice(0, 3).join(', '))}${f.cards.length > 3 ? ` +${f.cards.length - 3}` : ''} · seen ${f.count}×</small>${status(f.text)}</li>`).join('')}</ul>` : '<p class="hint">Nothing yet. Play a game, or tap <b>Scan my decks</b>.</p>'}`;
+        ${shown.length ? `<ul class="devlist">${shown.map((f, i) => `<li data-i="${i}"><div class="dt">${h(f.text)}</div><small>${h(f.cards.slice(0, 3).join(', '))}${f.cards.length > 3 ? ` +${f.cards.length - 3}` : ''} · seen ${f.count}×</small>${status(f.text, f)}</li>`).join('')}</ul>` : '<p class="hint">Nothing yet. Play a game, or tap <b>Scan my decks</b>.</p>'}`;
     } else if (state.tab === 'keywords') {
       const kq = (state.kq || '').toLowerCase();
       const all = KEYWORDS.map((k) => ({ k, st: kwStatus(k) }));
@@ -371,7 +389,7 @@ export function devScreen(app, { screen, go, scanDecks }) {
       const b = e.target.closest('[data-k]'); if (!b) return;
       const k = b.dataset.k;
       if (k === 'scan') { const n = await scanDecks(); toast(`Scanned your decks: ${n} text${n === 1 ? '' : 's'} not automated`); return render(); }
-      if (k === 'clearfound') { saveFound(listFound().filter((f) => fixFor(f.text) == null)); return render(); }
+      if (k === 'clearfound') { saveFound(listFound().filter((f) => fixFor(f.text) == null && !nowAutomated(f))); return render(); }
       if (k === 'pruneshipped') { const sh = shippedFixes().map((x) => normRule(x.match)); saveLocalFixes(localFixes().filter((f) => !sh.includes(normRule(f.match)))); toast('Removed'); return render(); }
       const bundle = exportBundle(APP_VERSION);
       const text = `Commander Sim — rule fixes from the Dev menu (app ${APP_VERSION}). Please review these and build them into the app for everyone.\n\n\`\`\`json\n${JSON.stringify(bundle, null, 1)}\n\`\`\``;

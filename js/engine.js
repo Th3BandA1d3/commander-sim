@@ -5,7 +5,7 @@
 // state-based actions, triggered/activated/loyalty abilities and a large set of common Oracle effects.
 // Text the parser does not understand is passed to io.assist() so the player can resolve it by hand.
 import { uid, shuffle, makeRng, wordToNum, sum, maxBy } from './util.js';
-import { makeDef, parseCost, costTotal, BASIC_COLOR, parseAbilities } from './cards.js';
+import { makeDef, parseCost, costTotal, BASIC_COLOR, parseAbilities, partnerInfo, pairProblem } from './cards.js';
 import { planPayment, executePayment, maxX, totalAvailable } from './mana.js';
 import { PREDEFINED, PHYREXIAN, ROLES } from './tokens.js';
 
@@ -81,7 +81,7 @@ export class Game {
         if (s.tokenOnly && !p.isToken) continue;
         const sub = s.subtype === '@chosen' ? src.flags.chosenType : s.subtype;
         if (s.subtype === '@chosen' && !sub) continue;
-        if (sub && !p.def.subtypes.includes(sub) && !p.def.subtypes.includes(sub.replace(/s$/, '')) && !p.def.keywords.has('changeling')) continue;
+        if (sub && !this.hasSubtype(p, sub)) continue;
         if (s.attackingOnly && !(this.combat && this.combat.attackers.some((a) => a.attacker === p))) continue;
         pw += s.p; tg += s.t; s.keywords.forEach((k) => kw.add(k));
       }
@@ -1145,6 +1145,7 @@ export class Game {
   }
 
   hasSubtype(c, sub) {
+    if (sub.includes('|')) return sub.split('|').some((x) => this.hasSubtype(c, x)); // "Mutant, Ninja, or Turtle"
     sub = sub.toLowerCase().replace(/s$/, '');
     return c.def.subtypes.includes(sub) || c.def.subtypes.includes(sub + 's') || (c.def.isCreature && c.def.keywords?.has('changeling')) || !!c.temp?.some((t) => t.keywords?.includes('changeling'));
   }
@@ -1597,7 +1598,7 @@ export class Game {
         }
         if (e.protChoice) { const c = await pl.ctrl.chooseColor(this, pl, ['W', 'U', 'B', 'R', 'G']); if (c) kws.push('prot:' + (pl.isAI ? this.protColorFor(pl) || c : c)); }
         for (const p of grp || list) p.temp.push({ p: this.signed(e.p, x), t: this.signed(e.t, x), keywords: kws, ...(e.dur === 'next' ? { until: pl.id } : {}) });
-        if (kws.length && (grp || list).length) this.log(`${(grp || list).length === 1 ? (grp || list)[0].def.name : `${(grp || list).length} creatures`} gain${(grp || list).length === 1 ? 's' : ''} ${kws.map((k) => k.replace(/^prot:/, 'protection from ').replace('cantblock', "can't block")).join(', ')}${e.dur === 'next' ? ' until your next turn' : ''}.`);
+        if (kws.length && (grp || list).length) this.log(`${(grp || list).length === 1 ? (grp || list)[0].def.name : `${(grp || list).length} ${(grp || list).every((p) => this.isCreature(p)) ? 'creatures' : 'permanents'}`} gain${(grp || list).length === 1 ? 's' : ''} ${kws.map((k) => k.replace(/^prot:/, 'protection from ').replace('cantblock', "can't block")).join(', ')}${e.dur === 'next' ? ' until your next turn' : ''}.`);
         return;
       }
       case 'reanimate': {
@@ -1981,7 +1982,11 @@ export function validateDeck(commanders, cards) {
   const total = commanders.length + cards.length;
   if (total !== 100) warn.push(`Deck has ${total} cards (Commander decks have 100).`);
   if (!commanders.length) warn.push('No commander chosen.');
-  for (const c of commanders) if (!(c.isLegendary && (c.isCreature || /can be your commander/i.test(c.oracle)))) warn.push(`${c.name} may not be a legal commander.`);
+  // A Background is a legal commander when its partner chooses a Background.
+  const bgOk = (c) => partnerInfo(c).isBackground && commanders.some((o) => o !== c && partnerInfo(o).background);
+  for (const c of commanders) if (!(c.isLegendary && (c.isCreature || /can be your commander/i.test(c.oracle) || bgOk(c)))) warn.push(`${c.name} may not be a legal commander.`);
+  if (commanders.length > 2) warn.push('More than two commanders.');
+  else if (commanders.length === 2) { const why = pairProblem(commanders[0], commanders[1]); if (why) warn.push(why); }
   const ci = new Set(commanders.flatMap((c) => c.ci));
   const off = [...new Set(cards.filter((c) => c.ci.some((x) => !ci.has(x))).map((c) => c.name))];
   if (off.length && commanders.length) warn.push(`Outside commander's colours: ${off.slice(0, 6).join(', ')}${off.length > 6 ? '…' : ''}`);

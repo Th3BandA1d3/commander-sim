@@ -852,6 +852,9 @@ export function parseSubject(phrase) {
   if (/^another /.test(p) || /^other /.test(p)) { f.other = true; p = p.replace(/^(another|other) /, ''); }
   if (/^nontoken /.test(p)) { f.nontoken = true; p = p.replace(/^nontoken /, ''); }
   if (/^token /.test(p)) { f.token = true; p = p.replace(/^token /, ''); }
+  // A list of creature types: "a Mutant, Ninja, or Turtle you control" (matches any of them).
+  { const lm = /^([a-z'-]+(?:, [a-z'-]+)*),? (?:or|and\/or) ([a-z'-]+)$/.exec(p);
+    if (lm) { const ws = [...lm[1].split(', '), lm[2]]; if (!ws.some((w) => TYPE_WORDS.includes(w.replace(/s$/, '')))) { f.types = ['creature']; f.subtype = ws.map((w) => PLURALS[w] || w.replace(/s$/, '')).join('|'); return f; } } }
   p = p.replace(/s$/, '').trim();
   if (!p) return null;
   if (TYPE_WORDS.includes(p)) { if (p !== 'permanent' && p !== 'token') f.types = [p === 'nonland permanent' ? 'nonland' : p]; if (p === 'token') f.token = true; return f; }
@@ -1008,3 +1011,40 @@ function parseStatic(l) {
 
 // Basic land helper (used for tokens and tests).
 export const BASIC_COLOR = { plains: 'W', island: 'U', swamp: 'B', mountain: 'R', forest: 'G', wastes: 'C' };
+
+// ---------- Commander pairing ----------
+// Which "two commanders" ability a card has (reminder text ignored):
+//   generic partner; a partner variant ("Partner—<name>", pairs only with the same name);
+//   partner with a named card; friends forever; choose a background (pairs with a Background);
+//   doctor's companion (pairs with a Doctor). Backgrounds and Doctors are the other half of those pairs.
+export function partnerInfo(def) {
+  const lines = String(def?.oracle || '').replace(/\([^)]*\)/g, '').toLowerCase().split('\n').map((l) => l.trim().replace(/\.$/, ''));
+  const subs = def?.subtypes || [];
+  const out = { isBackground: subs.includes('background') && (def?.types || []).includes('enchantment'), isDoctor: subs.includes('doctor') && !!def?.isCreature };
+  for (const l of lines) {
+    let m;
+    if ((m = /^partner\s*(?:—|–|-)\s*([a-z0-9' ]+)$/.exec(l))) out.variant = m[1].trim();
+    else if ((m = /^partner with (.+)$/.exec(l))) out.with = m[1].trim();
+    else if (l.split(/,\s*/).includes('partner')) out.partner = true; // "Partner" or "Flying, partner"
+    if (/^friends forever$/.test(l)) out.friends = true;
+    if (/^choose a background$/.test(l)) out.background = true;
+    if (/^doctor's companion$/.test(l)) out.companion = true;
+  }
+  if (!out.partner && def?.keywords?.has?.('partner') && !out.variant && !out.with) out.partner = true;
+  return out;
+}
+export const canBeSecondCommander = (def) => { const p = partnerInfo(def); return !!(p.partner || p.variant || p.with || p.friends || p.background || p.companion || p.isBackground || p.isDoctor); };
+// Can these two cards be commanders together? Returns '' if yes, otherwise the reason.
+export function pairProblem(a, b) {
+  const pa = partnerInfo(a); const pb = partnerInfo(b);
+  const nm = (d) => String(d.name || '').toLowerCase();
+  if (pa.with && pa.with === nm(b) || pb.with && pb.with === nm(a)) return '';
+  if (pa.partner && pb.partner) return '';
+  if (pa.variant && pb.variant) return pa.variant === pb.variant ? '' : `${a.name} has Partner—${cap(pa.variant)} but ${b.name} has Partner—${cap(pb.variant)}; both must have the same one.`;
+  if (pa.friends && pb.friends) return '';
+  if ((pa.background && pb.isBackground) || (pb.background && pa.isBackground)) return '';
+  if ((pa.companion && pb.isDoctor) || (pb.companion && pa.isDoctor)) return '';
+  if (pa.variant || pb.variant) { const [x, v] = pa.variant ? [a, pa.variant] : [b, pb.variant]; return `${x.name} can only share the command zone with another card that has Partner—${cap(v)}.`; }
+  return `${a.name} and ${b.name} can't normally be commanders together (they need matching Partner, Friends forever, Choose a Background or Doctor's companion abilities).`;
+}
+const cap = (s) => s.replace(/\b[a-z]/g, (c) => c.toUpperCase());

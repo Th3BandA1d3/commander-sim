@@ -2,7 +2,9 @@
 import assert from 'node:assert/strict';
 import { makeDef, costTotal } from '../js/cards.js';
 import { trim } from '../js/scryfall.js';
-import { Game } from '../js/engine.js';
+import { Game, validateDeck } from '../js/engine.js';
+import { pairProblem, partnerInfo } from '../js/cards.js';
+import { nowAutomated } from '../js/ui/devui.js';
 import { AIController } from '../js/ai.js';
 import { planPayment } from '../js/mana.js';
 import { snapshot, gameFromSnapshot } from '../js/save.js';
@@ -453,6 +455,60 @@ await test('static group anthems and "as long as" statics', async () => {
   assert.ok(!g.hasKw(cond, 'first strike'));
   await onField(g, a, card('Some Rock', 'Artifact', ''));
   assert.ok(g.hasKw(cond, 'first strike'));
+});
+
+await test('rule-fix #1: Partner—<name> pairs only with the same variant; backgrounds; type-list triggers', async () => {
+  const leg = (n, o, t = 'Legendary Creature — Human') => card(n, t, o, { power: '2', toughness: '2' });
+  const april = leg("April Guy", 'Whenever a Mutant, Ninja, or Turtle you control enters, investigate. (Create a Clue token.)\nPartner—Character select');
+  const other = leg('Turtle Pal', 'Partner—Character select (You can have two commanders if both have this ability.)', 'Legendary Creature — Mutant Ninja Turtle');
+  const wrong = leg('Survivor Guy', 'Partner—Survivors');
+  const plain = leg('Plain Partner', 'Flying, partner');
+  assert.equal(partnerInfo(april).variant, 'character select');
+  assert.equal(pairProblem(april, other), '');
+  assert.ok(pairProblem(april, wrong)); assert.ok(pairProblem(april, plain)); assert.equal(pairProblem(plain, leg('P2', 'Partner')), '');
+  const bgFan = leg('Bg Fan', 'Choose a Background'); const bg = card('Some Background', 'Legendary Enchantment — Background', 'Commander creatures you own have menace.');
+  assert.equal(pairProblem(bgFan, bg), '');
+  assert.equal(pairProblem(leg('Pw A', 'Partner with Pw B'), leg('Pw B', 'Partner with Pw A')), '');
+  const filler = Array.from({ length: 98 }, () => makeDef(trim(byName.Forest)));
+  assert.ok(!validateDeck([april, other], filler).some((w) => /together|Partner/.test(w)));
+  assert.ok(validateDeck([april, wrong], filler).some((w) => /same one/.test(w)));
+  assert.ok(!validateDeck([bgFan, bg], filler).some((w) => /legal commander/.test(w)));
+  // The trigger: a Mutant, Ninja or Turtle entering investigates; a Bear doesn't.
+  const g = game(); const a = g.players[0];
+  await onField(g, a, april);
+  await onField(g, a, makeDef(trim(byName['Grizzly Bears']))); await g.resolveStack();
+  assert.equal(named(a, 'Clue').length, 0);
+  await onField(g, a, card('Ninja Guy', 'Creature — Human Ninja', '', { power: '1', toughness: '1' })); await g.resolveStack();
+  assert.equal(named(a, 'Clue').length, 1);
+});
+
+await test('rule-fix #2: "Permanents you control gain indestructible until end of turn" covers noncreatures', async () => {
+  const g = game(); const [a, b] = g.players;
+  const soul = await onField(g, a, card('Soul Guy', 'Artifact Creature — Avatar', 'Trample\n{5}: Permanents you control gain indestructible until end of turn.\n{5}, Exile this card from your graveyard: Permanents you control gain indestructible until end of turn.', { power: '6', toughness: '6' }));
+  assert.equal(soul.def.activated.length, 2); assert.ok(soul.def.activated.every((x) => !x.unhandled.length));
+  const rock = await onField(g, a, card('Some Rock', 'Artifact', ''));
+  const land = await onField(g, a, makeDef(trim(byName.Forest)));
+  const theirs = await onField(g, b, makeDef(trim(byName['Grizzly Bears'])));
+  await g.runEffects(soul.def.activated[0].effects, { source: soul, controller: a, targets: [] });
+  for (const p of [soul, rock, land]) { await g.destroy(p); assert.equal(p.zone, 'battlefield', p.def.name); }
+  await g.destroy(theirs); assert.equal(theirs.zone, 'graveyard');
+});
+
+await test('rule-fix #3: "a +1/+1 counter on each of up to four target creatures" puts one counter on each', async () => {
+  const g = game(); const [a, b] = g.players;
+  const mine = []; for (let i = 0; i < 5; i++) mine.push(await onField(g, a, makeDef(trim(byName['Grizzly Bears']))));
+  const theirs = await onField(g, b, makeDef(trim(byName['Grizzly Bears'])));
+  const cab = card('Cabinet Guy', 'Artifact', 'When this artifact enters, put a +1/+1 counter on each of up to four target creatures.');
+  assert.deepEqual(cab.triggers[0].effects[0].target && { n: cab.triggers[0].effects[0].target.count, up: cab.triggers[0].effects[0].target.upTo }, { n: 4, up: true });
+  await onField(g, a, cab); await g.resolveStack();
+  assert.deepEqual(mine.map((c) => c.counters.p1p1 || 0).sort(), [0, 1, 1, 1, 1]);
+  assert.ok(!theirs.counters.p1p1, 'the AI puts them on its own creatures');
+});
+
+await test('Dev menu: text recorded by an older version shows as automated now', async () => {
+  const o = 'Trample\n{5}: Permanents you control gain indestructible until end of turn.';
+  assert.ok(nowAutomated({ text: 'Permanents you control gain indestructible until end of turn.', cards: ['Soul X'], oracle: { 'Soul X': o }, types: { 'Soul X': 'Artifact Creature — Avatar' } }));
+  assert.ok(!nowAutomated({ text: 'Frobnicate the widget wildly.', cards: [], oracle: {} }));
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

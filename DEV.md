@@ -64,3 +64,13 @@ If a note is unclear or the change is risky, it comments with a question and lea
 - Protection uses pseudo-keywords `prot:W|U|B|R|G|all|creatures` (`Game.protFrom`): no targeting, no blocking, no damage.
 - The fix editor's **Grant** tab builds all of these; every combination is verified to parse (`/tmp/gs.mjs`).
   Each ✓ line in the editor also explains in plain English what the game will do.
+
+## Commander pairs
+`partnerInfo(def)` / `pairProblem(a, b)` (js/cards.js) decide whether two cards can share the command zone: Partner,
+Partner—<name> (same name only), Partner with <card>, Friends forever, Choose a Background + Background, Doctor's
+companion + Doctor. `validateDeck` warns about a bad pair; the deck's **Set commander** sheet shows which cards pair, and
+opens by itself after an import where no commander was found.
+
+## Found list re-checks
+The Dev menu's Found tab re-parses each recorded line with the current code (`nowAutomated` in js/ui/devui.js); text a
+newer version now handles shows **automated now** and is removed by **Clear fixed ones**.
