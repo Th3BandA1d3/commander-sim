@@ -74,3 +74,12 @@ opens by itself after an import where no commander was found.
 ## Found list re-checks
 The Dev menu's Found tab re-parses each recorded line with the current code (`nowAutomated` in js/ui/devui.js); text a
 newer version now handles shows **automated now** and is removed by **Clear fixed ones**.
+
+## Plain words and word chips (v24)
+`toGameWords(text, cardName)` in `js/devfixes.js` rewrites everyday wording into parser wording (card name → ~, "fly" →
+flying, "+1/+1 tokens" → counters, "until the end of your turn" → until end of turn, "give X ability to Y" → "Y gains X",
+"when ~ enters, ~ gets +1/+1 … for each" → "enters with a counter … for each", "search for" → full tutor sentence,
+"before you can play ~" → additional cost …). The fix editor offers the result only when it parses (from the
+replacement box or the note). `WORD_CHIPS` are the insertable phrases; every full sentence in it parses (`/tmp/tw.mjs`).
+Dev access: `devOn()` = this device is registered (localStorage); `devUnlocked()` = passcode entered since the app was
+opened (sessionStorage). The Dev screen and in-game "Fix rule" require `devUnlocked()`.

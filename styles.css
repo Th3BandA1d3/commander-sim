@@ -595,3 +595,10 @@ dl.syntax dd { margin: 2px 0 0; opacity: .9; font-size: 14px; }
 a.btn { text-decoration: none; }
 .devcheck .explain { font-size: 12px; opacity: .85; margin: 2px 0 4px 14px; }
 .gprev { font-style: italic; }
+/* Dev: word chips and plain-words suggestions */
+details.chips { border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; margin: 8px 0; }
+details.chips summary { font-size: 13px; color: var(--muted); cursor: pointer; }
+.chipgrp { margin: 6px 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chipgrp small { width: 100%; color: var(--muted); font-size: 11px; }
+.chip { border: 1px solid var(--line); background: var(--panel2); border-radius: 999px; padding: 6px 10px; font-size: 12px; cursor: pointer; text-align: left; }
+.plain:empty { display: none; }

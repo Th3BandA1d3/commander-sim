@@ -235,7 +235,7 @@ rule(new RegExp(`^search your library for (?:up to ${NUM} |a |an )?(basic land|b
 rule(/^search your library for an? (forest|plains|island|swamp|mountain) card and an? (forest|plains|island|swamp|mountain) card, put them onto the battlefield( tapped)?.*$/, (m) => ({ type: 'ramp', n: 2, filter: m[1] + '|' + m[2], dest: 'battlefield', tapped: !!m[3] }));
 rule(/^search your library for (?:a|an) (.*?)card(?: with [^,]+)?, (?:reveal it, )?put (?:it|that card) (into your hand|onto the battlefield|on top of your library)(?: tapped)?.*$/, (m) => ({ type: 'tutor', filter: m[1].trim(), dest: m[2].includes('hand') ? 'hand' : m[2].includes('battlefield') ? 'battlefield' : 'top' }));
 rule(/^(?:then )?shuffle(?: your library)?$/, () => ({ type: 'noop' }));
-rule(new RegExp(`^create ${NUM} (tapped )?(\\d+|x)/(\\d+|x) ([a-z ,-]+?) creature tokens?(?: with ([a-z ,]+?))?(?:,? (?:and )?with "([^"]+)")?( that(?:'s| are)? (?:tapped and )?attacking| tapped and attacking)?(?: named ([^.,]+?))?(?: for each (.+?)(?: you control)?)?$`), (m) => {
+rule(new RegExp(`^create ${NUM} (tapped )?(\\d+|x)/(\\d+|x) ([a-z ,-]+?) creature tokens?(?: with ([a-z ,]+?))?(?:,? (?:and )?(?:with )?"([^"]+)")?( that(?:'s| are)? (?:tapped and )?attacking| tapped and attacking)?(?: named ([^.,]+?))?(?: for each (.+?)(?: you control)?)?$`), (m) => {
   const desc = m[5].trim().split(' ');
   const cols = []; const sub = [];
   for (const w of desc.join(' ').replace(/,/g, '').split(' ')) {
@@ -305,6 +305,7 @@ rule(/^creatures your opponents control get ([+-]\d+|[+-]x)\/([+-]\d+|[+-]x) unt
 rule(/^all creatures get ([+-]x|[+-]\d+)\/([+-]x|[+-]\d+) until end of turn$/, (m) => ({ type: 'pumpAll', p: m[1], t: m[2] }));
 rule(/^(?:permanents|other permanents) you control gain ([a-z ,]+?) until end of turn$/, (m) => ({ type: 'pump', p: '+0', t: '+0', keywords: kwList(m[1]), who: 'allPerms' }));
 rule(/^return (two|three|four|five|six|seven|\d+|up to (?:two|three|four|five)) target (.+?) to their owners' hands$/, (m) => { const t = parseTarget(`${m[1]} target ${m[2]}`); return t && { type: 'bounce', target: t }; });
+rule(/^(destroy|exile) each (.+?) with mana value less than the revealed card's mana value$/, (m) => { const f = filterAll(m[2]); f.maxCmc = '@revealedLess'; return { type: m[1] === 'destroy' ? 'destroyAll' : 'exileAll', filter: f }; });
 rule(/^destroy each (.+?)$/, (m) => { const mm = /mana value x or less/.test(m[1]); const f = filterAll(m[1]); if (mm) f.maxCmc = 'x'; return { type: 'destroyAll', filter: f }; });
 rule(/^sacrifice (?:a|an|another) (creature|artifact|land|permanent|enchantment|nonland permanent)(?: of your choice)?$/, (m) => ({ type: 'sacOwn', filter: m[1] }));
 rule(/^that player draws (an additional card|a card|two cards|three cards)$/, (m) => ({ type: 'draw', n: /two/.test(m[1]) ? 2 : /three/.test(m[1]) ? 3 : 1, who: 'that' }));
@@ -455,8 +456,10 @@ export function parseEffectText(text, depth = 0) {
   const effects = []; const unhandled = [];
   const t = stripReminder(text);
   const dig = parseDig(t);
-  if (dig) return { effects: [dig], unhandled: [] };
   let fm;
+  if (dig) return { effects: [dig], unhandled: [] };
+  // "Reveal cards from the top of your library until you reveal a creature card. Put that card into your hand and the rest …"
+  if ((fm = /^reveal cards from the top of your library until you reveal (?:a|an) ([a-z ]+?) card\. put (?:that card|it) (into your hand|onto the battlefield)(?: tapped)?(?:,)? and (?:put )?(?:all other cards revealed this way|the rest) (on the bottom of your library|into your graveyard)[^.]*\.?$/i.exec(t.trim()))) return { effects: [{ type: 'revealUntil', filter: fm[1].toLowerCase(), dest: /battlefield/.test(fm[2]) ? 'battlefield' : 'hand', rest: /graveyard/.test(fm[3]) ? 'graveyard' : 'bottom' }], unhandled: [] };
   if ((fm = /reveal the top (\w+) cards of your library\. an opponent separates those cards into two piles/i.exec(t))) return { effects: [{ type: 'dig', n: fm[1], take: 2, rest: 'graveyard', approx: 'piles' }], unhandled: [] };
   if (/choose (one|two|three|one or more|one or both|any number)\b[^•]*•/i.test(t)) {
     const [head, ...rest] = t.split('•').map((s) => s.trim());
@@ -522,6 +525,8 @@ export function parseCond(c) {
   if ((m = /^you control no (.+)$/.exec(c))) return { k: 'count', what: m[1], max: 0 };
   if ((m = /^you control (a|an|another|one|two|three|four|five|six|seven|eight|nine|ten|\d+)(?: or more)? (.+)$/.exec(c))) return { k: 'count', what: m[2], min: m[1] === 'another' ? 2 : wordToNum(m[1], 1), other: m[1] === 'another' };
   if ((m = /^there are (one|two|three|four|five|six|seven|\d+) or more (.+) in your graveyard$/.exec(c))) return { k: 'gy', what: m[2], min: wordToNum(m[1], 1) };
+  if ((m = /^you(?:'ve)? gained (\d+|a|one|two|three|four|five) or more life this turn$/.exec(c))) return { k: 'gainedLife', min: wordToNum(m[1]) };
+  if (/^you(?:'ve)? gained life this turn$/.test(c)) return { k: 'gainedLife', min: 1 };
   if ((m = /^(?:an opponent|that player|target opponent|defending player) controls more (creatures|lands) than you$/.exec(c))) return { k: 'behind', what: m[1] };
   return null;
 }
@@ -774,7 +779,7 @@ export function parseAbilities(def) {
     if ((m = /^each other ([a-z]+) you control enters with an additional \+1\/\+1 counter on it for each \1 you already control\.?$/.exec(lower))) { def.statics.push({ kind: 'etbBonus', subtype: m[1], text: raw }); continue; }
     if ((m = /^(?:~|this spell) costs \{(\d+)\} less to cast for each (.+?)\.?$/.exec(lower))) { def.selfReduce = { per: m[2], n: +m[1] }; continue; }
     if ((m = /^(?:~|this spell) costs \{(\d+)\} less to cast if (.+?)\.?$/.exec(lower))) { def.selfReduceIf = { cond: m[2], n: +m[1] }; continue; }
-    if ((m = /^as an additional cost to cast (?:~|this spell), (discard (?:a|one|two) cards?|sacrifice (?:a|an|another) [a-z ]+|pay (\d+) life)\.?$/.exec(lower))) { def.addCost = m[1]; continue; }
+    if ((m = /^as an additional cost to cast (?:~|this spell), (discard (?:a|one|two) cards?|sacrifice (?:a|an|another) [a-z ]+|pay (\d+) life|reveal (?:a|an) [a-z ]+ card from your hand)\.?$/.exec(lower))) { def.addCost = m[1]; continue; }
     if (/^(?:~|this spell) can't be countered\.?$/.test(lower)) { def.flags.uncounterable = true; continue; }
     if (/^(?:~ can be your commander|partner with .*|you have no maximum hand size)\.?$/.test(lower)) { if (/no maximum/.test(lower)) def.flags.noMaxHand = true; continue; }
     if (/^~ attacks each (combat|turn) if able\.?$/.test(lower)) { def.flags.mustAttack = true; continue; }
@@ -995,6 +1000,7 @@ function parseStatic(l) {
   if ((m = /^~ gets \+(\d+)\/\+(\d+) for each (.+)$/.exec(l))) return { kind: 'perEach', p: +m[1], t: +m[2], count: m[3] };
   if (/^~ doesn't untap during your untap step$/.test(l)) return { kind: 'noUntap' };
   if ((m = /^~ enters (?:the battlefield )?with (?:a|an|one) (\+1\/\+1|charge) counter on it for each time it was kicked$/.exec(l))) return { kind: 'etbCounters', n: '@kicks', counter: m[1] === 'charge' ? 'charge' : 'p1p1' };
+  if ((m = /^~ enters (?:the battlefield )?with (?:a|an|one) (\+1\/\+1|charge) counter on it for each (.+)$/.exec(l)) && countable(m[2])) return { kind: 'etbCounters', n: '@count', count: m[2], counter: m[1] === 'charge' ? 'charge' : 'p1p1' };
   if ((m = /^~ enters (?:the battlefield )?with (\w+) (charge|oil|loyalty|time|quest|lore|storage|gem|ki|study|fade|age|verse) counters? on it$/.exec(l))) return { kind: 'etbCounters', n: m[1], counter: m[2] };
   // Roles and other Auras/Equipment.
   if ((m = /^enchanted creature has base power and toughness (\d+)\/(\d+)$/.exec(l))) return { kind: 'attached', p: 0, t: 0, keywords: [], base: [+m[1], +m[2]] };

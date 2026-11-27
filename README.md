@@ -130,6 +130,10 @@ Settings → tap the version number seven times → enter the dev passcode. The 
   - A live check marks each sentence or ability ✓/✗, and a preview shows whether the whole card becomes fully automated.
   - **Any numbers:** one fix can cover the same wording with different numbers ("deals {n1} damage…").
   - Fixes work on your device straight away, even mid-game (**🛠 Fix rule** on a manual step).
+  - **Plain words:** type a fix (or the note) in your own words — "when ~ enters, ~ gets +1/+1 tokens for each Zombie in the graveyard", "search for a creature card", "give a temporary fly ability to …" — and the editor offers the game's wording with a ✓ when it parses.
+  - **Words the game knows:** tap-to-insert chips for ~, targets, "When ~ enters," / "Whenever ~ attacks," and other triggers, enters-the-battlefield wordings, and search / look at / reveal / add-to-hand sentences.
+  - **More builders:** search to hand or battlefield, look at the top N and take one, reveal and take all of a type, reveal until you find a type, enters tapped / with counters / with a counter for each …, and "reveal a card" additional costs.
+  - **Locks on reopen:** the Dev menu asks for the passcode again every time the app is reopened (the device stays registered, so text is still collected in Found).
   - **Grant builder:** give creatures a bonus, keywords, protection, "can't block" and so on — to a target, this creature, equipped/enchanted creature, or any group (other, modified, equipped, tokens, attacking, legendary, with counters, a creature type, a colour, power N+) — until end of turn, until your next turn, or always (static), optionally "only if …".
   - **Plain-English check:** every ✓ line explains what the game will actually do ("modified creatures you control: flying until end of turn"), so you can tell a fix is right, not just understood.
   - **Note for Claude = sent to Claude:** saving a fix with a note sends it as a GitHub issue; Claude checks every morning, builds it in for everyone and closes the issue (the fix shows **built in ✓**). Add a GitHub token under Send to skip the GitHub page.

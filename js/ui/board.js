@@ -9,8 +9,8 @@ import { snapshot, restoreInto, gameFromSnapshot, writeSave, clearSave } from '.
 import { addHistory, listHistory } from '../storage.js';
 import { checkAchievements } from '../achievements.js';
 import { roles } from '../analysis.js';
-import { devOn, recordFound } from '../devfixes.js';
-import { fixEditor } from './devui.js';
+import { devOn, devUnlocked, recordFound, checkDevCode } from '../devfixes.js';
+import { fixEditor, devUnlock } from './devui.js';
 import { parseAbilities } from '../cards.js';
 import { tokenById, rulings } from '../scryfall.js';
 import * as fx from './fx.js';
@@ -505,7 +505,7 @@ export class GameView {
       case 'pass': if (m) done({ type: 'pass' }); return;
       case 'endturn': this.human.skipToEnd = g.turn; if (m) done({ type: 'pass' }); return;
       case 'hint': return this.coachHint();
-      case 'devfix': if (m?.kind === 'assist') fixEditor(m.texts, { card: m.source.def.name, oracle: m.source.def.oracle, typeLine: m.source.def.typeLine }, () => this.reparseAll()); return;
+      case 'devfix': if (m?.kind === 'assist') { const open = () => fixEditor(m.texts, { card: m.source.def.name, oracle: m.source.def.oracle, typeLine: m.source.def.typeLine }, () => this.reparseAll()); if (devUnlocked()) open(); else devUnlock(checkDevCode, open); } return;
       case 'attack': if (m) done([...m.sel].map(([attacker, t]) => ({ attacker, defender: t.player, pw: t.pw && t.pw.zone === 'battlefield' ? t.pw : undefined }))); return;
       case 'attackall': if (m) { for (const c of this.me.battlefield) if (g.canAttack(c)) m.sel.set(c, { player: m.defender, pw: m.pw || null }); this.render(); } return;
       case 'noattack': if (m) done([]); return;

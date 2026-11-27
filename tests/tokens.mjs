@@ -1,6 +1,7 @@
 // Token and rules-text checks. Run with: node tests/tokens.mjs
 import assert from 'node:assert/strict';
-import { makeDef, costTotal } from '../js/cards.js';
+import { toGameWords } from '../js/devfixes.js';
+import { makeDef, costTotal, parseEffectText } from '../js/cards.js';
 import { trim } from '../js/scryfall.js';
 import { Game, validateDeck } from '../js/engine.js';
 import { pairProblem, partnerInfo } from '../js/cards.js';
@@ -520,6 +521,35 @@ await test('"Exile this card from your graveyard" abilities work only from the g
   await g.moveCard(c, 'graveyard');
   const act = g.legalActions(a).find((x) => x.type === 'activate' && x.perm === c);
   assert.ok(act, 'listed from the graveyard');
+});
+
+await test('rule-fix issues #4-#7: counters for each, gained-life condition, reveal cost', async () => {
+  const g = game(); const [a, b] = g.players;
+  // Diregraf Colossus: enters with a counter for each Zombie card in your graveyard
+  for (let i = 0; i < 3; i++) { const z = card('Dead Guy ' + i, 'Creature — Zombie', '', { power: '2', toughness: '2' }); const c = await onField(g, a, z); await g.moveCard(c, 'graveyard'); }
+  const col = await onField(g, a, card('Diregraf Test', 'Creature — Zombie Giant', 'This creature enters with a +1/+1 counter on it for each Zombie card in your graveyard.', { power: '2', toughness: '2' }));
+  assert.equal(col.counters.p1p1, 3);
+  // Gwaihir: "if you gained 3 or more life this turn"
+  const gw = card('Eagle Test', 'Legendary Creature — Bird Noble', 'At the beginning of each end step, if you gained 3 or more life this turn, create a 3/3 white Bird creature token with flying and "Whenever this token attacks, target attacking creature gains flying until end of turn."', { power: '3', toughness: '3' });
+  assert.equal(gw.triggers[0].unhandled.length, 0);
+  assert.ok(!g.condMet(a, { k: 'gainedLife', min: 3 })); g.gainLife(a, 3); assert.ok(g.condMet(a, { k: 'gainedLife', min: 3 }));
+  // Calamity of the Titans: reveal cost + exile by the revealed card's mana value
+  const cal = spell("As an additional cost to cast this spell, reveal a colorless creature card from your hand.\nExile each creature and planeswalker with mana value less than the revealed card's mana value.");
+  assert.equal(cal.spell.unhandled.length, 0); assert.ok(/^reveal/.test(cal.addCost));
+  const small = await onField(g, b, card('Small Guy', 'Creature — Elf', '', { power: '1', toughness: '1', cmc: 2 }));
+  const big = await onField(g, b, card('Big Guy', 'Creature — Giant', '', { power: '6', toughness: '6', cmc: 6 }));
+  await g.runEffects(cal.spell.effects, { source: { def: cal }, controller: a, targets: [], item: { revealedMv: 4 } });
+  assert.equal(small.zone, 'exile'); assert.equal(big.zone, 'battlefield');
+});
+
+await test('Dev "plain words": everyday notes become wording the parser understands', () => {
+  const ok = (t) => { const r = parseEffectText(t, 2); return r.effects.length && !r.unhandled.length; };
+  assert.equal(toGameWords('When ~ enters, ~ gets +1/+1 tokens for each Zombie creature in the graveyard', 'Diregraf Colossus'), '~ enters with a +1/+1 counter on it for each Zombie card in your graveyard.');
+  assert.equal(toGameWords('When this creature attacks, give a temporary fly ability to a target creature you control until the end of your current turn'), 'Whenever ~ attacks, target creature you control gains flying until end of turn.');
+  assert.ok(ok(toGameWords('search for a creature card')));
+  assert.ok(ok(toGameWords('look at the top 3 cards, take one')));
+  assert.ok(ok(toGameWords('When you gain 3+ life this turn, draw a card')));
+  assert.equal(toGameWords('Before you can play ~, reveal a colorless creature spell from your hand.'), 'As an additional cost to cast ~, reveal a colorless creature card from your hand.');
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

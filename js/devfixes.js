@@ -2,7 +2,7 @@
 // sentence templates used by the fix builder. Safe to import in Node and Web Workers (no DOM).
 import { SHIPPED_FIXES } from './rulefixes.js';
 
-export const APP_VERSION = 'v23'; // keep in step with VERSION in sw.js
+export const APP_VERSION = 'v24'; // keep in step with VERSION in sw.js
 const FIXES = 'edhsim.dev.fixes.v1';
 const FOUND = 'edhsim.dev.found.v1';
 const DEV = 'edhsim.dev.on';
@@ -13,8 +13,16 @@ const store = () => { try { return typeof localStorage !== 'undefined' ? localSt
 const read = (k, d) => { try { return JSON.parse(store()?.getItem(k) || 'null') ?? d; } catch { return d; } };
 const write = (k, v) => { try { store()?.setItem(k, JSON.stringify(v)); } catch { /* storage full or blocked */ } };
 
+// devOn: this device is the owner's (collect text for Dev → Found, show the Dev button).
+// devUnlocked: the passcode was entered since the app was opened (kept in sessionStorage, so reopening the app locks it).
+const SESSION = 'edhsim.dev.session';
+const sess = () => { try { return typeof sessionStorage !== 'undefined' ? sessionStorage : null; } catch { return null; } };
 export const devOn = () => store()?.getItem(DEV) === '1';
-export function setDev(on) { if (on) store()?.setItem(DEV, '1'); else store()?.removeItem(DEV); }
+export const devUnlocked = () => devOn() && sess()?.getItem(SESSION) === '1';
+export function setDev(on) {
+  if (on) { store()?.setItem(DEV, '1'); sess()?.setItem(SESSION, '1'); } else { store()?.removeItem(DEV); sess()?.removeItem(SESSION); }
+}
+export function lockDev() { sess()?.removeItem(SESSION); }
 export async function checkDevCode(code) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(code).trim()));
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('') === DEV_HASH;
@@ -101,6 +109,13 @@ const N = { name: 'n', label: 'How many', type: 'number', def: 1 };
 const word = (n) => (['a', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'][+n] || String(n));
 const plural = (n, w) => (+n === 1 ? w : w + 's');
 export const TEMPLATES = [
+  T('Search: card into your hand', [{ name: 'ty', label: 'Card', type: 'select', options: ['creature', 'artifact', 'enchantment', 'instant', 'sorcery', 'land', 'basic land', 'legendary creature', 'Equipment', 'Aura'] }], (v) => `Search your library for ${/^[aeiouAE]/.test(v.ty) ? 'an' : 'a'} ${v.ty} card, reveal it, put it into your hand, then shuffle.`),
+  T('Search: card onto the battlefield', [{ name: 'ty', label: 'Card', type: 'select', options: ['basic land', 'creature', 'artifact', 'enchantment', 'land', 'Equipment'] }, { name: 'tap', label: 'Tapped?', type: 'select', options: ['tapped', 'untapped'] }], (v) => (v.ty === 'basic land' || v.ty === 'land' ? `Search your library for a ${v.ty} card, put it onto the battlefield${v.tap === 'tapped' ? ' tapped' : ''}, then shuffle.` : `Search your library for ${/^[aeiouAE]/.test(v.ty) ? 'an' : 'a'} ${v.ty} card, put it onto the battlefield, then shuffle.`)),
+  T('Look at the top N, take one', [{ name: 'n', label: 'Look at', type: 'number', def: 3 }, { name: 'ty', label: 'Take', type: 'select', options: ['any card', 'creature card', 'land card', 'artifact card', 'instant or sorcery card'] }], (v) => (v.ty === 'any card' ? `Look at the top ${word(v.n)} cards of your library. Put one of them into your hand and the rest on the bottom of your library in any order.` : `Look at the top ${word(v.n)} cards of your library. You may reveal ${/^[aeiou]/.test(v.ty) ? 'an' : 'a'} ${v.ty} from among them and put it into your hand. Put the rest on the bottom of your library in a random order.`)),
+  T('Reveal the top N, take all of a type', [{ name: 'n', label: 'Reveal', type: 'number', def: 4 }, { name: 'ty', label: 'Take every', type: 'select', options: ['creature', 'land', 'artifact', 'Zombie', 'Elf', 'Dragon'] }, { name: 'r', label: 'The rest', type: 'select', options: ['into your graveyard', 'on the bottom of your library'] }], (v) => `Reveal the top ${word(v.n)} cards of your library. Put all ${v.ty} cards revealed this way into your hand and the rest ${v.r}${v.r.includes('bottom') ? ' in a random order' : ''}.`),
+  T('Reveal until you find a type', [{ name: 'ty', label: 'Until a', type: 'select', options: ['creature', 'land', 'artifact', 'instant', 'sorcery', 'Zombie', 'Dragon'] }, { name: 'd', label: 'Put it', type: 'select', options: ['into your hand', 'onto the battlefield'] }], (v) => `Reveal cards from the top of your library until you reveal ${/^[aeiouAE]/.test(v.ty) ? 'an' : 'a'} ${v.ty} card. Put that card ${v.d} and the rest on the bottom of your library in a random order.`),
+  T('Top card: if it\'s a type, take it', [{ name: 'ty', label: 'If it\'s a', type: 'select', options: ['creature', 'land', 'artifact', 'Zombie'] }], (v) => `Reveal the top card of your library. If it's ${/^[aeiouAE]/.test(v.ty) ? 'an' : 'a'} ${v.ty} card, put it into your hand.`),
+  T('+1/+1 counters on this card', [N], (v) => `Put ${word(v.n)} +1/+1 ${plural(v.n, 'counter')} on ~.`),
   T('Draw cards', [N], (v) => `Draw ${word(v.n)} ${plural(v.n, 'card')}.`),
   T('Each player draws', [N], (v) => `Each player draws ${word(v.n)} ${plural(v.n, 'card')}.`),
   T('Draw then discard (loot)', [N], (v) => `Draw ${word(v.n)} ${plural(v.n, 'card')}, then discard ${word(v.n)} ${plural(v.n, 'card')}.`),
@@ -183,6 +198,10 @@ export const CONDITIONS = [
 export const COUNTS = ['creature you control', 'other creature you control', 'artifact you control', 'enchantment you control', 'land you control', 'creature you control with power 4 or greater', 'card in your hand', 'creature card in your graveyard', 'card in your graveyard', 'opponent you have', 'player', 'creature on the battlefield', '+1/+1 counter on ~'];
 // Whole static abilities.
 export const STATICS = [
+  T('Enters tapped', [], () => '~ enters tapped.'),
+  T('Enters with +1/+1 counters', [N], (v) => `~ enters with ${word(v.n)} +1/+1 ${plural(v.n, 'counter')} on it.`),
+  T('Enters with a counter for each…', [{ name: 'c', label: 'For each', type: 'select', options: ['creature card in your graveyard', 'Zombie card in your graveyard', 'other creature you control', 'artifact you control', 'land you control', 'opponent you have', 'card in your hand'] }], (v) => `~ enters with a +1/+1 counter on it for each ${v.c}.`),
+  T('Additional cost: reveal a card', [{ name: 'ty', label: 'Reveal a', type: 'select', options: ['creature', 'colorless creature', 'Dragon', 'artifact', 'land'] }], (v) => `As an additional cost to cast ~, reveal ${/^[aeiouAE]/.test(v.ty) ? 'an' : 'a'} ${v.ty} card from your hand.`),
   T('Anthem (your creatures +N/+N)', [{ name: 'w', label: 'Which', type: 'select', options: ['Other creatures', 'Creatures', 'Creature tokens'] }, { name: 'p', label: '+Power', type: 'number', def: 1 }, { name: 'tt', label: '+Toughness', type: 'number', def: 1 }], (v) => `${v.w} you control get +${v.p}/+${v.tt}.`),
   T('Type anthem (e.g. Elves +1/+1)', [{ name: 'ty', label: 'Type', type: 'text', def: 'Elf' }, { name: 'p', label: '+Power', type: 'number', def: 1 }, { name: 'tt', label: '+Toughness', type: 'number', def: 1 }], (v) => `Other ${v.ty} creatures you control get +${v.p}/+${v.tt}.`),
   T('Your creatures have a keyword', [{ name: 'k', label: 'Keyword', type: 'select', options: ['flying', 'trample', 'haste', 'lifelink', 'deathtouch', 'vigilance', 'menace', 'hexproof', 'indestructible'] }], (v) => `Creatures you control have ${v.k}.`),
@@ -330,3 +349,64 @@ export function condDefaultText(i) {
   if (typeof c[1] === 'string') return c[1];
   const v = {}; for (const f of c[2] || []) v[f.name] = f.def ?? 2; return c[1](v);
 }
+
+// ---------- Plain words → game words ----------
+// Turns everyday wording (as written in notes) into rules text the parser understands. Each step is small and safe;
+// the editor only offers the result when it actually parses better than what's in the box.
+const KWS = 'flying|trample|haste|vigilance|lifelink|deathtouch|first strike|double strike|menace|reach|indestructible|hexproof|ward';
+export function toGameWords(text, cardName = '') {
+  let t = String(text || '').replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim();
+  if (!t) return '';
+  const names = [cardName, String(cardName).split(',')[0]].filter((n) => n && n.length > 2).sort((a, b) => b.length - a.length);
+  for (const n of names) t = t.split(n).join('~');
+  const R = [
+    [/\bgive (?:a |an )?(?:temporary )?(\w+(?: strike)?)(?: ability)? to (.+?) until (?:the )?end of (?:your |the |this )?(?:current )?turn\b/gi, '$2 gains $1 until end of turn'],
+    [/\b(?:this creature|this card|this permanent|the card|card name|its name)\b/gi, '~'],
+    [/\b(\d+)\+/g, '$1 or more'],
+    [/\btemporary\s+/gi, ''],
+    [/\b(?:fly|flight|flies)\b(?! ability)/gi, 'flying'], [/\bfly ability\b/gi, 'flying'],
+    [/\+1\/\+1 tokens?\b/gi, '+1/+1 counters'], [/\btokens? of \+1\/\+1\b/gi, '+1/+1 counters'],
+    [/\buntil the end of (?:your |the |this )?(?:current )?turn\b/gi, 'until end of turn'], [/\bfor the turn\b/gi, 'until end of turn'],
+    [/\bgive (?:a |an )?(\w+(?: \w+)?) ability to (.+?) (until end of turn)/gi, '$2 gains $1 $3'],
+    [new RegExp(`\\bgive (.+?) (${KWS})(?! until)`, 'gi'), '$1 gains $2 until end of turn'],
+    [/\bgives? (?:a |an )?(target creature[^,.]*?) (\w+) until end of turn/gi, '$1 gains $2 until end of turn'],
+    [/\b(?:to )?a target\b/gi, (m) => (/^to/i.test(m) ? 'to target' : 'target')], [/\bto a (creature you control|creature an opponent controls|creature)\b/gi, 'to target $1'],
+    [/^when (?:~|it) attacks\b/i, 'Whenever ~ attacks'], [/^when you cast\b/i, 'Whenever you cast'],
+    [/\benters the battlefield\b/gi, 'enters'], [/\bcomes into play\b/gi, 'enters'], [/\bis played\b/gi, 'enters'],
+    [/^when ~ enters, ~ gets (?:a|an|one) \+1\/\+1 counters? for each (.+)$/i, '~ enters with a +1/+1 counter on it for each $1'],
+    [/^when ~ enters, ~ gets \+1\/\+1 counters for each (.+)$/i, '~ enters with a +1/+1 counter on it for each $1'],
+    [/\b~ gets (\w+) \+1\/\+1 counters?\b/gi, 'put $1 +1/+1 counters on ~'],
+    [/\bfor each (\w+) creatures? in (?:the|your) graveyard\b/gi, 'for each $1 card in your graveyard'],
+    [/\bin the graveyard\b/gi, 'in your graveyard'],
+    [/^(?:when|if|whenever) you(?:'ve)? gain(?:ed)? (\d+) or more life this turn,?/i, 'If you gained $1 or more life this turn,'],
+    [/^before you can (?:play|cast) ~,?/i, 'As an additional cost to cast ~,'],
+    [/\breveal (a|an) (.+?) spell from your hand\b/gi, 'reveal $1 $2 card from your hand'],
+    [/\bsearch (?:your deck|the deck|for)\b/gi, (m) => (/for$/i.test(m) ? 'search your library for' : 'search your library')],
+    [/\byour deck\b/gi, 'your library'],
+    [/\b(?:add|put) (it|that card) (?:to|in) your hand\b/gi, 'put $1 into your hand'],
+    [/\badd (a|an) (.+?) card from your library to your hand\b/gi, 'search your library for $1 $2 card, reveal it, put it into your hand, then shuffle'],
+    [/^look at the top (\w+) cards?(?: of your library)?,? (?:and )?(?:take|pick|choose|keep) (?:one|a card)(?: and put it into your hand)?\.?$/i, 'Look at the top $1 cards of your library. Put one of them into your hand and the rest on the bottom of your library in any order.'],
+    [/\bdraw (\d+)$/gi, 'draw $1 cards'],
+    [/\bdestroy (a|an) (creature|artifact|enchantment|planeswalker|land|permanent)\b/gi, 'destroy target $2'],
+    [/\bexile (a|an) (creature|artifact|enchantment|planeswalker|permanent)\b/gi, 'exile target $2'],
+    [/^deals? (\d+) damage/i, '~ deals $1 damage'],
+  ];
+  const out = [];
+  for (let s of t.split(/(?<=[.!])\s+/)) {
+    for (const [re, to] of R) s = s.replace(re, to);
+    if (/^search your library for .+ card$/i.test(s.replace(/\.$/, ''))) s = s.replace(/\.?$/, ', reveal it, put it into your hand, then shuffle.');
+    s = s.replace(/\s+,/g, ',').trim();
+    s = s[0].toUpperCase() + s.slice(1);
+    if (!/[.!"]$/.test(s)) s += '.';
+    out.push(s);
+  }
+  return out.join(' ');
+}
+// Quick-insert words for the fix editor, grouped. Every full sentence here parses.
+export const WORD_CHIPS = [
+  ['Who', ['~', 'target creature', 'target creature you control', 'target creature an opponent controls', 'creatures you control', 'each opponent', 'target player']],
+  ['When', ['When ~ enters, ', 'Whenever ~ attacks, ', 'When ~ dies, ', 'Whenever ~ deals combat damage to a player, ', 'Whenever you cast a creature spell, ', 'Whenever a creature you control enters, ', 'At the beginning of your upkeep, ', 'At the beginning of your end step, ']],
+  ['Enters', ['~ enters tapped.', '~ enters with two +1/+1 counters on it.', '~ enters with a +1/+1 counter on it for each ', 'Put a +1/+1 counter on ~.']],
+  ['Search / reveal / add', ['Search your library for a creature card, reveal it, put it into your hand, then shuffle.', 'Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.', 'Look at the top three cards of your library. Put one of them into your hand and the rest on the bottom of your library in any order.', 'Reveal the top four cards of your library. Put all creature cards revealed this way into your hand and the rest into your graveyard.', 'Reveal cards from the top of your library until you reveal a creature card. Put that card into your hand and the rest on the bottom of your library in a random order.', 'Return target creature card from your graveyard to your hand.']],
+  ['Time / if', ['until end of turn', 'this turn', 'for each ', 'If you gained 3 or more life this turn, ', 'As an additional cost to cast ~, reveal a creature card from your hand.']],
+];

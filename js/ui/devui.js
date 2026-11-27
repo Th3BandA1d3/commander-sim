@@ -3,7 +3,7 @@ import { $, h, sheet, toast, download } from './dom.js';
 import { parseEffectText, makeDef, KW_EXPAND } from '../cards.js';
 import { KEYWORDS } from '../data/keywords.js';
 import { explainEffect } from './explain.js';
-import { TEMPLATES, TRIGGERS, CONDITIONS, COUNTS, STATICS, COST_PARTS, buildCost, GRANT_WHO, GRANT_FLAGS, GRANT_KWS, GRANT_PROT, GRANT_COLORS, grantSentence, condDefaultText, wildcardFix, setPreviewFix, normRule, fixFor, localFixes, saveLocalFixes, upsertFix, listFound, saveFound, shippedFixes, exportBundle, APP_VERSION, devOn, setDev, REPO, ghToken, setGhToken, sendFixToClaude, sentStatus, manualIssueUrl } from '../devfixes.js';
+import { TEMPLATES, TRIGGERS, CONDITIONS, COUNTS, STATICS, COST_PARTS, buildCost, GRANT_WHO, GRANT_FLAGS, GRANT_KWS, GRANT_PROT, GRANT_COLORS, grantSentence, condDefaultText, toGameWords, WORD_CHIPS, devUnlocked, lockDev, checkDevCode, wildcardFix, setPreviewFix, normRule, fixFor, localFixes, saveLocalFixes, upsertFix, listFound, saveFound, shippedFixes, exportBundle, APP_VERSION, devOn, setDev, REPO, ghToken, setGhToken, sendFixToClaude, sentStatus, manualIssueUrl } from '../devfixes.js';
 
 
 // Check replacement text sentence by sentence: returns { ok, html }.
@@ -141,7 +141,9 @@ export function fixEditor(texts, info = {}, onSaved) {
     <div class="sugg"></div>
     <div class="field">Fix<div class="seg"><button data-lv="sentence">This sentence</button><button data-lv="paragraph">Whole ability</button></div></div>
     <p class="hint lvhint"></p>
-    <label class="field">Replace with <small>(rules text the game understands — ~ means this card; empty = ignore it)</small><textarea name="rep" rows="3"></textarea></label>
+    <label class="field">Replace with <small>(rules text the game understands — ~ means this card; empty = ignore it). You can also type it in your own words: the game suggests its wording below.</small><textarea name="rep" rows="3"></textarea></label>
+    <div class="plain"></div>
+    <details class="chips"><summary>Words the game knows — tap to insert</summary>${WORD_CHIPS.map(([g, list]) => `<div class="chipgrp"><small>${h(g)}</small>${list.map((c) => `<button type="button" class="chip" data-chip="${h(c)}">${h(c.length > 46 ? c.slice(0, 44) + '…' : c)}</button>`).join('')}</div>`).join('')}</details>
     <div class="devcheck"></div>
     <p class="hint cardpv"></p>
     <details class="builder" open><summary>Build it</summary>
@@ -203,8 +205,23 @@ export function fixEditor(texts, info = {}, onSaved) {
     el.querySelector('.sugg').innerHTML = list.length ? `<small>Suggestions the game understands — tap to use:</small>${list.map((x, i) => `<button class="sug" data-sug="${i}"><span>${h(x.text)}</span><small>${h(x.why)}</small></button>`).join('')}` : '';
     el.querySelector('.sugg').dataset.list = JSON.stringify(list.map((x) => x.text));
   };
+  // "Plain words": turn what's typed (or the note) into game wording, and offer it when it parses.
+  const plain = (cur) => {
+    const box = el.querySelector('.plain'); const out = [];
+    for (const [src, label] of [[rep.value, 'Your text in game words'], [notes.value, 'Your note in game words']]) {
+      if (!src.trim()) continue;
+      const t = toGameWords(src, info.card || '');
+      if (!t || t === rep.value.trim() || out.some((o) => o.t === t)) continue;
+      const whole = /^(when|whenever|at the beginning|~ enters|as an additional|as long as|during your turn|\{)/i.test(t) || /^[^.]*:/.test(t);
+      const lv = whole ? 'paragraph' : level;
+      if (check(t, lv).ok) out.push({ t, label, lv });
+    }
+    box.innerHTML = out.length && !cur.ok ? out.map((o, i) => `<button type="button" class="sug" data-plain="${i}"><span>${h(o.t)}</span><small>✓ ${h(o.label)}${o.lv !== level ? ' (whole ability)' : ''} — tap to use</small></button>`).join('') : '';
+    box.dataset.list = JSON.stringify(out);
+  };
   const upd = () => {
     const c = check(rep.value, level); const p = el.querySelector('.devcheck'); p.innerHTML = c.html; p.className = 'devcheck ' + (c.ok ? 'ok' : 'bad');
+    plain(c);
     el.querySelector('.cardpv').innerHTML = cardPreview(info, { match: texts[idx], replace: rep.value.trim() });
     const w = wildcardFix(texts[idx], rep.value);
     el.querySelector('.wildpv').textContent = wild.checked ? (w.count ? `→ "${w.match}"` : '(no numbers in this text)') : '';
@@ -239,11 +256,21 @@ export function fixEditor(texts, info = {}, onSaved) {
     if (/cond$/.test(k)) { const c = CONDITIONS[+b.value]; el.querySelector(`[data-cf="${p}"]`).innerHTML = c && c[2] ? fieldHtml(c[2], p + 'c') : ''; }
   });
   rep.addEventListener('input', upd);
+  notes.addEventListener('input', upd);
   el.addEventListener('input', (e) => { if (e.target.closest('[data-g],[data-gf],[data-gk],[data-g2]')) grantPreview(); });
   el.addEventListener('change', (e) => { if (e.target.closest('[data-g],[data-gf],[data-gk],[data-g2]')) grantPreview(); });
   el.addEventListener('click', async (e) => {
     const lv = e.target.closest('[data-lv]'); if (lv) { setLevel(lv.dataset.lv); return; }
     const tb = e.target.closest('[data-tab]'); if (tb) { tab = tb.dataset.tab; renderPanel(); return; }
+    const pl = e.target.closest('[data-plain]'); if (pl) { const o = JSON.parse(el.querySelector('.plain').dataset.list)[+pl.dataset.plain]; if (o.lv !== level) setLevel(o.lv, true); rep.value = o.t; upd(); return; }
+    const ch = e.target.closest('[data-chip]'); if (ch) {
+      let ins = ch.dataset.chip; const a0 = rep.selectionStart ?? rep.value.length; const a1 = rep.selectionEnd ?? a0;
+      const before = rep.value.slice(0, a0); if (/,\s*$/.test(before) && /^[A-Z]/.test(ins) && !/^~/.test(ins)) ins = ins[0].toLowerCase() + ins.slice(1);
+      const pad = before && !/\s$/.test(before) && !/^[,.]/.test(ins) ? ' ' : '';
+      rep.value = before + pad + ins + rep.value.slice(a1); const pos = (before + pad + ins).length;
+      if (/^(When|Whenever|At the beginning|~ enters|As an additional)/.test(ins) && level !== 'paragraph') setLevel('paragraph', true);
+      rep.focus(); rep.setSelectionRange(pos, pos); upd(); return;
+    }
     const sg = e.target.closest('[data-sug]'); if (sg) { rep.value = JSON.parse(el.querySelector('.sugg').dataset.list)[+sg.dataset.sug]; upd(); return; }
     const b = e.target.closest('[data-k]'); if (!b) return;
     const k = b.dataset.k;
@@ -311,6 +338,7 @@ export function nowAutomated(f) {
 // The Dev screen (rendered into the app's main element).
 export function devScreen(app, { screen, go, scanDecks }) {
   if (!devOn()) { go('settings'); return; }
+  if (!devUnlocked()) { app.innerHTML = '<div class="screen"><p class="hint center">The Dev menu is locked.</p></div>'; devUnlock(checkDevCode, () => devScreen(app, { screen, go, scanDecks }), () => go('home')); return; }
   const state = devScreen.state ||= { tab: 'found' };
   const render = () => {
     const found = listFound().sort((a, b) => b.count - a.count);
@@ -368,7 +396,7 @@ export function devScreen(app, { screen, go, scanDecks }) {
         <p class="hint">When you save a fix with a <b>note for Claude</b>, it's sent as a GitHub issue. Claude checks for new ones every morning around 8 AM (Eastern), builds the fix in properly and pushes an update; the fix then shows <b>built in ✓</b> under Fixes. Without a token, GitHub opens with the fix filled in and you tap Submit. With a token it's sent silently. To make one: GitHub → Settings → Developer settings → Fine-grained tokens → only this repository → Issues: Read and write.</p>
         <label class="field">GitHub token <small>(kept on this device only)</small><input name="ghtoken" type="password" placeholder="github_pat_…" value="${h(ghToken())}"></label>
         <div class="acts"><button class="btn ghost" data-k="savetoken">Save token</button>${ghToken() ? '<button class="btn ghost" data-k="cleartoken">Remove token</button>' : ''}</div>
-        <h4>Developer mode</h4><div class="acts"><button class="btn ghost" data-k="lock">Turn off Dev menu on this device</button></div>`;
+        <h4>Developer mode</h4><p class="hint">The Dev menu locks every time the app is reopened; enter the passcode again to come back.</p><div class="acts"><button class="btn ghost" data-k="relock">Lock now</button><button class="btn ghost" data-k="lock">Turn off Dev menu on this device</button></div>`;
     }
     screen('Dev', `<div class="tabs">${[['found', `Found${todo ? ` (${todo})` : ''}`], ['fixes', `Fixes (${fixes.length})`], ['keywords', 'Keywords'], ['syntax', 'Syntax'], ['send', 'Send']].map(([k, l]) => `<button class="${state.tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>${body}`);
     const ks = app.querySelector('.ksearch');
@@ -403,19 +431,21 @@ export function devScreen(app, { screen, go, scanDecks }) {
         window.open(`https://github.com/${REPO}/issues/new?title=${encodeURIComponent(`Rule fixes (${bundle.fixes.length}) — ${new Date().toLocaleDateString()}`)}&body=${encodeURIComponent(body)}`, '_blank');
       }
       if (k === 'lock') { setDev(false); toast('Dev menu turned off'); go('settings'); }
+      if (k === 'relock') { lockDev(); toast('Dev menu locked'); go('home'); }
     };
   };
   render();
 }
 
 // Unlock prompt (from Settings: tap the version number seven times).
-export function devUnlock(checkDevCode, onDone) {
-  const s = sheet(`<h3>Developer</h3><p class="hint">Enter the dev passcode to turn on the Dev menu on this device.</p>
-    <form><input name="c" type="password" autocomplete="off" placeholder="Passcode"><button class="btn go">Unlock</button></form>`);
+export function devUnlock(checkDevCode, onDone, onCancel) {
+  let done = false;
+  const s = sheet(`<h3>Developer</h3><p class="hint">Enter the dev passcode${devOn() ? ' to open the Dev menu (it locks again when the app is reopened)' : ' to turn on the Dev menu on this device'}.</p>
+    <form><input name="c" type="password" autocomplete="off" placeholder="Passcode"><button class="btn go">Unlock</button></form>`, { onClose: () => { if (!done) onCancel?.(); } });
   s.el.querySelector('form').onsubmit = async (e) => {
     e.preventDefault();
     const ok = await checkDevCode(new FormData(e.target).get('c')).catch(() => false);
     if (!ok) { toast('Wrong passcode'); return; }
-    setDev(true); s.close(); toast('Dev menu unlocked'); onDone?.();
+    done = true; setDev(true); s.close(); toast('Dev menu unlocked'); onDone?.();
   };
 }
