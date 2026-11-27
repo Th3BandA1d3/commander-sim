@@ -1,0 +1,13 @@
+#!/bin/sh
+# Builds the real-card test corpus in /tmp/realdata from Forge's open-source card scripts (GitHub: Card-Forge/forge).
+# Only the card scripts and Commander precon lists are fetched (sparse, shallow). Used by tools/daily.mjs.
+set -e
+OUT=${1:-/tmp/realdata}
+[ -f "$OUT/cards.json" ] && [ -f "$OUT/precons.json" ] && { echo "realdata already in $OUT"; exit 0; }
+DIR=/tmp/forge-src
+if [ ! -d "$DIR/forge-gui/res/cardsfolder" ]; then
+  rm -rf "$DIR"
+  git clone --depth 1 --filter=blob:none --sparse https://github.com/Card-Forge/forge.git "$DIR"
+  git -C "$DIR" sparse-checkout set forge-gui/res/cardsfolder "forge-gui/res/adventure/Realm of Legends/decks/starter/commanderprecon"
+fi
+node "$(dirname "$0")/forge_import.mjs" "$DIR/forge-gui/res" "$OUT"

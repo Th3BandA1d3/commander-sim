@@ -115,6 +115,10 @@ Open a deck and tap **Deck Lab**.
 
 All levels track who the biggest threat is and who has been attacking them.
 
+## Report an issue
+
+Found a card that didn't work or a bug? Tap **Report an issue** on the home screen (just under Settings) or in the ☰ menu during a game. Say what happened and what should have happened, and optionally include the last lines of the game log. It opens a prefilled GitHub issue; if you don't have a GitHub account, use **Share** or **Copy** and send it to the owner. Reports are reviewed before anything changes.
+
 ## If EDHREC won't load
 
 EDHREC has no official public API. The app reads the same JSON its website uses, from `json.edhrec.com`. If your browser blocks this, deploy the tiny proxy in `worker/edhrec-proxy.js` to a free Cloudflare Worker (instructions are in the file). Then paste `https://<worker>.workers.dev/?url=` into **Settings → EDHREC proxy**. Your own decks and Scryfall lookups don't need the proxy.
@@ -158,6 +162,7 @@ The `tools/` folder has developer scripts that measure the engine against real c
 node tools/forge_import.mjs <forge>/forge-gui/res /tmp/realdata   # build a test corpus of real precons
 node tools/coverage.mjs /tmp/realdata 60                           # % of card text automated + top gaps
 node tools/realsim.mjs 60 /tmp/realdata                            # play 60 real-precon AI games, report errors
+tools/get-realdata.sh && node tools/daily.mjs 60                   # the daily debug report → reports/daily-DATE.md
 ```
 
 The engine (`js/engine.js`, `js/cards.js`, `js/mana.js`, `js/ai.js`) has no DOM code, so it runs headless in Node. To automate a new kind of card text, add a `rule(...)` to `js/cards.js`.

@@ -380,6 +380,9 @@ rule(new RegExp(`^(?:target (player|opponent)|each opponent) discards ${NUM} car
 rule(/^each (opponent|player) sacrifices (?:a|an) ((?:nontoken |other |non-?[a-z]+ |attacking |tapped |untapped )*(?:creature|artifact|enchantment|permanent|land|planeswalker|nonland permanent|creature or planeswalker|artifact or creature|creature or enchantment))(?: of their choice)?$/, (m) => ({ type: 'edict', who: m[1], filter: filterAll(m[2]) }));
 rule(/^target (player|opponent) sacrifices (?:a|an) (creature|artifact|enchantment|permanent)(?: of their choice)?$/, (m) => ({ type: 'edict', who: 'target', filter: filterAll(m[2]), target: { playersOnly: true, opponentOnly: m[1] === 'opponent', count: 1 } }));
 rule(/^tap (target .+|up to .+)$/, (m) => { const t = parseTarget(m[1]); return t && { type: 'tap', target: t }; });
+rule(/^untap each (creature|permanent|enchanted permanent|artifact|land) you control( with a counter on it)?$/, (m) => ({ type: 'untap', who: 'each', filter: m[1] === 'enchanted permanent' || m[1] === 'permanent' ? null : m[1], enchanted: m[1] === 'enchanted permanent', withCounter: !!m[2] }));
+rule(/^(?:you may have |have )?(target attacking creature|target blocking creature|target creature) gains? ([a-z ,]+?) until end of turn$/, (m) => (kwList(m[2]).length ? { type: 'pump', p: '+0', t: '+0', keywords: kwList(m[2]), target: parseTarget(m[1]) } : null));
+rule(/^that player sacrifices (?:a|an) ((?:artifact|creature|enchantment|land|planeswalker)(?:, (?:artifact|creature|enchantment|land|planeswalker))*,? or (?:artifact|creature|enchantment|land|planeswalker))$/, (m) => ({ type: 'edict', who: 'that', filter: filterAll(m[1]) }));
 rule(/^untap (target .+|~)$/, (m) => (m[1] === '~' ? { type: 'untap', who: 'self' } : { type: 'untap', target: parseTarget(m[1]) }));
 rule(/^(target creature you control|~) fights (target creature(?: you don't control| an opponent controls)?|up to one target creature you don't control)$/, (m) => ({ type: 'fight', self: m[1] === '~', mine: m[1] === '~' ? null : parseTarget(m[1]), target: parseTarget(m[2]) }));
 rule(/^(target creature you control|~) deals damage equal to its power to (target creature(?: you don't control| an opponent controls)?|any target|up to one target creature you don't control|target creature or planeswalker(?: you don't control| an opponent controls)?)$/, (m) => ({ type: 'bite', self: m[1] === '~', mine: m[1] === '~' ? null : parseTarget(m[1]), target: parseTarget(m[2]) }));
@@ -539,6 +542,9 @@ export function parseCond(c) {
   if ((m = /^there are (one|two|three|four|five|six|seven|\d+) or more (.+) in your graveyard$/.exec(c))) return { k: 'gy', what: m[2], min: wordToNum(m[1], 1) };
   if (/^you(?:'ve)? created (?:a|one or more) tokens? this turn$/.test(c)) return { k: 'createdToken' };
   if (/^you cast (?:~|this spell) during your main phase$/.test(c)) return { k: 'castMain' };
+  if (/^you(?:'ve)? cast a noncreature spell this turn$/.test(c)) return { k: 'castNoncreature' };
+  if (/^~ is untapped$/.test(c)) return { k: 'selfUntapped' };
+  if (/^you have a full party$/.test(c)) return { k: 'fullParty' };
   if ((m = /^you(?:'ve)? gained (\d+|a|one|two|three|four|five) or more life this turn$/.exec(c))) return { k: 'gainedLife', min: wordToNum(m[1]) };
   if (/^you(?:'ve)? gained life this turn$/.test(c)) return { k: 'gainedLife', min: 1 };
   if ((m = /^(?:an opponent|that player|target opponent|defending player) controls more (creatures|lands) than you$/.exec(c))) return { k: 'behind', what: m[1] };

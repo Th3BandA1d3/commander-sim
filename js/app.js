@@ -2,6 +2,7 @@
 import { ACHIEVEMENTS, unlocked } from './achievements.js';
 import { STARTERS, starterByKey, loadStarterDeck } from './starters.js';
 import { devOn, devUnlocked, lockDev, checkDevCode, recordFound, APP_VERSION } from './devfixes.js';
+import { reportIssue } from './ui/report.js';
 import { devScreen, devUnlock } from './ui/devui.js';
 import { parseDeckText, deckToText, deckCount } from './deckparse.js';
 import { fetchCards, fuzzy } from './scryfall.js';
@@ -79,6 +80,7 @@ function home() {
       <button class="btn ghost big" data-go="decks">My decks <small>${ds.length}</small></button>
       <button class="btn ghost big" data-go="scan">Scan cards</button>
       <button class="btn ghost big" data-go="settings">Settings</button>
+      <button class="btn ghost big" data-k="report">Report an issue <small>a card or bug</small></button>
       ${devUnlocked() ? '<button class="btn ghost big devbtn" data-go="dev">🛠 Dev <small>until you close the app</small></button>' : ''}
       <button class="btn ghost big" data-go="achievements">Achievements <small>${ACHIEVEMENTS.filter((a) => unlocked()[a.id]).length}/${ACHIEVEMENTS.length}</small></button>
       <button class="btn ghost big" data-go="help">How to play</button>
@@ -87,6 +89,7 @@ function home() {
   </div>`;
   bindNav();
   app.querySelector('[data-k=resume]')?.addEventListener('click', () => resumeGame(sv));
+  app.querySelector('[data-k=report]')?.addEventListener('click', () => reportIssue());
 }
 
 function resumeGame(snap) {

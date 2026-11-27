@@ -50,6 +50,27 @@ A scheduled Claude task checks open `rule-fix` issues every morning (7:31 AM Eas
 5. Comments on the issue with what changed and the version, adds the `built-in` label, and closes it.
    The Dev menu's Fixes tab then shows **built in ✓**.
 If a note is unclear or the change is risky, it comments with a question and leaves the issue open.
+The task treats an issue as a rule fix if it has the `rule-fix` label **or** its title starts with "Rule fix:"
+(issues opened without a token sometimes lose their label).
+
+## Daily report and player reports (v29)
+The same morning task also runs `tools/get-realdata.sh` and `node tools/daily.mjs`, which play about 60 four-player
+AI games with real Commander precons (different seeds each day) and write `reports/daily-YYYY-MM-DD.md`:
+- test results, engine errors (seed, decks, error, last log lines), games that hit the turn limit;
+- **cards that were played but still need setting up** — text the game handed to the player instead of doing it,
+  with how often each came up;
+- coverage of precon card text and manual steps per game;
+- open **player reports**.
+
+Claude fixes the engine errors and the most common unfinished cards (with tests), bumps the version and pushes, then
+files the report as a GitHub issue "Daily report YYYY-MM-DD" (label `daily-report`) listing what it fixed, and closes
+the previous day's.
+
+**Player reports** come from *Report an issue* on the home menu (under Settings) or the in-game ☰ menu. They are issues
+titled "Player report: …" with label `user-report`. With a token saved under Dev → Send they post silently; otherwise
+the player opens a prefilled GitHub page, or uses Share / Copy to send it to the owner. **Claude never changes code for a
+player report on its own**: the daily report lists them, Claude comments that they're awaiting review, and they are
+worked on only after the owner goes through them with Claude. The card text and the rules still win over a report.
 
 ## Temporary and conditional grants
 - `parseGroup(phrase)` (js/cards.js) turns "other attacking modified Elf creatures you control with power 3 or greater"

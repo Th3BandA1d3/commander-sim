@@ -169,6 +169,9 @@ export class Game {
       case 'count': { let n = this.countFor(pl, `${c.what} you control`, c.other ? source : null); return (c.min == null || n >= (c.other ? 1 : c.min)) && (c.max == null || n <= c.max); }
       case 'gainedLife': return (pl.lifeGainedTurn || 0) >= c.min;
       case 'createdToken': return (pl.tokensCreatedTurn || 0) > 0;
+      case 'castNoncreature': return (pl.noncreatureCastTurn || 0) > 0;
+      case 'selfUntapped': return !!source && source.zone === 'battlefield' && !source.tapped;
+      case 'fullParty': { const roles = ['cleric', 'rogue', 'warrior', 'wizard']; const used = new Set(); const cs = pl.battlefield.filter((p) => this.isCreature(p)); const go = (i) => i === roles.length || cs.some((p) => !used.has(p) && this.cardMatchesText(p.def, roles[i]) && (used.add(p), go(i + 1) || (used.delete(p), false))); return go(0); }
       case 'castMain': return this.active === pl && /main/.test(this.phase || '');
       case 'lastExiledType': { const o = this.lastAffected; return !!o && this.cardMatchesText(o.def, c.what); }
       case 'gy': return this.countFor(pl, `${c.what} in your graveyard`) >= c.min;
@@ -469,7 +472,7 @@ export class Game {
     if (!resumeAt) {
       this.turn++;
       pl.turnsTaken = (pl.turnsTaken || 0) + 1;
-      for (const q of this.players) { q.lifeGainedTurn = 0; q.tokensCreatedTurn = 0; }
+      for (const q of this.players) { q.lifeGainedTurn = 0; q.tokensCreatedTurn = 0; q.noncreatureCastTurn = 0; }
       this.log(`— Round ${pl.turnsTaken}: ${pl.name} —`, 'turn');
     this.stats.life.push({ turn: this.turn, p: pl.index, round: pl.turnsTaken, lives: this.players.map((q) => (q.lost ? 0 : q.life)) });
     }
@@ -925,6 +928,7 @@ export class Game {
     this.log(`${pl.name} casts ${def.name}${x ? ` (X=${x})` : ''}${this.describeTargets(chosen.targets)}.`, 'cast');
     this.io.update();
     await this.io.fx?.('cast', { card, player: pl });
+    if (!(def.types || []).includes('creature')) pl.noncreatureCastTurn = (pl.noncreatureCastTurn || 0) + 1;
     await this.fireTriggers('cast', { player: pl, subject: card });
     if (this.sparringCounters(pl, card) && this.stack.includes(item)) {
       this.stack.splice(this.stack.indexOf(item), 1); item.countered = true;
@@ -1692,7 +1696,7 @@ export class Game {
         return;
       }
       case 'tap': for (const p of perms) p.tapped = true; return;
-      case 'untap': { const list = e.who === 'self' ? [source] : perms; for (const p of list) p.tapped = false; return; }
+      case 'untap': { const list = e.who === 'self' ? [source] : e.who === 'each' ? pl.battlefield.filter((p) => (!e.filter || this.cardMatchesText(p.def, e.filter)) && (!e.withCounter || Object.values(p.counters || {}).some((n) => n > 0)) && (!e.enchanted || this.allPerms().some((a) => a.attachedTo === p && (a.def.subtypes || []).includes('aura')))) : perms; for (const p of list) p.tapped = false; return; }
       case 'fight': case 'bite': {
         if (e.eachOpp) { if (source?.zone === 'battlefield') for (const o of this.opponents(pl)) this.dealDamage(source, { kind: 'player', player: o }, this.power(source)); return; }
         let mine = e.self ? source : null;

@@ -6,7 +6,9 @@ import { Game } from '../js/engine.js';
 import { AIController } from '../js/ai.js';
 import { makeRng } from '../js/util.js';
 
-const N = +(process.argv[2] || 40); const DIR = process.argv[3] || '/tmp/realdata'; const S0 = +(process.argv[4] || 1);
+const args = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+const JSON_OUT = (process.argv.find((a) => a.startsWith('--json=')) || '').slice(7);
+const N = +(args[0] || 40); const DIR = args[1] || '/tmp/realdata'; const S0 = +(args[2] || 1);
 const cards = new Map(JSON.parse(fs.readFileSync(DIR + '/cards.json', 'utf8')).map((c) => [c.name, c]));
 const precons = JSON.parse(fs.readFileSync(DIR + '/precons.json', 'utf8')).filter((d) => d.cards.reduce((s, e) => s + e.qty, 0) >= 90);
 const defsFor = (deck) => ({
@@ -14,6 +16,7 @@ const defsFor = (deck) => ({
   cards: deck.cards.flatMap((e) => Array.from({ length: e.qty }, () => makeDef(cards.get(e.name)))),
 });
 
+const perCard = new Map(); // card name -> { n, texts: Map(text -> count) } for cards whose text was handed to a player
 const stats = { games: 0, errors: [], turnLimit: 0, rounds: [], assists: 0, assistCards: new Map(), wins: { easy: 0, normal: 0, hard: 0 }, reasons: new Map(), ms: [], texts: new Map() };
 for (let g = 0; g < N; g++) {
   const seed = S0 + g; const rng = makeRng(seed * 7919);
@@ -21,7 +24,7 @@ for (let g = 0; g < N; g++) {
   const diffs = ['easy', 'normal', 'hard', 'normal'];
   const players = pick.map((d, i) => ({ name: d.title, isAI: true, ctrl: new AIController(diffs[i]), deck: defsFor(d) }));
   let assists = 0;
-  const game = new Game({ players, seed, settings: { maxTurns: 30 }, io: { assist: async ({ source, texts, why }) => { assists++; stats.assistCards.set(source.def.name, (stats.assistCards.get(source.def.name) || 0) + 1); const k = (why || '') + ' | ' + texts.join(' ').toLowerCase().replace(/\{[^}]+\}/g, '{M}').replace(/\d+/g, 'N').slice(0, 100); stats.texts.set(k, (stats.texts.get(k) || 0) + 1); } } });
+  const game = new Game({ players, seed, settings: { maxTurns: 30 }, io: { assist: async ({ source, texts, why }) => { assists++; { const e = perCard.get(source.def.name) || { n: 0, texts: new Map(), why: new Set() }; e.n++; for (const t of texts) e.texts.set(t, (e.texts.get(t) || 0) + 1); if (why) e.why.add(why); perCard.set(source.def.name, e); } stats.assistCards.set(source.def.name, (stats.assistCards.get(source.def.name) || 0) + 1); const k = (why || '') + ' | ' + texts.join(' ').toLowerCase().replace(/\{[^}]+\}/g, '{M}').replace(/\d+/g, 'N').slice(0, 100); stats.texts.set(k, (stats.texts.get(k) || 0) + 1); } } });
   const t0 = Date.now();
   try {
     const w = await Promise.race([game.run(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout (60s)')), 60000))]);
@@ -44,3 +47,11 @@ console.log('Wins by AI level:', stats.wins, ' Loss reasons:', Object.fromEntrie
 console.log('Most frequent manual-step cards:', [...stats.assistCards].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([k, v]) => `${k}(${v})`).join(', '));
 console.log('\nTop manual-step texts:\n' + [...stats.texts].sort((a, b) => b[1] - a[1]).slice(0, 40).map(([k, v]) => String(v).padStart(4) + ' ' + k).join('\n'));
 for (const e of stats.errors.slice(0, 8)) console.log('\nERROR seed', e.seed, e.decks.join(' / '), '\n ', e.err, '\n  last log:', e.last.join(' • '));
+
+if (JSON_OUT) {
+  fs.writeFileSync(JSON_OUT, JSON.stringify({
+    games: N, finished: stats.games, errors: stats.errors, turnLimit: stats.turnLimit, avgRounds: +avg(stats.rounds), manualPerGame: +(stats.assists / N).toFixed(2), wins: stats.wins,
+    cards: [...perCard].sort((a, b) => b[1].n - a[1].n).map(([name, e]) => ({ name, n: e.n, why: [...e.why], texts: [...e.texts].sort((a, b) => b[1] - a[1]).map(([t, c]) => ({ t, c })) })),
+  }, null, 1));
+  console.log('wrote', JSON_OUT);
+}

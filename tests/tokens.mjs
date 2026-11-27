@@ -615,5 +615,24 @@ await test('issues #9-#11 and Dev card edits: Replicate, reveal that many, "if i
   setPreviewCard(null);
 });
 
+
+await test('daily report fixes: Howling Mine untapped check, untap each with a counter, noncreature spell this turn, either-type edict', async () => {
+  const g = game(); const [a] = g.players;
+  const mine = card('Mine Test', 'Artifact', 'At the beginning of each player\'s draw step, if Mine Test is untapped, that player draws an additional card.');
+  assert.equal(mine.triggers[0].unhandled.length, 0);
+  const m = await onField(g, a, mine); assert.ok(g.condMet(a, { k: 'selfUntapped' }, m)); m.tapped = true; assert.ok(!g.condMet(a, { k: 'selfUntapped' }, m));
+  const doc = card('Doc Test', 'Creature — Human', '{T}: Untap each creature you control with a counter on it.', { power: '1', toughness: '1' });
+  assert.equal(doc.activated[0].unhandled.length, 0);
+  const d = await onField(g, a, doc); const x = await onField(g, a, card('Countered', 'Creature — Elf', '', { power: '1', toughness: '1' })); const y = await onField(g, a, card('Plain', 'Creature — Elf', '', { power: '1', toughness: '1' }));
+  g.addCounters(x, '+1/+1', 1); x.tapped = true; y.tapped = true;
+  await g.runEffects(doc.activated[0].effects, { source: d, controller: a, targets: [] });
+  assert.ok(!x.tapped); assert.ok(y.tapped);
+  assert.ok(!g.condMet(a, { k: 'castNoncreature' })); a.noncreatureCastTurn = 1; assert.ok(g.condMet(a, { k: 'castNoncreature' }));
+  const braids = card('Braids Test', 'Creature — Human', 'At the beginning of each player\'s upkeep, that player sacrifices an artifact, creature, or land.', { power: '2', toughness: '2' });
+  assert.equal(braids.triggers[0].unhandled.length, 0);
+  const duel = card('Duel Test', 'Enchantment', 'Whenever one or more creatures attack, you may have target attacking creature gain double strike until end of turn.');
+  assert.equal(duel.triggers[0].unhandled.length, 0);
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

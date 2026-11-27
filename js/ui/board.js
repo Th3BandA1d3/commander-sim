@@ -11,6 +11,7 @@ import { checkAchievements } from '../achievements.js';
 import { roles } from '../analysis.js';
 import { devOn, devUnlocked, recordFound, checkDevCode, cardOverride } from '../devfixes.js';
 import { fixEditor, devUnlock, cardLab } from './devui.js';
+import { reportIssue } from './report.js';
 import { parseAbilities } from '../cards.js';
 import { tokenById, rulings } from '../scryfall.js';
 import * as fx from './fx.js';
@@ -1218,6 +1219,7 @@ export class GameView {
       <button class="btn ghost" data-k="keys">Keyboard shortcuts</button>
       <button class="btn ghost" data-k="anim">Animations: ${this.settings.animations !== false ? 'On' : 'Off'}</button>
       <button class="btn ghost" data-k="speed">AI speed: ${this.settings.aiSpeed < 300 ? 'Fast' : this.settings.aiSpeed < 900 ? 'Normal' : 'Slow'}</button>
+      <button class="btn ghost" data-k="report">Report an issue</button>
       <button class="btn ghost" data-k="concede">Concede</button>
       <button class="btn ghost" data-k="exit">Save &amp; leave</button></div><p class="hint">Games save automatically. Resume from the home screen.</p>`);
     s.el.addEventListener('click', (e) => {
@@ -1232,6 +1234,7 @@ export class GameView {
       if (k === 'log') { this.logOpen = true; this.render(); }
       if (k === 'anim') { this.settings.animations = this.settings.animations === false; fx.setFx(this.settings.animations); toast(`Animations ${this.settings.animations ? 'on' : 'off'}`); }
       if (k === 'speed') { this.settings.aiSpeed = this.settings.aiSpeed < 300 ? 650 : this.settings.aiSpeed < 900 ? 1200 : 150; toast('AI speed changed'); }
+      if (k === 'report') reportIssue({ game: this.game });
       if (k === 'concede') this.human.yesNo(this.game, this.me, 'Concede this game? The AIs will finish it without you.').then((y) => { if (y) this.concede(); });
       if (k === 'exit') { this.onExit(); toast('Game saved — resume it from Home'); }
     });
