@@ -634,5 +634,14 @@ await test('daily report fixes: Howling Mine untapped check, untap each with a c
   assert.equal(duel.triggers[0].unhandled.length, 0);
 });
 
+
+await test('deck size: exactly 100 unless a card allows more (Yorion companion)', async () => {
+  const { deckSizeRule } = await import('../js/engine.js');
+  const plain = { name: 'Bear', oracle: '' };
+  assert.ok(deckSizeRule([plain], 100).ok); assert.ok(!deckSizeRule([plain], 99).ok); assert.ok(!deckSizeRule([plain], 101).ok);
+  assert.match(deckSizeRule([plain], 98).msg, /add 2/);
+  const yorion = { name: 'Yorion, Sky Nomad', oracle: 'Companion — Your starting deck contains at least twenty cards more than the minimum deck size.\nFlying' };
+  assert.ok(deckSizeRule([plain, yorion], 121).ok); assert.ok(!deckSizeRule([plain, yorion], 101).ok);
+});
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

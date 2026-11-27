@@ -614,3 +614,16 @@ details.chips summary { font-size: 13px; color: var(--muted); cursor: pointer; }
 .seg.two { display: flex; gap: 8px; margin: 10px 0; }
 .seg.two .btn { flex: 1; }
 .online-body .status { margin-top: 10px; }
+/* Deck editor */
+.deckcount { position: sticky; top: 0; z-index: 5; padding: 10px 14px; border-radius: 10px; margin: 6px 0 10px; background: rgba(20,24,30,.95); border: 1px solid rgba(255,255,255,.12); }
+.deckcount b { font-size: 1.5em; }
+.deckcount.ok b { color: #7cd38a; } .deckcount.bad b { color: #ef8a6b; }
+.deckcount small { margin-left: 8px; opacity: .8; }
+.addcard { display: flex; gap: 6px; margin: 8px 0; } .addcard input { flex: 1; }
+.editlines { list-style: none; padding: 0; margin: 0 0 10px; }
+.editlines li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 2px; border-bottom: 1px solid rgba(255,255,255,.06); }
+.editlines .qty { display: flex; align-items: center; gap: 4px; } .editlines .qty b { min-width: 1.6em; text-align: center; }
+.editlines .qty .btn.small { min-width: 34px; padding: 4px 0; }
+.editlines.out li { opacity: .6; text-decoration: line-through; cursor: pointer; }
+.deckrow .cnt.bad { color: #ef8a6b; font-weight: 700; }
+#dtext { width: 100%; font-family: ui-monospace, monospace; font-size: 13px; }

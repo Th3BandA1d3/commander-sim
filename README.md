@@ -115,6 +115,12 @@ Open a deck and tap **Deck Lab**.
 
 All levels track who the biggest threat is and who has been attacking them.
 
+## Editing decks
+
+**My decks → a deck → ✎ Edit cards.** Add cards by name, or use − / + / ✕ to change how many of a card are in the deck. Cards you take out are listed below, and you can tap one to put it back. **Edit as text** shows the whole list so you can make bulk changes. A counter at the top shows how many cards you have out of 100.
+
+A deck can only be played with **exactly 100 cards**, commander(s) included. This applies to your seat, to AIs using your saved decks, and to online games. The only exception is a card in the deck that changes the size, such as Yorion's companion rule (at least 120). In the deck list, a deck that isn't 100 cards shows its count in red. Its page says how many cards to add or take out, and the Play button stays off until it's fixed. The editor also stops you adding a second copy of a card, unless it's a basic land or a card that allows any number of copies.
+
 ## Play with a friend (online)
 
 **Home → Play with a friend.** Both of you pick a deck. One phone taps **Host a game** and gets a 5-letter code (and **Send the invite**, a link that opens the join screen). The other taps **Join a game** and enters the code. The host chooses **None — just us (PvP)**, or **1–2 AIs** to join the free-for-all, then taps **Start game**.

@@ -8,7 +8,8 @@ import { devScreen, devUnlock } from './ui/devui.js';
 import { parseDeckText, deckToText, deckCount } from './deckparse.js';
 import { fetchCards, fuzzy } from './scryfall.js';
 import { makeDef, partnerInfo, pairProblem, canBeSecondCommander } from './cards.js';
-import { validateDeck } from './engine.js';
+import { validateDeck, deckSizeRule } from './engine.js';
+import { autocomplete } from './scryfall.js';
 import * as edhrec from './edhrec.js';
 import { AIController, GoldfishController } from './ai.js';
 import { DeckLab } from './ui/lab.js';
@@ -22,6 +23,14 @@ const app = $('#app');
 let settings = getSettings();
 edhrec.setProxy(settings.edhrecProxy);
 const SEAT_COLORS = ['#d8a842', '#4aa3df', '#c0504d', '#7cb36b'];
+
+// ---------- deck size ----------
+// Exactly 100 cards (commanders included) unless a card in the deck changes that.
+const sizeCheck = (deck, defs) => deckSizeRule(defs ? [...defs.commanders, ...defs.cards] : [], deckCount(deck));
+function needLegalSize(deck, defs, who = 'Your deck') {
+  const r = sizeCheck(deck, defs);
+  if (!r.ok) throw new Error(`${who} "${deck.title || 'Untitled'}" can't be played yet: ${r.msg.replace(/^This deck has/, 'it has')} Open My decks → the deck → Edit cards.`);
+}
 
 // ---------- card loading ----------
 async function loadDefs(deck, progress) {
@@ -38,7 +47,7 @@ function busy(msg) {
 }
 
 // ---------- routing ----------
-const routes = { dev: () => devScreen(app, { screen, go, scanDecks, testCard }), watch: watchSetup, learn: learnView, home, decks, deck: deckView, import: importView, scan, setup, settings: settingsView, online: onlineView, lab: labView, help: helpView, achievements: achView };
+const routes = { dev: () => devScreen(app, { screen, go, scanDecks, testCard }), watch: watchSetup, learn: learnView, home, decks, deck: deckView, import: importView, scan, setup, settings: settingsView, online: onlineView, deckedit: deckEdit, lab: labView, help: helpView, achievements: achView };
 
 function achView() {
   const have = unlocked(); const n = ACHIEVEMENTS.filter((a) => have[a.id]).length;
@@ -49,6 +58,7 @@ function achView() {
 let active = null;
 function setActive(x) { active = x; globalThis.__activeView = x; }
 function go(name, arg) {
+  app.onclick = null;
   if (online && name !== 'online') closeOnline();
   const a = active; active = null;
   if (a) { try { a.destroy ? a.destroy() : a.stop(); } catch (e) { console.error(e); } }
@@ -107,7 +117,7 @@ function bindNav() {
   app.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => go(b.dataset.go, b.dataset.arg)));
 }
 function deckRow(d) {
-  return `<button class="deckrow" data-go="deck" data-arg="${d.id}"><span class="dn">${h(d.title || 'Untitled deck')}</span><span class="dc">${h(d.commanders.map((c) => c.name).join(' + ') || 'No commander')}</span>${pips(d.ci || [])}<span class="cnt">${deckCount(d)}</span></button>`;
+  return `<button class="deckrow" data-go="deck" data-arg="${d.id}"><span class="dn">${h(d.title || 'Untitled deck')}</span><span class="dc">${h(d.commanders.map((c) => c.name).join(' + ') || 'No commander')}</span>${pips(d.ci || [])}<span class="cnt ${deckCount(d) === 100 ? '' : 'bad'}" title="${deckCount(d) === 100 ? '' : 'Not 100 cards'}">${deckCount(d)}</span></button>`;
 }
 
 // ---------- deck library ----------
@@ -165,6 +175,7 @@ async function deckView(id) {
   try { defs = await loadDefs(deck, (d, t) => { const p = $('.busy p'); if (p) p.textContent = `Loading cards… ${d}/${t}`; }); }
   catch (e) { screen(h(deck.title), `<p class="warnline">Couldn't reach Scryfall: ${h(e.message)}. Check your connection.</p>`, { back: 'decks' }); return; }
   const warns = validateDeck(defs.commanders, defs.cards);
+  const size = sizeCheck(deck, defs);
   if (defs.missing.length) warns.unshift(`Not found on Scryfall: ${defs.missing.join(', ')}`);
   const ci = [...new Set(defs.commanders.flatMap((c) => c.ci))];
   if (JSON.stringify(ci) !== JSON.stringify(deck.ci)) { deck.ci = ci; saveDeck(deck); }
@@ -179,10 +190,12 @@ async function deckView(id) {
   const cmdImg = defs.commanders.map((c) => settings.showArt !== false && c.image?.normal ? `<img src="${h(c.image.normal)}" alt="${h(c.name)}">` : '').join('');
   screen(h(deck.title || 'Deck'), `
     <div class="deckhead">${cmdImg ? `<div class="cmdimgs">${cmdImg}</div>` : ''}<div><p class="dc">${h(defs.commanders.map((c) => c.name).join(' + ') || 'No commander')}</p>${pips(ci)}<p>${defs.commanders.length + defs.cards.length} cards</p></div></div>
+    ${size.ok ? '' : `<p class="warnline"><b>Can't be played yet.</b> ${h(size.msg)}</p>`}
     ${warns.length ? `<ul class="warns">${warns.map((w) => `<li>${h(w)}</li>`).join('')}</ul>` : '<p class="ok">✓ Looks like a legal Commander deck.</p>'}
-    <div class="acts"><button class="btn go" id="play">Play this deck</button><button class="btn go" id="lab">Deck Lab</button><button class="btn ghost" id="cmdr">Set commander</button><button class="btn ghost" id="rename">Rename</button><button class="btn ghost" id="export">Export .txt</button><button class="btn ghost" id="copy">Copy list</button><button class="btn ghost" id="sugg">EDHREC ideas</button><button class="btn ghost danger" id="del">Delete</button></div>
+    <div class="acts"><button class="btn go" id="play" ${size.ok ? '' : 'disabled'}>Play this deck</button><button class="btn ${size.ok ? 'ghost' : 'go'}" id="edit">✎ Edit cards</button><button class="btn go" id="lab">Deck Lab</button><button class="btn ghost" id="cmdr">Set commander</button><button class="btn ghost" id="rename">Rename</button><button class="btn ghost" id="export">Export .txt</button><button class="btn ghost" id="copy">Copy list</button><button class="btn ghost" id="sugg">EDHREC ideas</button><button class="btn ghost danger" id="del">Delete</button></div>
     ${Object.entries(groups).sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([t, m]) => `<h4 class="grp">${{ creature: 'Creatures', planeswalker: 'Planeswalkers', instant: 'Instants', sorcery: 'Sorceries', artifact: 'Artifacts', enchantment: 'Enchantments', battle: 'Battles', land: 'Lands' }[t] || 'Other'} <small>${[...m.values()].reduce((s, x) => s + x.n, 0)}</small></h4><ul class="cardlines">${[...m.values()].sort((a, b) => a.d.cmc - b.d.cmc).map(({ d, n }) => `<li data-img="${h(d.image?.normal || '')}"><span>${n > 1 ? n + '× ' : ''}${h(d.name)}</span><small>${manaCost(d.manaCostStr)}</small></li>`).join('')}</ul>`).join('')}`, { back: 'decks' });
-  $('#play').onclick = () => go('setup', deck.id);
+  $('#play').onclick = () => (size.ok ? go('setup', deck.id) : toast(size.msg, 5000));
+  $('#edit').onclick = () => go('deckedit', deck.id);
   $('#lab').onclick = () => go('lab', deck.id);
   const hist = listHistory(deck.id).filter((x) => x.kind === 'game');
   if (hist.length) { const w = hist.filter((x) => x.won).length; $('.deckhead p:last-child').insertAdjacentHTML('afterend', `<p class="hint">Record: ${w}–${hist.length - w}</p>`); }
@@ -237,6 +250,79 @@ async function deckView(id) {
     } catch (e) { b.close(); toast(e.message, 5000); }
   };
   app.querySelectorAll('.cardlines li[data-img]').forEach((li) => li.addEventListener('click', () => { if (li.dataset.img) sheet(`<img class="big" src="${h(li.dataset.img)}" alt="">`); }));
+}
+
+// ---------- deck editor: take cards out, add cards ----------
+function deckEdit(id) {
+  const deck = getDeck(id); if (!deck) return go('decks');
+  const work = { commanders: deck.commanders.map((c) => ({ ...c })), cards: deck.cards.map((c) => ({ ...c })) };
+  const removed = new Map(); // name → entry, so a removed card can be put back before saving
+  let mode = 'list';
+  const total = () => deckCount(work);
+  const draw = () => {
+    const n = total();
+    const sorted = [...work.cards].sort((a, b) => a.name.localeCompare(b.name));
+    screen('Edit cards', `
+      <div class="deckcount ${n === 100 ? 'ok' : 'bad'}"><b>${n}</b> / 100 cards <small>${n === 100 ? '✓ ready to play' : n < 100 ? `add ${100 - n}` : `take out ${n - 100}`}</small></div>
+      <div class="seg two"><button class="btn ${mode === 'list' ? 'go' : 'ghost'}" data-m="list">Cards</button><button class="btn ${mode === 'text' ? 'go' : 'ghost'}" data-m="text">Edit as text</button></div>
+      ${mode === 'list' ? `
+      <form class="addcard"><input name="q" list="ac-list" placeholder="Add a card — type its name" autocomplete="off"><datalist id="ac-list"></datalist><button class="btn go">Add</button></form>
+      <h4 class="grp">Commander${work.commanders.length > 1 ? 's' : ''} <small>${work.commanders.length}</small></h4>
+      <ul class="editlines">${work.commanders.map((c) => `<li><span>${h(c.name)}</span><small>change with Set commander</small></li>`).join('') || '<li><span>None yet</span></li>'}</ul>
+      <h4 class="grp">Deck <small>${n - work.commanders.reduce((s2, c) => s2 + c.qty, 0)}</small></h4>
+      <ul class="editlines">${sorted.map((c) => `<li data-n="${h(c.name)}"><span>${h(c.name)}</span><span class="qty"><button class="btn ghost small" data-d="-1" aria-label="One fewer">−</button><b>${c.qty}</b><button class="btn ghost small" data-d="1" aria-label="One more">+</button><button class="btn ghost small" data-d="x" aria-label="Remove">✕</button></span></li>`).join('')}</ul>
+      ${removed.size ? `<h4 class="grp">Taken out <small>tap to put back</small></h4><ul class="editlines out">${[...removed.values()].map((c) => `<li data-back="${h(c.name)}"><span>${h(c.name)}</span><small>${c.qty}×</small></li>`).join('')}</ul>` : ''}` : `
+      <p class="hint">One card per line, like <code>1 Sol Ring</code>. Keep the commander under a "Commander" line.</p>
+      <textarea id="dtext" rows="16">${h(deckToText({ ...deck, ...work }))}</textarea>
+      <div class="acts"><button class="btn ghost" data-k="apply">Use this list</button></div>`}
+      <div class="acts pinned"><button class="btn ghost" data-k="cancel">Cancel</button><button class="btn go" data-k="save">Save deck (${n})</button></div>`, { back: null });
+    const f = app.querySelector('.addcard');
+    if (f) {
+      const inp = f.querySelector('input'); let tm;
+      inp.oninput = () => { clearTimeout(tm); tm = setTimeout(async () => { const list = inp.value.length > 1 ? await autocomplete(inp.value).catch(() => []) : []; const dl = f.querySelector('datalist'); if (dl) dl.innerHTML = list.slice(0, 12).map((x) => `<option value="${h(x)}">`).join(''); }, 220); };
+      f.onsubmit = async (e) => {
+        e.preventDefault(); const q = inp.value.trim(); if (!q) return;
+        const b = busy('Finding the card…');
+        try {
+          const c = await fuzzy(q); b.close();
+          if (!c) { toast(`No card called "${q}"`); return; }
+          if (work.commanders.some((x) => x.name === c.name)) { toast(`${c.name} is your commander`); return; }
+          const have = work.cards.find((x) => x.name === c.name);
+          const basicOrAny = /^basic\b/i.test(c.type_line || '') || /any number of cards named/i.test(c.oracle_text || '');
+          if (have && !basicOrAny) { toast(`${c.name} is already in the deck — Commander allows one copy`, 3500); return; }
+          if (have) have.qty++; else { const old = removed.get(c.name); removed.delete(c.name); work.cards.push({ ...(old || {}), name: c.name, qty: 1 }); }
+          toast(`Added ${c.name}`); draw();
+        } catch (err) { b.close(); toast(err.message, 4000); }
+      };
+    }
+  };
+  app.onclick = (e) => {
+    const m = e.target.closest('[data-m]'); if (m) { mode = m.dataset.m; return draw(); }
+    const d = e.target.closest('[data-d]');
+    if (d) {
+      const name = d.closest('[data-n]').dataset.n; const c = work.cards.find((x) => x.name === name);
+      if (d.dataset.d === 'x' || (d.dataset.d === '-1' && c.qty <= 1)) { work.cards = work.cards.filter((x) => x !== c); removed.set(name, { ...c, qty: c.qty }); }
+      else c.qty += +d.dataset.d;
+      return draw();
+    }
+    const bk = e.target.closest('[data-back]');
+    if (bk) { const c = removed.get(bk.dataset.back); removed.delete(c.name); work.cards.push(c); return draw(); }
+    const k = e.target.closest('[data-k]')?.dataset.k;
+    if (k === 'apply') {
+      const p = parseDeckText($('#dtext').value);
+      if (!p.cards.length && !p.commanders.length) { toast('No cards found in that list'); return; }
+      work.cards = p.cards; if (p.commanders.length) work.commanders = p.commanders; mode = 'list'; removed.clear(); toast(`${deckCount(work)} cards`); return draw();
+    }
+    if (k === 'cancel') { app.onclick = null; go('deck', id); return; }
+    if (k === 'save') {
+      if (mode === 'text') { const p = parseDeckText($('#dtext').value); if (p.cards.length || p.commanders.length) { work.cards = p.cards; if (p.commanders.length) work.commanders = p.commanders; } }
+      deck.commanders = work.commanders; deck.cards = work.cards; saveDeck(deck);
+      const n = deckCount(deck);
+      toast(n === 100 ? 'Saved — 100 cards ✓' : `Saved with ${n} cards. It needs exactly 100 to be played (unless a card in it allows more).`, 4500);
+      app.onclick = null; go('deck', id);
+    }
+  };
+  draw();
 }
 
 // ---------- scanner ----------
@@ -560,12 +646,14 @@ async function startGame(again = false) {
       const myDefs = await loadDefs(mine, (d, t) => b.set(`Loading your deck… ${d}/${t}`, d / t / (st.n + 1)));
       if (myDefs.missing.length) toast(`Not found on Scryfall (skipped): ${myDefs.missing.slice(0, 4).join(', ')}`, 5000);
       if (!myDefs.commanders.length) throw new Error('Your deck has no commander. Open it in My decks and tap "Set commander".');
+      if (st.mySrc !== 'precon') needLegalSize(mine, myDefs);
       const used = new Set(); const seats = [];
       for (let i = 0; i < st.n; i++) {
         const o = st.opps[i];
         b.set(`Loading opponent ${i + 1}…`, (i + 1) / (st.n + 1));
         const { deck, name } = await oppDeck(o, used);
         const defs = await loadDefs(deck, (d, t) => b.set(`Loading ${name}… ${d}/${t}`, (i + 1 + d / t) / (st.n + 1)));
+        if (o.src.startsWith('deck:')) needLegalSize(deck, defs, `AI ${i + 1}'s deck`);
         if (defs.missing.length) console.warn('Missing cards', name, defs.missing);
         if (!defs.commanders.length) throw new Error(`${name} has no commander.`);
         seats.push({ name: `AI ${i + 1}`, deckName: name, defs, diff: o.diff });
@@ -613,6 +701,7 @@ function onlineView(arg) {
     body.querySelector('[data-k=connect]').onclick = async () => {
       const code = cleanCode(body.querySelector('[name=code]').value); const stEl = body.querySelector('.status');
       if (code.length < 4) { toast('Enter the code from the host\'s screen'); return; }
+      const myDeck = onlineDeck(st.deck); if (myDeck && deckCount(myDeck) !== 100 && !confirm(`Your deck has ${deckCount(myDeck)} cards, not 100. The host's game will refuse it unless a card in it allows that size. Join anyway?`)) return;
       stEl.textContent = 'Connecting…';
       try {
         const link = await joinRoom(code); online = { role: 'guest', link, code };
@@ -687,15 +776,18 @@ async function startOnline(o, myName) {
     const mine = await deckFor(onlineDeck(st.deck));
     const myDefs = await loadDefs(mine.deck, (d, t) => b.set(`Loading your deck… ${d}/${t}`, d / t / (st.ais + 2)));
     if (!myDefs.commanders.length) throw new Error('Your deck has no commander. Open it in My decks and tap "Set commander".');
+    if (onlineDeck(st.deck)) needLegalSize(mine.deck, myDefs);
     b.set(`Loading ${g2.name}'s deck…`, 1 / (st.ais + 2));
     const theirs = await deckFor(g2.deck);
     const theirDefs = await loadDefs(theirs.deck, (d, t) => b.set(`Loading ${g2.name}'s deck… ${d}/${t}`, (1 + d / t) / (st.ais + 2)));
     if (!theirDefs.commanders.length) throw new Error(`${g2.name}'s deck has no commander.`);
+    if (g2.deck) needLegalSize(g2.deck, theirDefs, `${g2.name}'s deck`);
     const seats = [];
     for (let i = 0; i < st.ais; i++) {
       b.set(`Loading AI ${i + 1}…`, (2 + i) / (st.ais + 2));
       const { deck, name } = st.aiDeck && st.aiDeck !== 'random' && getDeck(st.aiDeck) ? { deck: getDeck(st.aiDeck), name: getDeck(st.aiDeck).title } : await oppDeck({ src: 'random' }, used);
       const defs = await loadDefs(deck);
+      if (st.aiDeck && st.aiDeck !== 'random') needLegalSize(deck, defs, 'The AI deck');
       seats.push({ name: `AI ${i + 1}`, deckName: name, defs });
     }
     if (!g2.link.open) throw new Error(`${g2.name} disconnected.`);
@@ -713,7 +805,7 @@ async function startOnline(o, myName) {
     setActive(view);
     link.send({ t: 'start', seat: 1, snap: view.netSnap() });
     view.start();
-  } catch (e) { b.close(); toast(e.message, 6000); console.error(e); tell('The host couldn\'t start: ' + e.message); }
+  } catch (e) { b.close(); toast(e.message, 7000); console.error(e); tell('The host couldn\'t start: ' + e.message); }
 }
 
 // ---------- deck lab ----------

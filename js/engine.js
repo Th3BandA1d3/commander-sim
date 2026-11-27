@@ -2069,10 +2069,23 @@ export class Game {
 }
 
 // Commander deck validation (warnings only, so casual/house-rule decks still load).
+// Deck size: Commander decks are exactly 100 cards, commanders included. Only a card that says so changes that
+// (Yorion's companion condition: at least twenty more than the minimum). A companion sits outside the deck.
+const NUMW = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, fifteen: 15, twenty: 20, thirty: 30, forty: 40, fifty: 50 };
+export function deckSizeRule(defs, total) {
+  let min = 100; let max = 100; let why = ''; let outside = 0;
+  for (const d of defs) {
+    const m = /starting deck contains at least (\w+) cards? more than the minimum/i.exec(d.oracle || '');
+    if (m) { const n = NUMW[m[1].toLowerCase()] ?? (parseInt(m[1], 10) || 0); if (100 + n > min || max === 100) { min = 100 + n; max = Infinity; why = `${d.name} (companion) needs at least ${min} cards`; } if (/companion\s*[—-]/i.test(d.oracle)) outside = 1; }
+  }
+  const count = total - outside;
+  const ok = count >= min && count <= max;
+  return { ok, count, min, max, why, msg: ok ? '' : max === Infinity ? `This deck has ${count} cards — ${why}.` : `This deck has ${count} cards. Commander decks must have exactly 100, including the commander — ${count < 100 ? `add ${100 - count}` : `take out ${count - 100}`} to play it.` };
+}
 export function validateDeck(commanders, cards) {
   const warn = [];
-  const total = commanders.length + cards.length;
-  if (total !== 100) warn.push(`Deck has ${total} cards (Commander decks have 100).`);
+  const size = deckSizeRule([...commanders, ...cards], commanders.length + cards.length);
+  if (!size.ok) warn.push(size.msg);
   if (!commanders.length) warn.push('No commander chosen.');
   // A Background is a legal commander when its partner chooses a Background.
   const bgOk = (c) => partnerInfo(c).isBackground && commanders.some((o) => o !== c && partnerInfo(o).background);
