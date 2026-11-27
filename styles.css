@@ -627,3 +627,8 @@ details.chips summary { font-size: 13px; color: var(--muted); cursor: pointer; }
 .editlines.out li { opacity: .6; text-decoration: line-through; cursor: pointer; }
 .deckrow .cnt.bad { color: #ef8a6b; font-weight: 700; }
 #dtext { width: 100%; font-family: ui-monospace, monospace; font-size: 13px; }
+/* Swipe to delete in My decks */
+.swiperow { position: relative; border-radius: var(--r); overflow: hidden; transition: height .2s, opacity .2s, margin .2s; }
+.swiperow .deckrow { position: relative; z-index: 1; width: 100%; transition: transform .18s ease; touch-action: pan-y; }
+.swiperow .swipe-del { position: absolute; inset: 0 0 0 auto; width: 96px; border: 0; background: #c0504d; color: #fff; font-weight: 700; border-radius: 0 var(--r) var(--r) 0; }
+.swiperow.gone { height: 0 !important; opacity: 0; margin-top: -8px; }

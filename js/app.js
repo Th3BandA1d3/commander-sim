@@ -121,11 +121,52 @@ function deckRow(d) {
 }
 
 // ---------- deck library ----------
+function confirmDeleteDeck(deck, after) {
+  const s = sheet(`<p>Delete <b>${h(deck.title || 'Untitled deck')}</b>? This can't be undone.</p><div class="acts"><button class="btn ghost" data-k="n">Cancel</button><button class="btn danger" data-k="y">Delete</button></div>`);
+  s.el.onclick = (e) => { const b = e.target.closest('[data-k]'); if (!b) return; s.close(); if (b.dataset.k === 'y') { deleteDeck(deck.id); toast(`Deleted ${deck.title || 'deck'}`); after?.(true); } else after?.(false); };
+}
+// Swipe a deck to the left to show Delete.
+function bindSwipeDelete(list) {
+  const W = 96; let cur = null; let open = null;
+  const shut = (row) => { if (row) { row.style.transform = ''; row.closest('.swiperow')?.classList.remove('open'); } };
+  list.addEventListener('pointerdown', (e) => {
+    const row = e.target.closest('.deckrow'); if (!row || e.button > 0) return;
+    if (open && open !== row) { shut(open); open = null; }
+    cur = { row, x: e.clientX, y: e.clientY, base: open === row ? -W : 0, dx: 0, horiz: null };
+  });
+  list.addEventListener('pointermove', (e) => {
+    if (!cur) return;
+    const dx = e.clientX - cur.x; const dy = e.clientY - cur.y;
+    if (cur.horiz == null && Math.abs(dx) + Math.abs(dy) > 8) cur.horiz = Math.abs(dx) > Math.abs(dy);
+    if (!cur.horiz) return;
+    cur.dx = dx; cur.row.style.transition = 'none';
+    cur.row.style.transform = `translateX(${Math.max(-W - 30, Math.min(0, cur.base + dx))}px)`;
+  });
+  const end = () => {
+    if (!cur) return; const { row, dx, base, horiz } = cur; cur = null; row.style.transition = '';
+    if (!horiz) return;
+    row.dataset.swiped = '1'; setTimeout(() => delete row.dataset.swiped, 50);
+    if (base + dx < -W / 2) { row.style.transform = `translateX(-${W}px)`; row.closest('.swiperow').classList.add('open'); open = row; } else { shut(row); if (open === row) open = null; }
+  };
+  list.addEventListener('pointerup', end); list.addEventListener('pointercancel', end);
+  // A swipe isn't a tap; tapping an open row just closes it.
+  list.addEventListener('click', (e) => {
+    const row = e.target.closest('.deckrow'); if (!row) return;
+    if (row.dataset.swiped || open === row) { e.stopImmediatePropagation(); e.preventDefault(); if (open === row && !row.dataset.swiped) { shut(row); open = null; } }
+  }, true);
+  list.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-del]'); if (!b) return;
+    const d = getDeck(b.dataset.del); if (!d) return;
+    confirmDeleteDeck(d, (gone) => { if (gone) { const r = b.closest('.swiperow'); r.style.height = r.offsetHeight + 'px'; requestAnimationFrame(() => { r.classList.add('gone'); setTimeout(() => decks(), 220); }); } else { shut(open); open = null; } });
+  });
+}
 function decks() {
   const ds = listDecks();
   screen('My decks', `
     <div class="acts"><button class="btn go" data-go="import">Import list</button><button class="btn ghost" data-go="scan">Scan</button><button class="btn ghost" id="avg">From EDHREC</button></div>
-    <div class="decklist">${ds.map(deckRow).join('') || '<p class="empty">No decks yet.</p>'}</div>`);
+    ${ds.length ? '<p class="hint">Swipe a deck to the left to delete it.</p>' : ''}
+    <div class="decklist">${ds.map((d) => `<div class="swiperow"><button class="swipe-del" data-del="${h(d.id)}" tabindex="-1">Delete</button>${deckRow(d)}</div>`).join('') || '<p class="empty">No decks yet.</p>'}</div>`);
+  bindSwipeDelete($('.decklist'));
   $('#avg').onclick = () => edhrecAverageSheet(async (deck) => { const d = saveDeck({ ...deck, source: 'edhrec' }); go('deck', d.id); });
 }
 
@@ -173,7 +214,19 @@ async function deckView(id) {
   screen(h(deck.title || 'Deck'), '<div class="busy inline"><div class="spin"></div><p>Loading cards…</p></div>', { back: 'decks' });
   let defs;
   try { defs = await loadDefs(deck, (d, t) => { const p = $('.busy p'); if (p) p.textContent = `Loading cards… ${d}/${t}`; }); }
-  catch (e) { screen(h(deck.title), `<p class="warnline">Couldn't reach Scryfall: ${h(e.message)}. Check your connection.</p>`, { back: 'decks' }); return; }
+  catch (e) {
+    // Card data couldn't load. The deck itself is fine: show the list from what's saved and offer to retry.
+    const lines = [...deck.commanders.map((c) => ({ ...c, cmd: true })), ...deck.cards];
+    screen(h(deck.title || 'Deck'), `
+      <p class="warnline"><b>Couldn't load the card data.</b> ${h(e.message)}.${e.network ? ' This is a connection problem, not a problem with the deck — try again on Wi-Fi or in a moment.' : ''}</p>
+      <p class="hint">${deckCount(deck)} cards saved${deck.commanders.length ? '' : ' · no commander set yet'}. Cards you've opened before load without a connection; this deck has some the app hasn't downloaded yet.</p>
+      <div class="acts"><button class="btn go" id="retry">Try again</button><button class="btn ghost" id="edit">✎ Edit cards</button><button class="btn ghost danger" id="del">Delete</button></div>
+      <ul class="cardlines">${lines.map((c) => `<li><span>${c.qty > 1 ? c.qty + '× ' : ''}${h(c.name)}</span><small>${c.cmd ? 'commander' : ''}</small></li>`).join('')}</ul>`, { back: 'decks' });
+    $('#retry').onclick = () => deckView(id);
+    $('#edit').onclick = () => go('deckedit', id);
+    $('#del').onclick = () => confirmDeleteDeck(deck, () => go('decks'));
+    return;
+  }
   const warns = validateDeck(defs.commanders, defs.cards);
   const size = sizeCheck(deck, defs);
   if (defs.missing.length) warns.unshift(`Not found on Scryfall: ${defs.missing.join(', ')}`);
@@ -205,10 +258,7 @@ async function deckView(id) {
   };
   $('#export').onclick = () => download(`${(deck.title || 'deck').replace(/[^\w-]+/g, '_')}.txt`, deckToText(deck));
   $('#copy').onclick = async () => { try { await navigator.clipboard.writeText(deckToText(deck)); toast('Copied'); } catch { toast('Copy not allowed here — use Export.'); } };
-  $('#del').onclick = () => {
-    const s = sheet(`<p>Delete <b>${h(deck.title)}</b>?</p><div class="acts"><button class="btn ghost" data-k="n">Cancel</button><button class="btn danger" data-k="y">Delete</button></div>`);
-    s.el.onclick = (e) => { const b = e.target.closest('[data-k]'); if (!b) return; s.close(); if (b.dataset.k === 'y') { deleteDeck(id); go('decks'); } };
-  };
+  $('#del').onclick = () => confirmDeleteDeck(deck, () => go('decks'));
   $('#cmdr').onclick = () => {
     const legends = [...new Map([...defs.commanders, ...defs.cards].filter((d) => d.isLegendary && (d.isCreature || /can be your commander/i.test(d.oracle) || partnerInfo(d).isBackground)).map((d) => [d.name, d])).values()];
     const byN = new Map(legends.map((d) => [d.name, d]));

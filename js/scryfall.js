@@ -63,7 +63,14 @@ async function call(path, opts = {}) {
   const wait = lastCall + 110 - Date.now();
   if (wait > 0) await sleep(wait);
   lastCall = Date.now();
-  const r = await fetch(API + path, { ...opts, headers: { Accept: 'application/json', ...(opts.body ? { 'Content-Type': 'application/json' } : {}) } });
+  let r;
+  for (let tries = 0; ; tries++) {
+    try { r = await fetch(API + path, { ...opts, headers: { Accept: 'application/json', ...(opts.body ? { 'Content-Type': 'application/json' } : {}) } }); break; } catch (e) {
+      // A dropped request (weak signal, phone waking up): wait and try again before giving up.
+      if (tries < 2) { await sleep(800 * (tries + 1)); continue; }
+      const err = new Error(navigator.onLine === false ? 'This phone is offline' : 'The request to Scryfall didn\'t get through (connection dropped or Scryfall is busy)'); err.network = true; throw err;
+    }
+  }
   if (r.status === 429) { await sleep(1000); return call(path, opts); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok && r.status !== 404) throw new Error(j.details || `Scryfall error ${r.status}`);
