@@ -81,7 +81,6 @@ function home() {
       <button class="btn ghost big" data-go="settings">Settings</button>
       <button class="btn ghost big" data-go="achievements">Achievements <small>${ACHIEVEMENTS.filter((a) => unlocked()[a.id]).length}/${ACHIEVEMENTS.length}</small></button>
       <button class="btn ghost big" data-go="help">How to play</button>
-      ${devOn() ? '<button class="btn ghost big devbtn" data-go="dev">🛠 Dev <small>rule fixes</small></button>' : ''}
     </div>
     ${ds.length ? `<h3 class="sub">Recent decks</h3><div class="decklist">${ds.slice(0, 3).map(deckRow).join('')}</div>` : `<p class="hint center">Start by importing a deck list from ManaBox, Moxfield or Archidekt, or scan your cards.</p>`}
   </div>`;
@@ -660,7 +659,7 @@ function settingsView() {
     <div class="acts"><button class="btn ghost" id="clearcache">Clear card cache</button></div>
     <p class="hint">Keyboard: press <kbd>?</kbd> during a game for shortcuts.</p>
     <p class="hint">Card data and images come from Scryfall. Precons, average decks and suggestions come from EDHREC. This is an unofficial fan project, not affiliated with Wizards of the Coast.</p>
-    <p class="hint center"><span id="appver">Commander Sim ${APP_VERSION}</span>${devOn() ? ' · <a href="#" data-go="dev">Dev menu</a>' : ''}</p>`)
+    <p class="hint center"><span id="appver">Commander Sim ${APP_VERSION}</span></p>`)
   let taps = 0; let tapT = 0;
   $('#appver').onclick = () => { const now = Date.now(); taps = now - tapT < 800 ? taps + 1 : 1; tapT = now; if (taps >= 7) { taps = 0; if (devOn()) go('dev'); else devUnlock(checkDevCode, () => go('dev')); } };;
   $('form.settings').onsubmit = (e) => {
