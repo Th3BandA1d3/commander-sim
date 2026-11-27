@@ -40,7 +40,7 @@ Saving a fix in the editor **with a note for Claude** sends it as a GitHub issue
 fine-grained token saved under Dev → Send, otherwise by opening a prefilled issue page). The issue body has the note,
 the card, the original text, the owner's replacement, and a JSON block (`kind: 'commander-sim-rule-fix'`).
 
-A scheduled Claude task checks open `rule-fix` issues every hour. For each one it:
+A scheduled Claude task checks open `rule-fix` issues every morning (7:31 AM Eastern). For each one it:
 1. Reads the note: it says what the card should *really* do; the replacement is the owner's approximation.
 2. Implements the behaviour properly — a general parser `rule(...)`, `parseStatic` / `parseGroup` / `parseGrant`
    support, a `KW_EXPAND` entry, or engine support — so every card with that wording benefits. Only if that isn't
