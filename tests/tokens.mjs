@@ -511,5 +511,16 @@ await test('Dev menu: text recorded by an older version shows as automated now',
   assert.ok(!nowAutomated({ text: 'Frobnicate the widget wildly.', cards: [], oracle: {} }));
 });
 
+await test('"Exile this card from your graveyard" abilities work only from the graveyard', async () => {
+  const g = game(); const a = g.players[0];
+  const soul = card('Soul Test', 'Artifact Creature — Avatar', '{0}, Exile this card from your graveyard: Permanents you control gain indestructible until end of turn.', { power: '6', toughness: '6' });
+  assert.ok(soul.activated[0].fromGy);
+  const c = await onField(g, a, soul);
+  assert.ok(!g.legalActions(a).some((x) => x.type === 'activate' && x.perm === c));
+  await g.moveCard(c, 'graveyard');
+  const act = g.legalActions(a).find((x) => x.type === 'activate' && x.perm === c);
+  assert.ok(act, 'listed from the graveyard');
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

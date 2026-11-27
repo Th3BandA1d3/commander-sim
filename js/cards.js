@@ -832,6 +832,7 @@ export function parseAbilities(def) {
     def.overloadSpell = parseEffectText(lines.join('\n').replace(/\btargets?\b /gi, 'each ').replace(/\beach (\w+) you don't control\b/gi, 'each $1 you don\'t control'));
   }
   for (const a of def.activated) if ((a.effects || []).some((e) => e.type === 'returnSelfGy')) a.fromGy = true;
+  for (const a of def.activated) if (a.cost?.fromGraveyard) a.fromGy = true;
   return def;
 }
 

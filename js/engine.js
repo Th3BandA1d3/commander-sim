@@ -714,7 +714,7 @@ export class Game {
     if (c.lifeCI && pl.life <= this.ciCount(pl)) return false;
     if (c.discard && pl.hand.length < c.discard) return false;
     if (c.mana && !this.canAfford(pl, c.mana)) return false;
-    if (c.fromGraveyard) return false;
+    if (c.fromGraveyard && p.zone !== 'graveyard') return false;
     if (c.sac && pl.battlefield.filter((x) => (!c.sac.another || x !== p) && this.sacMatches(x, c.sac.filter)).length < c.sac.n) return false;
     if (c.tapOthers && pl.battlefield.filter((x) => x !== p && !x.tapped && this.sacMatches(x, c.tapOthers.filter)).length < c.tapOthers.n) return false;
     if (!ab.effects.length && !ab.unhandled.length) return false;
@@ -1021,6 +1021,7 @@ export class Game {
     if (c.discard) { const d = await pl.ctrl.chooseCards(this, pl, { title: 'Discard a card', cards: pl.hand, min: 1, max: 1, purpose: 'discard' }); for (const x of d) await this.moveCard(x, 'graveyard'); }
     if (c.sacSelf) await this.sacrifice(perm);
     if (c.exileSelf && perm.zone === 'battlefield') await this.moveCard(perm, 'exile');
+    if (c.fromGraveyard && perm.zone === 'graveyard') { this.log(`${perm.def.name} is exiled from the graveyard.`); await this.moveCard(perm, 'exile'); }
     let sacPower = 0;
     if (c.sac) {
       const cands = pl.battlefield.filter((x) => (!c.sac.another || x !== perm) && this.sacMatches(x, c.sac.filter));
