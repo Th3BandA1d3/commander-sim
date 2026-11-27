@@ -607,3 +607,10 @@ details.chips summary { font-size: 13px; color: var(--muted); cursor: pointer; }
 .sendtext { width: 100%; font-size: 12px; }
 .rlist li small.oracle { display: block; opacity: .8; }
 .reportsec { margin-top: 18px; }
+/* Online play */
+.joincode { text-align: center; margin: 12px 0; padding: 14px; border-radius: 12px; background: rgba(255,255,255,.06); }
+.joincode small { display: block; opacity: .7; }
+.joincode b { font-size: 2.4em; letter-spacing: .25em; font-family: ui-monospace, monospace; }
+.seg.two { display: flex; gap: 8px; margin: 10px 0; }
+.seg.two .btn { flex: 1; }
+.online-body .status { margin-top: 10px; }

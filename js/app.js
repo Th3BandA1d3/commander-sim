@@ -2,6 +2,7 @@
 import { ACHIEVEMENTS, unlocked } from './achievements.js';
 import { STARTERS, starterByKey, loadStarterDeck } from './starters.js';
 import { devOn, devUnlocked, lockDev, checkDevCode, recordFound, APP_VERSION } from './devfixes.js';
+import { hostRoom, joinRoom, newCode, cleanCode, RemoteController } from './net.js';
 import { reportIssue, flags, reportSettingsHtml, bindReportSettings, importFromHash } from './ui/report.js';
 import { devScreen, devUnlock } from './ui/devui.js';
 import { parseDeckText, deckToText, deckCount } from './deckparse.js';
@@ -37,7 +38,7 @@ function busy(msg) {
 }
 
 // ---------- routing ----------
-const routes = { dev: () => devScreen(app, { screen, go, scanDecks, testCard }), watch: watchSetup, learn: learnView, home, decks, deck: deckView, import: importView, scan, setup, settings: settingsView, lab: labView, help: helpView, achievements: achView };
+const routes = { dev: () => devScreen(app, { screen, go, scanDecks, testCard }), watch: watchSetup, learn: learnView, home, decks, deck: deckView, import: importView, scan, setup, settings: settingsView, online: onlineView, lab: labView, help: helpView, achievements: achView };
 
 function achView() {
   const have = unlocked(); const n = ACHIEVEMENTS.filter((a) => have[a.id]).length;
@@ -46,8 +47,9 @@ function achView() {
 }
 // The current game or scanner screen, so it can be shut down cleanly when you navigate away.
 let active = null;
-function setActive(x) { active = x; }
+function setActive(x) { active = x; globalThis.__activeView = x; }
 function go(name, arg) {
+  if (online && name !== 'online') closeOnline();
   const a = active; active = null;
   if (a) { try { a.destroy ? a.destroy() : a.stop(); } catch (e) { console.error(e); } }
   window.scrollTo(0, 0); (routes[name] || home)(arg);
@@ -76,6 +78,7 @@ function home() {
       ${resume}
       <button class="btn ${resume ? 'ghost' : 'go'} big" data-go="setup">${resume ? 'New game' : 'Play'}</button>
       <button class="btn ghost big learnbtn" data-go="learn">Learn <small>starter decks &amp; guides</small></button>
+      <button class="btn ghost big" data-go="online">Play with a friend <small>online · with or without AI</small></button>
       <button class="btn ghost big" data-go="watch">Watch <small>two AIs play each other</small></button>
       <button class="btn ghost big" data-go="decks">My decks <small>${ds.length}</small></button>
       <button class="btn ghost big" data-go="scan">Scan cards</button>
@@ -585,6 +588,134 @@ async function startGame(again = false) {
   } catch (e) { b.close(); toast(e.message, 6000); console.error(e); }
 }
 
+// ---------- play with a friend (online) ----------
+let online = null; // { role, code, peer, link, guest, ... } while on the lobby screen
+function closeOnline() { try { online?.link?.close(); } catch { /* ignore */ } try { online?.peer?.destroy(); } catch { /* ignore */ } online = null; }
+const deckPick = (sel) => { const ds = listDecks(); return `<select name="deck">${ds.map((d) => `<option value="${h(d.id)}" ${sel === d.id ? 'selected' : ''}>${h(d.title)}</option>`).join('')}<option value="random" ${sel === 'random' || !ds.length ? 'selected' : ''}>Random precon</option></select>`; };
+const onlineDeck = (id) => { if (id === 'random') return null; const d = getDeck(id); return d ? { title: d.title, commanders: d.commanders, cards: d.cards } : null; };
+function onlineView(arg) {
+  closeOnline();
+  const st = (onlineView.st ||= { deck: listDecks()[0]?.id || 'random', ais: 0, diff: 'normal' });
+  const code0 = cleanCode(arg || (/[#&]join=([A-Za-z0-9]+)/.exec(location.hash) || [])[1]);
+  if (code0) history.replaceState(null, '', location.pathname + location.search);
+  screen('Play with a friend', `
+    <p class="hint">Play on two phones over the internet — just the two of you (PvP), or both of you against AI opponents too. One phone hosts and runs the game; the other joins with a code. Each of you plays your own deck.</p>
+    <label class="field">Your name<input name="name" value="${h(settings.name === 'You' ? '' : settings.name || '')}" placeholder="Your name"></label>
+    <label class="field">Your deck${deckPick(st.deck)}</label>
+    <div class="seg two"><button class="btn ${code0 ? 'ghost' : 'go'}" data-k="host">Host a game</button><button class="btn ${code0 ? 'go' : 'ghost'}" data-k="join">Join a game</button></div>
+    <div class="online-body"></div>
+    <p class="hint">Both phones need the same app version (${APP_VERSION}). Works best on Wi-Fi; some mobile networks block direct connections between phones. The game runs on the host's phone, so the host should keep the app open.</p>`);
+  const body = $('.online-body');
+  const nameOf = () => { const v = $('[name=name]').value.trim(); if (v) { settings = { ...settings, name: v }; saveSettings(settings); } return v || (settings.name !== 'You' && settings.name) || 'Player'; };
+  $('[name=deck]').onchange = (e) => { st.deck = e.target.value; };
+  const showJoin = () => {
+    body.innerHTML = `<label class="field">Game code<input name="code" value="${h(code0)}" placeholder="e.g. K7Q2M" autocapitalize="characters" autocomplete="off" style="text-transform:uppercase;letter-spacing:.15em;font-size:1.3em"></label><div class="acts"><button class="btn go" data-k="connect">Join</button></div><p class="status hint"></p>`;
+    body.querySelector('[data-k=connect]').onclick = async () => {
+      const code = cleanCode(body.querySelector('[name=code]').value); const stEl = body.querySelector('.status');
+      if (code.length < 4) { toast('Enter the code from the host\'s screen'); return; }
+      stEl.textContent = 'Connecting…';
+      try {
+        const link = await joinRoom(code); online = { role: 'guest', link, code };
+        link.send({ t: 'hello', name: nameOf(), deck: onlineDeck(st.deck), deckTitle: st.deck === 'random' ? 'Random precon' : getDeck(st.deck)?.title, v: APP_VERSION });
+        stEl.innerHTML = `<b>Connected!</b> Waiting for the host to start…`;
+        link.on('lobby', (m) => { stEl.innerHTML = `<b>Connected to ${h(m.host)}.</b> ${m.ais ? `${m.ais} AI opponent${m.ais > 1 ? 's' : ''} · ` : 'Just the two of you · '}waiting for the host to start…`; });
+        link.on('refuse', (m) => { toast(m.msg, 7000); stEl.textContent = m.msg; });
+        link.on('loading', (m) => { stEl.textContent = m.msg; });
+        link.on('start', (m) => {
+          link.handlers.start = []; online = null;
+          app.innerHTML = ''; const prev = active; active = null; prev?.destroy?.();
+          const view = new GameView(app, { settings, deckId: st.deck === 'random' ? null : st.deck, online: { role: 'guest', link, seat: m.seat, snap: m.snap }, onExit: () => go('home'), onRematch: () => go('online') });
+          setActive(view);
+        });
+        link.on('close', () => { if (online?.link === link) { stEl.textContent = 'The host closed the game.'; online = null; } });
+      } catch (e) { stEl.textContent = e.message; }
+    };
+    if (code0) body.querySelector('[data-k=connect]').click();
+  };
+  const showHost = async () => {
+    const code = newCode();
+    body.innerHTML = `<p class="status hint">Opening a game…</p>`;
+    try {
+      const o = online = { role: 'host', code, guest: null };
+      o.peer = await hostRoom(code, (link) => {
+        if (online !== o) { link.close(); return; }
+        link.on('hello', (m) => {
+          if (m.v !== APP_VERSION) { link.send({ t: 'refuse', msg: `Your app is ${m.v} but the host has ${APP_VERSION}. Close the app completely and open it again to update, then rejoin.` }); toast(`${m.name} has an older version (${m.v}) — they need to reopen the app.`, 6000); return; }
+          if (o.guest && o.guest.link !== link) { link.send({ t: 'refuse', msg: 'This game already has a second player.' }); return; }
+          o.guest = { link, name: m.name, deck: m.deck, deckTitle: m.deckTitle }; o.link = link;
+          link.send({ t: 'lobby', host: nameOf(), ais: st.ais }); render();
+        });
+        link.on('close', () => { if (o.guest?.link === link) { o.guest = null; o.link = null; if (online === o) { toast('Your friend left the lobby'); render(); } } });
+      });
+      if (online !== o) { o.peer.destroy(); return; }
+      const render = () => {
+        const g2 = o.guest;
+        body.innerHTML = `<div class="joincode"><small>Game code</small><b>${code}</b></div>
+          <div class="acts col"><button class="btn ghost" data-k="invite">Send the invite</button></div>
+          <label class="field">AI opponents<select name="ais">${[[0, 'None — just us (PvP)'], [1, '1 AI'], [2, '2 AIs']].map(([v, l]) => `<option value="${v}" ${st.ais === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+          ${st.ais ? `<label class="field">AI decks<select name="aideck"><option value="random">Random precons</option>${listDecks().map((d) => `<option value="${h(d.id)}" ${st.aiDeck === d.id ? 'selected' : ''}>${h(d.title)}</option>`).join('')}</select></label>` : ''}
+          ${st.ais ? `<label class="field">AI difficulty<select name="diff">${['easy', 'normal', 'hard'].map((d) => `<option ${st.diff === d ? 'selected' : ''}>${d}</option>`).join('')}</select></label>` : ''}
+          <p class="hint">${g2 ? `✅ <b>${h(g2.name)}</b> joined with ${h(g2.deckTitle || 'a deck')}.` : 'Waiting for your friend to join with the code…'}</p>
+          <div class="acts"><button class="btn go" data-k="start" ${g2 ? '' : 'disabled'}>Start game</button></div>`;
+        body.querySelector('[name=ais]').onchange = (e) => { st.ais = +e.target.value; o.link?.send({ t: 'lobby', host: nameOf(), ais: st.ais }); render(); };
+        body.querySelector('[name=diff]')?.addEventListener('change', (e) => { st.diff = e.target.value; });
+        body.querySelector('[name=aideck]')?.addEventListener('change', (e) => { st.aiDeck = e.target.value; });
+        body.querySelector('[data-k=invite]').onclick = async () => {
+          const url = `${location.origin}${location.pathname}#join=${code}`;
+          const text = `Join my Commander Sim game! Code: ${code}\n${url}`;
+          if (navigator.share) { try { await navigator.share({ title: 'Commander Sim', text }); } catch { /* cancelled */ } } else { try { await navigator.clipboard.writeText(text); toast('Invite copied'); } catch { toast(text, 6000); } }
+        };
+        body.querySelector('[data-k=start]').onclick = () => startOnline(o, nameOf());
+      };
+      render();
+    } catch (e) { body.innerHTML = `<p class="status hint">${h(e.message)}</p>`; online = null; }
+  };
+  app.querySelector('[data-k=host]').onclick = () => showHost();
+  app.querySelector('[data-k=join]').onclick = () => showJoin();
+  if (code0) showJoin();
+}
+
+async function startOnline(o, myName) {
+  const st = onlineView.st; const g2 = o.guest; if (!g2) return;
+  const b = busy('Preparing decks…');
+  const tell = (msg) => g2.link.send({ t: 'loading', msg });
+  try {
+    const used = new Set();
+    const deckFor = async (rec, who) => { if (rec) return { deck: rec, name: rec.title }; const r = await oppDeck({ src: 'random' }, used); return { deck: r.deck, name: r.name }; };
+    tell('The host is loading the decks…');
+    b.set('Loading your deck…', 0);
+    const mine = await deckFor(onlineDeck(st.deck));
+    const myDefs = await loadDefs(mine.deck, (d, t) => b.set(`Loading your deck… ${d}/${t}`, d / t / (st.ais + 2)));
+    if (!myDefs.commanders.length) throw new Error('Your deck has no commander. Open it in My decks and tap "Set commander".');
+    b.set(`Loading ${g2.name}'s deck…`, 1 / (st.ais + 2));
+    const theirs = await deckFor(g2.deck);
+    const theirDefs = await loadDefs(theirs.deck, (d, t) => b.set(`Loading ${g2.name}'s deck… ${d}/${t}`, (1 + d / t) / (st.ais + 2)));
+    if (!theirDefs.commanders.length) throw new Error(`${g2.name}'s deck has no commander.`);
+    const seats = [];
+    for (let i = 0; i < st.ais; i++) {
+      b.set(`Loading AI ${i + 1}…`, (2 + i) / (st.ais + 2));
+      const { deck, name } = st.aiDeck && st.aiDeck !== 'random' && getDeck(st.aiDeck) ? { deck: getDeck(st.aiDeck), name: getDeck(st.aiDeck).title } : await oppDeck({ src: 'random' }, used);
+      const defs = await loadDefs(deck);
+      seats.push({ name: `AI ${i + 1}`, deckName: name, defs });
+    }
+    if (!g2.link.open) throw new Error(`${g2.name} disconnected.`);
+    const holder = {};
+    const remote = new RemoteController(g2.link, { game: () => holder.view.game, onSnap: () => holder.view.netSnap(), onChange: () => holder.view?.queueRender() });
+    const players = [
+      { name: myName, isAI: false, deck: myDefs, deckName: mine.name, color: SEAT_COLORS[0] },
+      { name: g2.name, isAI: false, ctrl: remote, deck: theirDefs, deckName: theirs.name, color: SEAT_COLORS[1] },
+      ...seats.map((s2, i) => ({ name: s2.name, isAI: true, ctrl: new AIController(st.diff), deck: s2.defs, deckName: s2.deckName, color: SEAT_COLORS[i + 2] })),
+    ];
+    b.close();
+    const link = g2.link; online = null; // the game owns the connection now
+    app.innerHTML = ''; const prev = active; active = null; prev?.destroy?.();
+    const view = holder.view = new GameView(app, { players, settings, deckId: st.deck === 'random' ? null : st.deck, online: { role: 'host', link, peer: o.peer }, onExit: () => { try { o.peer.destroy(); } catch { /* ignore */ } go('home'); }, onRematch: () => { try { o.peer.destroy(); } catch { /* ignore */ } go('online'); } });
+    setActive(view);
+    link.send({ t: 'start', seat: 1, snap: view.netSnap() });
+    view.start();
+  } catch (e) { b.close(); toast(e.message, 6000); console.error(e); tell('The host couldn\'t start: ' + e.message); }
+}
+
 // ---------- deck lab ----------
 async function labView(id) {
   const deck = getDeck(id);
@@ -720,4 +851,5 @@ go('home');
 // A playtester's report link ("…#report=…"): save the reports for review in Dev → Reports.
 const openReview = () => { (devScreen.state ||= { tab: 'found' }).tab = 'reports'; go('dev'); };
 importFromHash(openReview);
-addEventListener('hashchange', () => importFromHash(openReview));
+if (/[#&]join=/.test(location.hash)) go('online');
+addEventListener('hashchange', () => { importFromHash(openReview); if (/[#&]join=/.test(location.hash) && !active) go('online'); });

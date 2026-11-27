@@ -140,3 +140,16 @@ your own. As you type, it shows the game wording and, sentence by sentence, whet
 what it will do, or ✗). When everything is understood, **Use as the replacement** copies it into *Replace with*.
 Whatever is in the box is also written into **Notes for Claude** as a `Build it: … (app: understood ✓ / not
 understood — <parts>)` line, so saving sends it to Claude as a normal note; your own note text above it is kept.
+
+## Online play (v32)
+`js/net.js` and the lobby in `app.js` (`onlineView`, `startOnline`). The host's phone runs the only real `Game`. The
+guest's seat is a `RemoteController`: every controller call is sent as an `ask` with a compact snapshot (card data sent
+once per card, then ids and state) and the guest's ordinary `HumanController` answers it on a mirror of the game, so
+all the normal prompts and screens work there. Answers come back as references (cards by id, players by index) and are
+matched to the host's own objects (legal actions by type, card and ability index). Board changes the guest makes by
+hand (tap, move, counters, tokens, life…) are sent as a diff of zones and card states (`boardDiff`/`applyBoardDiff`).
+The host sends a snapshot after changes (throttled to 250 ms); the guest applies it when no prompt or sheet is open.
+If the guest disconnects, an `AIController` takes over the seat. No autosave and no undo in online games. Transport:
+PeerJS 1.5 from unpkg (loaded only when you open Play with a friend), its free broker, and its default STUN/TURN. Room
+codes are `cmdrsim-v1-XXXXX`. Offline test: `/tmp/ol/test.py` pattern — two pages in one browser context with a
+BroadcastChannel stand-in for `Peer` and Scryfall answered from the Forge corpus.

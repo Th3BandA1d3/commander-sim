@@ -115,6 +115,15 @@ Open a deck and tap **Deck Lab**.
 
 All levels track who the biggest threat is and who has been attacking them.
 
+## Play with a friend (online)
+
+**Home → Play with a friend.** Both of you pick a deck. One phone taps **Host a game** and gets a 5-letter code (and **Send the invite**, a link that opens the join screen). The other taps **Join a game** and enters the code. The host chooses **None — just us (PvP)**, or **1–2 AIs** to join the free-for-all, then taps **Start game**.
+
+- The game runs on the host's phone; the friend's phone mirrors it and asks for their decisions. The host should keep the app open.
+- Phones connect directly (WebRTC). A free public service (PeerJS) only introduces them; no account is needed.
+- Wi-Fi works best. If a friend's connection drops, an AI takes over their seat so the game can finish.
+- Both phones need the same app version. If one is behind, close the app fully and reopen it.
+
 ## Playtesting and reporting issues
 
 Share the app link with your playtester. On Android: open it in Chrome, tap ⋮ → **Add to Home screen** (or **Install app**) so it runs full-screen like an app. On iPhone: Safari → Share → **Add to Home Screen**.

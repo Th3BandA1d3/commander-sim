@@ -12,6 +12,7 @@ import { roles } from '../analysis.js';
 import { devOn, devUnlocked, recordFound, checkDevCode, cardOverride } from '../devfixes.js';
 import { fixEditor, devUnlock, cardLab } from './devui.js';
 import { reportIssue } from './report.js';
+import { ser, deser, netSnapshot, applyNetSnapshot, boardRows, boardDiff, applyBoardDiff } from '../net.js';
 import { parseAbilities } from '../cards.js';
 import { tokenById, rulings } from '../scryfall.js';
 import * as fx from './fx.js';
@@ -27,13 +28,14 @@ const SCROLL_CLASSES = ['hand', 'opps', 'seat', 'mid', 'row', 'nonland', 'lands'
 const scrollKey = (el) => [...el.classList].filter((c) => SCROLL_CLASSES.includes(c)).join('.');
 
 export class GameView {
-  constructor(root, { players, snapshot: snap, settings, deckId, onExit, onRematch, guide, watch, onWatchAgain }) {
+  constructor(root, { players, snapshot: snap, settings, deckId, onExit, onRematch, guide, watch, onWatchAgain, online }) {
+    this.online = online || null; // { role: 'host' | 'guest', link, ... } for a game between two phones
     this.guide = guide || null;
     // Watch mode: two AIs play while you spectate. mode 'paced' (auto, pausable) or 'step' (Next before every decision).
     this.watch = watch ? { mode: watch.mode || 'paced', speed: watch.speed || 900, showHands: watch.showHands !== false, paused: false, pending: null, next: null } : null;
     this.onWatchAgain = onWatchAgain;
     this.root = root; this.settings = settings; this.onRematch = onRematch; this.deckId = deckId; this.skipCards = new Set();
-    this.onExit = () => { this.destroy(); onExit(); };
+    this.onExit = () => { if (this.online) { this.online.link.send({ t: 'bye' }); setTimeout(() => this.online.link.close(), 300); } this.destroy(); onExit(); };
     this.mode = null; this.logOpen = false; this.pending = false; this.expanded = new Set();
     this.anim = new Map(); this.fxPrev = null; this.rects = new Map(); this.htmlCache = new Map();
     fx.setFx(settings.animations !== false);
@@ -43,30 +45,93 @@ export class GameView {
       log: (msg, cls) => { if (cls === 'big' && !this.dead && / is out: | wins!|draw\./.test(msg || '')) toast(msg, 3200); if (!this.dead) this.chatter(msg || ''); this.queueRender(); },
       update: () => this.queueRender(),
       pace: async (pl) => { if (this.dead) await new Promise(() => {}); if (this.watch) { this.queueRender(); if (this.watch.mode === 'paced') await this.watchWait(this.watch.speed * 0.5); else await sleep(40); return; } if (pl?.isAI) { this.queueRender(); await sleep(this.settings.aiSpeed); } },
-      assist: (info) => { for (const t of info.texts || []) recordFound({ card: info.source?.def?.name, text: t, oracle: info.source?.def?.oracle, typeLine: info.source?.def?.typeLine, where: 'game' }); return this.human.assist(info); },
+      assist: (info) => { if (info.player?.ctrl?.remote) return info.player.ctrl.assist(info); for (const t of info.texts || []) recordFound({ card: info.source?.def?.name, text: t, oracle: info.source?.def?.oracle, typeLine: info.source?.def?.typeLine, where: 'game' }); return this.human.assist(info); },
       noteUnhandled: (card, texts) => { for (const t of texts) recordFound({ card: card.def.name, text: t, oracle: card.def.oracle, typeLine: card.def.typeLine, where: 'game' }); },
-      gameOver: (w) => { clearSave(); this.gameOver(w); },
+      gameOver: (w) => { clearSave(); if (this.online?.role === 'host') this.online.link.send({ t: 'over', w: w ? w.index : null, snap: this.netSnap() }); this.gameOver(w); },
       checkpoint: (g) => this.autosave(g),
       fx: (type, data) => this.playFx(type, data),
       fetchToken: (id) => (TOKEN_CACHE.has(id) ? TOKEN_CACHE.get(id) : TOKEN_CACHE.set(id, tokenById(id).catch(() => null)).get(id)),
     };
-    if (snap) {
+    if (online?.role === 'guest') {
+      // The guest's phone keeps a mirror of the host's game; it never runs the engine itself.
+      this.defCache = new Map();
+      this.game = new Game({ players: [], io, settings: online.snap.game.settings });
+      applyNetSnapshot(this.game, online.snap, this.defCache);
+      const idle = new AIController('normal'); this.game.players.forEach((p) => { p.ctrl = p.index === online.seat ? this.human : idle; });
+    } else if (snap) {
       this.game = gameFromSnapshot(snap, { io, makeCtrl: (sp) => (sp.isAI ? new AIController(sp.diff || 'normal') : this.human) });
       this.resumed = true;
     } else {
       const sleeves = Object.values(SLEEVES).filter((c) => c !== SLEEVES[settings.sleeve]);
-      players.forEach((p, i) => { if (!p.isAI) { p.ctrl = this.human; p.sleeve = SLEEVES[settings.sleeve] || SLEEVES.gold; } else p.sleeve = p.color || sleeves[(i - 1) % sleeves.length]; });
+      players.forEach((p, i) => { if (!p.isAI) { if (!p.ctrl?.remote) p.ctrl = this.human; p.sleeve = SLEEVES[settings.sleeve] || SLEEVES.gold; } else p.sleeve = p.color || sleeves[(i - 1) % sleeves.length]; });
       if (this.watch) players.forEach((p) => { p.ctrl = watchProxy(p.ctrl, this); });
       this.game = new Game({ players, settings: { autoCommandZone: settings.autoCommandZone, mulligan: settings.mulligan || 'commander', ...(settings.testSetup ? { testSetup: settings.testSetup } : {}) }, io });
       this.game.players.forEach((pl, i) => { pl.sleeve = players[i].sleeve; });
     }
-    this.me = this.watch ? this.game.players[0] : this.game.players.find((p) => !p.isAI);
+    this.me = this.watch ? this.game.players[0] : online?.role === 'guest' ? this.game.players[online.seat] : this.game.players.find((p) => !p.isAI && !p.ctrl?.remote);
+    if (online) this.bindOnline();
     this.onClickH = (e) => this.onClick(e);
     root.addEventListener('click', this.onClickH);
     this.bindPointer();
     this.keyH = (e) => this.onKey(e);
     document.addEventListener('keydown', this.keyH);
     this.render();
+  }
+
+  // ---------- online play ----------
+  bindOnline() {
+    const o = this.online; const L = o.link;
+    o.known ||= new Set();
+    if (o.role === 'host') {
+      const guest = this.game.players.find((p) => p.ctrl?.remote);
+      L.on('diff', (m) => { try { applyBoardDiff(this.game, m.d); } catch (e) { console.error(e); } this.queueRender(); });
+      L.on('concede', async () => { if (guest && !guest.lost) { await this.game.eliminate(guest, 'conceded'); await this.game.checkSBA(); this.queueRender(); } });
+      L.on('close', () => { if (!this.dead && !this.game.over && guest && !guest.lost) { toast(`${guest.name} disconnected — an AI plays for them now.`, 5000); this.game.log(`${guest.name} disconnected; an AI takes over their seat.`, 'warn'); } });
+      return;
+    }
+    this.netBase = boardRows(this.game);
+    L.on('ask', async (m) => {
+      this.applySnap(m.snap, true); this.askId = m.id;
+      let v;
+      try { const args = deser(m.a, this.game); v = await this.human[m.m](...args); } catch (e) { console.error(e); v = m.m === 'mainAction' || m.m === 'instantAction' || m.m === 'respond' ? { type: 'pass' } : null; }
+      if (this.askId !== m.id) return; // answered already (conceded)
+      this.askId = null;
+      this.netFlush();
+      L.send({ t: 'answer', id: m.id, v: ser(m.m === 'assist' ? true : v, this.game) });
+      this.netTick();
+    });
+    L.on('snap', (m) => this.applySnap(m.snap));
+    L.on('over', (m) => { this.applySnap(m.snap, true); this.game.over = true; this.gameOver(m.w != null ? this.game.players[m.w] : null); });
+    L.on('close', () => { if (!this.dead && !this.game.over) toast('The host left — the game has ended.', 6000); });
+  }
+  netSnap() { return netSnapshot(this.game, this.online.known); }
+  applySnap(snap, force) {
+    if (!snap || this.dead) return;
+    if (!force && (this.mode || this.ptr || document.querySelector('.sheet-wrap'))) { this.pendingSnap = snap; return; }
+    this.netFlush();
+    this.pendingSnap = null;
+    applyNetSnapshot(this.game, snap, this.defCache);
+    const idle = this.game.players.find((p) => p !== this.me)?.ctrl; this.game.players.forEach((p) => { p.ctrl ||= idle; });
+    this.netBase = boardRows(this.game);
+    this.queueRender();
+  }
+  // Guest: send the board changes made by hand on this phone.
+  netFlush() {
+    if (this.online?.role !== 'guest' || !this.netBase) return;
+    const { diff, rows } = boardDiff(this.game, this.netBase);
+    this.netBase = rows;
+    if (diff) this.online.link.send({ t: 'diff', d: diff });
+  }
+  netTick() {
+    if (this.netT || this.dead) return;
+    this.netT = setTimeout(() => {
+      this.netT = null; if (this.dead) return;
+      const o = this.online;
+      if (o.role === 'host') { if (o.link.open) o.link.send({ t: 'snap', snap: this.netSnap() }); return; }
+      this.netFlush();
+      if (this.pendingSnap && !this.mode && !this.ptr && !document.querySelector('.sheet-wrap')) this.applySnap(this.pendingSnap);
+      else if (this.pendingSnap) this.netTick();
+    }, this.online.role === 'host' ? 250 : 150);
   }
 
   destroy() {
@@ -91,7 +156,7 @@ export class GameView {
     return { meta: { deckId: this.deckId, round: Math.max(...g.players.map((p) => p.turnsTaken || 0)), players: g.players.map((p) => ({ name: p.name, deck: p.deckName, life: p.life, lost: p.lost })) } };
   }
   autosave(g) {
-    if (this.dead || this.watch) return;
+    if (this.dead || this.watch || this.online) return;
     this.saveSnap = snapshot(g, this.meta());
     clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => { if (!this.dead && !g.over) writeSave(this.saveSnap); }, 400);
@@ -100,7 +165,7 @@ export class GameView {
   // otherwise keep the last automatic checkpoint.
   saveNow() {
     const g = this.game;
-    if (g.over || this.watch) return;
+    if (g.over || this.watch || this.online) return;
     if (this.mode?.kind === 'main' && !g.stack.length) {
       const rp = g.resumePoint; g.resumePoint = { phase: g.phase, started: true };
       this.saveSnap = snapshot(g, this.meta()); g.resumePoint = rp;
@@ -111,6 +176,7 @@ export class GameView {
   // Remember the state right now so the next change can be undone (only on your own main phase).
   markUndo() {
     const g = this.game;
+    if (this.online) return;
     if (g.activePlayer() !== this.me || !['main1', 'main2'].includes(g.phase) || g.stack.length) return;
     const tag = g.turn + ':' + g.phase;
     this.undo = this.undo.filter((u) => u.tag === tag);
@@ -239,6 +305,9 @@ export class GameView {
     const g = this.game; const m = this.mode; const me = this.me;
     const opp = g.activePlayer() !== me;
     if (g.over) return `<div class="prompt"><p>${g.winner ? (g.winner === me ? 'You win!' : h(g.winner.name) + ' wins!') : 'Draw.'}</p><button class="btn" data-ui="gameover">Results</button></div>`;
+    const waitFor = this.online?.role === 'host' && g.players.find((p) => p.ctrl?.remote && p.ctrl.waiting.size);
+    if (!m && this.online?.link.closed) return `<div class="prompt warn"><p>${this.online.role === 'guest' ? 'Lost the connection to the host.' : 'Your friend disconnected — an AI plays their seat.'}</p></div>`;
+    if (!m && waitFor) return `<div class="prompt quiet"><p>Waiting for <b>${h(waitFor.name)}</b>…</p></div>`;
     if (!m) return `<div class="prompt quiet"><p>${opp ? `${h(g.activePlayer().name)} is playing…` : g.turn === 0 ? 'Shuffling and dealing…' : 'Resolving…'}</p></div>`;
     const btn = (id, label, cls = '') => `<button class="btn ${cls}" data-ui="${id}">${label}</button>`;
     switch (m.kind) {
@@ -270,6 +339,7 @@ export class GameView {
   render() {
     const g = this.game; const me = this.me;
     if (!me || this.dead) return;
+    if (this.online) this.netTick();
     const opps = g.players.filter((p) => p !== me);
     const acts = this._acts = this.currentActs();
     const phaseBar = PHASES.filter((p) => !['untap', 'cleanup'].includes(p)).map((p) => `<span class="${g.phase === p ? 'on' : ''}">${PHASE_LABEL[p]}</span>`).join('');
@@ -996,7 +1066,7 @@ export class GameView {
     const g = this.game;
     const cmd = Object.entries(p.commanderDamage).map(([id, n]) => { const c = this.findCard(id); return `<li>${h(c?.def.name || 'Commander')} (${h(c?.owner.name || '')}): <b>${n}</b>/21</li>`; }).join('');
     const s = sheet(`<h3>${h(p.name)}</h3>
-      <p>${p.isAI ? `AI · ${h(p.deckName)} · ${h(p.ctrl.difficulty)}` : 'You'}</p>
+      <p>${p.isAI ? `AI · ${h(p.deckName)} · ${h(p.ctrl.difficulty)}` : p === this.me ? 'You' : `Online player · ${h(p.deckName)}`}</p>
       <div class="lifeadj"><button class="btn ghost" data-d="-5">−5</button><button class="btn ghost" data-d="-1">−1</button><span class="life big">${p.life}</span><button class="btn ghost" data-d="1">+1</button><button class="btn ghost" data-d="5">+5</button></div>
       <div class="acts"><button class="btn ghost" data-pz="poison">+1 poison</button><button class="btn ghost" data-z="graveyard">Graveyard (${p.graveyard.length})</button><button class="btn ghost" data-z="exile">Exile (${p.exile.length})</button>${p === this.me ? '<button class="btn ghost" data-z="library">Library</button>' : ''}</div>
       ${cmd ? `<h4>Commander damage taken</h4><ul>${cmd}</ul>` : ''}`);
@@ -1244,6 +1314,7 @@ export class GameView {
 
   async concede() {
     clearSave();
+    if (this.online?.role === 'guest') { const m = this.mode; this.mode = null; this.online.link.send({ t: 'concede' }); if (m) { this.netFlush(); this.online.link.send({ t: 'answer', id: this.askId, v: ser(m.kind === 'main' || m.kind === 'instant' ? { type: 'pass' } : m.kind === 'assist' ? true : [], this.game) }); } this.render(); return; }
     const m = this.mode; this.mode = null;
     await this.game.eliminate(this.me, 'conceded');
     await this.game.checkSBA();

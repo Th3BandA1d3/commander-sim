@@ -9,12 +9,15 @@ const ZONES = ['library', 'hand', 'graveyard', 'exile', 'command', 'battlefield'
 const PLAYER_FIELDS = ['name', 'isAI', 'deckName', 'color', 'life', 'poison', 'lost', 'lostReason', 'commanderDamage', 'commanderCasts', 'landsPlayed', 'landLimit', 'drewEmpty', 'mulligans', 'pool', 'turnsTaken', 'sleeve', 'energy', 'goldfish', 'sparring', 'spar'];
 const clone = (o) => JSON.parse(JSON.stringify(o ?? null));
 
-export function snapshot(game, extra = {}) {
+// opts.known (online play): a Set of def keys the other side already has — those defs are sent without their
+// Scryfall data, and the keys sent are added to it.
+export function defKey(def) { return (def.sf?.oracle_id || def.name) + '|' + def.name + '|' + (def.isTokenDef ? 't' : ''); }
+export function snapshot(game, extra = {}, opts = {}) {
   const defs = []; const defIdx = new Map();
   const defRef = (def) => {
     if (!defIdx.has(def)) {
       // Copies of the same card share one entry.
-      const key = (def.sf?.oracle_id || def.name) + '|' + def.name + '|' + (def.isTokenDef ? 't' : '');
+      const key = defKey(def);
       let i = defs.findIndex((d) => d.key === key);
       if (i < 0) { i = defs.length; defs.push({ key, sf: def.sf, token: !!def.isTokenDef }); }
       defIdx.set(def, i);
@@ -36,7 +39,7 @@ export function snapshot(game, extra = {}) {
     }
   }
   return clone({
-    v: 1, savedAt: Date.now(), defs: defs.map((d) => ({ sf: d.sf, token: d.token })), cards,
+    v: 1, savedAt: Date.now(), defs: defs.map((d) => { if (!opts.known) return { key: d.key, sf: d.sf, token: d.token }; const has = opts.known.has(d.key); opts.known.add(d.key); return has ? { key: d.key, token: d.token } : { key: d.key, sf: d.sf, token: d.token }; }), cards,
     players: game.players.map((p) => ({
       ...Object.fromEntries(PLAYER_FIELDS.map((k) => [k, p[k]])),
       diff: p.isAI ? p.ctrl?.difficulty : undefined, grudge: p.isAI ? p.ctrl?.grudge : undefined,
@@ -44,7 +47,7 @@ export function snapshot(game, extra = {}) {
     game: {
       turn: game.turn, active: game.active, phase: game.phase, resumePoint: game.resumePoint, ts: game.ts,
       rng: game.rng.getState(), settings: game.settings, over: game.over, winner: game.winner ? game.winner.index : null, monarch: game.monarch ? game.monarch.index : null,
-      log: game.logLines.slice(-200), stats: game.stats,
+      log: game.logLines.slice(-(opts.logN || 200)), stats: game.stats,
     },
     ...extra,
   });
@@ -52,8 +55,15 @@ export function snapshot(game, extra = {}) {
 
 // Write a snapshot into a Game. With an existing game (undo) the player objects are kept, so the
 // running engine loop, which holds references to them, carries on with the restored state.
-export function restoreInto(game, snap, makeCtrl) {
-  const defs = snap.defs.map((d) => { const def = makeDef(d.sf); if (d.token) def.isTokenDef = true; return def; });
+// defCache (online play): Map of def key → def, reused between snapshots so cards aren't parsed again.
+export function restoreInto(game, snap, makeCtrl, defCache) {
+  const defs = snap.defs.map((d) => {
+    const hit = defCache && d.key && defCache.get(d.key); if (hit) return hit;
+    if (!d.sf) throw new Error('Missing card data for ' + d.key);
+    const def = makeDef(d.sf); if (d.token) def.isTokenDef = true;
+    if (defCache && d.key) defCache.set(d.key, def);
+    return def;
+  });
   if (!game.players.length) {
     game.players = snap.players.map((sp, i) => ({ id: 'p' + i, index: i, library: [], hand: [], graveyard: [], exile: [], command: [], battlefield: [] }));
   }
@@ -91,9 +101,9 @@ export function restoreInto(game, snap, makeCtrl) {
   return game;
 }
 
-export function gameFromSnapshot(snap, { io, makeCtrl }) {
+export function gameFromSnapshot(snap, { io, makeCtrl, defCache }) {
   const g = new Game({ players: [], io, settings: snap.game.settings });
-  return restoreInto(g, snap, makeCtrl);
+  return restoreInto(g, snap, makeCtrl, defCache);
 }
 
 // ---------- autosave storage ----------
