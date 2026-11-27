@@ -2,6 +2,8 @@
 import { $, h, sheet, toast, download } from './dom.js';
 import { parseEffectText, makeDef, KW_EXPAND } from '../cards.js';
 import { KEYWORDS } from '../data/keywords.js';
+import { fuzzy, autocomplete, rulings } from '../scryfall.js';
+import { localCards, upsertCard, deleteCard, saveLocalCards, cardOverride, setPreviewCard, sendCardToClaude, manualCardIssueUrl } from '../devfixes.js';
 import { explainEffect, describeFilter } from './explain.js';
 import { TEMPLATES, TRIGGERS, CONDITIONS, COUNTS, STATICS, COST_PARTS, buildCost, GRANT_WHO, GRANT_FLAGS, GRANT_KWS, GRANT_PROT, GRANT_COLORS, grantSentence, condDefaultText, toGameWords, WORD_CHIPS, devUnlocked, lockDev, checkDevCode, wildcardFix, setPreviewFix, normRule, fixFor, localFixes, saveLocalFixes, upsertFix, listFound, saveFound, shippedFixes, exportBundle, APP_VERSION, devOn, setDev, REPO, ghToken, setGhToken, sendFixToClaude, sentStatus, manualIssueUrl } from '../devfixes.js';
 
@@ -346,9 +348,9 @@ export function nowAutomated(f) {
 }
 
 // The Dev screen (rendered into the app's main element).
-export function devScreen(app, { screen, go, scanDecks }) {
+export function devScreen(app, { screen, go, scanDecks, testCard }) {
   if (!devOn()) { go('settings'); return; }
-  if (!devUnlocked()) { app.innerHTML = '<div class="screen"><p class="hint center">The Dev menu is locked.</p></div>'; devUnlock(checkDevCode, () => devScreen(app, { screen, go, scanDecks }), () => go('home')); return; }
+  if (!devUnlocked()) { app.innerHTML = '<div class="screen"><p class="hint center">The Dev menu is locked.</p></div>'; devUnlock(checkDevCode, () => devScreen(app, { screen, go, scanDecks, testCard }), () => go('home')); return; }
   const state = devScreen.state ||= { tab: 'found' };
   const render = () => {
     const found = listFound().sort((a, b) => b.count - a.count);
@@ -364,6 +366,13 @@ export function devScreen(app, { screen, go, scanDecks }) {
         <div class="acts"><button class="btn ghost" data-k="scan">Scan my decks</button><button class="btn ghost" data-k="clearfound">Clear fixed ones</button></div>
         <div class="devfilter"><input class="search" placeholder="Search text or card" value="${h(state.q || '')}"><label class="check"><input type="checkbox" data-k="todo" ${state.onlyTodo ? 'checked' : ''}> Needs fix only</label></div>
         ${shown.length ? `<ul class="devlist">${shown.map((f, i) => `<li data-i="${i}"><div class="dt">${h(f.text)}</div><small>${h(f.cards.slice(0, 3).join(', '))}${f.cards.length > 3 ? ` +${f.cards.length - 3}` : ''} · seen ${f.count}×</small>${status(f.text, f)}</li>`).join('')}</ul>` : '<p class="hint">Nothing yet. Play a game, or tap <b>Scan my decks</b>.</p>'}`;
+    } else if (state.tab === 'cards') {
+      const edits = localCards();
+      const recent = [...new Set(found.flatMap((f) => f.cards))].slice(0, 14);
+      body = `<p class="hint">Look up any card to see exactly how the game reads it — every ability, what it does and what it can't do — and edit its rules text, type line or power/toughness to debug it, even if it already looks automated. Test it on a practice table against a dummy.</p>
+        <form class="cardsearch"><input name="cq" list="cq-list" placeholder="Card name" autocomplete="off" value="${h(state.cq || '')}"><datalist id="cq-list"></datalist><button class="btn go">Open</button></form>
+        ${edits.length ? `<h4>Your card edits</h4><ul class="devlist">${edits.map((c, i) => `<li data-card="${h(c.name)}"><div class="dt"><b>${h(c.name)}</b></div><small>${h((c.oracle_text || '').slice(0, 90))}${c.notes ? ' · note' : ''}</small>${c.enabled === false ? '<span class="tag">off</span>' : '<span class="tag mine">on</span>'}${c.sent ? `<span class="tag mine">${c.sent.n ? `sent #${c.sent.n}` : 'sent via GitHub'}</span>` : ''}<span class="acts"><button class="btn ghost small" data-ctog="${i}">${c.enabled === false ? 'Turn on' : 'Turn off'}</button></span></li>`).join('')}</ul>` : ''}
+        ${recent.length ? `<h4>Cards from Found</h4><div class="chipgrp">${recent.map((n) => `<button type="button" class="chip" data-card="${h(n)}">${h(n)}</button>`).join('')}</div>` : ''}`;
     } else if (state.tab === 'keywords') {
       const kq = (state.kq || '').toLowerCase();
       const all = KEYWORDS.map((k) => ({ k, st: kwStatus(k) }));
@@ -408,13 +417,21 @@ export function devScreen(app, { screen, go, scanDecks }) {
         <div class="acts"><button class="btn ghost" data-k="savetoken">Save token</button>${ghToken() ? '<button class="btn ghost" data-k="cleartoken">Remove token</button>' : ''}</div>
         <h4>Developer mode</h4><p class="hint">The Dev menu locks every time the app is reopened; enter the passcode again to come back.</p><div class="acts"><button class="btn ghost" data-k="relock">Lock now</button><button class="btn ghost" data-k="lock">Turn off Dev menu on this device</button></div>`;
     }
-    screen('Dev', `<div class="tabs">${[['found', `Found${todo ? ` (${todo})` : ''}`], ['fixes', `Fixes (${fixes.length})`], ['keywords', 'Keywords'], ['syntax', 'Syntax'], ['send', 'Send']].map(([k, l]) => `<button class="${state.tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>${body}`);
+    screen('Dev', `<div class="tabs">${[['found', `Found${todo ? ` (${todo})` : ''}`], ['cards', 'Cards'], ['fixes', `Fixes (${fixes.length})`], ['keywords', 'Keywords'], ['syntax', 'Syntax'], ['send', 'Send']].map(([k, l]) => `<button class="${state.tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>${body}`);
     const ks = app.querySelector('.ksearch');
     if (ks) { ks.oninput = () => { state.kq = ks.value; const pos = ks.selectionStart; render(); const nb = app.querySelector('.ksearch'); nb.focus(); nb.setSelectionRange(pos, pos); }; }
     app.querySelectorAll('[data-ksel]').forEach((sl) => { sl.onchange = () => { state[sl.dataset.ksel] = sl.value; render(); }; });
     const sb = app.querySelector('.devfilter .search:not(.ksearch)');
     if (sb) { sb.oninput = () => { state.q = sb.value; const pos = sb.selectionStart; render(); const nb = app.querySelector('.devfilter .search'); nb.focus(); nb.setSelectionRange(pos, pos); }; }
+    const cf = app.querySelector('.cardsearch');
+    if (cf) {
+      const inp = cf.querySelector('input'); let tm;
+      inp.oninput = () => { state.cq = inp.value; clearTimeout(tm); tm = setTimeout(async () => { const list = inp.value.length > 1 ? await autocomplete(inp.value).catch(() => []) : []; const dl = cf.querySelector('datalist'); if (dl) dl.innerHTML = list.slice(0, 12).map((n) => `<option value="${h(n)}">`).join(''); }, 250); };
+      cf.onsubmit = (e) => { e.preventDefault(); if (inp.value.trim()) cardLab(inp.value.trim(), { testCard, onSaved: render }); };
+    }
     app.onclick = async (e) => {
+      const ct = e.target.closest('[data-ctog]'); if (ct) { const l = localCards(); const c = l[+ct.dataset.ctog]; c.enabled = c.enabled === false; saveLocalCards(l); return render(); }
+      const oc = e.target.closest('[data-card]'); if (oc) return cardLab(oc.dataset.card, { testCard, onSaved: render });
       if (e.target.closest('[data-k=todo]')) { state.onlyTodo = !state.onlyTodo; return render(); }
       const tab = e.target.closest('[data-tab]'); if (tab) { state.tab = tab.dataset.tab; return render(); }
       if (e.target.closest('a, select, input')) return;
@@ -458,4 +475,85 @@ export function devUnlock(checkDevCode, onDone, onCancel) {
     if (!ok) { toast('Wrong passcode'); return; }
     done = true; setDev(true); s.close(); toast('Dev menu unlocked'); onDone?.();
   };
+}
+
+
+// ---------- Card editor: how the game reads one card, with live editing ----------
+const EV = { etb: 'enters', dies: 'dies', attacks: 'attacks', combatDamage: 'deals combat damage', cast: 'a spell is cast', upkeep: 'upkeep', endstep: 'end step', leaves: 'leaves the battlefield', blocks: 'blocks', blocked: 'becomes blocked', main1: 'first main phase', main2: 'second main phase', draw: 'a card is drawn', gainLife: 'life is gained', sacrificed: 'a permanent is sacrificed', youAttack: 'you attack', landfall: 'a land enters', toGy: 'goes to a graveyard' };
+function trigText(t) {
+  return (t.on || []).map((o) => `${o.self ? 'this card ' : o.mine ? 'one of yours ' : o.opp ? "an opponent's " : ''}${EV[o.event] || o.event}${o.filter ? ` (${typeof o.filter === 'string' ? o.filter : describeFilter(o.filter)})` : ''}${o.scope ? ` · ${o.scope}` : ''}`).join(' or ');
+}
+export function cardBreakdown(d) {
+  const li = (ok, head, body = '') => `<li class="${ok ? 'ok' : 'warnline'}">${ok ? '✓' : '✗'} ${head}${body ? `<div class="explain">${body}</div>` : ''}</li>`;
+  const ex = (effs) => (effs || []).map((e) => h(explainEffect(e))).join('<br>');
+  const rows = [];
+  const kws = [...(d.keywords || [])].filter((k) => !/^prot:/.test(k));
+  if (kws.length) rows.push(li(true, `<b>Keywords</b>: ${h(kws.join(', '))}`));
+  if (d.addCost) rows.push(li(true, '<b>Extra cost to cast</b>', h(d.addCost)));
+  if (d.entersTapped) rows.push(li(true, '<b>Enters tapped</b>'));
+  for (const st of d.statics || []) rows.push(li(true, '<b>Always on</b>', h(staticText(st))));
+  for (const t of d.triggers || []) rows.push(li(!t.unhandled?.length, `<b>When</b> ${h(trigText(t))}${t.cond ? ' <small>(with a condition)</small>' : ''}${t.optional ? ' <small>(optional)</small>' : ''}`, ex(t.effects) + (t.unhandled?.length ? `<br>Not understood: ${t.unhandled.map(h).join(' / ')}` : '')));
+  for (const a of d.activated || []) rows.push(li(!a.unhandled?.length && !a.cost?.unhandled, `<b>Ability</b> <code>${h(a.cost?.raw || a.costText || '')}</code>${a.sorcery ? ' <small>(sorcery speed)</small>' : ''}${a.cond ? ' <small>(only if…)</small>' : ''}`, ex(a.effects) + (a.unhandled?.length ? `<br>Not understood: ${a.unhandled.map(h).join(' / ')}` : '')));
+  if (d.spell) rows.push(li(!d.spell.unhandled?.length, '<b>When it resolves</b>', ex(d.spell.effects) + (d.spell.unhandled?.length ? `<br>Not understood: ${d.spell.unhandled.map(h).join(' / ')}` : '')));
+  for (const u of d.unhandledStatic || []) rows.push(li(false, h(u)));
+  const bad = rows.filter((r) => r.includes('warnline')).length;
+  return { html: `<ul class="devcheck">${rows.join('') || '<li class="hint">No rules text.</li>'}</ul>`, bad };
+}
+export async function cardLab(name, { testCard, onSaved } = {}) {
+  let sf;
+  try { sf = await fuzzy(name); } catch { sf = null; }
+  if (!sf) { toast(`Couldn't find “${name}” (offline?)`); return; }
+  const face = sf.card_faces?.[0] || sf;
+  const original = { oracle_text: face.oracle_text || sf.oracle_text || '', type_line: face.type_line || sf.type_line || '', power: face.power ?? sf.power ?? '', toughness: face.toughness ?? sf.toughness ?? '' };
+  const saved = localCards().find((c) => c.name.toLowerCase() === sf.name.toLowerCase());
+  const cur = saved || original;
+  const s = sheet(`<h3>${h(sf.name)}</h3>
+    <p class="hint">${h(original.type_line)}${sf.mana_cost ? ` · ${h(sf.mana_cost)}` : ''}${original.power !== '' ? ` · ${h(original.power)}/${h(original.toughness)}` : ''} · <a href="${h(sf.scryfall_uri || `https://scryfall.com/search?q=!%22${encodeURIComponent(sf.name)}%22`)}" target="_blank" rel="noopener">Scryfall ↗</a></p>
+    ${saved ? '<p class="tag mine">You have an edit for this card</p>' : cardOverride(sf.name) ? '<p class="tag ok">An edit ships with the app</p>' : ''}
+    <h4>How the game reads it</h4><div class="labout"></div>
+    <h4>Edit the card <small>(changes apply to new games; ~ means this card)</small></h4>
+    <label class="field">Rules text<textarea name="ot" rows="7">${h(cur.oracle_text)}</textarea></label>
+    <div class="plain"></div>
+    <div class="brow"><label class="field" style="flex:2">Type line<input name="tl" value="${h(cur.type_line)}"></label><label class="field">Power<input name="pw" value="${h(cur.power ?? '')}"></label><label class="field">Toughness<input name="tg" value="${h(cur.toughness ?? '')}"></label></div>
+    <details class="chips"><summary>Words the game knows — tap to insert</summary>${WORD_CHIPS.map(([g, list]) => `<div class="chipgrp"><small>${h(g)}</small>${list.map((c) => `<button type="button" class="chip" data-chip="${h(c)}">${h(c.length > 46 ? c.slice(0, 44) + '…' : c)}</button>`).join('')}</div>`).join('')}</details>
+    <label class="field">Notes for Claude <small>(what the card should really do — writing a note also <b>sends this edit to Claude</b>)</small><textarea name="notes" rows="2">${h(saved?.notes || '')}</textarea></label>
+    <div class="acts"><button class="btn go" data-k="save">Save edit</button>${saved ? '<button class="btn ghost danger" data-k="del">Remove my edit</button>' : ''}<button class="btn ghost" data-k="reset">Back to the printed text</button></div>
+    <div class="acts">${testCard ? '<button class="btn ghost" data-k="test">▶ Test it on a practice table</button>' : ''}<button class="btn ghost" data-k="rul">Official rulings</button></div><div class="rulings"></div>`, { tall: true, onClose: () => setPreviewCard(null) });
+  const el = s.el; const $f = (n) => el.querySelector(`[name=${n}]`);
+  const vals = () => ({ name: sf.name, oracle_text: $f('ot').value, type_line: $f('tl').value, power: $f('pw').value, toughness: $f('tg').value });
+  const upd = () => {
+    setPreviewCard(vals());
+    const d = makeDef(sf);
+    const r = cardBreakdown(d);
+    el.querySelector('.labout').innerHTML = `${r.html}<p class="hint">${r.bad ? `${r.bad} part${r.bad > 1 ? 's' : ''} the game can't do yet (they become manual steps).` : 'Everything on this card is automated.'}</p>`;
+    // Plain words: offer game wording for lines that aren't understood.
+    const box = el.querySelector('.plain'); const lines = $f('ot').value.split('\n');
+    const better = lines.map((l) => { if (!l.trim()) return l; const t = toGameWords(l, sf.name); return t === l.trim() + '.' ? l : t; });
+    const changed = better.join('\n') !== lines.join('\n');
+    if (changed) { setPreviewCard({ ...vals(), oracle_text: better.join('\n') }); const r2 = cardBreakdown(makeDef(sf)); setPreviewCard(vals()); box.innerHTML = r2.bad < r.bad ? `<button type="button" class="sug" data-plainall><span>${h(better.join(' / '))}</span><small>✓ in game words: ${r.bad - r2.bad} more part${r.bad - r2.bad > 1 ? 's' : ''} understood — tap to use</small></button>` : ''; box.dataset.text = better.join('\n'); }
+    else box.innerHTML = '';
+  };
+  upd();
+  el.addEventListener('input', (e) => { if (e.target.closest('textarea, input')) upd(); });
+  el.addEventListener('click', async (e) => {
+    if (e.target.closest('[data-plainall]')) { $f('ot').value = el.querySelector('.plain').dataset.text; return upd(); }
+    const ch = e.target.closest('[data-chip]'); if (ch) { const t = $f('ot'); const a0 = t.selectionStart ?? t.value.length; t.value = t.value.slice(0, a0) + ch.dataset.chip + t.value.slice(t.selectionEnd ?? a0); t.focus(); return upd(); }
+    const k = e.target.closest('[data-k]')?.dataset.k; if (!k) return;
+    if (k === 'reset') { $f('ot').value = original.oracle_text; $f('tl').value = original.type_line; $f('pw').value = original.power; $f('tg').value = original.toughness; return upd(); }
+    if (k === 'del') { deleteCard(sf.name); setPreviewCard(null); s.close(); toast('Edit removed'); onSaved?.(); return; }
+    if (k === 'rul') { const box = el.querySelector('.rulings'); box.innerHTML = '<p class="hint">Loading…</p>'; try { const list = await rulings(sf.id); box.innerHTML = list.length ? `<ul class="tips">${list.map((r) => `<li><small>${h(r.published_at || '')}</small> ${h(r.comment)}</li>`).join('')}</ul>` : '<p class="hint">No rulings.</p>'; } catch { box.innerHTML = '<p class="hint">Couldn\'t load rulings.</p>'; } return; }
+    if (k === 'test') { setPreviewCard(null); s.close(); testCard(sf.name); return; }
+    if (k === 'save') {
+      const v = vals(); const notes = $f('notes').value.trim();
+      const same = v.oracle_text === original.oracle_text && v.type_line === original.type_line && String(v.power) === String(original.power) && String(v.toughness) === String(original.toughness);
+      if (same && !notes) { toast('Nothing changed — nothing to save'); return; }
+      const ov = { ...v, original: original.oracle_text, notes, enabled: true, sent: saved?.sent };
+      upsertCard(ov); setPreviewCard(null);
+      if (notes && notes !== saved?.notes) {
+        if (!ghToken()) { window.open(manualCardIssueUrl(ov), '_blank'); upsertCard({ ...ov, sent: { manual: true, at: Date.now() } }); toast('Edit saved. GitHub opened with it filled in — tap Submit to send it to Claude.', 6000); }
+        else { const r = await sendCardToClaude(ov); if (r.ok) { upsertCard({ ...ov, sent: { n: r.number, at: Date.now() } }); toast(`Edit saved and sent to Claude (#${r.number}).`, 4500); } else toast(`Saved here, but sending failed: ${r.error}`, 5000); }
+      } else toast('Edit saved — it applies to new games on this device.' + (notes ? '' : ' Add a note to have it built in for everyone.'), 4000);
+      s.close(); onSaved?.();
+    }
+  });
 }

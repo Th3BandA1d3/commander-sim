@@ -4,7 +4,7 @@ import { STARTERS, starterByKey, loadStarterDeck } from './starters.js';
 import { devOn, devUnlocked, lockDev, checkDevCode, recordFound, APP_VERSION } from './devfixes.js';
 import { devScreen, devUnlock } from './ui/devui.js';
 import { parseDeckText, deckToText, deckCount } from './deckparse.js';
-import { fetchCards } from './scryfall.js';
+import { fetchCards, fuzzy } from './scryfall.js';
 import { makeDef, partnerInfo, pairProblem, canBeSecondCommander } from './cards.js';
 import { validateDeck } from './engine.js';
 import * as edhrec from './edhrec.js';
@@ -36,7 +36,7 @@ function busy(msg) {
 }
 
 // ---------- routing ----------
-const routes = { dev: () => devScreen(app, { screen, go, scanDecks }), watch: watchSetup, learn: learnView, home, decks, deck: deckView, import: importView, scan, setup, settings: settingsView, lab: labView, help: helpView, achievements: achView };
+const routes = { dev: () => devScreen(app, { screen, go, scanDecks, testCard }), watch: watchSetup, learn: learnView, home, decks, deck: deckView, import: importView, scan, setup, settings: settingsView, lab: labView, help: helpView, achievements: achView };
 
 function achView() {
   const have = unlocked(); const n = ACHIEVEMENTS.filter((a) => have[a.id]).length;
@@ -418,6 +418,43 @@ async function startLearnGame(key, mode) {
     const view = new GameView(app, { players: build(), settings: learnSettings, deckId: null, guide: st, onExit: () => go('learn', key), onRematch: () => startLearnGame(key, mode) });
     setActive(view);
     view.start();
+  } catch (e) { b.close(); toast(e.message, 6000); console.error(e); }
+}
+
+// ---------- dev: test table for one card ----------
+// You (with the card in hand, lands on the battlefield and more copies in the library) vs a dummy that never acts but
+// has a few creatures out to target, block and fight.
+async function testCard(name) {
+  const b = busy('Setting up the test table…');
+  try {
+    const sf = await fuzzy(name); if (!sf) throw new Error(`Couldn't find ${name}.`);
+    const BASIC = { W: 'Plains', U: 'Island', B: 'Swamp', R: 'Mountain', G: 'Forest' };
+    const ci = (sf.color_identity || []).filter((c) => BASIC[c]); const lands = ci.length ? ci.map((c) => BASIC[c]) : ['Wastes'];
+    const mine = { commanders: [], cards: [{ name: sf.name, qty: 4 }, ...lands.map((n) => ({ name: n, qty: Math.ceil(40 / lands.length) }))] };
+    const dummy = { commanders: [], cards: ['Grizzly Bears', 'Hill Giant', 'Serra Angel', 'Llanowar Elves', 'Ornithopter', 'Sol Ring'].map((n) => ({ name: n, qty: 1 })).concat([{ name: 'Plains', qty: 34 }]) };
+    const me = await loadDefs(mine); const them = await loadDefs(dummy);
+    b.close();
+    const isLand = /\bLand\b/.test(sf.type_line || '');
+    const testSetup = async (g) => {
+      const [p0, p1] = g.players; g.active = 0;
+      const take = (pl, pred, n, zone) => { for (let i = 0; i < n; i++) { const c = pl.library.find(pred) || pl.hand.find(pred); if (!c) return; g.remove(c); g.put(c, pl, zone); } };
+      // Lands out (untapped), the card in hand; the dummy gets its creatures and artifacts onto the battlefield.
+      for (const c of [...p0.hand]) { g.remove(c); g.put(c, p0, 'library'); }
+      for (let i = 0; i < 8; i++) { const land = p0.library.find((c) => c.def.isLand && c.def.name !== sf.name); if (!land) break; g.remove(land); g.put(land, p0, 'library'); await g.moveCard(land, 'battlefield', { controller: p0 }); }
+      take(p0, (c) => c.def.name === sf.name, isLand ? 1 : 2, 'hand');
+      take(p0, (c) => c.def.isLand, 3, 'hand');
+      for (const c of [...p1.library].filter((c) => !c.def.isLand)) { g.remove(c); g.put(c, p1, 'library'); await g.moveCard(c, 'battlefield', { controller: p1 }); }
+      for (const p of [...p0.battlefield, ...p1.battlefield]) { p.sick = false; p.tapped = false; }
+      g.log(`Test table: ${sf.name} is in your hand with 8 lands out. The dummy never acts.`, 'big');
+    };
+    const players = [
+      { name: settings.name || 'You', isAI: false, deck: me, deckName: `Test: ${sf.name}`, color: SEAT_COLORS[0] },
+      { name: 'Test dummy', isAI: true, goldfish: true, ctrl: new GoldfishController(), deck: them, deckName: 'Test dummy', color: SEAT_COLORS[1] },
+    ];
+    clearSave(); app.innerHTML = '';
+    const prev = active; active = null; prev?.destroy?.();
+    const view = new GameView(app, { players, settings: { ...settings, mulligan: 'none', testSetup }, onExit: () => go('dev'), onRematch: () => testCard(name) });
+    setActive(view); view.start();
   } catch (e) { b.close(); toast(e.message, 6000); console.error(e); }
 }
 

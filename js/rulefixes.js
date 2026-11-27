@@ -11,3 +11,7 @@
 //   { match: "~ deals 1 damage to each opponent for each Goblin you control.", replace: "~ deals 2 damage to each opponent.", level: 'sentence', card: 'Example Card' },
 export const SHIPPED_FIXES = [
 ];
+
+// Whole-card edits that ship with the app (from the Dev menu's card editor). Each entry:
+// { name, oracle_text?, type_line?, power?, toughness?, notes? } — replaces those fields before the card is parsed.
+export const SHIPPED_CARDS = [];

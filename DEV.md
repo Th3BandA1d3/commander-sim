@@ -91,3 +91,12 @@ opened (sessionStorage). The Dev screen and in-game "Fix rule" require `devUnloc
   creature types ("Skeleton and Zombie creatures" → `subtypeAny`), and "X you control and Y you control get …" makes
   one anthem per group.
 - The editor's sentence check also accepts always-on sentences and explains them ("always on: …").
+
+## Card editor (v28)
+Dev → Cards (`cardLab` in js/ui/devui.js): Scryfall lookup, `cardBreakdown(def)` lists everything `makeDef` produced.
+Edits are whole-card overrides `{ name, oracle_text, type_line, power, toughness, notes }` stored locally
+(`edhsim.dev.cards.v1`) or shipped in `SHIPPED_CARDS` (js/rulefixes.js); `makeDef` applies `cardOverride(name)` before
+parsing (front face for double-faced cards). Mid-game edits update the text/P/T of cards already in the game
+(`GameView.applyCardEdit`); a changed type line applies to new games. A note sends a `rule-fix` issue
+(`kind: 'commander-sim-card-edit'`). Practice table: `testCard(name)` in js/app.js uses the `testSetup` game setting
+(runs after setup; `mulligan: 'none'`).

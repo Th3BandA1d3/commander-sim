@@ -1,6 +1,6 @@
 // Token and rules-text checks. Run with: node tests/tokens.mjs
 import assert from 'node:assert/strict';
-import { toGameWords } from '../js/devfixes.js';
+import { toGameWords, setPreviewCard } from '../js/devfixes.js';
 import { makeDef, costTotal, parseEffectText } from '../js/cards.js';
 import { trim } from '../js/scryfall.js';
 import { Game, validateDeck } from '../js/engine.js';
@@ -587,6 +587,32 @@ await test('common precon gaps: graveyard exile, if it was a creature, Time Wipe
   await onField(g, a, baron);
   const sk = await onField(g, a, card('Skelly', 'Creature — Skeleton', '', { power: '1', toughness: '1' }));
   assert.equal(g.power(sk), 2); assert.ok(g.hasKw(sk, 'deathtouch'));
+});
+
+await test('issues #9-#11 and Dev card edits: Replicate, reveal that many, "if it was an artifact", card overrides', async () => {
+  const g = game(); const [a, b] = g.players;
+  const combo = spell('Replicate {2} (When you cast this spell, copy it for each time you paid its replicate cost.)\nTarget creature you control deals damage equal to its power to target creature an opponent controls.');
+  assert.equal(combo.kw.replicate, '{2}'); assert.equal(combo.unhandledStatic.length, 0);
+  // Gishath: reveal that many, put any number of Dinosaurs onto the battlefield
+  const gish = card('Gish Test', 'Legendary Creature — Dinosaur Avatar', 'Whenever Gish Test deals combat damage to a player, reveal that many cards from the top of your library. Put any number of Dinosaur creature cards from among them onto the battlefield and the rest on the bottom of your library in a random order.', { power: '7', toughness: '6' });
+  assert.equal(gish.triggers[0].unhandled.length, 0);
+  const src = await onField(g, a, gish);
+  a.library.length = 0;
+  const dino = g.makeCard(card('Dino', 'Creature — Dinosaur', '', { power: '3', toughness: '3' }), a); const elf = g.makeCard(card('Elfy', 'Creature — Elf', '', { power: '1', toughness: '1' }), a);
+  g.put(elf, a, 'library'); g.put(dino, a, 'library');
+  await g.runEffects(gish.triggers[0].effects, { source: src, controller: a, targets: [], amount: 2 });
+  assert.equal(dino.zone, 'battlefield'); assert.equal(elf.zone, 'library');
+  // Pepper Potts: "If it was an artifact" looks at what was returned
+  const pep = card('Pepper Test', 'Legendary Artifact Creature — Human Hero', 'Flash\nFlying\nWhen Pepper Test enters, return up to one other target artifact or creature you control to its owner\'s hand. If it was an artifact, put a +1/+1 counter on Pepper Test.', { power: '1', toughness: '1' });
+  assert.equal(pep.triggers[0].unhandled.length, 0);
+  const pp = await onField(g, a, pep); const rock = await onField(g, a, card('Rock', 'Artifact', ''));
+  await g.runEffects(pep.triggers[0].effects, { source: pp, controller: a, targets: [[{ kind: 'perm', perm: rock }]] });
+  assert.equal(rock.zone, 'hand'); assert.equal(pp.counters.p1p1, 1);
+  // Dev card edit: replace a card's text before it's parsed
+  setPreviewCard({ name: 'Edit Me', oracle_text: 'Flying\nWhen Edit Me enters, draw a card.', power: '5' });
+  const ed = card('Edit Me', 'Creature — Test', 'Trample', { power: '1', toughness: '1' });
+  assert.ok(ed.keywords.has('flying') && !ed.keywords.has('trample')); assert.equal(ed.triggers.length, 1); assert.equal(String(ed.power), '5');
+  setPreviewCard(null);
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

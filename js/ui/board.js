@@ -9,8 +9,8 @@ import { snapshot, restoreInto, gameFromSnapshot, writeSave, clearSave } from '.
 import { addHistory, listHistory } from '../storage.js';
 import { checkAchievements } from '../achievements.js';
 import { roles } from '../analysis.js';
-import { devOn, devUnlocked, recordFound, checkDevCode } from '../devfixes.js';
-import { fixEditor, devUnlock } from './devui.js';
+import { devOn, devUnlocked, recordFound, checkDevCode, cardOverride } from '../devfixes.js';
+import { fixEditor, devUnlock, cardLab } from './devui.js';
 import { parseAbilities } from '../cards.js';
 import { tokenById, rulings } from '../scryfall.js';
 import * as fx from './fx.js';
@@ -56,7 +56,7 @@ export class GameView {
       const sleeves = Object.values(SLEEVES).filter((c) => c !== SLEEVES[settings.sleeve]);
       players.forEach((p, i) => { if (!p.isAI) { p.ctrl = this.human; p.sleeve = SLEEVES[settings.sleeve] || SLEEVES.gold; } else p.sleeve = p.color || sleeves[(i - 1) % sleeves.length]; });
       if (this.watch) players.forEach((p) => { p.ctrl = watchProxy(p.ctrl, this); });
-      this.game = new Game({ players, settings: { autoCommandZone: settings.autoCommandZone, mulligan: settings.mulligan || 'commander' }, io });
+      this.game = new Game({ players, settings: { autoCommandZone: settings.autoCommandZone, mulligan: settings.mulligan || 'commander', ...(settings.testSetup ? { testSetup: settings.testSetup } : {}) }, io });
       this.game.players.forEach((pl, i) => { pl.sleeve = players[i].sleeve; });
     }
     this.me = this.watch ? this.game.players[0] : this.game.players.find((p) => !p.isAI);
@@ -565,6 +565,7 @@ export class GameView {
             ${zones.map((z) => `<button class="btn ghost" data-move="${z}">→ ${z === 'library-bottom' ? 'Library bottom' : z === 'library' ? 'Library top' : ZONE_LABEL[z]}</button>`).join('')}
           </div></details>` : ''}
         <details class="manual rulings"><summary>Rulings &amp; legality</summary><div class="rul">${legal}<p class="hint">Loading…</p></div></details>
+        ${devUnlocked() && !c.isToken ? '<div class="acts"><button class="btn ghost" data-devcard>🛠 Edit this card (Dev)</button></div>' : ''}
       </div>`, { tall: true });
     s.el.querySelector('.rulings').addEventListener('toggle', async (e) => {
       if (!e.target.open || e.target.dataset.done) return;
@@ -582,6 +583,7 @@ export class GameView {
     });
     s.el.addEventListener('click', async (e) => {
       const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.devcard != null) { s.close(); cardLab(c.def.name, { onSaved: () => this.applyCardEdit(c.def.name) }); return; }
       if (b.dataset.a != null) { const a = acts[+b.dataset.a]; s.close(); const m = this.mode; if (m && (m.kind === 'main' || m.kind === 'instant')) { this.mode = null; this.render(); m.resolve(a); } return; }
       if (b.dataset.ctr) { this.markUndo(); g.adjustCounter(c, b.dataset.ctr, +b.dataset.v); await g.checkSBA(); s.close(); this.render(); if (c.zone === 'battlefield') this.cardSheet(c); return; }
       if (b.dataset.tok) {
@@ -791,6 +793,17 @@ export class GameView {
   }
 
   // After a rule fix is saved mid-game, re-read every card so the fix applies right away.
+  // A Dev card edit made mid-game: update that card's text and P/T everywhere and re-read its abilities.
+  // (A changed type line only takes effect in new games.)
+  applyCardEdit(name) {
+    const g = this.game; const ov = cardOverride(name);
+    for (const p of g.players) for (const z of ['library', 'hand', 'battlefield', 'graveyard', 'exile', 'command']) for (const c of p[z]) {
+      if (c.def.name !== name) continue;
+      const d = c.def; const orig = d._orig || (d._orig = { oracle: d.oracle, power: d.power, toughness: d.toughness });
+      d.oracle = ov?.oracle_text ?? orig.oracle; if (ov?.power) d.power = ov.power; else d.power = orig.power; if (ov?.toughness) d.toughness = ov.toughness; else d.toughness = orig.toughness;
+    }
+    this.reparseAll(); toast('Card updated in this game');
+  }
   reparseAll() {
     const g = this.game; const defs = new Set();
     for (const p of g.players) for (const z of ['library', 'hand', 'battlefield', 'graveyard', 'exile', 'command']) for (const c of p[z]) defs.add(c.def);

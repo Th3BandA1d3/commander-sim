@@ -1,7 +1,7 @@
 // Turns Scryfall card data into a simulator card definition, and parses Oracle text into
 // automated effects. Anything the parser does not understand is kept as "unhandled" text,
 // which the game shows to the player so they can resolve it with the manual tools.
-import { fixFor } from './devfixes.js';
+import { fixFor, cardOverride } from './devfixes.js';
 import { wordToNum } from './util.js';
 import { trim } from './scryfall.js';
 
@@ -11,7 +11,7 @@ const PREDEF_KINDS = ['treasure', 'food', 'clue', 'map', 'blood', 'gold', 'power
 const NUM = '(a|an|one|two|three|four|five|six|seven|eight|nine|ten|x|\\d+)';
 const KEYWORDS = ['flying', 'reach', 'trample', 'deathtouch', 'lifelink', 'vigilance', 'haste', 'first strike', 'double strike', 'menace', 'defender', 'hexproof', 'indestructible', 'flash', 'shroud', 'ward', 'infect', 'protection', 'prowess', 'unblockable', 'fear', 'intimidate', 'skulk', 'wither', 'undying', 'persist', 'exalted', 'changeling', 'devoid', 'partner', 'cascade', 'convoke', 'improvise', 'storm', 'rebound', 'split second', 'horsemanship', 'shadow', 'flanking', 'banding', 'living weapon', 'myriad', 'melee', 'battle cry', 'extort', 'training', 'riot', 'unleash', 'ascend', 'evolve', 'mentor', 'dethrone', 'decayed', 'ravenous', 'backup', 'offspring', 'gift', 'umbra armor', 'totem armor', 'for mirrodin!', 'job select', 'delve', 'undaunted', 'demonstrate'];
 // Keyword abilities with a cost or number ("Cycling {2}", "Crew 3", "Flashback {1}{R}", "Toxic 2").
-const COST_KW = /^(cycling|basic landcycling|(?:plains|island|swamp|mountain|forest|wastes)cycling|landcycling|typecycling|flashback|crew|kicker|multikicker|evoke|encore|morph|megamorph|disguise|mutate|squad|toxic|annihilator|afflict|bushido|rampage|ninjutsu|unearth|embalm|eternalize|escape|foretell|blitz|dash|madness|miracle|emerge|bestow|level up|reconfigure|equip|station|hideaway|bloodthirst|fabricate|modular|graft|amplify|tribute|outlast|scavenge|adapt|craft|plot|spree|bargain|casualty|ward|affinity for artifacts|affinity for [a-z]+s|partner with [^,]+|choose a background|friends forever|doctor's companion|companion|saddle|exhaust|harmonize|warp|impending)\b ?(.*)$/;
+const COST_KW = /^(replicate|cycling|basic landcycling|(?:plains|island|swamp|mountain|forest|wastes)cycling|landcycling|typecycling|flashback|crew|kicker|multikicker|evoke|encore|morph|megamorph|disguise|mutate|squad|toxic|annihilator|afflict|bushido|rampage|ninjutsu|unearth|embalm|eternalize|escape|foretell|blitz|dash|madness|miracle|emerge|bestow|level up|reconfigure|equip|station|hideaway|bloodthirst|fabricate|modular|graft|amplify|tribute|outlast|scavenge|adapt|craft|plot|spree|bargain|casualty|ward|affinity for artifacts|affinity for [a-z]+s|partner with [^,]+|choose a background|friends forever|doctor's companion|companion|saddle|exhaust|harmonize|warp|impending)\b ?(.*)$/;
 
 export function parseCost(str) {
   const c = { generic: 0, W: 0, U: 0, B: 0, R: 0, G: 0, C: 0, X: 0, hybrid: [], phyrexian: [] };
@@ -107,7 +107,7 @@ const rule = (re, fn) => R.push([re, fn]);
 
 // ---- common precon wordings (v27) ----
 rule(/^exile (?:up to (one|two|three) )?target (.*?)cards? from (?:a|any|an opponent's|your) graveyards?$/, (m) => ({ type: 'exileGy', n: m[1] ? wordToNum(m[1]) : 1, upTo: !!m[1], filter: m[2].trim(), opp: /opponent/.test(m[0]) }));
-rule(/^if it was an? ([a-z ]+?) card, (.+)$/, (m) => { const r = parseEffectText(m[2][0].toUpperCase() + m[2].slice(1) + '.', 2); if (r.unhandled.length || !r.effects.length) return null; return r.effects.map((e) => ({ ...e, cond: { k: 'lastExiledType', what: m[1] } })); });
+rule(/^if it was (?:an? )?([a-z ]+?)(?: card)?, (.+)$/, (m) => { const r = parseEffectText(m[2][0].toUpperCase() + m[2].slice(1) + '.', 2); if (r.unhandled.length || !r.effects.length) return null; return r.effects.map((e) => ({ ...e, cond: { k: 'lastExiledType', what: m[1] } })); });
 rule(/^sacrifice it$/, () => ({ type: 'sacIt' }));
 rule(/^return (?:a|an) ([a-z ]+?) you control to its owner's hand$/, (m) => ({ type: 'bounceOwn', filter: m[1] }));
 rule(/^you gain life equal to (?:that creature's|its) (toughness|power)$/, (m) => ({ type: 'gainLife', n: m[1] === 'toughness' ? '@subjectToughness' : '@subjectPower' }));
@@ -468,6 +468,8 @@ export function parseEffectText(text, depth = 0) {
   const dig = parseDig(t);
   let fm;
   if (dig) return { effects: [dig], unhandled: [] };
+  // "Reveal that many cards from the top of your library. Put any number of Dinosaur creature cards from among them onto the battlefield and the rest …"
+  if ((fm = /^reveal (that many|the top (\w+)|(\w+)) cards (?:from the top|of the top) of your library\. put (?:any number of|all) ([a-z ]+?) cards? (?:from among them|revealed this way) (onto the battlefield|into your hand) and the rest (on the bottom of your library|into your graveyard)[^.]*\.?$/i.exec(t.trim()) || /^reveal (that many|the top (\w+)|(\w+)) cards of your library\. put (?:any number of|all) ([a-z ]+?) cards? (?:from among them|revealed this way) (onto the battlefield|into your hand) and the rest (on the bottom of your library|into your graveyard)[^.]*\.?$/i.exec(t.trim()))) return { effects: [{ type: 'revealPut', n: /that many/i.test(fm[1]) ? '@amount' : wordToNum(fm[2] || fm[3]), filter: fm[4].toLowerCase(), dest: /battlefield/.test(fm[5]) ? 'battlefield' : 'hand', rest: /graveyard/.test(fm[6]) ? 'graveyard' : 'bottom' }], unhandled: [] };
   // "Reveal cards from the top of your library until you reveal a creature card. Put that card into your hand and the rest …"
   if ((fm = /^reveal cards from the top of your library until you reveal (?:a|an) ([a-z ]+?) card\. put (?:that card|it) (into your hand|onto the battlefield)(?: tapped)?(?:,)? and (?:put )?(?:all other cards revealed this way|the rest) (on the bottom of your library|into your graveyard)[^.]*\.?$/i.exec(t.trim()))) return { effects: [{ type: 'revealUntil', filter: fm[1].toLowerCase(), dest: /battlefield/.test(fm[2]) ? 'battlefield' : 'hand', rest: /graveyard/.test(fm[3]) ? 'graveyard' : 'bottom' }], unhandled: [] };
   if ((fm = /reveal the top (\w+) cards of your library\. an opponent separates those cards into two piles/i.exec(t))) return { effects: [{ type: 'dig', n: fm[1], take: 2, rest: 'graveyard', approx: 'piles' }], unhandled: [] };
@@ -617,6 +619,13 @@ function parseActivatedCost(costStr) {
 export function makeDef(sf) {
   // Raw Scryfall objects (e.g. from older saves or caches) are converted so images and faces are found.
   if (sf && !sf._t && (sf.image_uris || sf.object === 'card')) sf = trim(sf);
+  // Dev card edits: replace the rules text / type line / P/T before parsing (front face for double-faced cards).
+  const ov = sf && cardOverride(sf.name);
+  if (ov) {
+    const pick = {}; for (const k of ['oracle_text', 'type_line', 'power', 'toughness']) if (ov[k] != null && ov[k] !== '') pick[k] = ov[k];
+    sf = sf.card_faces?.length ? { ...sf, ...(pick.type_line ? { type_line: pick.type_line } : {}), card_faces: [{ ...sf.card_faces[0], ...pick }, ...sf.card_faces.slice(1)] } : { ...sf, ...pick };
+    sf._edited = true;
+  }
   const face0 = sf.card_faces && ['transform', 'modal_dfc', 'flip', 'adventure', 'meld', 'reversible_card'].includes(sf.layout) ? sf.card_faces[0] : null;
   const base = face0 || sf;
   const typeLine = base.type_line || sf.type_line || '';

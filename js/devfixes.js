@@ -1,8 +1,8 @@
 // Dev menu support: the owner's local rule fixes, the log of text that wasn't automated, and the
 // sentence templates used by the fix builder. Safe to import in Node and Web Workers (no DOM).
-import { SHIPPED_FIXES } from './rulefixes.js';
+import { SHIPPED_FIXES, SHIPPED_CARDS } from './rulefixes.js';
 
-export const APP_VERSION = 'v27'; // keep in step with VERSION in sw.js
+export const APP_VERSION = 'v28'; // keep in step with VERSION in sw.js
 const FIXES = 'edhsim.dev.fixes.v1';
 const FOUND = 'edhsim.dev.found.v1';
 const DEV = 'edhsim.dev.on';
@@ -116,6 +116,8 @@ export const TEMPLATES = [
   T('Reveal until you find a type', [{ name: 'ty', label: 'Until a', type: 'select', options: ['creature', 'land', 'artifact', 'instant', 'sorcery', 'Zombie', 'Dragon'] }, { name: 'd', label: 'Put it', type: 'select', options: ['into your hand', 'onto the battlefield'] }], (v) => `Reveal cards from the top of your library until you reveal ${/^[aeiouAE]/.test(v.ty) ? 'an' : 'a'} ${v.ty} card. Put that card ${v.d} and the rest on the bottom of your library in a random order.`),
   T('Top card: if it\'s a type, take it', [{ name: 'ty', label: 'If it\'s a', type: 'select', options: ['creature', 'land', 'artifact', 'Zombie'] }], (v) => `Reveal the top card of your library. If it's ${/^[aeiouAE]/.test(v.ty) ? 'an' : 'a'} ${v.ty} card, put it into your hand.`),
   T('+1/+1 counters on this card', [N], (v) => `Put ${word(v.n)} +1/+1 ${plural(v.n, 'counter')} on ~.`),
+  T('Reveal N, put any number of a type onto the battlefield', [{ name: 'n', label: 'Reveal', type: 'select', options: ['that many', 'the top three', 'the top five', 'the top seven'] }, { name: 'ty', label: 'Type', type: 'select', options: ['creature', 'Dinosaur creature', 'land', 'artifact', 'permanent'] }, { name: 'd', label: 'Put them', type: 'select', options: ['onto the battlefield', 'into your hand'] }], (v) => `Reveal ${v.n === 'that many' ? 'that many' : v.n} cards ${v.n === 'that many' ? 'from the top' : 'of the top'} of your library. Put any number of ${v.ty} cards from among them ${v.d} and the rest on the bottom of your library in a random order.`.replace('of the top of your library', 'of your library').replace(/^Reveal the top (\w+) cards of your library/, 'Reveal the top $1 cards of your library')),
+  T('Follow-up: if it was a type…', [{ name: 'ty', label: 'If it was', type: 'select', options: ['an artifact', 'a creature card', 'a land', 'an enchantment', 'a legendary creature'] }, { name: 'then', label: 'Then', type: 'select', options: ['put a +1/+1 counter on ~', 'draw a card', 'you gain 2 life', 'create a Treasure token'] }], (v) => `If it was ${v.ty}, ${v.then}.`),
   T('Draw cards', [N], (v) => `Draw ${word(v.n)} ${plural(v.n, 'card')}.`),
   T('Each player draws', [N], (v) => `Each player draws ${word(v.n)} ${plural(v.n, 'card')}.`),
   T('Draw then discard (loot)', [N], (v) => `Draw ${word(v.n)} ${plural(v.n, 'card')}, then discard ${word(v.n)} ${plural(v.n, 'card')}.`),
@@ -390,6 +392,8 @@ export function toGameWords(text, cardName = '') {
     [/\bdestroy (a|an) (creature|artifact|enchantment|planeswalker|land|permanent)\b/gi, 'destroy target $2'],
     [/\bexile (a|an) (creature|artifact|enchantment|planeswalker|permanent)\b/gi, 'exile target $2'],
     [/^deals? (\d+) damage/i, '~ deals $1 damage'],
+    [/^if (?:the|that) (?:returned|destroyed|exiled|sacrificed|chosen|target(?:ed)?) (?:card|permanent|creature)? ?(?:was|is) (an?) (\w+(?: card)?),?/i, 'If it was $1 $2,'],
+    [/^if (?:that card|it) (?:is|was) (an?) (\w+(?: card)?),?/i, 'If it was $1 $2,'],
   ];
   const out = [];
   for (let s of t.split(/(?<=[.!])\s+/)) {
@@ -407,7 +411,41 @@ export const WORD_CHIPS = [
   ['Who', ['~', 'target creature', 'target creature you control', 'target creature an opponent controls', 'creatures you control', 'each opponent', 'target player']],
   ['When', ['When ~ enters, ', 'Whenever ~ attacks, ', 'When ~ dies, ', 'Whenever ~ deals combat damage to a player, ', 'Whenever you cast a creature spell, ', 'Whenever a creature you control enters, ', 'At the beginning of your upkeep, ', 'At the beginning of your end step, ']],
   ['Enters', ['~ enters tapped.', '~ enters with two +1/+1 counters on it.', '~ enters with a +1/+1 counter on it for each ', 'Put a +1/+1 counter on ~.']],
-  ['Search / reveal / add', ['Search your library for a creature card, reveal it, put it into your hand, then shuffle.', 'Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.', 'Look at the top three cards of your library. Put one of them into your hand and the rest on the bottom of your library in any order.', 'Reveal the top four cards of your library. Put all creature cards revealed this way into your hand and the rest into your graveyard.', 'Reveal cards from the top of your library until you reveal a creature card. Put that card into your hand and the rest on the bottom of your library in a random order.', 'Return target creature card from your graveyard to your hand.']],
+  ['Search / reveal / add', ['Search your library for a creature card, reveal it, put it into your hand, then shuffle.', 'Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.', 'Look at the top three cards of your library. Put one of them into your hand and the rest on the bottom of your library in any order.', 'Reveal the top four cards of your library. Put all creature cards revealed this way into your hand and the rest into your graveyard.', 'Reveal cards from the top of your library until you reveal a creature card. Put that card into your hand and the rest on the bottom of your library in a random order.', 'Reveal the top five cards of your library. Put any number of creature cards from among them onto the battlefield and the rest on the bottom of your library in a random order.', 'Return target creature card from your graveyard to your hand.']],
   ['Always on', ['Creatures you control get +1/+1.', 'Zombies you control have deathtouch.', 'Skeleton and Zombie creatures you control get +1/+1.', 'Other Elf creatures you control get +1/+1 and have trample.', 'Creatures your opponents control get -1/-0.', 'Enchanted creature gets +2/+2.']],
+  ['Follow-ups ("it")', ['If it was an artifact, put a +1/+1 counter on ~.', 'If it was a creature card, you gain 2 life.', 'If it was a creature card, draw a card.']],
+  ['Keywords with a cost', ['Replicate {2}', 'Kicker {2}', 'Flashback {2}{R}', 'Cycling {2}', 'Escape—{3}{B}{B}, Exile four other cards from your graveyard.']],
   ['Time / if', ['until end of turn', 'this turn', 'for each ', 'If you gained 3 or more life this turn, ', 'As an additional cost to cast ~, reveal a creature card from your hand.']],
 ];
+
+// ---------- Card edits (Dev → Cards) ----------
+// Replace a card's rules text, type line or power/toughness before it's parsed — for debugging any card, even ones
+// that already look automated. Local edits apply on this device; shipped ones come from SHIPPED_CARDS.
+const CARDS_KEY = 'edhsim.dev.cards.v1';
+const cardKey = (n) => String(n || '').toLowerCase().split(' // ')[0].trim();
+let previewCard = null;
+export function setPreviewCard(ov) { previewCard = ov ? { ...ov, key: cardKey(ov.name) } : null; }
+export function localCards() { return read(CARDS_KEY, []); }
+export function saveLocalCards(list) { write(CARDS_KEY, list); }
+export function upsertCard(ov) { const list = localCards().filter((c) => cardKey(c.name) !== cardKey(ov.name)); list.unshift({ ...ov, updated: Date.now() }); saveLocalCards(list); }
+export function deleteCard(name) { saveLocalCards(localCards().filter((c) => cardKey(c.name) !== cardKey(name))); }
+export function cardOverride(name) {
+  const k = cardKey(name); if (!k) return null;
+  if (previewCard && previewCard.key === k) return previewCard;
+  const l = localCards().find((c) => cardKey(c.name) === k && c.enabled !== false); if (l) return l;
+  return SHIPPED_CARDS.find((c) => cardKey(c.name) === k) || null;
+}
+export function cardIssue(ov) {
+  const payload = { kind: 'commander-sim-card-edit', appVersion: APP_VERSION, card: { name: ov.name, oracle_text: ov.oracle_text, type_line: ov.type_line, power: ov.power, toughness: ov.toughness, original: ov.original, notes: ov.notes } };
+  const body = `**Note for Claude:** ${ov.notes}\n\n**Card:** ${ov.name}\n\n**Edited rules text:**\n\n${ov.oracle_text || '(unchanged)'}\n\n**Original text:**\n\n${ov.original || '—'}\n\n<details><summary>Data</summary>\n\n\`\`\`json\n${JSON.stringify(payload, null, 1)}\n\`\`\`\n</details>\n`;
+  return { title: `Rule fix: ${ov.name} — card edit`, body, labels: ['rule-fix'] };
+}
+export function manualCardIssueUrl(ov) { const i = cardIssue(ov); return `https://github.com/${REPO}/issues/new?labels=rule-fix&title=${encodeURIComponent(i.title)}&body=${encodeURIComponent(i.body.slice(0, 6500))}`; }
+export async function sendCardToClaude(ov) {
+  const token = ghToken(); if (!token) return { ok: true, manual: true, url: manualCardIssueUrl(ov) };
+  try {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/issues`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' }, body: JSON.stringify(cardIssue(ov)) });
+    if (r.ok) { const j = await r.json(); return { ok: true, number: j.number }; }
+    return { ok: false, error: `GitHub said ${r.status}` };
+  } catch { return { ok: false, error: 'No connection to GitHub' }; }
+}
