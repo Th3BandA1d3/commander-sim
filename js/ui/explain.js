@@ -10,6 +10,7 @@ export function describeFilter(f = {}) {
   if (f.colorless) adj.push('colorless');
   if (f.multicolored) adj.push('multicolored');
   if (f.subtype) adj.push(f.subtype[0].toUpperCase() + f.subtype.slice(1));
+  if (f.subtypeAny) adj.push(f.subtypeAny.map((x) => x[0].toUpperCase() + x.slice(1)).join(' or '));
   const types = (f.types || []).filter((t) => t !== 'permanent');
   let noun = (types.length ? types.join(' or ') : 'permanent') + (f.token ? ' token' : '') + 's';
   const tail = [];

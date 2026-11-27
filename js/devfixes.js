@@ -2,7 +2,7 @@
 // sentence templates used by the fix builder. Safe to import in Node and Web Workers (no DOM).
 import { SHIPPED_FIXES } from './rulefixes.js';
 
-export const APP_VERSION = 'v26'; // keep in step with VERSION in sw.js
+export const APP_VERSION = 'v27'; // keep in step with VERSION in sw.js
 const FIXES = 'edhsim.dev.fixes.v1';
 const FOUND = 'edhsim.dev.found.v1';
 const DEV = 'edhsim.dev.on';
@@ -408,5 +408,6 @@ export const WORD_CHIPS = [
   ['When', ['When ~ enters, ', 'Whenever ~ attacks, ', 'When ~ dies, ', 'Whenever ~ deals combat damage to a player, ', 'Whenever you cast a creature spell, ', 'Whenever a creature you control enters, ', 'At the beginning of your upkeep, ', 'At the beginning of your end step, ']],
   ['Enters', ['~ enters tapped.', '~ enters with two +1/+1 counters on it.', '~ enters with a +1/+1 counter on it for each ', 'Put a +1/+1 counter on ~.']],
   ['Search / reveal / add', ['Search your library for a creature card, reveal it, put it into your hand, then shuffle.', 'Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.', 'Look at the top three cards of your library. Put one of them into your hand and the rest on the bottom of your library in any order.', 'Reveal the top four cards of your library. Put all creature cards revealed this way into your hand and the rest into your graveyard.', 'Reveal cards from the top of your library until you reveal a creature card. Put that card into your hand and the rest on the bottom of your library in a random order.', 'Return target creature card from your graveyard to your hand.']],
+  ['Always on', ['Creatures you control get +1/+1.', 'Zombies you control have deathtouch.', 'Skeleton and Zombie creatures you control get +1/+1.', 'Other Elf creatures you control get +1/+1 and have trample.', 'Creatures your opponents control get -1/-0.', 'Enchanted creature gets +2/+2.']],
   ['Time / if', ['until end of turn', 'this turn', 'for each ', 'If you gained 3 or more life this turn, ', 'As an additional cost to cast ~, reveal a creature card from your hand.']],
 ];

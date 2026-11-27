@@ -105,6 +105,15 @@ function kwList(s) {
 const R = [];
 const rule = (re, fn) => R.push([re, fn]);
 
+// ---- common precon wordings (v27) ----
+rule(/^exile (?:up to (one|two|three) )?target (.*?)cards? from (?:a|any|an opponent's|your) graveyards?$/, (m) => ({ type: 'exileGy', n: m[1] ? wordToNum(m[1]) : 1, upTo: !!m[1], filter: m[2].trim(), opp: /opponent/.test(m[0]) }));
+rule(/^if it was an? ([a-z ]+?) card, (.+)$/, (m) => { const r = parseEffectText(m[2][0].toUpperCase() + m[2].slice(1) + '.', 2); if (r.unhandled.length || !r.effects.length) return null; return r.effects.map((e) => ({ ...e, cond: { k: 'lastExiledType', what: m[1] } })); });
+rule(/^sacrifice it$/, () => ({ type: 'sacIt' }));
+rule(/^return (?:a|an) ([a-z ]+?) you control to its owner's hand$/, (m) => ({ type: 'bounceOwn', filter: m[1] }));
+rule(/^you gain life equal to (?:that creature's|its) (toughness|power)$/, (m) => ({ type: 'gainLife', n: m[1] === 'toughness' ? '@subjectToughness' : '@subjectPower' }));
+rule(/^(?:then )?discard (\w+) cards? unless you discard (?:a|an) ([a-z ]+?) card$/, (m) => ({ type: 'discardUnless', n: wordToNum(m[1]), filter: m[2] }));
+rule(/^shuffle (?:~|it) into its owner's library$/, () => ({ type: 'shuffleSelfIntoLibrary' }));
+
 // ---------- Groups and grants ----------
 // "each modified creature you control", "Elves you control", "creature tokens you control", "other attacking creatures"…
 // Returns a filter, or null if any word isn't understood (so nothing is silently misread).
@@ -137,10 +146,11 @@ export function parseGroup(phrase) {
     else if (w === 'multicolored') f.multicolored = true;
     else if (/^(creature|artifact|enchantment|land|planeswalker|permanent)s?$/.test(w)) { const t = w.replace(/s$/, ''); if (t !== 'permanent' && !f.types.includes(t)) f.types.push(t); if (t === 'permanent') f.anyType = true; }
     else if (/^non(creature|land|artifact)$/.test(w)) f['non' + w.slice(3)] = true;
-    else if (/^[a-z]+$/.test(w) && !GROUP_STOP.has(w) && !sub) sub = PLURALS[w] || w.replace(/s$/, '');
+    else if ((w === 'and' || w === 'or' || w === 'and/or') && sub) continue; // "Skeleton and Zombie creatures"
+    else if (/^[a-z]+$/.test(w) && !GROUP_STOP.has(w)) { const one = PLURALS[w] || w.replace(/s$/, ''); if (!sub) sub = one; else { f.subtypeAny = [...(f.subtypeAny || [sub]), one]; } }
     else return null;
   }
-  if (sub) f.subtype = sub;
+  if (f.subtypeAny) { /* several types: any of them */ } else if (sub) f.subtype = sub;
   if (!f.types.length && !f.anyType) f.types = ['creature'];
   delete f.anyType;
   if (f.nonland) delete f.nonland, f.nonland = true;
@@ -525,6 +535,8 @@ export function parseCond(c) {
   if ((m = /^you control no (.+)$/.exec(c))) return { k: 'count', what: m[1], max: 0 };
   if ((m = /^you control (a|an|another|one|two|three|four|five|six|seven|eight|nine|ten|\d+)(?: or more)? (.+)$/.exec(c))) return { k: 'count', what: m[2], min: m[1] === 'another' ? 2 : wordToNum(m[1], 1), other: m[1] === 'another' };
   if ((m = /^there are (one|two|three|four|five|six|seven|\d+) or more (.+) in your graveyard$/.exec(c))) return { k: 'gy', what: m[2], min: wordToNum(m[1], 1) };
+  if (/^you(?:'ve)? created (?:a|one or more) tokens? this turn$/.test(c)) return { k: 'createdToken' };
+  if (/^you cast (?:~|this spell) during your main phase$/.test(c)) return { k: 'castMain' };
   if ((m = /^you(?:'ve)? gained (\d+|a|one|two|three|four|five) or more life this turn$/.exec(c))) return { k: 'gainedLife', min: wordToNum(m[1]) };
   if (/^you(?:'ve)? gained life this turn$/.test(c)) return { k: 'gainedLife', min: 1 };
   if ((m = /^(?:an opponent|that player|target opponent|defending player) controls more (creatures|lands) than you$/.exec(c))) return { k: 'behind', what: m[1] };
@@ -714,7 +726,9 @@ export function parseAbilities(def) {
   for (let i = paras.length - 1; i >= 0; i--) {
     const f = fixFor(paras[i]);
     if (f == null) continue;
-    const rep = selfRefText(f, name).split('\n').map((x) => x.trim()).filter(Boolean);
+    const rep = selfRefText(f, name).split('\n').map((x) => x.trim()).filter(Boolean)
+      // A line of several always-on sentences ("Zombies you control have deathtouch. Skeletons you control get +1/+1.") becomes one ability each.
+      .flatMap((line) => { const ss = line.split(/(?<=\.)\s+(?=[A-Z~])/); return ss.length > 1 && ss.every((x) => parseStatic(x.toLowerCase())) ? ss : [line]; });
     paras.splice(i, 1, ...rep);
   }
   for (let i = paras.length - 1; i >= 0; i--) {
@@ -779,7 +793,7 @@ export function parseAbilities(def) {
     if ((m = /^each other ([a-z]+) you control enters with an additional \+1\/\+1 counter on it for each \1 you already control\.?$/.exec(lower))) { def.statics.push({ kind: 'etbBonus', subtype: m[1], text: raw }); continue; }
     if ((m = /^(?:~|this spell) costs \{(\d+)\} less to cast for each (.+?)\.?$/.exec(lower))) { def.selfReduce = { per: m[2], n: +m[1] }; continue; }
     if ((m = /^(?:~|this spell) costs \{(\d+)\} less to cast if (.+?)\.?$/.exec(lower))) { def.selfReduceIf = { cond: m[2], n: +m[1] }; continue; }
-    if ((m = /^as an additional cost to cast (?:~|this spell), (discard (?:a|one|two) cards?|sacrifice (?:a|an|another) [a-z ]+|pay (\d+) life|reveal (?:a|an) [a-z ]+ card from your hand)\.?$/.exec(lower))) { def.addCost = m[1]; continue; }
+    if ((m = /^as an additional cost to cast (?:~|this spell), (discard (?:a|one|two) cards?|sacrifice (?:a|an|another) [a-z ]+|pay (\d+|x) life|reveal (?:a|an) [a-z ]+ card from your hand)\.?$/.exec(lower))) { def.addCost = m[1]; continue; }
     if (/^(?:~|this spell) can't be countered\.?$/.test(lower)) { def.flags.uncounterable = true; continue; }
     if (/^(?:~ can be your commander|partner with .*|you have no maximum hand size)\.?$/.test(lower)) { if (/no maximum/.test(lower)) def.flags.noMaxHand = true; continue; }
     if (/^~ attacks each (combat|turn) if able\.?$/.test(lower)) { def.flags.mustAttack = true; continue; }
@@ -808,7 +822,7 @@ export function parseAbilities(def) {
     if (trig) { def.triggers.push({ ...trig, text: raw }); continue; }
     // Static buffs
     const st = parseStatic(lower);
-    if (st) { def.statics.push({ ...st, text: raw }); continue; }
+    if (st) { for (const one of [].concat(st)) def.statics.push({ ...one, text: raw }); continue; }
     // Activated abilities "Cost: Effect"
     if ((m = /^([^:"]+?):\s*(.+)$/.exec(stripReminder(para))) && /\{|sacrifice|pay|discard|remove|tap (?:an|one|two|three|four|\w+) untapped|exile /i.test(m[1]) && !/^(enchant|equip)/i.test(m[1])) {
       const cost = parseActivatedCost(m[1]);
@@ -881,6 +895,7 @@ function parseTrigger(p) {
   const l = p.toLowerCase().replace(/\.$/, '');
   let m;
   // ---- this permanent ----
+  if ((m = new RegExp(`^when ${SELF} is put into a graveyard from anywhere, (.+)$`).exec(l))) return trig({ event: 'dies', self: true }, m[1]);
   if ((m = new RegExp(`^when(?:ever)? ${SELF} enters(?: the battlefield)?(?: under your control)?(?: or (attacks|dies))?, (.+)$`).exec(l))) {
     const on = [{ event: 'etb', self: true }];
     if (m[1] === 'attacks') on.push({ event: 'attacks', self: true });
@@ -939,6 +954,18 @@ function parseTrigger(p) {
 function parseStatic(l) {
   l = l.replace(/\.$/, '');
   let m;
+  if ((m = /^enchanted creature gets ([+-]\d+)\/([+-]\d+) and is goaded$/.exec(l))) return { kind: 'attachedIf', p: +m[1], t: +m[2], keywords: ['goadedAura'] };
+  if (/^enchanted creature is goaded$/.test(l)) return { kind: 'attachedIf', p: 0, t: 0, keywords: ['goadedAura'] };
+  if (/^prevent all combat damage that would be dealt to and dealt by ~$/.test(l)) return { kind: 'fogBank' };
+  // Always-on wording written with "gain": "Zombies you control gain deathtouch" = "have"; "gain +1/+1" = "get +1/+1".
+  if (!/until|this turn|for as long|^when|^whenever|^at the beginning/.test(l)) {
+    l = l.replace(/ gains? ([+-]\d+\/[+-]\d+)/, ' get $1').replace(/^(~) gains /, '$1 has ').replace(/^((?!~)[a-z ,'-]+?) gains? (?=[a-z])/, '$1 have ');
+  }
+  // "Skeletons you control and other Zombies you control get +1/+1 and have deathtouch": one anthem per group.
+  if ((m = /^(.+? you control) and (.+? you control) ((?:get|have) .+)$/.exec(l))) {
+    const a = parseStatic(`${m[1]} ${m[3]}`); const b = parseStatic(`${m[2]} ${m[3]}`);
+    if (a && b && !Array.isArray(a) && !Array.isArray(b)) return [a, b];
+  }
   // "~ has flying as long as you control an artifact", "~ gets +2/+2 as long as it's your turn", "during your turn, ~ has first strike".
   {
     let mm = /^(?:as long as (.+?), )(.+?) (gets? [+-]\d+\/[+-]\d+(?: and (?:has|have) .+)?|(?:has|have) .+)$/.exec(l);

@@ -552,5 +552,42 @@ await test('Dev "plain words": everyday notes become wording the parser understa
   assert.equal(toGameWords('Before you can play ~, reveal a colorless creature spell from your hand.'), 'As an additional cost to cast ~, reveal a colorless creature card from your hand.');
 });
 
+await test('common precon gaps: graveyard exile, if it was a creature, Time Wipe, Thirst, goad Aura, Fog Bank, token-this-turn, Death Baron', async () => {
+  const g = game(); const [a, b] = g.players;
+  // Scavenging Ooze-style: exile a creature card from a graveyard, then a counter and life
+  const ooze = card('Ooze Test', 'Creature — Ooze', '{0}: Exile target card from a graveyard. If it was a creature card, put a +1/+1 counter on Ooze Test and you gain 1 life.', { power: '2', toughness: '2' });
+  const o = await onField(g, a, ooze);
+  const dead = await onField(g, b, card('Dead Bear', 'Creature — Bear', '', { power: '2', toughness: '2' })); await g.moveCard(dead, 'graveyard');
+  const life0 = a.life;
+  await g.runEffects(ooze.activated[0].effects, { source: o, controller: a, targets: [] });
+  assert.equal(dead.zone, 'exile'); assert.equal(o.counters.p1p1, 1); assert.equal(a.life, life0 + 1);
+  // Time Wipe: return one of yours, then destroy all creatures
+  const keep = await onField(g, a, card('Keeper', 'Creature — Human', '', { power: '1', toughness: '1' }));
+  const theirs = await onField(g, b, card('Their Guy', 'Creature — Orc', '', { power: '3', toughness: '3' }));
+  const tw = spell("Return a creature you control to its owner's hand, then destroy all creatures.");
+  assert.equal(tw.spell.unhandled.length, 0);
+  // Thirst for Knowledge: discard an artifact instead of two cards
+  a.hand.length = 0; const art = g.makeCard(card('Junk Box', 'Artifact', ''), a); const other = g.makeCard(card('Spare', 'Creature — Elf', '', { power: '1', toughness: '1' }), a);
+  g.put(art, a, 'hand'); g.put(other, a, 'hand');
+  const th = spell('Draw three cards. Then discard two cards unless you discard an artifact card.');
+  assert.equal(th.spell.unhandled.length, 0);
+  // Psychic Impetus: the Aura goads
+  const imp = card('Impetus Test', 'Enchantment — Aura', 'Enchant creature\nEnchanted creature gets +2/+2 and is goaded.');
+  assert.equal(imp.unhandledStatic.length, 0);
+  const au = await onField(g, b, imp); au.attachedTo = theirs;
+  assert.equal(g.goader(theirs), b.id); assert.equal(g.power(theirs), 5);
+  // Fog Bank and Idol of Oblivion
+  const fog = card('Fog Test', 'Creature — Wall', 'Defender, flying\nPrevent all combat damage that would be dealt to and dealt by Fog Test.', { power: '0', toughness: '2' });
+  assert.ok(g.hasFogBank(g.makeCard(fog, a)));
+  const idol = card('Idol Test', 'Artifact', '{T}: Draw a card. Activate only if you created a token this turn.');
+  assert.equal(idol.activated[0].cond.k, 'createdToken'); assert.ok(!g.condMet(a, idol.activated[0].cond));
+  // Death Baron: two groups in one sentence
+  const baron = card('Baron Test', 'Creature — Zombie Wizard', 'Skeletons you control and other Zombies you control get +1/+1 and have deathtouch.', { power: '1', toughness: '1' });
+  assert.equal(baron.unhandledStatic.length, 0); assert.equal(baron.statics.length, 2);
+  await onField(g, a, baron);
+  const sk = await onField(g, a, card('Skelly', 'Creature — Skeleton', '', { power: '1', toughness: '1' }));
+  assert.equal(g.power(sk), 2); assert.ok(g.hasKw(sk, 'deathtouch'));
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

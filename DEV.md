@@ -83,3 +83,11 @@ flying, "+1/+1 tokens" → counters, "until the end of your turn" → until end 
 replacement box or the note). `WORD_CHIPS` are the insertable phrases; every full sentence in it parses (`/tmp/tw.mjs`).
 Dev access: `devOn()` = this device is registered (localStorage); `devUnlocked()` = passcode entered since the app was
 opened (sessionStorage). The Dev screen and in-game "Fix rule" require `devUnlocked()`.
+
+## Always-on fixes (v27)
+- A fix whose replacement is several always-on sentences on one line ("Zombie creatures you control gain deathtouch.
+  Skeleton creatures you control gain deathtouch.") is split into one static ability per sentence.
+- In statics, "gain" without a duration means "have" ("gain +1/+1" = "get +1/+1"); `parseGroup` accepts several
+  creature types ("Skeleton and Zombie creatures" → `subtypeAny`), and "X you control and Y you control get …" makes
+  one anthem per group.
+- The editor's sentence check also accepts always-on sentences and explains them ("always on: …").

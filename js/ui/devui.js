@@ -2,17 +2,27 @@
 import { $, h, sheet, toast, download } from './dom.js';
 import { parseEffectText, makeDef, KW_EXPAND } from '../cards.js';
 import { KEYWORDS } from '../data/keywords.js';
-import { explainEffect } from './explain.js';
+import { explainEffect, describeFilter } from './explain.js';
 import { TEMPLATES, TRIGGERS, CONDITIONS, COUNTS, STATICS, COST_PARTS, buildCost, GRANT_WHO, GRANT_FLAGS, GRANT_KWS, GRANT_PROT, GRANT_COLORS, grantSentence, condDefaultText, toGameWords, WORD_CHIPS, devUnlocked, lockDev, checkDevCode, wildcardFix, setPreviewFix, normRule, fixFor, localFixes, saveLocalFixes, upsertFix, listFound, saveFound, shippedFixes, exportBundle, APP_VERSION, devOn, setDev, REPO, ghToken, setGhToken, sendFixToClaude, sentStatus, manualIssueUrl } from '../devfixes.js';
 
 
 // Check replacement text sentence by sentence: returns { ok, html }.
+function staticText(st) {
+  const who = st.filter ? describeFilter(st.filter) : st.subtype ? `${st.other ? 'other ' : ''}${st.subtype} creatures you control` : st.kind === 'selfIf' ? 'this card' : st.kind === 'attachedIf' ? 'the creature it is attached to' : `${st.other ? 'other ' : ''}creatures you control`;
+  const bits = [(st.p || st.t) ? `${st.p >= 0 ? '+' : ''}${st.p}/${st.t >= 0 ? '+' : ''}${st.t}` : '', (st.keywords || []).join(', ')].filter(Boolean).join(' and ');
+  return st.kind === 'anthem' || st.kind === 'selfIf' || st.kind === 'attachedIf' ? `${who}: ${bits || '—'}${st.cond ? ' (with a condition)' : ''}` : st.kind;
+}
 function check(text, level) {
   const t = text.trim();
   if (!t) return { ok: true, html: '✓ The text will be <b>ignored</b> (no effect).' };
   if (level === 'sentence') {
     const sents = t.split(/(?<=\.)\s+/).filter(Boolean);
-    const rows = sents.map((x) => { const r = parseEffectText(x, 2); const ok = !r.unhandled.length && r.effects.length; return { ok, html: `${ok ? '✓' : '✗'} <i>${h(x)}</i>${ok ? ` → ${r.effects.map((e) => `<code>${h(e.type)}${e.cond ? ' (if)' : ''}${e.xCount ? ' ×' : ''}</code>`).join(' ')}<div class="explain">${r.effects.map((e) => h(explainEffect(e))).join('<br>')}</div>` : ' — not understood'}` }; });
+    const rows = sents.map((x) => {
+      const r = parseEffectText(x, 2); const ok = !r.unhandled.length && r.effects.length;
+      if (!ok) { // Always-on wording ("Zombies you control have deathtouch.") is an ability, not an effect: check it as one.
+        const d = makeDef({ name: 'Test Card', type_line: 'Creature — Test', oracle_text: x.replace(/~/g, 'Test Card'), oracle_id: 'devs:' + x, cmc: 2, color_identity: [], power: '2', toughness: '2' });
+        if (!d.unhandledStatic.length && d.statics.length && !d.triggers.length && !d.activated.length) return { ok: true, html: `✓ <i>${h(x)}</i> → always on: ${d.statics.map((st) => h(staticText(st))).join('; ')}` };
+      } return { ok, html: `${ok ? '✓' : '✗'} <i>${h(x)}</i>${ok ? ` → ${r.effects.map((e) => `<code>${h(e.type)}${e.cond ? ' (if)' : ''}${e.xCount ? ' ×' : ''}</code>`).join(' ')}<div class="explain">${r.effects.map((e) => h(explainEffect(e))).join('<br>')}</div>` : ' — not understood'}` }; });
     return { ok: rows.every((r) => r.ok), html: rows.map((r) => `<div>${r.html}</div>`).join('') };
   }
   const lines = t.split(/\n+/).filter(Boolean);
