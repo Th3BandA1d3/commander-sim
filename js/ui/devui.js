@@ -161,12 +161,35 @@ export function fixEditor(texts, info = {}, onSaved) {
     <details class="builder" open><summary>Build it</summary>
       <div class="tabs small">${[['effect', 'Effect'], ['grant', 'Grant'], ['ability', 'Triggered'], ['static', 'Static'], ['activated', 'Activated']].map(([k, l]) => `<button data-tab="${k}">${l}</button>`).join('')}</div>
       <div class="bpanel"></div>
+      <div class="bxbox"><label class="field">Check it <small>(type what the card should do — game words or your own. The app shows what it understands, and this also goes into the note for Claude.)</small><textarea name="bx" rows="2" placeholder="e.g. When this enters, search your library for a basic land, put it into your hand"></textarea></label><div class="bxout"></div></div>
     </details>
     <label class="check"><input type="checkbox" name="wild"> Also fix the same wording with <b>any numbers</b> <small class="wildpv"></small></label>
     <label class="field">Notes for Claude <small>(what it should really do — if you write a note, saving also <b>sends this fix to Claude</b> to build in properly)</small><textarea name="notes" rows="2" placeholder="e.g. Only modified creatures should get flying, not all of them"></textarea></label>
     <div class="acts"><button class="btn go" data-k="save">Save fix</button><button class="btn ghost" data-k="del">Delete fix</button></div>`, { tall: true });
-  const el = s.el; const rep = el.querySelector('[name=rep]'); const notes = el.querySelector('[name=notes]'); const wild = el.querySelector('[name=wild]');
+  const el = s.el; const rep = el.querySelector('[name=rep]'); const notes = el.querySelector('[name=notes]'); const wild = el.querySelector('[name=wild]'); const bx = el.querySelector('[name=bx]');
   let level = 'sentence';
+  // "Check it" box: what does the app make of the entered text? The result is mirrored into the note for Claude.
+  const BX = /^Build it: .*$/m;
+  const bxResult = () => {
+    const src = bx.value.trim(); if (!src) return null;
+    const lines = src.split(/\n+/).map((x) => x.trim()).filter(Boolean).map((line) => {
+      const gw = (toGameWords(line, info.card || '') || line).replace(/\bthis (?:creature|card|permanent|artifact|enchantment)\b|\bthis(?= (?:enters|dies|attacks|blocks|leaves|deals|becomes|is)\b)/gi, '~');
+      const whole = /^(when|whenever|at the beginning|~ enters|as an additional|as long as|during your turn|\{)/i.test(gw) || /^[^.]*:/.test(gw);
+      const c = check(gw, whole ? 'paragraph' : 'sentence');
+      const bad = c.ok ? [] : (whole ? [gw] : gw.split(/(?<=\.)\s+/).filter((x) => !check(x, 'sentence').ok));
+      return { line, gw, whole, ok: c.ok, html: c.html, bad };
+    });
+    return { lines, ok: lines.every((l) => l.ok), whole: lines.some((l) => l.whole) };
+  };
+  const bxUpd = () => {
+    const r = bxResult(); const out = el.querySelector('.bxout');
+    out.innerHTML = !r ? '' : `<div class="devcheck ${r.ok ? 'ok' : 'bad'}">${r.lines.map((l) => `${l.gw !== l.line ? `<div><small>In game words:</small> <b>${h(l.gw)}</b></div>` : ''}${l.html}`).join('')}<div>${r.ok ? '<b>✓ The app understands this.</b>' : `<b>✗ The app doesn't understand ${r.lines.flatMap((l) => l.bad).length > 1 ? 'these parts' : 'this part'} yet</b> — it goes to Claude in the note.`}</div></div>${r.ok ? '<div class="acts"><button type="button" class="btn ghost" data-k="bxuse">Use as the replacement</button></div>' : ''}`;
+    // Mirror into the note for Claude, replacing an earlier "Build it:" line.
+    const own = notes.value.replace(BX, '').replace(/\n{2,}/g, '\n').trim();
+    const line = r ? `Build it: ${bx.value.trim().replace(/\s*\n\s*/g, ' / ')} (app: ${r.ok ? 'understood ✓' : 'not understood — ' + r.lines.flatMap((l) => l.bad).join(' | ')})` : '';
+    notes.value = [own, line].filter(Boolean).join('\n');
+    upd();
+  };
   const effectBuilder = (p) => `<div class="brow"><select data-b="${p}cond"><option value="">Always</option>${CONDITIONS.map((c, i) => `<option value="${i}">Only if ${h(c[0])}</option>`).join('')}</select><div class="tplfields" data-cf="${p}"></div></div>
     <div class="brow"><select data-b="${p}tpl"><option value="">Effect…</option>${TEMPLATES.map((t, i) => `<option value="${i}">${h(t.label)}</option>`).join('')}</select><div class="tplfields" data-tf="${p}"></div></div>
     <div class="brow"><select data-b="${p}each"><option value="">Once</option>${COUNTS.map((c) => `<option>${h('For each ' + c)}</option>`).join('')}</select></div>`;
@@ -244,6 +267,7 @@ export function fixEditor(texts, info = {}, onSaved) {
     el.querySelector('.simlink').href = similarUrl(t);
     const f = existing(t);
     rep.value = f ? f.replace : ''; notes.value = f?.notes || ''; wild.checked = false;
+    const bm = BX.exec(notes.value); bx.value = bm ? bm[0].replace(/^Build it: /, '').replace(/ \(app: .*\)$/, '').replace(/ \/ /g, '\n') : ''; el.querySelector('.bxout').innerHTML = '';
     el.querySelector('[data-k=del]').style.display = f ? '' : 'none';
     setLevel(f?.level || (/^(when|whenever|at the beginning)/i.test(t) || /^[^.]*:/.test(t) ? 'paragraph' : 'sentence'));
   };
@@ -269,6 +293,7 @@ export function fixEditor(texts, info = {}, onSaved) {
   });
   rep.addEventListener('input', upd);
   notes.addEventListener('input', upd);
+  let bxT; bx.addEventListener('input', () => { clearTimeout(bxT); bxT = setTimeout(bxUpd, 250); });
   el.addEventListener('input', (e) => { if (e.target.closest('[data-g],[data-gf],[data-gk],[data-g2]')) grantPreview(); });
   el.addEventListener('change', (e) => { if (e.target.closest('[data-g],[data-gf],[data-gk],[data-g2]')) grantPreview(); });
   el.addEventListener('click', async (e) => {
@@ -302,6 +327,7 @@ export function fixEditor(texts, info = {}, onSaved) {
       return add(`${cost}: ${eff}${r ? ' ' + r : ''}`);
     }
     if (k === 'clear') { rep.value = ''; upd(); return; }
+    if (k === 'bxuse') { const r = bxResult(); if (!r?.ok) return; if (r.whole !== (level === 'paragraph')) setLevel(r.whole ? 'paragraph' : 'sentence', true); rep.value = r.lines.map((l) => l.gw).join(r.whole ? '\n' : ' '); upd(); toast('Copied into "Replace with"'); return; }
     if (k === 'del') { saveLocalFixes(localFixes().filter((f) => normRule(f.match) !== normRule(texts[idx]))); toast('Fix deleted'); s.close(); onSaved?.(); return; }
     if (k === 'save') {
       const c = check(rep.value, level);

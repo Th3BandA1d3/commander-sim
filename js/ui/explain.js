@@ -58,7 +58,7 @@ export function explainEffect(e) {
       if (e.protChoice) bits.push('protection from a colour chosen on resolution');
       return `${pre}${whoText(e)}: ${bits.join(' + ') || 'nothing'} ${dur}`;
     }
-    case 'draw': return `${pre}${e.who === 'you' || !e.who ? 'you draw' : whoText(e) + ' draws'} ${n}`;
+    case 'draw': { const c = n === 'a' || n === 'an' || n === 1 || n === '1' ? 'a card' : n === 'x' ? 'X cards' : `${n} cards`; return `${pre}${e.who === 'you' || !e.who ? 'you draw' : whoText(e) + ' draws'} ${c}`; }
     case 'damage': return `${pre}${n} damage to ${whoText(e) || 'the target'}`;
     case 'destroy': return `${pre}destroy ${whoText(e)}`;
     case 'exile': return `${pre}exile ${whoText(e)}`;

@@ -121,3 +121,10 @@ parsing (front face for double-faced cards). Mid-game edits update the text/P/T 
 (`GameView.applyCardEdit`); a changed type line applies to new games. A note sends a `rule-fix` issue
 (`kind: 'commander-sim-card-edit'`). Practice table: `testCard(name)` in js/app.js uses the `testSetup` game setting
 (runs after setup; `mulligan: 'none'`).
+
+## Check it box (v30)
+Under **Build it** in the Fix a rule editor, the **Check it** box takes what the card should do, in game words or
+your own. As you type, it shows the game wording and, sentence by sentence, whether the app understands it (✓ with
+what it will do, or ✗). When everything is understood, **Use as the replacement** copies it into *Replace with*.
+Whatever is in the box is also written into **Notes for Claude** as a `Build it: … (app: understood ✓ / not
+understood — <parts>)` line, so saving sends it to Claude as a normal note; your own note text above it is kept.
