@@ -261,7 +261,7 @@ export class AIController {
       return v + d.cmc * 0.6 + rnd;
     }
     if (a.type === 'activate') {
-      const ab = a.perm.def.activated[a.index];
+      const ab = (a.perm.zone === 'battlefield' ? g.activatedOf(a.perm) : a.perm.def.activated)[a.index];
       const key = a.perm.id + ':' + a.index;
       if ((this.usedThisTurn.get(key) || 0) >= 2) return -1;
       if (ab.effects.some((e) => e.type === 'addMana')) return -1;

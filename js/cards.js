@@ -151,6 +151,8 @@ export function parseGroup(phrase) {
     else return null;
   }
   if (f.subtypeAny) { /* several types: any of them */ } else if (sub) f.subtype = sub;
+  const NONCREATURE_SUB = { food: 'artifact', treasure: 'artifact', clue: 'artifact', blood: 'artifact', equipment: 'artifact', vehicle: 'artifact', aura: 'enchantment', saga: 'enchantment', shrine: 'enchantment' };
+  if (!f.types.length && !f.anyType && NONCREATURE_SUB[f.subtype]) f.types = [NONCREATURE_SUB[f.subtype]];
   if (!f.types.length && !f.anyType) f.types = ['creature'];
   delete f.anyType;
   if (f.nonland) delete f.nonland, f.nonland = true;
@@ -526,6 +528,64 @@ function forEach(s) {
 }
 
 // Conditions for "if …, <effect>" sentences and intervening-if triggers.
+// ---- Sliver Swarm / Turtle Power! review (v35) ----
+// "…its controller may draw a card" (Synapse Sliver, Brood Sliver): the Sliver's controller does it.
+rule(/^its controller may (.+)$/, (m) => { const e = parseOne(m[1]); return e ? e.map((x) => ({ ...x, forPlayer: 'subjectCtl' })) : null; });
+rule(/^creatures that aren't of the chosen type get ([+-]\d+)\/([+-]\d+) until end of turn$/, (m) => ({ type: 'pumpNotChosen', p: m[1], t: m[2] }));
+rule(/^each player chooses a creature type$/, () => ({ type: 'eachChooseType' }));
+rule(/^destroy all creatures that aren't of a type chosen this way$/, () => ({ type: 'destroyNotChosen' }));
+rule(/^each player may shuffle their hand and graveyard into their library\. each player who shuffled draws seven cards$|^each player may shuffle their hand and graveyard into their library$/, () => ({ type: 'windfallish' }));
+rule(/^each player discards their hand, then draws cards equal to the greatest number of cards a player discarded this way$/, () => ({ type: 'windfall' }));
+rule(/^look at the top (\w+) cards of your library$/, (m) => ({ type: 'lookTop', n: wordToNum(m[1], 1) }));
+rule(/^(?:you may )?reveal any number of (?:creature )?cards of the chosen type from among them and put the revealed cards into your hand$/, () => ({ type: 'takeLooked', chosen: true }));
+// Descendants' Fury
+rule(/^(?:you may )?sacrifice one of them$/, () => ({ type: 'descFury' }));
+rule(/^reveal cards from the top of your library until you reveal a creature card that shares a creature type with the sacrificed creature$/, () => ({ type: 'noop' }));
+rule(/^put that card onto the battlefield and the rest on the bottom of your library in a random order$/, () => ({ type: 'noop' }));
+rule(/^regenerate (target .+)$/, (m) => ({ type: 'regen', target: parseTarget(m[1]) }));
+rule(/^defending player loses (\d+|x) life$/, (m) => ({ type: 'loseLife', who: 'defending', n: m[1] === 'x' ? 'x' : +m[1] }));
+rule(/^(.+) if you're the monarch$/, (m) => { const e = parseOne(m[1]); return e ? e.map((x) => ({ ...x, cond: { k: 'monarch' } })) : null; });
+rule(/^otherwise, you become the monarch$/, () => ({ type: 'monarch', cond: { k: 'notMonarch' } }));
+rule(/^(?:it|~) deals that much damage to (target .+|any target)$/, (m) => ({ type: 'damage', n: 'x', xCount: '@amount', fromSubject: true, target: parseTarget(m[1] === 'any target' ? 'any target' : m[1]) }));
+rule(/^~ deals that much damage to (target .+)$/, (m) => ({ type: 'damage', n: 'x', xCount: '@amount', target: parseTarget(m[1]) }));
+// Turtles
+rule(/^create a number of (.+?) tokens? equal to the number of \+1\/\+1 counters on (~|it)$/, (m) => { const e = parseOne(`create a ${m[1]} token`); return e ? e.map((x) => ({ ...x, n: 'x', xCount: '@selfP1P1' })) : null; });
+rule(/^goad all creatures (?:your opponents control|you don't control)$/, () => ({ type: 'goad', all: true }));
+rule(/^target player gains (\d+) life and draws (a|one|two|three|\d+) cards?$/, (m) => [{ type: 'gainLife', n: +m[1], who: 'target', target: { playersOnly: true, count: 1 } }, { type: 'draw', n: wordToNum(m[2], 1), who: 'prevPlayer' }]);
+rule(/^each of your opponents discards (a|one|two|\d+) cards?$/, (m) => ({ type: 'discard', who: 'eachOpponent', n: wordToNum(m[1], 1) }));
+rule(/^that player loses half their life, rounded up$/, () => ({ type: 'loseHalf', who: 'that' }));
+rule(/^return each creature without a \+1\/\+1 counter on it to its owner's hand$/, () => ({ type: 'bounceAll', filter: { types: ['creature'], noCounter: 'p1p1' } }));
+rule(/^create (a|an) (.+?) token, then attach ~ to it$/, (m) => { const e = parseOne(`create a ${m[2]} token`); return e ? [...e, { type: 'attachSelfToCreated' }] : null; });
+rule(/^put an? (flying|first strike|deathtouch|lifelink|trample|vigilance|menace|reach|hexproof|indestructible|haste) counter on (target .+)$/, (m) => ({ type: 'kwCounter', kw: m[1], target: parseTarget(m[2]) }));
+rule(/^until end of turn, it has base power and toughness (\d+)\/(\d+)$/, (m) => ({ type: 'setBase', p: +m[1], t: +m[2], onPrev: true }));
+rule(/^~ deals (\d+) damage to each non-([a-z]+) creature$/, (m) => ({ type: 'damage', who: 'all', n: +m[1], filter: { types: ['creature'], notSubtype: m[2] } }));
+rule(/^until end of turn, (whenever .+)$/, (m) => { const t = parseTrigger(m[1]); return t && !t.unhandled.length ? { type: 'eotTrigger', trigger: t } : null; });
+rule(/^draw a card if you control a creature with the greatest power among creatures on the battlefield$/, () => ({ type: 'draw', n: 1, cond: { k: 'greatestPower' } }));
+rule(/^choose target creature with a counter on it\. when that creature dies this turn, return that card to its owner's hand$/, () => ({ type: 'returnOnDeath', target: { types: ['creature'], count: 1, withCounter: true } }));
+rule(/^choose target creature with a counter on it$/, () => ({ type: 'returnOnDeath', target: { types: ['creature'], count: 1, withCounter: true } }));
+rule(/^when that creature dies this turn, return that card to its owner's hand$/, () => ({ type: 'noop' }));
+rule(/^choose up to (\w+) target creature cards in your graveyard that were put there from the battlefield this turn$/, (m) => ({ type: 'reviveDiedThisTurn', n: wordToNum(m[1], 1) }));
+rule(/^return them to the battlefield$/, () => ({ type: 'noop' }));
+rule(/^for each opponent, choose up to one target creature that player controls$/, () => ({ type: 'perOppCreature' }));
+rule(/^~ deals x damage to each of those creatures$/, () => ({ type: 'damageChosen', n: 'x' }));
+rule(/^you create a (mutagen|treasure|food|clue) token for each creature dealt damage this way$/, (m) => ({ type: 'token', kind: m[1], name: m[1][0].toUpperCase() + m[1].slice(1), n: 'x', xCount: '@damagedCount' }));
+rule(/^for each opponent, create (a|an) (.+?) token that's tapped and attacking that player$/, (m) => { const e = parseOne(`create a ${m[2]} token`); return e ? e.map((x) => ({ ...x, type: 'tokenPerOpp', tapped: true, attackingEach: true })) : null; });
+rule(/^for each other opponent, create a token that's a copy of ~ tapped and attacking that player, except it isn't legendary$/, () => ({ type: 'shredderCopies' }));
+rule(/^sacrifice those tokens at end of combat$/, () => ({ type: 'noop' }));
+rule(/^create a token that's a copy of up to one target creature with mana value x or less$/, () => ({ type: 'copyToken', target: { types: ['creature'], count: 1, upTo: true, maxCmc: 'x' } }));
+rule(/^create a token that's a copy of another target creature you control, except it isn't legendary$/, () => ({ type: 'copyToken', target: { types: ['creature'], controller: 'you', count: 1, other: true }, nonLegendary: true }));
+rule(/^(?:you may )?sacrifice it\. if you do, draw cards equal to its power$/, () => ({ type: 'sacSubjectDraw' }));
+rule(/^(?:you may )?sacrifice it$/, () => ({ type: 'sacSubject', optional: true }));
+rule(/^if you do, draw cards equal to its power$/, () => ({ type: 'draw', n: 'x', xCount: '@sacPower' }));
+rule(/^you may put a permanent card from among them onto the battlefield$/, () => ({ type: 'milledToBattlefield', what: 'permanent' }));
+rule(/^put a \+1\/\+1 counter on each of those creatures$/, () => ({ type: 'countersOnDealers' }));
+rule(/^put a \+1\/\+1 counter on each of those creatures and draw a card$/, () => [{ type: 'countersOnDealers' }, { type: 'draw', n: 1 }]);
+rule(/^put (a|one|two|three|\d+) \+1\/\+1 counters? on enchanted creature$/, (m) => ({ type: 'counters', who: 'attached', kind: 'p1p1', n: wordToNum(m[1], 1) }));
+rule(/^then if (?:it|~) has power (\d+) or greater, draw a card$/, (m) => ({ type: 'draw', n: 1, cond: { k: 'selfPower', min: +m[1] } }));
+rule(/^put a pressure counter on ~$/, () => ({ type: 'counters', who: 'self', kind: 'pressure', n: 1 }));
+rule(/^(?:~|it) deals (\d+) damage to you$/, (m) => ({ type: 'damage', who: 'you', n: +m[1] }));
+
+rule(/^this ability costs \{1\} less to activate for each ([a-z]+) counter on ~$/, (m) => ({ type: 'abilityCostLess', counter: m[1] }));
 export function parseCond(c) {
   c = c.trim(); let m;
   if (/^you control your commander$|^you control a commander$/.test(c)) return { k: 'commander' };
@@ -544,6 +604,8 @@ export function parseCond(c) {
   if (/^you cast (?:~|this spell) during your main phase$/.test(c)) return { k: 'castMain' };
   if (/^you(?:'ve)? cast a noncreature spell this turn$/.test(c)) return { k: 'castNoncreature' };
   if (/^~ is untapped$/.test(c)) return { k: 'selfUntapped' };
+  if (/^you attacked (?:with a creature )?this turn$/.test(c)) return { k: 'attacked' };
+  if (/^you're the monarch$/.test(c)) return { k: 'monarch' };
   if (/^you have a full party$/.test(c)) return { k: 'fullParty' };
   if ((m = /^you(?:'ve)? gained (\d+|a|one|two|three|four|five) or more life this turn$/.exec(c))) return { k: 'gainedLife', min: wordToNum(m[1]) };
   if (/^you(?:'ve)? gained life this turn$/.test(c)) return { k: 'gainedLife', min: 1 };
@@ -596,6 +658,7 @@ function parseManaProduce(s, ci) {
   if (/^one mana of the chosen colou?r$/i.test(s)) return [['CI']];
   if ((m = /^(one|two|three|\d+) mana in any combination of \{([WUBRG])\} and\/or \{([WUBRG])\}$/i.exec(s))) return Array.from({ length: wordToNum(m[1].toLowerCase(), 1) }, () => [m[2].toUpperCase(), m[3].toUpperCase()]);
   if ((m = /^\{([WUBRGC])\} for each (charge|storage) counter on ~$/i.exec(s))) { const r = [[m[1].toUpperCase()]]; r.dynamic = m[2].toLowerCase(); return r; }
+  if (/^x mana of any one colou?r, where x is (?:~|[^.]+?)'s power$/i.test(s)) { const r = [COLORS]; r.dynamic = '@power'; return r; }
   return null;
 }
 
@@ -622,11 +685,11 @@ function parseActivatedCost(costStr) {
 }
 
 // ---------- Card definition ----------
-export function makeDef(sf) {
+export function makeDef(sf, opts = {}) {
   // Raw Scryfall objects (e.g. from older saves or caches) are converted so images and faces are found.
   if (sf && !sf._t && (sf.image_uris || sf.object === 'card')) sf = trim(sf);
   // Dev card edits: replace the rules text / type line / P/T before parsing (front face for double-faced cards).
-  const ov = sf && cardOverride(sf.name);
+  const ov = sf && !opts.noOverride && cardOverride(sf.name);
   if (ov) {
     const pick = {}; for (const k of ['oracle_text', 'type_line', 'power', 'toughness']) if (ov[k] != null && ov[k] !== '') pick[k] = ov[k];
     sf = sf.card_faces?.length ? { ...sf, ...(pick.type_line ? { type_line: pick.type_line } : {}), card_faces: [{ ...sf.card_faces[0], ...pick }, ...sf.card_faces.slice(1)] } : { ...sf, ...pick };
@@ -787,11 +850,11 @@ export function parseAbilities(def) {
     }
     // Mana abilities (also works inside reminder text of basic/dual lands).
     let m;
-    const manaRe = /(Sacrifice (?:this [a-z]+|~)|\{T\}(?:, [^:]+)?|\{[^}]+\}(?:\{[^}]+\})*, \{T\}(?:, [^:]+)?|\{[0-9WUBRGC]\}(?:\{[^}]+\})*): Add ([^.]+)\.?/i;
+    const manaRe = /(Sacrifice (?:this [a-z]+|~)|\{T\}(?:, [^:]+)?|\{[^}]+\}(?:\{[^}]+\})*, \{T\}(?:, [^:]+)?|\{[0-9WUBRGC]\}(?:\{[^}]+\})*): Add ((?:X mana of any one colou?r, where X is [^.]+?'s power)|[^.]+)\.?/i;
     if ((m = manaRe.exec(raw)) && !/^\[/.test(raw) && raw.slice(0, m.index).split('"').length % 2 === 1) {
       const produce = parseManaProduce(m[2], def.ci);
       const cost = parseActivatedCost(m[1]);
-      if (produce && !cost.unhandled) { const rs = /spend this mana only to cast (?:an? )?([a-z]+) spells?/i.exec(raw); def.mana.push({ cost, produce, dynamic: produce.dynamic, text: raw, restrict: /can't be spent to cast (?:a )?nonartifact/i.test(raw) ? 'artifact' : null, restrictSub: rs && !['creature', 'artifact', 'instant', 'sorcery'].includes(rs[1].toLowerCase()) ? rs[1].toLowerCase() : null }); continue; }
+      if (produce && !cost.unhandled) { const rs = /spend this mana only to cast (?:an? )?([a-z]+) spells?/i.exec(raw); def.mana.push({ cost, produce, dynamic: produce.dynamic, text: raw, afterCounter: (/\. put an? ([a-z]+) counter on (?:~|this [a-z]+)\.?$/i.exec(raw) || [])[1]?.toLowerCase(), restrict: /can't be spent to cast (?:a )?nonartifact/i.test(raw) ? 'artifact' : null, restrictSub: rs && !['creature', 'artifact', 'instant', 'sorcery'].includes(rs[1].toLowerCase()) ? rs[1].toLowerCase() : null }); continue; }
     }
     if (!lower.replace(/[.\s]/g, '')) continue; // reminder text only
     if (/enters (the battlefield )?tapped/.test(lower) && !/unless|if you control|if it's not your turn|you may pay|creatures? (your opponents|you don't|an opponent)|tokens?/.test(lower)) {
@@ -833,7 +896,7 @@ export function parseAbilities(def) {
       continue;
     }
     // Triggers
-    const trig = parseTrigger(stripReminder(para).replace(/^[A-Z][a-z'!]+(?: [a-zA-Z0-9'!]+)* — /, ''));
+    const trig = parseTrigger(stripReminder(para).replace(/^[A-Z][a-z'!]+(?: [a-zA-Z0-9'!]+)*(?: \([^)]*\))?\s+—\s+/, ''));
     if (trig) { def.triggers.push({ ...trig, text: raw }); continue; }
     // Static buffs
     const st = parseStatic(lower);
@@ -881,6 +944,7 @@ export function parseSubject(phrase) {
   if (/^~ or another /.test(p)) { f.includeSelf = true; f.other = true; p = p.replace(/^~ or another /, 'a '); }
   let m;
   if ((m = / with power (\d+) or greater$/.exec(p))) { f.minPower = +m[1]; p = p.slice(0, m.index); }
+  if ((m = / you control with a counter on it$/.exec(p))) { f.withCounter = true; p = p.slice(0, m.index) + ' you control'; }
   if (/ you control$| under your control$/.test(p)) { f.scope = 'you'; p = p.replace(/ (you control|under your control)$/, ''); }
   else if (/ an opponent controls$| your opponents control$| you don't control$/.test(p)) { f.scope = 'opponent'; p = p.replace(/ (an opponent controls|your opponents control|you don't control)$/, ''); }
   p = p.replace(/^(one or more|a|an)\s+/, '');
@@ -923,6 +987,13 @@ function parseTrigger(p) {
   if ((m = new RegExp(`^whenever ${SELF} attacks(?: or blocks)?, (.+)$`).exec(l))) return trig({ event: 'attacks', self: true }, m[1]);
   if ((m = new RegExp(`^whenever ${SELF} deals combat damage to a player(?: or battle)?, (.+)$`).exec(l))) return trig({ event: 'combatDamage', self: true }, m[1]);
   if ((m = /^when you cast ~, (.+)$/.exec(l))) return trig({ event: 'cast', self: true }, m[1]);
+  if ((m = new RegExp(`^whenever ${SELF} is dealt damage, (.+)$`).exec(l))) return trig({ event: 'dealtDamage', self: true }, m[1]);
+  if ((m = new RegExp(`^whenever ${SELF} becomes tapped, (.+)$`).exec(l))) return trig({ event: 'tapped', self: true }, m[1]);
+  if ((m = new RegExp(`^whenever ${SELF} attacks a player, (.+)$`).exec(l))) return trig({ event: 'attacks', self: true, atPlayer: true }, m[1]);
+  if ((m = /^whenever you put one or more \+1\/\+1 counters on a creature you control, (.+)$/.exec(l))) return trig({ event: 'countersPut', scope: 'you', types: ['creature'] }, m[1]);
+  if ((m = /^whenever a player draws their second card each turn, (.+)$/.exec(l))) return trig({ event: 'draw', scope: 'any', nth: 2 }, m[1]);
+  if ((m = /^whenever you draw your second card each turn, (.+)$/.exec(l))) return trig({ event: 'draw', scope: 'you', nth: 2 }, m[1]);
+  if ((m = /^whenever (~ or another .+?|another .+?) leaves the battlefield, (.+)$/.exec(l))) { const subj = parseSubject(m[1]); if (subj) { const on = [{ event: 'leaves', ...subj, types: subj.types.length ? subj.types : ['creature'], includeSelf: false }]; if (subj.includeSelf) on.push({ event: 'leaves', self: true }); return trig(on, m[2]); } }
   if ((m = /^when you cycle ~, (.+)$/.exec(l))) return trig({ event: 'cycled', self: true }, m[1]);
   // ---- equipped / enchanted creature ----
   if ((m = /^when(?:ever)? (?:equipped|enchanted) creature (dies|attacks|deals combat damage to a player), (.+)$/.exec(l))) return trig({ event: m[1] === 'dies' ? 'dies' : m[1] === 'attacks' ? 'attacks' : 'combatDamage', attached: true }, m[2]);
@@ -966,9 +1037,49 @@ function parseTrigger(p) {
   return null;
 }
 
+// The abilities inside quotes in "Sliver creatures you control have '{T}: Add one mana of any color.'", parsed as if
+// printed on the creature that gets them. null if any part isn't understood.
+const grantCache = new Map();
+export function grantedAbilities(text) {
+  const t = text.replace(/\bthis (?:creature|permanent|artifact|token)\b/g, '~').replace(/^(.)/, (c) => c.toUpperCase());
+  if (grantCache.has(t)) return grantCache.get(t);
+  let out = null;
+  try {
+    const d = makeDef({ name: 'Granted ability', oracle_text: t, type_line: 'Creature', mana_cost: '', cmc: 0, colors: [], color_identity: [], keywords: [], power: '0', toughness: '0', legalities: {} }, { noOverride: true });
+    const un = [...(d.unhandledStatic || []), ...d.triggers.flatMap((x) => x.unhandled || []), ...d.activated.flatMap((x) => x.unhandled || [])];
+    if (!un.length && !d.spell && (d.triggers.length || d.activated.length || d.mana.length || d.statics.length)) out = { triggers: d.triggers, activated: d.activated, mana: d.mana, keywords: d.statics.filter((x) => x.kind === 'selfKeyword').flatMap((x) => x.keywords), text: t };
+  } catch { out = null; }
+  grantCache.set(t, out);
+  return out;
+}
 function parseStatic(l) {
   l = l.replace(/\.$/, '');
   let m;
+  // ---- Sliver Swarm / Turtle Power! review (v35) ----
+  if ((m = /^(?:all )?(.+?) have afflict (\d+)$/.exec(l))) { const f = parseGroup(m[1]); const gr = f && grantedAbilities(`Whenever ~ becomes blocked, defending player loses ${m[2]} life.`); if (gr) return { kind: 'groupGrant', filter: f, grant: gr }; }
+  if ((m = /^whenever (?:a |an )?(.+?) becomes the target of a spell or ability an opponent controls, counter that spell or ability unless its controller pays \{(\d+)\}$/.exec(l))) { const f = parseGroup(m[1]); if (f) return { kind: 'targetTax', filter: f, n: +m[2] }; }
+  if ((m = /^the "legend rule" doesn't apply to (.+?) you control$/.exec(l))) return { kind: 'noLegendRule', subtype: m[1].replace(/s$/, '') };
+  if ((m = /^each (\w+) creature card in your graveyard has encore \{x\}, where x is its mana value$/.exec(l))) return { kind: 'grantEncore', subtype: m[1] };
+  if ((m = /^each (\w+) spell you cast has replicate\. the replicate cost is equal to its mana cost$/.exec(l))) return { kind: 'grantReplicate', subtype: m[1] };
+  if ((m = /^(any player|you) may cast (\w+) spells as though they had flash$/.exec(l))) return { kind: 'flashFor', subtype: m[2].replace(/s$/, ''), any: m[1] === 'any player' };
+  if (/^you may cast creature spells of the chosen type from the top of your library$/.test(l)) return { kind: 'castFromTop', chosen: true, types: ['creature'] };
+  if (/^you may look at the top card of your library any time$/.test(l)) return { kind: 'lookTop' };
+  if (/^slivers you control and nontoken creatures you control are the chosen type in addition to their other types/.test(l)) return { kind: 'typeAdd', chosen: true };
+  if (/^the same is true for sliver spells you control and nontoken creature spells you control$/.test(l)) return { kind: 'noteOnly' };
+  if (/^~ is the chosen type in addition to its other types$/.test(l)) return { kind: 'selfChosenType' };
+  if ((m = /^(\w+?)s can't be blocked except by (\w+?)s$/.exec(l))) return { kind: 'blockOnlyBy', subtype: m[1], by: m[2] };
+  if (/^if one or more tokens would be created under your control, those tokens plus an additional mutagen token are created instead$/.test(l)) return { kind: 'plusMutagen' };
+  if (/^if damage would be dealt to another creature you control, prevent that damage/.test(l)) return { kind: 'vigor' };
+  if (/^put a \+1\/\+1 counter on that creature for each 1 damage prevented this way$/.test(l)) return { kind: 'noteOnly' };
+  if (/^double all damage that creatures you control with counters on them would deal$/.test(l)) return { kind: 'doubleDamage', withCounters: true };
+  if (/^if a player drawing a card causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time$/.test(l)) return { kind: 'drawTriggersTwice' };
+  if (/^this spell costs \{1\} less to cast for each opponent you attacked this turn$/.test(l)) return { kind: 'costLessPerOppAttacked' };
+  if (/^each creature you control enters with an additional \+1\/\+1 counter on it for each mana from an artifact source spent to cast it$/.test(l)) return { kind: 'coinOfMastery' };
+  // "Sliver creatures you control have '…'", "All Slivers have '…'", "Foods you control have '…'".
+  if ((m = /^(?:all |each )?(.+?) (?:have|has) "(.+?)\.?"$/.exec(l)) && !/^(equipped|enchanted) creature$|^~$/.test(m[1])) {
+    const f = parseGroup(m[1]); const gr = f && grantedAbilities(m[2]);
+    if (f && gr) return { kind: 'groupGrant', filter: f, grant: gr };
+  }
   if ((m = /^enchanted creature gets ([+-]\d+)\/([+-]\d+) and is goaded$/.exec(l))) return { kind: 'attachedIf', p: +m[1], t: +m[2], keywords: ['goadedAura'] };
   if (/^enchanted creature is goaded$/.test(l)) return { kind: 'attachedIf', p: 0, t: 0, keywords: ['goadedAura'] };
   if (/^prevent all combat damage that would be dealt to and dealt by ~$/.test(l)) return { kind: 'fogBank' };
@@ -1007,7 +1118,7 @@ function parseStatic(l) {
     const twoPart = m.length === 5;
     const f = parseGroup(m[1]);
     const g = twoPart ? (m[4] ? parseGrant(m[4]) : { keywords: [] }) : parseGrant(m[2]);
-    if (f && g && !g.choice && !g.protChoice && (f.controller || /\bcreatures?\b|\btokens?\b/.test(m[1])) && (twoPart || g.keywords.length)) {
+    if (f && g && !g.choice && !g.protChoice && (f.controller || f.subtype || /\bcreatures?\b|\btokens?\b/.test(m[1])) && (twoPart || g.keywords.length)) {
       const legacy = !Object.keys(f).some((k) => !['types', 'controller', 'other', 'subtype', 'token'].includes(k)) && f.controller === 'you' && f.types.length === 1 && /creatures you control/.test(m[1]);
       if (!legacy) return { kind: 'anthem', filter: f, p: twoPart ? +m[2] : 0, t: twoPart ? +m[3] : 0, keywords: g.keywords };
     }

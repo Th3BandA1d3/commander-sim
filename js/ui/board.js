@@ -957,7 +957,7 @@ export class GameView {
     if (a.type === 'land') return `play ${a.card.def.name} first — you get one land a turn, and more mana means bigger plays.`;
     if (a.type === 'cycle') return `cycle ${a.card.def.name} — it isn't useful right now, so swap it for a fresh card.`;
     if (a.type === 'equip') return `equip ${a.perm.def.name} to make a creature stronger.`;
-    if (a.type === 'activate' || a.type === 'loyalty') return `use ${a.perm.def.name}'s ability: "${String((a.type === 'loyalty' ? a.perm.def.loyaltyAbilities[a.index] : a.perm.def.activated[a.index])?.text || '').slice(0, 90)}".`;
+    if (a.type === 'activate' || a.type === 'loyalty') return `use ${a.perm.def.name}'s ability: "${String((a.type === 'loyalty' ? a.perm.def.loyaltyAbilities[a.index] : (a.perm.zone === 'battlefield' ? g.activatedOf(a.perm) : a.perm.def.activated)[a.index])?.text || '').slice(0, 90)}".`;
     if (a.type === 'crew') return `crew ${a.perm.def.name} so it can attack.`;
     if (a.type !== 'cast') return 'this is the strongest play right now.';
     const d = a.card.def; const r = roles(d);
@@ -1376,7 +1376,7 @@ function watchProxy(ai, view) {
       if (!a || a.type === 'pass') return null;
       if (a.type === 'land') return [`plays a land: <b>${h(name(a.card))}</b>`, a.card];
       if (a.type === 'cast') return [`casts <b>${h(name(a.card))}</b>${a.card.zone === 'command' ? ' (their commander!)' : ''}`, a.card];
-      if (a.type === 'activate') return [`uses <b>${h(name(a.perm))}</b>: <small>${h(String(a.perm.def.activated[a.index]?.text || '').slice(0, 80))}</small>`, a.perm];
+      if (a.type === 'activate') return [`uses <b>${h(name(a.perm))}</b>: <small>${h(String((a.perm.zone === 'battlefield' ? view.game.activatedOf(a.perm) : a.perm.def.activated)[a.index]?.text || '').slice(0, 80))}</small>`, a.perm];
       if (a.type === 'loyalty') return [`activates <b>${h(name(a.perm))}</b> (${a.perm.def.loyaltyAbilities[a.index]?.cost})`, a.perm];
       if (a.type === 'equip') return [`equips <b>${h(name(a.perm))}</b>`, a.perm];
       if (a.type === 'cycle') return [`cycles <b>${h(name(a.card))}</b>`, a.card];
