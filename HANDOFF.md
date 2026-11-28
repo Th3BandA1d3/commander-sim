@@ -40,7 +40,7 @@ accurately, then upgrade the Dev tools so problems like these are easier to fix.
    - Split cards (Double Jump // Flying Kick, fuse): Scryfall split cards have no top-level oracle_text, so they parse
      empty. Build halves in makeDef (layout 'split'), cast either half or fuse (alt modes 'half2' / 'fuse').
    - Coin of Mastery: needs tracking of artifact mana spent (currently a static marker only → still manual).
-2. Unit tests in tests/tokens.mjs for the new mechanics; re-run `node /tmp/deckcov.mjs "CMM - Sliver Swarm" "TMC - Turtle Power!"`
+2. Unit tests in tests/tokens.mjs for the new mechanics; re-run `node tools/deckcov.mjs "CMM - Sliver Swarm" "TMC - Turtle Power!"`
    (script in this file's history: makeDef each card from /tmp/realdata/cards.json and list unhandled text; get the data
    with tools/get-realdata.sh) and `node tools/realsim.mjs` games with both decks for runtime errors.
 3. Dev tools upgrade: Dev → "Decks" tab: pick a saved deck or precon, list each card ✓ / ⚠ (untouched text), tap to open
