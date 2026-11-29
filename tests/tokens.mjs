@@ -1585,5 +1585,27 @@ await test('Game recap: MVP card, biggest turn, damage to and from each opponent
   assert.deepEqual(r2.mvp, { name: 'Cultivate', why: 'cast 2 times' }); assert.equal(r2.bigTurn, null);
   assert.match(r2.text, /Lost to B/);
 });
+
+console.log('Mystic Forge freeze (v1.41)');
+await test('Mystic Forge exiles the top card without play permission; saving after an impulse exile no longer crashes', async () => {
+  const g = game(); const [a] = g.players;
+  const forge = await onField(g, a, card('Mystic Forge', 'Artifact', 'You may look at the top card of your library any time.\nYou may cast artifact spells and colorless spells from the top of your library.\n{T}, Pay 1 life: Exile the top card of your library.', { mana_cost: '{4}', cmc: 4 }));
+  await lands(g, a, 1); g.phase = 'main1'; g.active = 0;
+  const top = a.library[a.library.length - 1]; const life = a.life;
+  const act = g.legalActions(a).find((x) => x.type === 'activate' && x.perm === forge);
+  assert.ok(act, 'Forge ability offered');
+  await g.perform(a, act); await g.resolveStack?.();
+  assert.equal(top.zone, 'exile'); assert.equal(a.life, life - 1);
+  assert.equal(top.flags.playBy, undefined, 'Mystic Forge gives no permission to play the exiled card');
+  // A real impulse card ("Exile the top card … You may play it this turn") puts a player into the card's flags.
+  const top2 = a.library[a.library.length - 1];
+  await g.runEffects([{ type: 'impulse', n: 1 }], { player: a, source: forge, controller: a });
+  assert.equal(top2.zone, 'exile'); assert.equal(top2.flags.playBy, a);
+  const snap = snapshot(g);
+  assert.doesNotThrow(() => JSON.stringify(snap));
+  const g2 = gameFromSnapshot(snap, { io: {}, makeCtrl: () => ({}) });
+  const back = g2.players[0].exile.find((c) => c.id === top2.id);
+  assert.equal(back.flags.playBy, g2.players[0], 'the player reference comes back as the player');
+});
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

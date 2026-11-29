@@ -8,6 +8,29 @@ import { Game } from './engine.js';
 const ZONES = ['library', 'hand', 'graveyard', 'exile', 'command', 'battlefield'];
 const PLAYER_FIELDS = ['name', 'isAI', 'deckName', 'color', 'life', 'poison', 'lost', 'lostReason', 'commanderDamage', 'commanderCasts', 'landsPlayed', 'landLimit', 'drewEmpty', 'mulligans', 'pool', 'turnsTaken', 'sleeve', 'energy', 'goldfish', 'sparring', 'spar'];
 const clone = (o) => JSON.parse(JSON.stringify(o ?? null));
+// Card flags and temp effects can hold live players or cards (e.g. "may play it" exile sets flags.playBy to a
+// player). Those are cyclic, so they're written as {$p: index} / {$c: id} and turned back into objects on load.
+const isPlayer = (v) => v && typeof v === 'object' && Array.isArray(v.library) && Array.isArray(v.battlefield) && typeof v.index === 'number';
+const isCard = (v) => v && typeof v === 'object' && v.def && typeof v.id !== 'undefined' && 'zone' in v;
+export function encodeRefs(v, seen = new Set()) {
+  if (v == null || typeof v !== 'object') return typeof v === 'function' ? undefined : v;
+  if (isPlayer(v)) return { $p: v.index };
+  if (isCard(v)) return { $c: v.id };
+  if (seen.has(v)) return undefined;
+  seen.add(v);
+  const out = Array.isArray(v) ? v.map((x) => encodeRefs(x, seen)) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, encodeRefs(x, seen)]));
+  seen.delete(v);
+  return out;
+}
+function decodeRefs(v, players, byId) {
+  if (v == null || typeof v !== 'object') return v;
+  if (Array.isArray(v)) return v.map((x) => decodeRefs(x, players, byId));
+  const ks = Object.keys(v);
+  if (ks.length === 1 && ks[0] === '$p') return players[v.$p] || null;
+  if (ks.length === 1 && ks[0] === '$c') return byId.get(v.$c) || null;
+  for (const k of ks) v[k] = decodeRefs(v[k], players, byId);
+  return v;
+}
 
 // opts.known (online play): a Set of def keys the other side already has — those defs are sent without their
 // Scryfall data, and the keys sent are added to it.
@@ -33,7 +56,7 @@ export function snapshot(game, extra = {}, opts = {}) {
           id: c.id, d: defRef(c.def), o: pIdx(c.owner), c: pIdx(c.controller), z, zo: pl.index,
           t: c.tapped || undefined, s: c.sick || undefined, n: Object.keys(c.counters).length ? c.counters : undefined,
           dm: c.damage || undefined, dt: c.deathtouched || undefined, at: c.attachedTo?.id, tok: c.isToken || undefined,
-          cmd: c.isCommander || undefined, tmp: c.temp.length ? c.temp : undefined, ts: c.ts, f: Object.keys(c.flags).length ? c.flags : undefined, gd: c.goadedBy || undefined,
+          cmd: c.isCommander || undefined, tmp: c.temp.length ? encodeRefs(c.temp) : undefined, ts: c.ts, f: Object.keys(c.flags).length ? encodeRefs(c.flags) : undefined, gd: c.goadedBy || undefined,
         });
       }
     }
@@ -87,7 +110,7 @@ export function restoreInto(game, snap, makeCtrl, defCache) {
     pl[r.z].push(c);
     byId.set(r.id, c);
   }
-  for (const c of byId.values()) { c.attachedTo = c._at ? byId.get(c._at) || null : null; delete c._at; }
+  for (const c of byId.values()) { c.attachedTo = c._at ? byId.get(c._at) || null : null; delete c._at; c.flags = decodeRefs(c.flags, game.players, byId); c.temp = decodeRefs(c.temp, game.players, byId); }
   // Commander damage is keyed by commander card id, which is kept, so no remapping is needed.
   const g = snap.game;
   Object.assign(game, { turn: g.turn, active: g.active, phase: g.phase, resumePoint: g.resumePoint, ts: g.ts, over: g.over, stack: [], combat: null });

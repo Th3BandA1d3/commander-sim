@@ -2699,6 +2699,7 @@ export class Game {
       } return;
       case 'impulse': {
         const k = this.num(e.n, x); const got = [];
+        if (e.noPlay) { for (let i = 0; i < k && pl.library.length; i++) { const c = pl.library[pl.library.length - 1]; await this.moveCard(c, 'exile'); got.push(c.def.name); } if (got.length) this.log(`${pl.name} exiles ${got.join(', ')} from the top of their library.`); return; }
         for (let i = 0; i < k && pl.library.length; i++) { const c = pl.library[pl.library.length - 1]; await this.moveCard(c, 'exile'); c.flags.playBy = pl; c.flags.playUntil = (pl.turnsTaken || 0) + (this.activePlayer() === pl ? 1 : 1); got.push(c.def.name); }
         this.log(`${pl.name} exiles ${got.join(', ')} and may play ${got.length > 1 ? 'them' : 'it'}.`);
         return;

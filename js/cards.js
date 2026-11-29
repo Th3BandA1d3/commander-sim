@@ -1171,6 +1171,8 @@ export function parseAbilities(def) {
       const restrictions = /activate (?:only|this ability only) (as a sorcery|once each turn|during your turn|any time you could cast a sorcery)/ig;
       const body = m[2].replace(restrictions, '').replace(/\s+\./g, '.').replace(/\.\s*\./g, '.').trim();
       const eff = parseEffectText(body || '.');
+      // "Exile the top card of your library." with no play permission (Mystic Forge) only exiles it.
+      if (!/\b(?:play|cast)\b/i.test(body)) for (const e of eff.effects || []) if (e.type === 'impulse') e.noPlay = true;
       def.activated.push({ kind: 'ability', cost, text: raw, effectText: body, ...eff, sorcery: /activate (only|this ability only) (as a sorcery|any time you could cast a sorcery)/i.test(m[2]), oncePerTurn: /once each turn/i.test(m[2]), yourTurn: /during your turn/i.test(m[2]), cond: abCond || undefined });
       continue;
     }

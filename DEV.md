@@ -323,3 +323,12 @@ to write a second `if`). The translated lines go through the same checks as type
   else commander), biggest turn, dealt/taken per opponent, and a plain-text summary; `gameOver` shows it with a
   Share button (Web Share → clipboard → copy box).
 
+
+## v1.41: Mystic Forge freeze
+- Snapshots (autosave, undo, online) wrote `card.flags` / `card.temp` as-is, but "exile the top card … you may play
+  it" sets `flags.playBy` to a player object → `JSON.stringify` hit a cycle and the engine stopped ("Engine error:
+  JSON.stringify cannot serialize cyclic structures"). `save.js` now writes players/cards inside flags and temp as
+  `{$p: index}` / `{$c: id}` (`encodeRefs`) and turns them back on load. The board treats a failed save as a skipped
+  checkpoint (logged once) instead of stopping the game. `realsim` snapshots every 20 log lines so this is caught.
+- Mystic Forge's "{T}, Pay 1 life: Exile the top card of your library." no longer lets you play the card
+  (activated `impulse` with no play/cast wording → `noPlay`).

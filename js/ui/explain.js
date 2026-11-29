@@ -125,7 +125,7 @@ const E = {
   tutor: (e) => `search your library for a ${e.filter} card and put it ${e.dest === 'battlefield' ? 'onto the battlefield' : 'into your hand'}`,
   ramp: (e) => `search for ${num(e.n)} ${e.filter} card(s) and put ${e.dest === 'battlefield' ? `onto the battlefield${e.tapped ? ' tapped' : ''}` : 'into your hand'}`,
   searchToGy: (e) => `search your library for a ${e.filter} card and put it into your graveyard`, prevRamp: () => "its controller may search for a basic land and put it onto the battlefield",
-  impulse: (e) => `exile the top ${num(e.n)} card(s); you may play them this turn`, intetExile: () => 'exile your top card face down; you may play it free while this card stays',
+  impulse: (e) => (e.noPlay ? `exile the top ${num(e.n)} card(s) of your library` : `exile the top ${num(e.n)} card(s); you may play them this turn`), intetExile: () => 'exile your top card face down; you may play it free while this card stays',
   freeCast: (e) => `you may cast a ${e.filter || ''}spell with mana value ${e.max === 'x' ? 'X' : e.max} or less from your hand for free`.replace('a spell', 'a spell'),
   reanimate: (e) => `return target ${e.filter || 'creature'} card${e.maxCmc != null ? ` (mana value ≤${e.maxCmc})` : ''} from ${e.from === 'any' ? 'a' : 'your'} graveyard to ${e.dest === 'battlefield' ? 'the battlefield' : 'your hand'}`,
   returnSelf: (e) => `return this card to ${e.dest === 'battlefield' ? 'the battlefield' : "its owner's hand"}`, returnSelfGy: (e) => `return this card from your graveyard to ${e.dest === 'battlefield' ? `the battlefield${e.tapped ? ' tapped' : ''}` : 'your hand'}`,

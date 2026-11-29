@@ -161,7 +161,8 @@ export class GameView {
   }
   autosave(g) {
     if (this.dead || this.watch || this.online || this.gauntlet) return; // Gauntlet games aren't resumable (Resume would lose the Gauntlet)
-    this.saveSnap = snapshot(g, this.meta());
+    // A save problem must never stop the game: skip this checkpoint and keep playing.
+    try { this.saveSnap = snapshot(g, this.meta()); } catch (e) { this.saveFailed(e); return; }
     clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => { if (!this.dead && !g.over) writeSave(this.saveSnap); }, 400);
   }
@@ -172,11 +173,15 @@ export class GameView {
     if (g.over || this.watch || this.online || this.gauntlet) return;
     if (this.mode?.kind === 'main' && !g.stack.length) {
       const rp = g.resumePoint; g.resumePoint = { phase: g.phase, started: true };
-      this.saveSnap = snapshot(g, this.meta()); g.resumePoint = rp;
+      try { this.saveSnap = snapshot(g, this.meta()); } catch (e) { this.saveFailed(e); } finally { g.resumePoint = rp; }
     }
     if (this.saveSnap) writeSave(this.saveSnap);
   }
 
+  saveFailed(e) {
+    console.warn('Save skipped', e);
+    if (!this.saveWarned) { this.saveWarned = true; this.game?.log(`Couldn't save this moment (${e.message}); the game carries on. Please report it from the menu.`, 'warn'); }
+  }
   // Remember the state right now so the next change can be undone (only on your own main phase).
   markUndo() {
     const g = this.game;
@@ -184,7 +189,7 @@ export class GameView {
     if (g.activePlayer() !== this.me || !['main1', 'main2'].includes(g.phase) || g.stack.length) return;
     const tag = g.turn + ':' + g.phase;
     this.undo = this.undo.filter((u) => u.tag === tag);
-    this.undo.push({ tag, snap: snapshot(g) });
+    try { this.undo.push({ tag, snap: snapshot(g) }); } catch (e) { this.saveFailed(e); }
     if (this.undo.length > 30) this.undo.shift();
   }
   canUndo() { const g = this.game; return this.mode?.kind === 'main' && this.undo.some((u) => u.tag === g.turn + ':' + g.phase); }

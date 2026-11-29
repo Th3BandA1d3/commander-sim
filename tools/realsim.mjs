@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import { makeDef } from '../js/cards.js';
 import { Game } from '../js/engine.js';
+import { snapshot } from '../js/save.js';
 import { AIController } from '../js/ai.js';
 import { makeRng } from '../js/util.js';
 
@@ -41,6 +42,8 @@ for (let g = 0; g < N; g++) {
   const players = pick.map((d, i) => ({ name: d.title, isAI: true, ctrl: new AIController(diffs[i], ['balanced', 'aggro', 'control', 'politician'][(i + g) % 4]), deck: defsFor(d) }));
   let assists = 0;
   const game = new Game({ players, seed, settings: { maxTurns: 30 }, io: { assist: async ({ source, texts, why }) => { assists++; { const e = perCard.get(source.def.name) || { n: 0, texts: new Map(), why: new Set() }; e.n++; for (const t of texts) e.texts.set(t, (e.texts.get(t) || 0) + 1); if (why) e.why.add(why); perCard.set(source.def.name, e); } stats.assistCards.set(source.def.name, (stats.assistCards.get(source.def.name) || 0) + 1); const k = (why || '') + ' | ' + texts.join(' ').toLowerCase().replace(/\{[^}]+\}/g, '{M}').replace(/\d+/g, 'N').slice(0, 100); stats.texts.set(k, (stats.texts.get(k) || 0) + 1); } } });
+  // Save check: the app autosaves during play, so a snapshot that can't be written freezes a real game.
+  { const log0 = game.log.bind(game); let k = 0; game.log = (...a) => { const r = log0(...a); if (++k % 20 === 0) JSON.stringify(snapshot(game)); return r; }; }
   const t0 = Date.now();
   try {
     const w = await Promise.race([game.run(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout (60s)')), 60000))]);
