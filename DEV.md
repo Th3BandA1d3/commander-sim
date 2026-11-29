@@ -332,3 +332,12 @@ to write a second `if`). The translated lines go through the same checks as type
   checkpoint (logged once) instead of stopping the game. `realsim` snapshots every 20 log lines so this is caught.
 - Mystic Forge's "{T}, Pay 1 life: Exile the top card of your library." no longer lets you play the card
   (activated `impulse` with no play/cast wording → `noPlay`).
+- Infinite combos: `gainLife()` / `loseLife()` / damage to a player now queue `gainLife` / `loseLife` events with the
+  amount (the old explicit `fireTriggers('gainLife')` calls are gone). New wording: "Whenever an opponent / a player /
+  you lose(s) life, …", "you gain that much life", "target opponent / each opponent loses that much life"
+  (Exquisite Blood, Sanguine Bond). Every trigger run records a cause node (`curCause`, events carry `ctx.cause`);
+  when a trigger appears twice in the chain that caused it, `startLoop` asks its controller `ctrl.chooseLoop()` →
+  a number, ∞ or 0 (the AI: `aiLoopChoice`, ∞ if it gains life/cards or opponents lose them, 0 if it hurts it).
+  `loopStep` counts repeats; ∞ runs SBA each time and ends by itself (players die) or after `LOOP_CAP` (150), when
+  `loopLimit` works it out: anyone losing life each time drops to 0, anyone gaining gets `INF_LIFE` (shown as ∞).
+  The log goes quiet after two repeats and ends with a summary line. Targets are reused while still legal.

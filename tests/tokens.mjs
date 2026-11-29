@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { toGameWords, setPreviewCard } from '../js/devfixes.js';
 import { makeDef, costTotal, parseEffectText } from '../js/cards.js';
 import { trim } from '../js/scryfall.js';
-import { Game, validateDeck } from '../js/engine.js';
+import { Game, validateDeck, INF_LIFE } from '../js/engine.js';
 import { pairProblem, partnerInfo } from '../js/cards.js';
 import { nowAutomated } from '../js/ui/devui.js';
 import { AIController } from '../js/ai.js';
@@ -1606,6 +1606,57 @@ await test('Mystic Forge exiles the top card without play permission; saving aft
   const g2 = gameFromSnapshot(snap, { io: {}, makeCtrl: () => ({}) });
   const back = g2.players[0].exile.find((c) => c.id === top2.id);
   assert.equal(back.flags.playBy, g2.players[0], 'the player reference comes back as the player');
+});
+
+console.log('Infinite combos (v1.41)');
+const comboGame = (n = 3) => new Game({ players: ['A', 'B', 'C'].slice(0, n).map((x, i) => mkP(x, i ? monoDeck('Isamaru, Hound of Konda', 'W', ['Grizzly Bears']) : monoDeck('Goreclaw, Terror of Qal Sisma', 'G', ['Grizzly Bears']))), seed: 3, io: { assist: async () => {} } });
+const bloodBond = async (g, a) => {
+  await onField(g, a, card('Exquisite Blood', 'Enchantment', 'Whenever an opponent loses life, you gain that much life.'));
+  await onField(g, a, card('Sanguine Bond', 'Enchantment', 'Whenever you gain life, target opponent loses that much life.'));
+};
+await test('Exquisite Blood + Sanguine Bond: parsed, the loop is spotted and the owner picks a number', async () => {
+  const g = comboGame(); const [a, b] = g.players; await bloodBond(g, a);
+  let asked = null; a.ctrl.chooseLoop = async (gg, pl, info) => { asked = info; return 5; };
+  await run(g, a, 'Each opponent loses 1 life.');
+  assert.deepEqual(asked.names.sort(), ['Exquisite Blood', 'Sanguine Bond']);
+  assert.ok(asked.delta[a.index] > 0 && asked.delta[b.index] < 0, 'shows what one time round does');
+  assert.ok(!g.loop, 'loop finished'); assert.ok(!g.over);
+  assert.ok(g.logLines.some((l) => /Infinite combo: .*repeats it 5 more times/.test(l.msg)));
+  assert.ok(g.logLines.some((l) => /The combo stops after 5 more times/.test(l.msg)));
+  const lost = 80 - g.players.slice(1).reduce((t, p) => t + p.life, 0);
+  assert.ok(lost >= 7 && lost <= 10, `bounded: opponents lost ${lost}`);
+});
+await test('∞ plays the combo out until every opponent is dead; Stop now ends it at once', async () => {
+  const g = comboGame(); const [a] = g.players; await bloodBond(g, a);
+  a.ctrl.chooseLoop = async () => Infinity;
+  await run(g, a, 'Each opponent loses 1 life.'); await g.checkSBA();
+  assert.ok(g.over && g.winner === a, 'A wins'); assert.ok(g.players.slice(1).every((p) => p.lost));
+  assert.ok(g.logLines.length < 120, 'quiet log while looping');
+  const g2 = comboGame(2); const [a2, b2] = g2.players; await bloodBond(g2, a2);
+  a2.ctrl.chooseLoop = async () => 0;
+  await run(g2, a2, 'Each opponent loses 1 life.');
+  assert.ok(b2.life >= 36 && !g2.over, 'stopped right away');
+});
+await test('A loop that never ends by itself is worked out (∞ life) and the AI only repeats loops that help it', async () => {
+  const g = comboGame(2); const [a, b] = g.players;
+  await onField(g, a, card('Echo Spring', 'Enchantment', 'Whenever you gain life, you gain 1 life.'));
+  await run(g, a, 'You gain 2 life.');
+  assert.equal(a.life, INF_LIFE, 'AI picks ∞ for its own life gain'); assert.equal(b.life, 40);
+  assert.ok(g.logLines.some((l) => /played out after \d+ repeats: A has ∞ life/.test(l.msg)));
+  const g2 = comboGame(2); const [a2, b2] = g2.players;
+  await onField(g2, a2, card('Bad Idea', 'Enchantment', 'Whenever you lose life, you lose 1 life.'));
+  await run(g2, a2, 'You lose 1 life.');
+  assert.ok(a2.life > 30 && !a2.lost, `AI stops a loop that hurts it (life ${a2.life})`);
+});
+await test('Token loops are capped; snapshot after a combo still saves', async () => {
+  const g = comboGame(2); const [a] = g.players;
+  await onField(g, a, card('Token Engine', 'Enchantment', 'Whenever a creature you control enters, create a 1/1 white Soldier creature token.'));
+  a.ctrl.chooseLoop = async () => 12;
+  await onField(g, a, card('Bear', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  await g.flushEvents();
+  const n = named(a, 'Soldier Token').length;
+  assert.ok(n >= 12 && n <= 16, `about 12 more tokens (${n})`);
+  assert.doesNotThrow(() => JSON.stringify(snapshot(g)));
 });
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

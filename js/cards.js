@@ -653,6 +653,9 @@ rule(/^this ability costs \{(\d+)\} less to activate if (.+)$/, (m) => { const c
 // Ms. Bumbleflower: "Target opponent draws a card."
 rule(new RegExp(`^target opponent draws ${NUM} cards?$`), (m) => ({ type: 'draw', n: m[1], who: 'target', target: { playersOnly: true, opponentOnly: true, count: 1 } }));
 // Angel of Destiny: "you and that player each gain that much life"
+// Exquisite Blood / Sanguine Bond: amounts from the life change that triggered the ability.
+rule(/^(?:you )?gain that much life$/, () => ({ type: 'gainLife', n: 'x', xCount: '@amount' }));
+rule(/^(target opponent|target player|each opponent) loses that much life$/, (m) => (m[1] === 'each opponent' ? { type: 'loseLife', n: 'x', xCount: '@amount', who: 'eachOpponent' } : { type: 'loseLife', n: 'x', xCount: '@amount', who: 'target', target: { playersOnly: true, opponentOnly: m[1] === 'target opponent', count: 1 } }));
 rule(/^you and that player each gain that much life$/, () => ({ type: 'gainLife', n: 'x', xCount: '@amount', alsoThat: true }));
 // Hakbal: "each Merfolk creature you control explores"
 rule(/^each ([a-z]+) (?:creature )?you control explores$/, (m) => ({ type: 'exploreEach', filter: m[1] }));
@@ -1314,6 +1317,8 @@ function parseTrigger(p) {
   }
   if ((m = /^whenever you (?:draw a card|draw your second card each turn), (.+)$/.exec(l))) return trig({ event: 'draw', scope: 'you' }, m[1]);
   if ((m = /^whenever you gain life, (.+)$/.exec(l))) return trig({ event: 'gainLife', scope: 'you' }, m[1]);
+  // Exquisite Blood: "Whenever an opponent loses life, you gain that much life."
+  if ((m = /^whenever (an opponent|a player|you) loses? life, (.+)$/.exec(l))) return trig({ event: 'loseLife', scope: m[1] === 'you' ? 'you' : m[1] === 'an opponent' ? 'opponent' : 'any' }, m[2]);
   if ((m = /^whenever you (?:cycle|discard|cycle or discard) (?:a|another) card, (.+)$/.exec(l))) return trig({ event: 'cycled', scope: 'you' }, m[1]);
   if ((m = /^whenever you sacrifice (?:a|an|another|one or more) (.+?), (.+)$/.exec(l))) {
     const w = m[1].replace(/s$/, '').replace(/ tokens?$/, '');

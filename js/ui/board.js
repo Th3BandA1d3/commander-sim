@@ -1,7 +1,8 @@
 // Game screen: renders the table and implements the human player's controller.
 // The engine awaits promises from HumanController; the UI resolves them from taps and buttons.
 import { quickActions } from '../quick.js';
-import { Game, PHASES, PHASE_LABEL } from '../engine.js';
+import { Game, PHASES, PHASE_LABEL, INF_LIFE, LOOP_CAP } from '../engine.js';
+const lifeTxt = (n) => (n >= INF_LIFE ? '∞' : n);
 import { manaSources, tapForMana } from '../mana.js';
 import { $, h, sheet, toast, manaSymbols, manaCost, sym } from './dom.js';
 import { sleep } from '../util.js';
@@ -324,7 +325,7 @@ export class GameView {
           ${cmdDmg ? `<span class="stat" title="Most commander damage taken">⚔${cmdDmg}</span>` : ''}
           ${p.goldfish ? `<span class="stat">${p.sparring ? 'fights back' : 'target dummy'}</span>` : `${fan}
           <span class="stat" title="Library">📚${p.library.length}</span>`}
-          <span class="life">${p.lost ? '✕' : p.life}</span>
+          <span class="life">${p.lost ? '✕' : lifeTxt(p.life)}</span>
         </span>
       </header>
       ${p.lost ? `<div class="out">Out — ${h(p.lostReason)}</div>` : `
@@ -379,7 +380,7 @@ export class GameView {
       case 'attack': {
         const opps = g.opponents(me);
         const pws = opps.flatMap((o) => o.battlefield.filter((c) => c.def.types.includes('planeswalker') && !g.isCreature(c)));
-        const chips = opps.map((o) => `<button class="chip ${m.defender === o && !m.pw ? 'on' : ''}" data-def="${o.id}">${h(o.name)} <small>${o.life}</small></button>`).join('')
+        const chips = opps.map((o) => `<button class="chip ${m.defender === o && !m.pw ? 'on' : ''}" data-def="${o.id}">${h(o.name)} <small>${lifeTxt(o.life)}</small></button>`).join('')
           + pws.map((c) => `<button class="chip pw ${m.pw === c ? 'on' : ''}" data-def="pw:${c.id}">◆ ${h(c.def.name)} <small>${c.counters.loyalty || 0}</small></button>`).join('');
         const many = opps.length > 1 || pws.length;
         return `<div class="prompt"><p>Tap creatures to attack${many ? '. New attackers go at:' : ''}</p>${many ? `<div class="chips">${chips}</div>` : ''}<div class="btns">${this.coachOn() ? btn('hint', '💡', 'ghost') : ''}${btn('attackall', 'All', 'ghost')}${btn('noattack', 'No attack', 'ghost')}${btn('attack', `Attack (${m.sel.size})`, 'go')}</div></div>`;
@@ -919,7 +920,7 @@ export class GameView {
       <div class="cardgrid boardview">${list.map((c) => `<div class="bvwrap ${c.tapped ? 'is-tapped' : ''}">${this.cardHtml(c)}${c.tapped ? '<span class="tapbadge">Tapped</span>' : ''}${c.attachedTo ? `<span class="attbadge">on ${h(c.attachedTo.def.name)}</span>` : ''}${c.zone === 'command' && g.commanderTax(c) ? `<span class="attbadge">+${g.commanderTax(c)} tax</span>` : ''}</div>`).join('')}</div>` : '');
     const cmdDmg = Object.entries(p.commanderDamage).filter(([, v]) => v > 0);
     const s = sheet(`<h3 style="color:${p.color || 'inherit'}">${h(p.name)}'s board</h3>
-      <p class="hint">${p.goldfish ? '' : `${h(p.deckName)} · `}<b>${p.life}</b> life · ${p.hand.length} in hand · ${p.library.length} in library${p.poison ? ` · ${p.poison} poison` : ''}${cmdDmg.length ? ` · commander damage taken: ${cmdDmg.map(([id, v]) => `${h(g.allPerms().concat(g.players.flatMap((q) => q.command)).find((c) => c.id === id)?.def.name || 'a commander')} ${v}`).join(', ')}` : ''}</p>
+      <p class="hint">${p.goldfish ? '' : `${h(p.deckName)} · `}<b>${lifeTxt(p.life)}</b> life · ${p.hand.length} in hand · ${p.library.length} in library${p.poison ? ` · ${p.poison} poison` : ''}${cmdDmg.length ? ` · commander damage taken: ${cmdDmg.map(([id, v]) => `${h(g.allPerms().concat(g.players.flatMap((q) => q.command)).find((c) => c.id === id)?.def.name || 'a commander')} ${v}`).join(', ')}` : ''}</p>
       ${sec('Command zone', p.command)}${sec('Creatures', cre)}${sec('Other permanents', other)}${sec('Lands', lands)}
       ${p.battlefield.length ? '' : '<p class="hint">Nothing in play yet.</p>'}
       <div class="acts"><button class="btn ghost" data-z="graveyard">Graveyard (${p.graveyard.length})</button><button class="btn ghost" data-z="exile">Exile (${p.exile.length})</button></div>
@@ -1143,7 +1144,7 @@ export class GameView {
     const cmd = Object.entries(p.commanderDamage).map(([id, n]) => { const c = this.findCard(id); return `<li>${h(c?.def.name || 'Commander')} (${h(c?.owner.name || '')}): <b>${n}</b>/21</li>`; }).join('');
     const s = sheet(`<h3>${h(p.name)}</h3>
       <p>${p.isAI ? `AI · ${h(p.deckName)} · ${h(p.ctrl.difficulty)}` : p === this.me ? 'You' : `Online player · ${h(p.deckName)}`}</p>
-      <div class="lifeadj"><button class="btn ghost" data-d="-5">−5</button><button class="btn ghost" data-d="-1">−1</button><span class="life big">${p.life}</span><button class="btn ghost" data-d="1">+1</button><button class="btn ghost" data-d="5">+5</button></div>
+      <div class="lifeadj"><button class="btn ghost" data-d="-5">−5</button><button class="btn ghost" data-d="-1">−1</button><span class="life big">${lifeTxt(p.life)}</span><button class="btn ghost" data-d="1">+1</button><button class="btn ghost" data-d="5">+5</button></div>
       <div class="acts"><button class="btn ghost" data-pz="poison">+1 poison</button><button class="btn ghost" data-z="graveyard">Graveyard (${p.graveyard.length})</button><button class="btn ghost" data-z="exile">Exile (${p.exile.length})</button>${p === this.me ? '<button class="btn ghost" data-z="library">Library</button>' : ''}</div>
       ${cmd ? `<h4>Commander damage taken</h4><ul>${cmd}</ul>` : ''}`);
     s.el.addEventListener('click', (e) => {
@@ -1312,7 +1313,7 @@ export class GameView {
       const cmdr = [...p.command, ...p.battlefield, ...p.graveyard, ...p.exile].find((c) => c.isCommander);
       const k = st.kills.find((x) => x.p === p.index);
       return `<div class="wcard" style="--seat:${p.color}"><h4>${h(p.name)} <small>${h(p.deckName)}</small></h4>
-        <div class="bignums small"><div><b>${p.lost ? '✕' : p.life}</b><span>life</span></div><div><b>${st.dmg[p.index] || 0}</b><span>damage dealt</span></div><div><b>${casts.length}</b><span>spells cast</span></div><div><b>${st.tokens?.[p.index] || 0}</b><span>tokens made</span></div></div>
+        <div class="bignums small"><div><b>${p.lost ? '✕' : lifeTxt(p.life)}</b><span>life</span></div><div><b>${st.dmg[p.index] || 0}</b><span>damage dealt</span></div><div><b>${casts.length}</b><span>spells cast</span></div><div><b>${st.tokens?.[p.index] || 0}</b><span>tokens made</span></div></div>
         <p class="hint">${lands.length} lands (${lands.filter((c) => !c.tapped).length} untapped) · ${cre.length} creatures · ${p.hand.length} in hand · ${p.library.length} in library${cmdr ? ` · commander ${cmdr.zone === 'battlefield' ? 'in play' : 'in ' + (cmdr.zone === 'command' ? 'the command zone' : cmdr.zone)}${st.cmdrCast[p.index] != null ? `, first cast round ${st.cmdrCast[p.index]}` : ''}` : ''}${(st.bigHit?.[p.index] || 0) ? ` · biggest attack ${st.bigHit[p.index]}` : ''}${k ? ` · <b>out in round ${k.round}</b> (${h(k.why)})` : ''}</p></div>`;
     };
     const byRound = new Map();
@@ -1658,6 +1659,24 @@ export class HumanController {
       const r = s.el.querySelector('input');
       r.addEventListener('input', () => { s.el.querySelector('.xrow b').textContent = r.value; s.el.querySelector('.btn span').textContent = r.value; });
       s.el.querySelector('.btn').addEventListener('click', () => { s.close(); resolve(+r.value); });
+    });
+  }
+
+  // Infinite combo: how many more times should it repeat? A number, ∞, or stop now.
+  async chooseLoop(g, pl, info) {
+    if (this.view.dead) return new Promise(() => {});
+    const ch = info.players.filter((q) => info.delta[q.index]).map((q) => `${h(q.name)} ${info.delta[q.index] > 0 ? '+' : ''}${info.delta[q.index]} life`).join(', ');
+    return new Promise((resolve) => {
+      const s = sheet(`<h3>♾️ Infinite combo</h3>
+        <p><b>${info.names.map(h).join(' ↔ ')}</b> ${info.names.length > 1 ? 'keep triggering each other' : 'keeps triggering itself'} and could go on forever.${ch ? ` Each time round: ${ch}.` : ''}</p>
+        <p class="hint">Choose how many more times it repeats, or ∞ to play it out (it ends by itself when a player dies; otherwise the result is worked out for you).</p>
+        <div class="loopn"><input type="number" inputmode="numeric" min="1" max="${LOOP_CAP}" value="10" aria-label="Number of repeats"><button class="btn ghost" data-v="n">Repeat</button></div>
+        <div class="acts"><button class="btn ghost" data-v="0">Stop now</button><button class="btn go" data-v="inf">∞ Infinite</button></div>`, { dismissable: false });
+      s.el.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-v]'); if (!b) return;
+        const v = b.dataset.v === 'inf' ? Infinity : b.dataset.v === '0' ? 0 : Math.min(LOOP_CAP, Math.max(1, parseInt(s.el.querySelector('input').value, 10) || 1));
+        s.close(); resolve(v);
+      });
     });
   }
 

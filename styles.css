@@ -818,3 +818,7 @@ details.styles p { margin: 6px 0; }
 .recap .vs td:not(:first-child), .recap .vs th:not(:first-child) { text-align: right; width: 22%; }
 .recap .btn { justify-self: start; }
 .sharebox { width: 100%; font: inherit; font-size: .85em; }
+
+/* v1.41 infinite combo prompt */
+.loopn { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
+.loopn input { flex: 1; min-width: 0; font: inherit; font-size: 1.1em; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); color: inherit; }

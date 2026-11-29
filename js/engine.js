@@ -16,6 +16,10 @@ function sumCost(a, b) {
   return out;
 }
 
+// Life totals at or above this show as ∞ (an infinite life-gain combo).
+export const INF_LIFE = 999999;
+// Infinite combos: after this many repeats of a loop chosen as "∞", the result is worked out instead of played out.
+export const LOOP_CAP = 150;
 export const PHASES = ['untap', 'upkeep', 'draw', 'main1', 'combat', 'main2', 'end', 'cleanup'];
 export const PHASE_LABEL = { untap: 'Untap', upkeep: 'Upkeep', draw: 'Draw', main1: 'Main 1', combat: 'Combat', main2: 'Main 2', end: 'End', cleanup: 'Cleanup' };
 const ZONES = ['library', 'hand', 'graveyard', 'exile', 'command', 'battlefield'];
@@ -58,6 +62,7 @@ export class Game {
   activePlayer() { return this.players[this.active]; }
   log(msg, cls) {
     msg = msg.replace(/\bYou (is|wins|goes|plays|casts|attacks|blocks|loses|gains|draws|sacrifices|discards|searches|creates|activates|uses|equips|keeps|mills|scries|surveils|returns|gets|finds|can't pay|shuffles|puts|attaches|incubates|amasses|chooses|looks|explores)\b/g, (m, v) => 'You ' + ({ is: 'are', wins: 'win', goes: 'go', scries: 'scry', searches: 'search', "can't pay": "can't pay" }[v] || v.replace(/s$/, '')));
+    if (this.quiet && cls !== 'big') return;
     this.logLines.push({ t: this.turn, msg, cls }); if (this.logLines.length > 600) this.logLines.shift(); this.io.log(msg, cls); }
   allPerms() { return this.players.flatMap((p) => p.battlefield); }
   // Abilities a permanent gets from others: "Sliver creatures you control have '…'" (groupGrant statics).
@@ -328,10 +333,10 @@ export class Game {
     return n;
   }
   // Events raised in the middle of something synchronous (damage, counters, tapping) fire once it finishes.
-  queueEvent(ev, ctx) { (this.pendingEv ||= []).push([ev, ctx]); }
+  queueEvent(ev, ctx) { if (ctx && ctx.cause === undefined) ctx.cause = this.curCause || null; (this.pendingEv ||= []).push([ev, ctx]); }
   async flushEvents() {
     if (this._flushing) return; this._flushing = true;
-    try { for (let i = 0; this.pendingEv?.length && i < 200; i++) { const [ev, ctx] = this.pendingEv.shift(); await this.fireTriggers(ev, ctx); } } finally { this._flushing = false; }
+    try { for (let i = 0; this.pendingEv?.length && (i < 200 || (this.loop && !this.loop.stopped)) && !this.over; i++) { const [ev, ctx] = this.pendingEv.shift(); await this.fireTriggers(ev, ctx); } } finally { this._flushing = false; if (!this.triggerDepth) this.endLoop(); }
   }
   // Token doublers (Parallel Lives, Doubling Season, Mondrak, Ojer Taq, Primal Vigor…).
   tokenCount(owner, e, n) {
@@ -487,8 +492,8 @@ export class Game {
   shuffleLibrary(pl) { shuffle(pl.library, this.rng); }
 
   // ---------- life / damage ----------
-  loseLife(pl, n, source, silent) { if (n <= 0 || pl.lost) return; pl.life -= n; this.credit(pl, source, n); if (!silent) this.log(`${pl.name} loses ${n} life (${pl.life}).`); }
-  gainLife(pl, n) { if (n <= 0 || pl.lost) return; for (const p of pl.battlefield) for (const s of p.def.statics) if (s.kind === 'lifePlus') n += s.n; pl.life += n; pl.lifeGainedTurn = (pl.lifeGainedTurn || 0) + n; this.log(`${pl.name} gains ${n} life (${pl.life}).`); }
+  loseLife(pl, n, source, silent) { if (n <= 0 || pl.lost) return; pl.life -= n; this.credit(pl, source, n); if (!silent) this.log(`${pl.name} loses ${n} life (${pl.life}).`); this.queueEvent('loseLife', { player: pl, amount: n }); }
+  gainLife(pl, n) { if (n <= 0 || pl.lost) return; for (const p of pl.battlefield) for (const s of p.def.statics) if (s.kind === 'lifePlus') n += s.n; pl.life += n; pl.lifeGainedTurn = (pl.lifeGainedTurn || 0) + n; this.queueEvent('gainLife', { player: pl, amount: n }); this.log(`${pl.name} gains ${n} life (${pl.life}).`); }
 
   credit(victim, source, n) {
     const by = source?.controller || source?.owner;
@@ -521,7 +526,7 @@ export class Game {
       if (pl.lost) return 0;
       this.credit(pl, srcPerm || source, n);
       if (infect) { pl.poison += n; this.log(`${pl.name} gets ${n} poison (${pl.poison}).`); }
-      else { pl.life -= n; this.log(`${srcPerm ? srcPerm.def.name : 'Damage'} deals ${n} to ${pl.name} (${pl.life}).`); }
+      else { pl.life -= n; this.log(`${srcPerm ? srcPerm.def.name : 'Damage'} deals ${n} to ${pl.name} (${pl.life}).`); this.queueEvent('loseLife', { player: pl, amount: n }); }
       if (combat && srcPerm?.isCommander) pl.commanderDamage[srcPerm.id] = (pl.commanderDamage[srcPerm.id] || 0) + n;
       if (srcPerm?.zone === 'battlefield') this.queueEvent('dealsDamagePlayer', { subject: srcPerm, player: srcPerm.controller, that: pl, amount: n });
     } else {
@@ -1691,7 +1696,9 @@ export class Game {
   }
 
   async fireTriggers(event, ctx) {
-    if (this.triggerDepth > 6 || this.over) return;
+    if (this.over) return;
+    if (this.triggerDepth > (this.loop ? LOOP_CAP * 6 : 8)) { if (this.loop && !this.loop.stopped) await this.loopLimit(); return; }
+    const cause = ctx.cause !== undefined ? ctx.cause : this.curCause || null;
     const list = [];
     const srcs = this.allPerms();
     if (ctx.subject && ctx.subject.zone !== 'battlefield' && ['dies', 'leaves', 'toGy', 'cast', 'cycled'].includes(event)) srcs.push(ctx.subject);
@@ -1722,18 +1729,99 @@ export class Game {
       for (const [src, t, pl] of list) {
         if (pl.lost || this.over) continue;
         if (t.oncePerTurn) { if (src.flags.trigTurn === this.turn) continue; src.flags.trigTurn = this.turn; }
-        if (t.optional && !(await pl.ctrl.yesNo(this, pl, `Use ${src.def.name}'s trigger? ${t.text}`, src))) continue;
-        const chosen = await this.chooseForEffects(pl, t.effects, src, 0, ctx.that || null);
+        // Infinite combo safety: a trigger caused (through other triggers) by itself is a loop.
+        const key = `${src.id}|${t.text || src.def.triggers.indexOf(t)}`;
+        const node = { key, parent: cause, name: src.def.name, lives: this.players.map((q) => q.life), board: this.players.map((q) => q.battlefield.length + q.hand.length) };
+        const inLoop = this.loop && this.loop.keys.has(key);
+        if (inLoop) { if (!(await this.loopStep(key, pl))) continue; }
+        else if (!this.loop && this.repeats(node) >= 2) { if (!(await this.startLoop(node, pl))) continue; }
+        if (t.optional && !inLoop && !(await pl.ctrl.yesNo(this, pl, `Use ${src.def.name}'s trigger? ${t.text}`, src))) continue;
+        const prevT = inLoop ? this.loop.targets.get(key) : null;
+        const chosen = prevT && prevT.targets.every((ts) => (ts || []).every((z) => this.targetStillLegal(z))) ? prevT : await this.chooseForEffects(pl, t.effects, src, 0, ctx.that || null);
         if (!chosen) { if (t.effects.length) this.log(`${src.def.name}'s trigger has no legal targets.`); continue; }
+        if (this.loop?.keys.has(key)) this.loop.targets.set(key, chosen);
         if (!(await this.payTargetTax(pl, chosen, src))) continue;
         this.log(`${src.def.name} triggers${this.describeTargets(chosen.targets)}.`, 'trigger');
         await this.targetEvents(pl, chosen);
-        if ((await this.abilityWindow(pl, src, chosen)).countered) continue;
+        if (!this.loop?.keys.has(key) && (await this.abilityWindow(pl, src, chosen)).countered) continue;
+        const outer = this.curCause; this.curCause = node;
+        try {
         await this.runEffects(chosen.effects, { source: src, controller: pl, targets: chosen.targets, victim: ctx.victim, that: ctx.that || ctx.player, subject: ctx.subject, amount: ctx.amount, dealers: ctx.dealers, trigOn: t.on, ctxPlayer: ctx.player });
         if (t.unhandled.length) await this.assist(pl, src, t.unhandled, 'trigger');
+        } finally { this.curCause = outer; }
       }
-    } finally { this.triggerDepth--; }
+    } finally { this.triggerDepth--; if (!this.triggerDepth && !this._flushing) this.endLoop(); }
   }
+
+  // ---------- infinite combo safety ----------
+  // How many times this trigger already appears in the chain of triggers that caused it.
+  repeats(node) {
+    let k = 0; let n = node.parent;
+    for (let i = 0; n && i < 60; i++, n = n.parent) if (n.key === node.key) k++;
+    return k;
+  }
+  // A loop was found: ask the player who controls it how many more times it should repeat (a number or ∞).
+  async startLoop(node, pl) {
+    // The loop: this trigger back to its last appearance in the chain that caused it.
+    const ring = []; let prev = null;
+    for (let n = node.parent, i = 0; n && i < 60; n = n.parent, i++) { if (n.key === node.key) { prev = n; break; } ring.unshift(n); }
+    const keys = new Set([node.key, ...ring.map((x) => x.key)]);
+    const names = [...new Set([node.name, ...ring.map((x) => x.name)])];
+    const before = prev?.lives || node.lives; const now = this.players.map((q) => q.life);
+    const bBefore = prev?.board || node.board;
+    const info = { names, owner: pl, delta: now.map((v, i) => v - before[i]), cards: this.players.map((q, i) => q.battlefield.length + q.hand.length - bBefore[i]), players: this.players };
+    let n = pl.ctrl?.chooseLoop ? await pl.ctrl.chooseLoop(this, pl, info) : this.aiLoopChoice(pl, info);
+    n = n === Infinity || n === 'inf' ? Infinity : Math.max(0, Math.floor(+n || 0));
+    this.loop = { keys, anchor: node.key, left: n, iter: 0, owner: pl, names, targets: new Map(), prev: now, stopped: false };
+    this.log(`Infinite combo: ${names.length > 1 ? `${names.join(' ↔ ')} keep triggering each other` : `${names[0]} keeps triggering itself`}. ${pl.name} ${n === 0 ? 'stops it' : `repeats it ${n === Infinity ? '∞' : n} more time${n === 1 ? '' : 's'}`}.`, 'big');
+    if (n === 0) { this.loop.stopped = true; return false; }
+    return this.loopStep(node.key, pl);
+  }
+  // The AI repeats a loop forever when it helps it (it gains life or its opponents lose it) and stops one that hurts it.
+  aiLoopChoice(pl, info) {
+    const mine = info.delta[pl.index] || 0;
+    const opps = this.opponents(pl); const theirs = opps.length ? sum(opps, (o) => info.delta[o.index] || 0) / opps.length : 0;
+    const cardsMine = info.cards?.[pl.index] || 0; const cardsTheirs = opps.length ? sum(opps, (o) => info.cards?.[o.index] || 0) / opps.length : 0;
+    const score = mine - theirs + 2 * (cardsMine - cardsTheirs);
+    return score > 0 ? Infinity : score < 0 ? 0 : 5;
+  }
+  // One more trigger inside a running loop. Returns false when the loop is over and this trigger is skipped.
+  async loopStep(key, pl) {
+    const L = this.loop;
+    if (L.stopped) return false;
+    if (key !== L.anchor) return true;
+    L.iter++;
+    if (L.iter > 2) this.quiet = true; // don't flood the log
+    if (L.left !== Infinity && L.iter > L.left) { this.stopLoop(`The combo stops after ${L.left} more time${L.left === 1 ? '' : 's'}.`); return false; }
+    if (L.left === Infinity) {
+      await this.checkSBA();
+      if (this.over || L.owner.lost) { this.stopLoop(); return false; }
+      if (L.iter >= LOOP_CAP) { await this.loopLimit(); return false; }
+    }
+    L.prev = this.players.map((q) => q.life);
+    return true;
+  }
+  // A loop chosen as ∞ that hasn't ended by itself: finish it — anyone losing life each time drops to 0, anyone gaining has ∞ life.
+  async loopLimit() {
+    const L = this.loop; if (!L || L.stopped) return;
+    const out = [];
+    if (L.left === Infinity) {
+      for (const q of this.alive) {
+        const d = q.life - (L.prev[q.index] ?? q.life);
+        if (d < 0) { this.credit(q, { controller: L.owner }, q.life); q.life = 0; out.push(`${q.name} loses all their life`); }
+        else if (d > 0) { q.life = INF_LIFE; out.push(`${q.name} has ∞ life`); }
+      }
+    }
+    this.stopLoop(`The infinite combo is played out after ${L.iter} repeats${out.length ? `: ${out.join(', ')}` : ''}.`);
+    await this.checkSBA();
+  }
+  stopLoop(msg) {
+    if (!this.loop) return;
+    this.loop.stopped = true; // stays quiet until the whole chain has unwound (endLoop)
+    const n = this.loop.iter;
+    if (msg || n > 2) this.log(`${msg || `The combo ends after ${n} repeat${n === 1 ? '' : 's'}.`} Life: ${this.players.map((q) => `${q.name} ${q.lost ? 'out' : q.life >= INF_LIFE ? '∞' : q.life}`).join(', ')}.`, 'big');
+  }
+  endLoop() { if (this.loop) { if (!this.loop.stopped) this.stopLoop(); this.loop = null; } this.quiet = false; }
 
   castFilterMatches(f, card) {
     if (!f) return true;
@@ -2030,7 +2118,7 @@ export class Game {
       case 'extraTurn': { const who = players[0] || pl; who.extraTurns = (who.extraTurns || 0) + 1; this.log(`${who.name} will take an extra turn after this one.`, 'big'); return; }
       case 'randomOpp': { const os = this.opponents(pl); if (!os.length) return; const o = os[Math.floor(this.rng() * os.length)]; ctx.memo.that = o; this.log(`${source?.def?.name || 'An effect'} chooses ${o.name} at random.`); return; }
       case 'addCounter': for (const p of perms) { if (e.kind === 'loyalty' && !this.isType(p, 'planeswalker')) continue; p.counters[e.kind] = (p.counters[e.kind] || 0) + n; this.log(`${p.def.name} gets ${n} ${e.kind} counter(s).`); } return;
-      case 'gainPerHand': { const o = players[0]; if (o) this.gainLife(pl, e.n * o.hand.length); await this.fireTriggers('gainLife', { player: pl }); return; }
+      case 'gainPerHand': { const o = players[0]; if (o) this.gainLife(pl, e.n * o.hand.length); return; }
       case 'winGame': {
         this.log(`${pl.name} wins the game (${source?.def?.name || 'an effect'}).`, 'big');
         for (const o of this.opponents(pl)) await this.eliminate(o, `${pl.name} won the game with ${source?.def?.name || 'an effect'}`);
@@ -2333,10 +2421,10 @@ export class Game {
         }
         return;
       }
-      case 'gainLife': if (/^@subject/.test(e.n)) { const sj = ctx.subject; const v = sj ? (e.n === '@subjectToughness' ? this.toughness(sj) : this.power(sj)) : 0; this.gainLife(pl, v); await this.fireTriggers('gainLife', { player: pl }); return; }
-        if (e.who === 'each') { for (const q of this.alive) { this.gainLife(q, n); await this.fireTriggers('gainLife', { player: q }); } return; }
-        this.gainLife(pl, e.perOpponent ? n * this.opponents(pl).length : n); await this.fireTriggers('gainLife', { player: pl });
-        if (e.alsoThat && ctx.that && ctx.that !== pl && !ctx.that.lost) { this.gainLife(ctx.that, n); await this.fireTriggers('gainLife', { player: ctx.that }); }
+      case 'gainLife': if (/^@subject/.test(e.n)) { const sj = ctx.subject; const v = sj ? (e.n === '@subjectToughness' ? this.toughness(sj) : this.power(sj)) : 0; this.gainLife(pl, v); return; }
+        if (e.who === 'each') { for (const q of this.alive) { this.gainLife(q, n); } return; }
+        this.gainLife(pl, e.perOpponent ? n * this.opponents(pl).length : n);
+        if (e.alsoThat && ctx.that && ctx.that !== pl && !ctx.that.lost) { this.gainLife(ctx.that, n); }
         return;
       case 'loseLife': if (e.who === 'prevController') { for (const z of ctx.memo?.prev || []) if (!z.controller.lost) this.loseLife(z.controller, n, source); return; }
         if (e.who === 'defending') { const d = this.combat?.attackers.find((a) => a.attacker === source)?.defender; if (d && !d.lost) this.loseLife(d, n, source); return; }
