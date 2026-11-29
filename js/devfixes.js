@@ -2,7 +2,7 @@
 // sentence templates used by the fix builder. Safe to import in Node and Web Workers (no DOM).
 import { SHIPPED_FIXES, SHIPPED_CARDS } from './rulefixes.js';
 
-export const APP_VERSION = 'v38'; // keep in step with VERSION in sw.js
+export const APP_VERSION = 'v1.38'; // keep in step with VERSION in sw.js
 const FIXES = 'edhsim.dev.fixes.v1';
 const FOUND = 'edhsim.dev.found.v1';
 const DEV = 'edhsim.dev.on';
@@ -189,7 +189,7 @@ export const TEMPLATES = [
   T('Become a copy until end of turn', [], () => "Until end of turn, ~ becomes a copy of target creature you control of the chosen type, except it's an artifact in addition to its other types."),
   T('Exile top card face down, play it free', [], () => 'Exile the top card of your library face down. You may play that card without paying its mana cost for as long as ~ remains on the battlefield.'),
   T('Edict, or a token if they can\'t', [{ name: 'tk', label: 'Token', type: 'text', def: '3/3 black Cat Dragon creature token with flying' }], (v) => `That player sacrifices a creature. If the player can't, you create a ${v.tk}.`),
-  // v38
+  // v1.38
   T('Draw unless that player pays (Rhystic Study)', [{ name: 'n', label: 'They pay', type: 'number', def: 1 }], (v) => `You may draw a card unless that player pays {${v.n}}.`),
   T('Gain control of a creature', [{ name: 'd', label: 'For', type: 'select', options: ['until end of turn', 'for as long as you control ~', 'for good'] }], (v) => `Gain control of target creature${v.d === 'for good' ? '' : ' ' + v.d}.`),
   T('Take an extra turn', [], () => 'Take an extra turn after this one.'),

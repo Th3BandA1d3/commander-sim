@@ -18,6 +18,7 @@ export function manaSources(game, player, opts = {}) {
   const anyColor = player.battlefield.some((c) => c.def.statics.some((s) => s.kind === 'landsAnyColor'));
   const auras = game.allPerms().filter((a) => a.attachedTo && a.def.statics.some((s) => s.kind === 'attachedMana'));
   const grant = player.battlefield.flatMap((c) => c.def.statics.filter((s) => s.kind === 'grantMana'));
+  const monuments = player.battlefield.reduce((n, c) => n + c.def.statics.filter((s) => s.kind === 'extraColorless').length, 0);
   for (const p of player.battlefield) {
     let abilities = p.def.mana || [];
     { const gg = game.grantsFor ? game.grantsFor(p) : []; if (gg.length) abilities = abilities.concat(gg.flatMap((x) => x.mana)); }
@@ -30,7 +31,9 @@ export function manaSources(game, player, opts = {}) {
       if (a.restrictSub && !(opts.subtypes || []).includes(a.restrictSub)) continue;
       if (a.cost.tap && (p.tapped || (p.sick && game.isCreature(p) && !game.hasKw(p, 'haste')))) continue;
       if (a.cost.life && player.life <= a.cost.life) continue;
-      const produce = a.dynamic ? Array.from({ length: a.dynamic === '@power' ? Math.max(0, game.power(p)) : p.counters[a.dynamic] || 0 }, () => a.produce[0]) : a.produce;
+      // Bloom Tender: one mana of each colour among permanents you control.
+      const produce = a.dynamic === '@colorsAmong' ? COLORS.filter((k) => player.battlefield.some((q) => (q.def.colors || []).includes(k))).map((k) => [k])
+        : a.dynamic ? Array.from({ length: a.dynamic === '@power' ? Math.max(0, game.power(p)) : p.counters[a.dynamic] || 0 }, () => a.produce[0]) : a.produce;
       const net = produce.length - (a.cost.mana ? costTotal(a.cost.mana) : 0);
       if (net <= 0) continue;
       const units = produce.slice(produce.length - net).map((u) => (u.includes('CI') ? ci : u));
@@ -38,6 +41,8 @@ export function manaSources(game, player, opts = {}) {
       if (!best || score > best.score) best = { a, units, score };
     }
     if (!best) continue;
+    // Forsaken Monument: "Whenever you tap a permanent for {C}, add an additional {C}."
+    if (best.a.cost.tap && monuments && best.units.some((u) => u.length === 1 && u[0] === 'C')) best = { ...best, units: [...best.units, ...Array.from({ length: monuments }, () => ['C'])] };
     if (anyColor && game.isLand(p)) best = { ...best, units: best.units.map(() => COLORS) };
     if (best.a.cost.tap && game.isLand(p)) for (const a of auras) if (a.attachedTo === p) for (const s of a.def.statics) if (s.kind === 'attachedMana') best = { ...best, units: [...best.units, ...Array.from({ length: s.n }, () => (s.color ? [s.color] : COLORS))] };
     const flex = new Set(best.units.flat()).size;
@@ -132,6 +137,9 @@ export function planPayment(game, player, cost, x = 0, extraGeneric = 0, opts = 
       return ta - tb || ua.pref - ub.pref;
     });
   }
+  // Which mana was spent (Adamant, Sunburst, "colorless mana spent"): the colour each used unit paid with.
+  const spent = [];
+  for (const i of used) { const r = match[i] >= 0 ? reqs[match[i]] : null; const o = units[i].opts; spent.push(r ? (o.find((c) => r.includes(c)) || o[0]) : (o.includes('C') ? 'C' : o[0])); }
   const srcIdx = [...new Set([...used].map((i) => units[i].src).filter((s) => s !== null))];
   const poolUsed = [...used].filter((i) => units[i].src === null).map((i) => units[i].poolIdx);
   // Units of tapped sources that were not needed float in the mana pool.
@@ -140,7 +148,7 @@ export function planPayment(game, player, cost, x = 0, extraGeneric = 0, opts = 
     const idx = units.findIndex((x, j) => x.src === si && !used.has(j) && x.opts === u);
     if (idx >= 0) { floating.push(u[0]); used.add(idx); }
   });
-  return { sources: srcIdx.map((i) => sources[i]), poolUsed, floating, lifePaid };
+  return { sources: srcIdx.map((i) => sources[i]), poolUsed, floating, lifePaid, spent };
 }
 
 export async function executePayment(game, player, plan) {
@@ -154,6 +162,7 @@ export async function executePayment(game, player, plan) {
     if (c.sacSelf) await game.sacrifice(s.perm);
   }
   if (plan.lifePaid) game.loseLife(player, plan.lifePaid, null, true);
+  player.lastSpent = plan.spent || [];
   player.pool.push(...plan.floating);
   // Coin of Mastery: remember how much of this payment came from artifact sources.
   player.lastArtifactMana = plan.sources.filter((s) => !s.convoke && s.perm.def.types.includes('artifact')).reduce((n, s) => n + s.units.length, 0)
@@ -193,4 +202,6 @@ export async function tapForMana(game, player, perm, color) {
 // "{T}: Add one mana of any color. Put a pressure counter on this artifact." (Exploding Barrel)
 function afterMana(game, perm, ability) {
   if (ability?.afterCounter && perm.zone === 'battlefield') game.addCounters(perm, ability.afterCounter, 1, { quiet: true });
+  // Mage-Ring Network: "Remove any number of storage counters" — all of them are removed (the extra mana floats).
+  if (ability?.removeAll && perm.zone === 'battlefield') perm.counters[ability.dynamic] = 0;
 }

@@ -232,7 +232,10 @@ abilities (that found Special Move's named modes in Turtle Power!). New pieces:
   from its cards.
 
 
-## Deck checks, daily fixes and keywords (v38)
+## Versions
+Releases are numbered **v1.38**, v1.39, … (`VERSION` in sw.js and `APP_VERSION` in js/devfixes.js, kept equal).
+
+## Deck checks, daily fixes and keywords (v1.38)
 - Rule-fix "Deck check:" issues from Dev → Decks are worked through card by card; each run comments on the issue with what
   was built in and what's left, and closes it once the list is empty.
 - New effects: `returnAllGy` (+ `distinct`), `drawUpTo`, `drawUnlessPays` (AI pays on its own turn, for {1}, or with a
@@ -259,3 +262,28 @@ abilities (that found Special Move's named modes in Turtle Power!). New pieces:
 - Trigger `landPlayed` (Burgeoning); "When ~ enters untapped"; subjects "with power N or less"; "enter" (plural); short
   names before "of/the/and" become `~` ("Ureni", "Shang-Chi").
 - Whtz: "no maximum deck size" in `deckSizeRule`; its ability is {3} cheaper with a 200+ card starting deck.
+
+## Slivers and Eldrazi decks (v1.38)
+Every card from the owner's Slivers (#17) and Eldrazi (#16) deck checks is automated (tests: "Slivers and Eldrazi decks").
+- **Mana:** `planPayment` returns `spent` (the colour each unit paid with); `executePayment` stores `player.lastSpent`,
+  spells carry `item.spent`, permanents `flags.spent`. Used by `spentAtLeast` (Adamant), Sunburst (`flags.sunburst`,
+  no longer approximated) and "colors of mana spent". Forsaken Monument (`extraColorless`) adds {C} to sources that tap
+  for {C}; Bloom Tender (`dynamic: '@colorsAmong'`); Mage-Ring Network (`removeAll` storage counters).
+- **Costs:** `removeCounter: { n, kind }` is now enforced and paid (it was parsed but ignored before); `addCounter`
+  ("Put a page counter on ~" as a cost); Kozilek's `discardMvX`. Graveyard ability discount (`gyAbilityDiscount`,
+  never below one mana); Metalwork Colossus (`selfReduceArtifactMv`); Morophon (`costReduceColored`); Darksteel
+  Monolith (`'monolith'` cast mode, `pl.monolithTurn`); Not of This World (`selfReduceBigTarget`).
+- **Responding to abilities:** abilities resolve immediately in this engine, so `abilityWindow(pl, src, chosen)` runs
+  just before an activated or triggered ability resolves (`this.pendingAbility`). Opponents may cast "counter target …
+  ability" spells (`orAbility`, target kind `'ability'`); you may copy it with Abstruse Archaic (`copyAbility`).
+- **Statics:** `coatOfArms`, `legion` (Sliver Legion), `grantCascade` (The First Sliver, Zhulodok ×2), `grantCycling`
+  (Homing Sliver; any `<type>cycling` is a cost keyword), `duplicant` (`flags.imprinted`), `counterThreshold`
+  (Mazemind Tome, checked in SBA), Kaldra-style "has … and \"Whenever ~ deals combat damage to a creature…\"".
+- **Events:** `dealsDamage` (any damage by a permanent; Essence Sliver), `combatDamageCreature` (`ctx.victim`),
+  `becameTargetSpell` (any player's spell; Myriad Construct), `sacrificed` by an opponent (It That Betrays).
+- **Effects:** `endTurn` (Sundial: exile the stack, skip to cleanup via `endTurnNow`), `noHexproofOpp`
+  (`pl.lighthouseTurn`), `perOppPick` (even/odd mana value), `forgeCounter`, `stealSubject`, `exileVictim`,
+  `sacSelfTokensPower`, `sowerExile`, `addSubtype` (`flags.addSubtypes`), `turnFaceUp` (manifests remember their card in
+  `token.manifestOf`; `turnFaceUp()` swaps in the real card), `exileTopFaceDown` + `linkExiledToToken` (Ugin),
+  living weapon (Germ token on entering). Targets: `colorless`, `colored`, `commander`, `enteredThisTurn`, "target God".
+- AI `chooseCards` now has a `'target'` purpose (pick-on-resolution choices) — before, "up to one" picks chose nothing.

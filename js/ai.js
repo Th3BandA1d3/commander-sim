@@ -182,6 +182,13 @@ export class AIController {
       for (const c of [...cards].sort((a, b) => (a.sick ? 0 : 1) - (b.sick ? 0 : 1) || g.power(a) - g.power(b))) { if (pw >= need) break; out.push(c); pw += Math.max(0, g.power(c)); }
       return out;
     }
+    // "Choose up to one … you may …" picks made on resolution: hurt opponents (negative) or help yourself.
+    if (purpose === 'target') {
+      const neg = !!arguments[2].negative;
+      const sc = (c) => (neg ? (c.controller === pl ? -99 : this.permValue(g, c) + this.threat(g, pl, c.controller) * 0.05) : (c.controller === pl ? this.permValue(g, c) + (g.isCreature(c) ? g.power(c) : 0) : -99));
+      const ok = [...cards].filter((c) => sc(c) > -50).sort((a, b) => sc(b) - sc(a));
+      return ok.slice(0, Math.max(min, Math.min(max, ok.length)));
+    }
     if (purpose === 'tapCost') return [...cards].sort((a, b) => this.permValue(g, a) - this.permValue(g, b)).slice(0, min);
     if (purpose === 'tutor' && max > 1) return [...cards].sort((a, b) => val(b) - val(a)).slice(0, max);
     if (purpose === 'sacPower') return [...cards].filter((c) => !c.isCommander).sort((a, b) => (g.power(b) * 2 - this.permValue(g, b)) - (g.power(a) * 2 - this.permValue(g, a))).slice(0, Math.max(min, 1));
@@ -204,6 +211,7 @@ export class AIController {
     const neg = this.isNegative(effect || {});
     const score = (c) => {
       if (c.kind === 'spell') return c.item.controller === pl ? -99 : this.defValue(g, c.item.card.def) + this.threat(g, pl, c.item.controller) * 0.1;
+      if (c.kind === 'ability') return c.ab?.controller === pl ? -99 : 5;
       if (c.kind === 'player') {
         if (!neg) return c.player === pl ? 10 : -10;
         if (c.player === pl) return -99;
@@ -377,7 +385,8 @@ export class AIController {
 
   async respond(g, pl, acts, top) {
     if (top.controller === pl) return { type: 'pass' };
-    const counters = acts.filter((a) => a.type === 'cast' && a.card.def.spell?.effects.some((e) => e.type === 'counter' && g.counterMatches(e, top)));
+    const counters = acts.filter((a) => (a.type === 'cast' && a.card.def.spell?.effects.some((e) => e.type === 'counter' && g.counterMatches(e, top, pl)))
+      || (a.type === 'activate' && (a.perm.def.activated[a.index]?.effects || []).some((e) => e.type === 'counter' && g.counterMatches(e, top, pl))));
     if (!counters.length) return { type: 'pass' };
     const d = top.card.def;
     let danger = this.defValue(g, d) + d.cmc * 0.5;
@@ -387,7 +396,7 @@ export class AIController {
     if (d.spell?.effects.some((e) => e.type === 'destroyAll' || e.type === 'exileAll')) danger += this.boardValue(g, pl) * 0.5;
     if (top.card.isCommander) danger += 2;
     danger += this.threat(g, pl, top.controller) * 0.05;
-    if (danger >= this.profile.counterThreshold + Math.random() * 2) return minBy(counters, (a) => a.card.def.cmc);
+    if (danger >= this.profile.counterThreshold + Math.random() * 2) return minBy(counters, (a) => (a.type === 'activate' ? -1 : a.card.def.cmc));
     return { type: 'pass' };
   }
 

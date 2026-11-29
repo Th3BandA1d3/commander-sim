@@ -11,7 +11,7 @@ const PREDEF_KINDS = ['treasure', 'food', 'clue', 'map', 'blood', 'gold', 'power
 const NUM = '(a|an|one|two|three|four|five|six|seven|eight|nine|ten|x|\\d+)';
 const KEYWORDS = ['flying', 'reach', 'trample', 'deathtouch', 'lifelink', 'vigilance', 'haste', 'first strike', 'double strike', 'menace', 'defender', 'hexproof', 'indestructible', 'flash', 'shroud', 'ward', 'infect', 'protection', 'prowess', 'unblockable', 'fear', 'intimidate', 'skulk', 'wither', 'undying', 'persist', 'exalted', 'changeling', 'devoid', 'partner', 'cascade', 'convoke', 'improvise', 'storm', 'rebound', 'split second', 'horsemanship', 'shadow', 'flanking', 'banding', 'living weapon', 'myriad', 'melee', 'battle cry', 'extort', 'training', 'riot', 'unleash', 'ascend', 'evolve', 'mentor', 'dethrone', 'decayed', 'ravenous', 'backup', 'offspring', 'gift', 'umbra armor', 'totem armor', 'for mirrodin!', 'job select', 'delve', 'undaunted', 'demonstrate'];
 // Keyword abilities with a cost or number ("Cycling {2}", "Crew 3", "Flashback {1}{R}", "Toxic 2").
-const COST_KW = /^(replicate|cycling|basic landcycling|(?:plains|island|swamp|mountain|forest|wastes)cycling|landcycling|typecycling|flashback|crew|kicker|multikicker|evoke|encore|morph|megamorph|disguise|mutate|squad|toxic|annihilator|afflict|bushido|rampage|ninjutsu|unearth|embalm|eternalize|escape|foretell|blitz|dash|madness|miracle|emerge|bestow|level up|reconfigure|equip|station|hideaway|bloodthirst|fabricate|modular|graft|amplify|tribute|outlast|scavenge|adapt|craft|plot|spree|bargain|casualty|ward|affinity for artifacts|affinity for [a-z]+s|partner with [^,]+|choose a background|friends forever|doctor's companion|companion|saddle|exhaust|harmonize|warp|impending|buyback|offspring)\b ?(.*)$/;
+const COST_KW = /^(replicate|cycling|basic landcycling|(?:plains|island|swamp|mountain|forest|wastes)cycling|landcycling|typecycling|[a-z]+cycling|flashback|crew|kicker|multikicker|evoke|encore|morph|megamorph|disguise|mutate|squad|toxic|annihilator|afflict|bushido|rampage|ninjutsu|unearth|embalm|eternalize|escape|foretell|blitz|dash|madness|miracle|emerge|bestow|level up|reconfigure|equip|station|hideaway|bloodthirst|fabricate|modular|graft|amplify|tribute|outlast|scavenge|adapt|craft|plot|spree|bargain|casualty|ward|affinity for artifacts|affinity for [a-z]+s|partner with [^,]+|choose a background|friends forever|doctor's companion|companion|saddle|exhaust|harmonize|warp|impending|buyback|offspring)\b ?(.*)$/;
 
 export function parseCost(str) {
   const c = { generic: 0, W: 0, U: 0, B: 0, R: 0, G: 0, C: 0, X: 0, hybrid: [], phyrexian: [] };
@@ -72,12 +72,17 @@ export function parseTarget(phrase) {
   const col = /\bnon(white|blue|black|red|green)\b/.exec(p);
   if (col) spec.notColor = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' }[col[1]];
   if ((m = /mana value (\d+) or less/.exec(p))) spec.maxCmc = +m[1];
+  if (/\bcolorless\b/.test(p)) spec.colorless = true;
+  if (/that's one or more colou?rs/.test(p)) spec.colored = true;
+  if (/\bcommander\b/.test(p)) { spec.commander = true; if (!/creature|planeswalker/.test(p)) spec.types = ['creature', 'planeswalker']; }
+  if (/that entered (?:the battlefield )?this turn/.test(p)) spec.enteredThisTurn = true;
+  if (/\btarget god\b/.test(phrase.toLowerCase())) spec.subtype = 'god';
   if ((m = /power (\d+) or greater/.exec(p))) spec.minPower = +m[1];
   if ((m = /power (\d+) or less/.exec(p))) spec.maxPower = +m[1];
   if ((m = /^(.*?)(card )?(spell|ability)\b/.exec(p)) && !/permanent|creature you/.test(p.split(' ')[0])) { /* handled by counter */ }
   const head = p.split(/ (an opponent|you|that|with|of|from|it|card)\b/)[0];
   if (/\bspell\b/.test(head)) return null;
-  for (const t of ['creature', 'artifact', 'enchantment', 'planeswalker', 'land', 'battle']) if (new RegExp(`\\b${t}s?\\b`).test(head)) spec.types.push(t);
+  for (const t of ['creature', 'artifact', 'enchantment', 'planeswalker', 'land', 'battle']) if (new RegExp(`\\b${t}s?\\b`).test(head) && !spec.types.includes(t)) spec.types.push(t);
   if (/\bpermanents?\b/.test(head) || !spec.types.length) spec.types = spec.types.length ? spec.types : ['permanent'];
   if (/\bor player\b|or planeswalker or player/.test(p)) spec.players = true;
   return spec;
@@ -632,7 +637,7 @@ rule(/^(?:then )?if (?:it|~) has power (\d+) or greater, draw a card$/, (m) => (
 rule(/^put a pressure counter on ~$/, () => ({ type: 'counters', who: 'self', kind: 'pressure', n: 1 }));
 rule(/^(?:~|it) deals (\d+) damage to you$/, (m) => ({ type: 'damage', who: 'you', n: +m[1] }));
 
-// ---- v38 keywords ----
+// ---- v1.38 keywords ----
 rule(/^each opponent loses (\d+) life and you gain life equal to the total life lost this way$/, (m) => [{ type: 'loseLife', who: 'eachOpponent', n: +m[1] }, { type: 'gainLife', n: 'x', xCount: '@lifeLost' }]);
 rule(/^put a \+1\/\+1 counter on target attacking creature with lesser power$/, () => ({ type: 'mentor' }));
 rule(/^each other attacking creature gets ([+-]\d+)\/([+-]\d+) until end of turn$/, (m) => ({ type: 'pump', who: 'group', filter: { types: ['creature'], other: true, attacking: true }, p: m[1], t: m[2], keywords: [] }));
@@ -653,7 +658,30 @@ rule(/^if you don't, (.+)$/, (m) => { const r = parseEffectText(m[1][0].toUpperC
 rule(/^each player ~ attacked this turn loses the game$/, () => ({ type: 'attackedLose' }));
 // God-Eternals: "you may put it into its owner's library third from the top"
 rule(/^(?:you may )?put (?:it|her|him|~) into (?:its|her|his|their) owner's library (second|third|fourth) from the top$/, (m) => ({ type: 'selfToLibraryNth', n: { second: 2, third: 3, fourth: 4 }[m[1]] }));
-// ---- v38: deck checks and the daily report ----
+// ---- v1.38: Slivers and Eldrazi decks ----
+rule(/^its controller gains that much life$/, () => ({ type: 'gainLife', n: 'x', xCount: '@amount', forPlayer: 'subjectCtl' }));
+rule(/^end the turn$/, () => ({ type: 'endTurn' }));
+rule(/^put (a|one|two|three) \+1\/\+1 counters? on (target [a-z ]+? that entered this turn)$/, (m) => ({ type: 'counters', n: wordToNum(m[1], 1), target: parseTarget(m[2]) }));
+rule(/^until end of turn, creatures your opponents control lose hexproof and shroud and can't have hexproof or shroud$/, () => ({ type: 'noHexproofOpp' }));
+rule(/^for each opponent, exile up to one target permanent that player controls with an? (even|odd) mana value$/, (m) => ({ type: 'perOppPick', act: 'exile', parity: m[1] }));
+rule(/^return a permanent card with an? (even|odd) mana value from your graveyard to the battlefield$/, (m) => ({ type: 'reanimate', filter: 'permanent', parity: m[1], dest: 'battlefield', from: 'you' }));
+rule(/^choose (target commander that entered this turn)$/, (m) => ({ type: 'forgeCounter', target: parseTarget(m[1]) }));
+rule(/^put a \+1\/\+1 counter on it if it's a creature and a loyalty counter on it if it's a planeswalker$/, () => ({ type: 'noop' }));
+rule(/^put that card onto the battlefield under your control$/, () => ({ type: 'stealSubject' }));
+rule(/^exile that creature$/, () => ({ type: 'exileVictim' }));
+rule(/^sacrifice it and create a number of (.+?) tokens equal to its power$/, (m) => { const e = parseOne(`create a ${m[1]} token`); return e?.length === 1 ? { type: 'sacSelfTokensPower', token: e[0] } : null; });
+rule(new RegExp(`^(target opponent) exiles the top ${NUM} cards of their library, then you may put any number of land cards that player owns from exile onto the battlefield under your control$`), (m) => ({ type: 'sowerExile', n: m[2], target: { playersOnly: true, opponentOnly: true, count: 1 } }));
+rule(/^manifest a number of cards from the top of your library equal to the number of counters on it$/, () => ({ type: 'manifest', n: 'x', xCount: '@lastCountersAll' }));
+rule(/^(target .+?) becomes an? ([a-z]+) in addition to its other types$/, (m) => { const t = parseTarget(m[1]); return t ? { type: 'addSubtype', sub: m[2], target: t } : null; });
+rule(/^(?:you may )?turn a face-down creature you control face up$/, () => ({ type: 'turnFaceUp' }));
+rule(/^exile the top card of your library face down and look at it$/, () => ({ type: 'exileTopFaceDown' }));
+rule(/^when that token leaves the battlefield, put the exiled card into your hand$/, () => ({ type: 'linkExiledToToken' }));
+rule(/^destroy (target permanent that's one or more colou?rs)$/, (m) => ({ type: 'destroy', target: parseTarget(m[1]) }));
+rule(/^counter target spell or ability that targets a permanent you control$/, () => ({ type: 'counter', filter: '', targetsYours: true, orAbility: true }));
+rule(/^counter target spell with mana value x$/, () => ({ type: 'counter', filter: '', mvFromHand: true }));
+rule(/^copy target activated or triggered ability you control from a colou?rless source(?:\. you may choose new targets for the copy)?$/, () => ({ type: 'copyAbility', colorless: true }));
+rule(/^you may choose new targets for the copy$/, () => ({ type: 'noop' }));
+// ---- v1.38: deck checks and the daily report ----
 rule(/^this ability triggers only once each turn$/, () => ({ type: 'noop' }));
 // "Return all land cards from your graveyard to the battlefield tapped." (Splendid Reclamation, World Shaper, Aftermath Analyst)
 rule(/^return all (land|creature|artifact|enchantment|permanent|[a-z]+ creature) cards from your graveyard to the battlefield( tapped)?$/, (m) => ({ type: 'returnAllGy', filter: m[1], tapped: !!m[2] }));
@@ -767,6 +795,7 @@ export function parseCond(c) {
   if ((m = /^an? ((?:creature |land |artifact )?)card left your graveyard this turn$/.exec(c))) return { k: 'leftGy', what: m[1].trim() };
   if ((m = /^you control (twenty|\d+|[a-z]+) or more (artifacts|creatures|lands|enchantments)$/.exec(c))) return { k: 'count', what: m[2], min: wordToNum(m[1], 1) };
   if (/^~ is attacking$/.test(c)) return { k: 'selfAttacking' };
+  if ((m = /^at least (\w+) (colorless|white|blue|black|red|green) mana was spent to cast (?:~|this spell|it)$/.exec(c))) return { k: 'spentAtLeast', n: wordToNum(m[1], 1), color: { colorless: 'C', white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' }[m[2]] };
   if ((m = /^an opponent controls (\w+) or more ([a-z ]+?)s?$/.exec(c))) return { k: 'oppCount', what: m[2], min: wordToNum(m[1], 1) };
   if ((m = /^you have at least (\w+) life more than your starting life total$/.exec(c))) return { k: 'lifeAboveStart', n: wordToNum(m[1], 1) };
   if ((m = /^an? ([a-z]+) died under your control this turn$/.exec(c))) return { k: 'diedThisTurn', what: m[1] };
@@ -823,6 +852,7 @@ function parseManaProduce(s, ci) {
   if (/^one mana of any (?:colou?r|type) that (?:a|lands?) (?:land )?(?:an opponent|you|your opponents?) controls? could produce$/i.test(s)) return [COLORS];
   if (/^one mana of the chosen colou?r$/i.test(s)) return [['CI']];
   if ((m = /^(one|two|three|\d+) mana in any combination of \{([WUBRG])\} and\/or \{([WUBRG])\}$/i.exec(s))) return Array.from({ length: wordToNum(m[1].toLowerCase(), 1) }, () => [m[2].toUpperCase(), m[3].toUpperCase()]);
+  if ((m = /^\{([WUBRGC])\} for each ([a-z]+) counter removed this way$/i.exec(s))) { const r = [[m[1].toUpperCase()]]; r.dynamic = m[2].toLowerCase(); r.removeAll = true; return r; }
   if ((m = /^\{([WUBRGC])\} for each (charge|storage) counter on ~$/i.exec(s))) { const r = [[m[1].toUpperCase()]]; r.dynamic = m[2].toLowerCase(); return r; }
   if (/^x mana of any one colou?r, where x is (?:~|[^.]+?)'s power$/i.test(s)) { const r = [COLORS]; r.dynamic = '@power'; return r; }
   return null;
@@ -839,7 +869,10 @@ function parseActivatedCost(costStr) {
     else if (/^sacrifice (~|this [a-z]+)$/i.test(part)) c.sacSelf = true;
     else if (/^pay (\d+) life$/i.test(part)) c.life = +/\d+/.exec(part)[0];
     else if (/^discard (a|one) card$/i.test(part)) c.discard = 1;
-    else if (/^remove .* counters? from ~$/i.test(part)) c.removeCounter = true;
+    else if (/^discard a card with mana value x$/i.test(part)) c.discardMvX = true;
+    else if ((m2 = /^remove (a|an|one|two|three|x|\d+|any number of) ([a-z+\/1-]+) counters? from ~$/i.exec(part))) c.removeCounter = { n: /any number/i.test(m2[1]) ? 0 : wordToNum(m2[1].toLowerCase(), 1), kind: m2[2].toLowerCase() === '+1/+1' ? 'p1p1' : m2[2].toLowerCase() };
+    else if (/^remove .* counters? from ~$/i.test(part)) c.unhandled = true;
+    else if ((m2 = /^put (?:a|an) ([a-z]+) counter on ~$/i.exec(part))) c.addCounter = m2[1].toLowerCase();
     else if ((m2 = /^sacrifice (a|an|another|two|three) ([a-z ]+?)$/i.exec(part))) c.sac = { n: wordToNum(m2[1] === 'another' ? 'a' : m2[1]), another: m2[1] === 'another', filter: m2[2].toLowerCase().replace(/s$/, '') };
     else if ((m2 = /^tap (an|two|three|\w+) untapped ([a-z ]+?) you control$/i.exec(part))) c.tapOthers = { n: wordToNum(m2[1]), filter: m2[2].toLowerCase().replace(/s$/, '') };
     else if (/^exile ~ from your graveyard$/i.test(part)) c.fromGraveyard = true;
@@ -955,7 +988,7 @@ export const KW_EXPAND = [
   [/^rampage (\d+)$/, (m) => `Whenever ~ becomes blocked, ~ gets +${m[1]}/+${m[1]} until end of turn.`, 'gives the bonus once, not per extra blocker'],
   [/^frenzy (\d+)$/, (m) => `Whenever ~ attacks, ~ gets +${m[1]}/+0 until end of turn.`, 'gets the bonus even when blocked'],
   [/^prowess$/, () => 'Whenever you cast a noncreature spell, ~ gets +1/+1 until end of turn.'],
-  // v38: these follow the reminder text exactly (no approximation).
+  // v1.38: these follow the reminder text exactly (no approximation).
   [/^extort$/, () => 'Whenever you cast a spell, you may pay {W/B}. If you do, each opponent loses 1 life and you gain life equal to the total life lost this way.'],
   [/^mentor$/, () => 'Whenever ~ attacks, put a +1/+1 counter on target attacking creature with lesser power.'],
   [/^evolve$/, () => "Whenever another creature you control enters, if that creature's power is greater than ~'s power or its toughness is greater than ~'s toughness, put a +1/+1 counter on ~."],
@@ -967,7 +1000,7 @@ export const KW_EXPAND = [
   [/^poisonous (\d+)$/, () => '', 'poison counters are not tracked'],
   [/^phasing$/, () => '', 'phasing is ignored'],
   [/^provoke$/, () => '', 'provoke is ignored'],
-  [/^sunburst$/, () => '', 'enters without sunburst counters'],
+  [/^sunburst$/, () => '~ enters with a +1/+1 counter or charge counter for each color of mana spent to cast it.'],
   [/^read ahead$/, () => '', 'Sagas start at chapter I'],
   [/^enlist$/, () => '', 'enlist is ignored'],
   [/^living metal$/, () => '', 'living metal is ignored'],
@@ -1050,11 +1083,13 @@ export function parseAbilities(def) {
     }
     // Mana abilities (also works inside reminder text of basic/dual lands).
     let m;
+    // Bloom Tender: "{T}: For each color among permanents you control, add one mana of that color."
+    if (/^\{t\}: for each colou?r among permanents you control, add one mana of that colou?r\.?$/.test(lower)) { def.mana.push({ cost: parseActivatedCost('{T}'), produce: [['W']], dynamic: '@colorsAmong', text: raw }); continue; }
     const manaRe = /(Sacrifice (?:this [a-z]+|~)|\{T\}(?:, [^:]+)?|\{[^}]+\}(?:\{[^}]+\})*, \{T\}(?:, [^:]+)?|\{[0-9WUBRGC]\}(?:\{[^}]+\})*): Add ((?:X mana of any one colou?r, where X is [^.]+?'s power)|[^.]+)\.?/i;
     if ((m = manaRe.exec(raw)) && !/^\[/.test(raw) && raw.slice(0, m.index).split('"').length % 2 === 1) {
       const produce = parseManaProduce(m[2], def.ci);
       const cost = parseActivatedCost(m[1]);
-      if (produce && !cost.unhandled) { const rs = /spend this mana only to cast (?:an? )?([a-z]+) spells?/i.exec(raw); def.mana.push({ cost, produce, dynamic: produce.dynamic, text: raw, afterCounter: (/\. put an? ([a-z]+) counter on (?:~|this [a-z]+)\.?$/i.exec(raw) || [])[1]?.toLowerCase(), restrict: /can't be spent to cast (?:a )?nonartifact/i.test(raw) ? 'artifact' : null, restrictSub: rs && !['creature', 'artifact', 'instant', 'sorcery'].includes(rs[1].toLowerCase()) ? rs[1].toLowerCase() : null }); continue; }
+      if (produce && !cost.unhandled) { const rs = /spend this mana only to cast (?:an? )?([a-z]+) spells?/i.exec(raw); def.mana.push({ cost, produce, dynamic: produce.dynamic, removeAll: produce.removeAll, text: raw, afterCounter: (/\. put an? ([a-z]+) counter on (?:~|this [a-z]+)\.?$/i.exec(raw) || [])[1]?.toLowerCase(), restrict: /can't be spent to cast (?:a )?nonartifact/i.test(raw) ? 'artifact' : null, restrictSub: rs && !['creature', 'artifact', 'instant', 'sorcery'].includes(rs[1].toLowerCase()) ? rs[1].toLowerCase() : null }); continue; }
     }
     if (!lower.replace(/[.\s]/g, '')) continue; // reminder text only
     if (/enters (the battlefield )?tapped/.test(lower) && !/unless|if you control|if it's not your turn|you may pay|creatures? (your opponents|you don't|an opponent)|tokens?/.test(lower)) {
@@ -1063,6 +1098,7 @@ export function parseAbilities(def) {
     }
     if ((m = /^~ enters (?:the battlefield )?with (\w+) \+1\/\+1 counters? on it\.?$/.exec(lower))) { def.etbCounters = wordToNum(m[1]); continue; }
     if (/^~ enters (?:the battlefield )?with your choice of a \+1\/\+1 counter or haste\.?$/.test(lower)) { def.flags.riot = true; continue; }
+    if (/^~ enters with a \+1\/\+1 counter or charge counter for each colou?r of mana spent to cast it\.?$/.test(lower)) { def.flags.sunburst = true; continue; }
     // Suspend N—{cost}: exile it from hand with N time counters; remove one each upkeep; cast it free when the last is removed.
     if ((m = /^suspend (\d+|x)\s*[—-]\s*((?:\{[^}]+\})+)/.exec(lower))) { def.kw.suspend = { n: m[1] === 'x' ? 'x' : +m[1], cost: m[2] }; continue; }
     if (/^as ~ enters(?: the battlefield)?, choose a creature type\.?$/.test(lower)) { def.flags.choosesType = true; continue; }
@@ -1073,6 +1109,16 @@ export function parseAbilities(def) {
     if (/^(?:~|this spell) costs \{x\} less to cast, where x is the total power of creatures you control\.?$/.test(lower)) { def.selfReducePower = true; continue; }
     if ((m = /^each other ([a-z]+) you control enters with an additional \+1\/\+1 counter on it for each \1 you already control\.?$/.exec(lower))) { def.statics.push({ kind: 'etbBonus', subtype: m[1], text: raw }); continue; }
     if ((m = /^(?:~|this spell) costs \{(\d+)\} less to cast for each (.+?)\.?$/.exec(lower))) { def.selfReduce = { per: m[2], n: +m[1] }; continue; }
+    // ---- v1.38 (Eldrazi / Slivers) ----
+    if (/^(?:~|this spell) costs \{x\} less to cast, where x is the total mana value of noncreature artifacts you control\.?$/.test(lower)) { def.selfReduceArtifactMv = true; continue; }
+    if ((m = /^(?:~|this spell) costs \{(\d+)\} less to cast if it targets a spell or ability that targets a creature you control with power (\d+) or greater\.?$/.exec(lower))) { def.selfReduceBigTarget = { n: +m[1], power: +m[2] }; continue; }
+    if ((m = /^~ enters with a number of ([a-z]+) counters on it equal to the greatest number of creatures a player controls\.?$/.exec(lower))) { def.statics.push({ kind: 'etbCounters', n: '@count', count: '@greatestCreatures', counter: m[1], text: raw }); continue; }
+    if ((m = /^if ~ was kicked, it enters with a \+1\/\+1 counter on it for each (.+?)\.?$/.exec(lower))) { def.statics.push({ kind: 'etbCounters', n: '@count', count: m[1], counter: 'p1p1', cond: { k: 'kicked' }, text: raw }); continue; }
+    if ((m = /^when there are (\w+) or more ([a-z]+) counters on ~, (.+)$/.exec(lower))) { const r = parseEffectText(m[3][0].toUpperCase() + m[3].slice(1)); if (!r.unhandled.length) { def.statics.push({ kind: 'counterThreshold', n: wordToNum(m[1], 1), counter: m[2], effects: r.effects, text: raw }); continue; } }
+    if ((m = /^equipped creature gets \+(\d+)\/\+(\d+) and has ([a-z ,]+?),? and "(whenever ~ deals combat damage to a creature, exile that creature)\.?"\.?$/.exec(lower.replace(/\bthis creature\b/g, '~')))) {
+      const tr = parseTrigger(m[4]);
+      if (tr && !tr.unhandled.length) { def.statics.push({ kind: 'attached', p: +m[1], t: +m[2], keywords: kwList(m[3]), grant: { ...tr, text: m[4] }, text: raw }); continue; }
+    }
     if ((m = /^(?:~|this spell) costs \{(\d+)\} less to cast if (.+?)\.?$/.exec(lower))) { def.selfReduceIf = { cond: m[2], n: +m[1] }; continue; }
     if ((m = /^as an additional cost to cast (?:~|this spell), (discard (?:a|one|two) cards?|sacrifice (?:a|an|another) [a-z ]+|pay (\d+|x) life|reveal (?:a|an) [a-z ]+ card from your hand)\.?$/.exec(lower))) { def.addCost = m[1]; continue; }
     if (/^(?:~|this spell) can't be countered\.?$/.test(lower)) { def.flags.uncounterable = true; continue; }
@@ -1233,6 +1279,12 @@ function parseTrigger(p) {
   if ((m = /^whenever an opponent plays a land, (.+)$/.exec(l))) return trig({ event: 'landPlayed', scope: 'opponent' }, m[1]);
   if ((m = /^whenever ~ attacks with another creature with greater power, (.+)$/.exec(l))) { const t = trig({ event: 'attacks', self: true }, m[1]); t.effects.forEach((e) => { e.cond = { k: 'training' }; }); return t; }
   if ((m = /^whenever ~ attacks the player with the most life or tied for most life, (.+)$/.exec(l))) { const t = trig({ event: 'attacks', self: true }, m[1]); t.effects.forEach((e) => { e.cond = { k: 'dethrone' }; }); return t; }
+  if ((m = /^whenever (?:a|an|another) ([a-z]+) deals damage, (.+)$/.exec(l)) && !TYPE_WORDS.includes(m[1])) return trig({ event: 'dealsDamage', subtype: m[1], scope: 'any' }, m[2]);
+  if ((m = /^whenever ~ deals combat damage to a creature, (.+)$/.exec(l))) return trig({ event: 'combatDamageCreature', self: true }, m[1]);
+  if ((m = /^whenever an opponent sacrifices (?:a|an) (nontoken )?(permanent|creature|artifact|land|enchantment), (.+)$/.exec(l))) return trig({ event: 'sacrificed', scope: 'opponent', nontoken: !!m[1], ...(m[2] === 'permanent' ? {} : { types: [m[2]] }) }, m[3]);
+  if ((m = /^when ~ becomes the target of a spell, (.+)$/.exec(l))) return trig({ event: 'becameTargetSpell', self: true }, m[1]);
+  if ((m = /^whenever you put one or more \+1\/\+1 counters on another colorless creature, (.+)$/.exec(l))) return trig({ event: 'countersPut', scope: 'you', types: ['creature'], other: true, colorless: true }, m[1]);
+  if ((m = /^whenever you attack with creatures with total power (\d+) or greater, (.+)$/.exec(l))) { const t = trig({ event: 'youAttack', scope: 'you' }, m[2]); t.effects.forEach((e) => { e.cond = { k: 'attackPower', min: +m[1] }; }); return t; }
   if ((m = /^when ~ dies or is put into exile from the battlefield, (.+)$/.exec(l))) return trig([{ event: 'dies', self: true }, { event: 'leaves', self: true, toZone: 'exile' }], m[1]);
   if ((m = /^when ~ enters untapped, (.+)$/.exec(l))) { const t = trig({ event: 'etb', self: true }, m[1]); t.effects.forEach((e) => { e.cond = { k: 'selfUntapped' }; }); return t; }
   if ((m = /^whenever (.+?) enters?(?: the battlefield)?(?: under your control)?, (.+)$/.exec(l))) {
@@ -1298,7 +1350,7 @@ function parseStatic(l) {
   if (/^~ is the chosen type in addition to its other types$/.test(l)) return { kind: 'selfChosenType' };
   if ((m = /^(\w+?)s can't be blocked except by (\w+?)s$/.exec(l))) return { kind: 'blockOnlyBy', subtype: m[1], by: m[2] };
   if (/^if one or more tokens would be created under your control, those tokens plus (?:an additional|a|an) mutagen token are created instead$/.test(l)) return { kind: 'plusMutagen' };
-  // ---- v38 ----
+  // ---- v1.38 ----
   if ((m = /^if one or more tokens would be created under your control, those tokens plus (that many|an additional|a|an) (.+? tokens?(?: with .+)?) are created instead$/.exec(l))) { const e = parseOne(`create a ${m[2].replace(/tokens$/, 'token')}`); if (e?.length === 1 && e[0].type === 'token') return { kind: 'plusTokens', token: e[0], thatMany: m[1] === 'that many' }; }
   if (/^your opponents can't cast spells during your turn$/.test(l)) return { kind: 'noOppCastMyTurn' };
   // Kalitas: "If a nontoken creature an opponent controls would die, instead exile that card and create a 2/2 black Zombie creature token."
@@ -1307,6 +1359,15 @@ function parseStatic(l) {
   if ((m = /^as long as your devotion to (white|blue|black|red|green)(?: and (white|blue|black|red|green))? is less than (\w+), ~ isn't a creature$/.exec(l))) return { kind: 'devotionNotCreature', colors: [COLOR_WORDS[m[1]], ...(m[2] ? [COLOR_WORDS[m[2]]] : [])], n: wordToNum(m[3], 5) };
   if (/^(?:rulebreaker — )?a deck with this commander has no maximum deck size$/.test(l)) return { kind: 'noteOnly' };
   if (/^untap ~ during each other player's untap step$/.test(l)) return { kind: 'untapOthers' };
+  if (/^each creature gets \+1\/\+1 for each other creature on the battlefield that shares at least one creature type with it$/.test(l)) return { kind: 'coatOfArms' };
+  if ((m = /^all ([a-z]+) creatures get \+1\/\+1 for each other \1 on the battlefield$/.exec(l))) return { kind: 'legion', subtype: m[1] };
+  if ((m = /^(?:[a-z' ]+ — )?as long as you control your commander, activated abilities of cards in your graveyard cost \{(\d+)\} less to activate\. this effect can't reduce the mana in that ability's activation cost to less than one mana$/.exec(l))) return { kind: 'gyAbilityDiscount', n: +m[1], cond: { k: 'commander' } };
+  if ((m = /^each ([a-z]+) card in each player's hand has ([a-z]+cycling) \{(\d+)\}$/.exec(l))) return { kind: 'grantCycling', subtype: m[1], cycling: m[2], cost: `{${m[3]}}` };
+  if (/^spells of the chosen type you cast cost \{w\}\{u\}\{b\}\{r\}\{g\} less to cast\. this effect reduces only the amount of colored mana you pay$/.test(l)) return { kind: 'costReduceColored', filter: '@chosen' };
+  if ((m = /^([a-z]+) spells you cast(?: from your hand)?(?: with mana value (\d+) or greater)? have "?(cascade(?:, cascade)?)\.?"?$/.exec(l))) return { kind: 'grantCascade', filter: m[1], fromHand: /from your hand/.test(l), minMv: m[2] ? +m[2] : 0, times: m[3].split(',').length };
+  if (/^once each turn, you may pay \{0\} rather than pay the mana cost for a colorless spell (?:that )?you cast from your hand$/.test(l)) return { kind: 'monolithAlt' };
+  if (/^as long as a card exiled with ~ is a creature card, ~ has the power, toughness, and creature types of the last creature card exiled with ~\. it's still a shapeshifter$/.test(l)) return { kind: 'duplicant' };
+  if (/^whenever you tap a permanent for \{c\}, add an additional \{c\}$/.test(l)) return { kind: 'extraColorless' };
   if (/^~ can't attack or block unless you have the city's blessing$/.test(l)) return { kind: 'selfIf', p: 0, t: 0, keywords: ['pacified'], cond: { k: 'not', c: { k: 'cityBlessing' } } };
   if ((m = /^you may cast ((?:creature|artifact|colorless|instant|sorcery)(?: spells)?(?: and (?:creature|artifact|colorless) spells)?) spells? from the top of your library$|^you may cast (artifact spells and colorless) spells from the top of your library$/.exec(l))) return { kind: 'castFromTop', filter: (m[1] || m[2]).replace(/ spells/g, '').split(/ and /) };
   if ((m = /^creature spells of the chosen type cost \{(\d+)\} less to cast$/.exec(l))) return { kind: 'costReduce', filter: '@chosen', n: +m[1] };
@@ -1451,6 +1512,6 @@ export function pairProblem(a, b) {
 }
 const cap = (s) => s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
 
-// v38: a trailing condition — "<effect> if you control a creature with power 5 or greater" (Mayael's Aria). Last, so
+// v1.38: a trailing condition — "<effect> if you control a creature with power 5 or greater" (Mayael's Aria). Last, so
 // more specific "… if …" wordings above win.
 rule(/^(.+?) if (you control .+|you have .+|it's your turn|you're the monarch)$/, (m) => { const c = parseCond(m[2]); if (!c) return null; const e = parseOne(m[1]); return e ? e.map((x) => (x.cond ? null : { ...x, cond: c })).filter(Boolean) : null; });

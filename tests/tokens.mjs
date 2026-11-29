@@ -921,7 +921,7 @@ await test('deck size: exactly 100 unless a card allows more (Yorion companion)'
   assert.ok(deckSizeRule([plain, yorion], 121).ok); assert.ok(!deckSizeRule([plain, yorion], 101).ok);
 });
 
-console.log('Deck checks and daily fixes (v38)');
+console.log('Deck checks and daily fixes (v1.38)');
 const unh = (d) => [...d.unhandledStatic, ...(d.spell?.unhandled || []), ...d.triggers.flatMap((t) => t.unhandled), ...d.activated.flatMap((a) => a.unhandled || [])];
 const bear = () => card('Grizzly Bears', 'Creature — Bear', '', { power: '2', toughness: '2' });
 await test('deck-check wordings parse (Wretched Ranks, Land Fall, The Ur King, Eldrazi, Slivers)', async () => {
@@ -1047,7 +1047,7 @@ await test('Matter Reshaper reveals and puts a cheap permanent onto the battlefi
   assert.equal(big.zone, 'hand');
 });
 
-console.log('Keywords (v38)');
+console.log('Keywords (v1.38)');
 const land = (n, c) => card(n, `Basic Land — ${n}`, `({T}: Add {${c}}.)`, { cmc: 0, mana_cost: '' });
 const attackWith = async (g, pl, list, def) => { g.combat = { attacker: pl, attackers: list.map((x) => ({ attacker: x, defender: def, blockers: [] })) }; pl.attackedTurn = g.turn; pl.attackedOpps = new Set([def]); for (const x of list) await g.fireTriggers('attacks', { subject: x, player: pl, defender: def, that: def }); };
 await test('Extort pays {W/B}: drain only when paid (Syndic of Tithes)', async () => {
@@ -1228,6 +1228,252 @@ await test('Azusa\'s two extra land drops; Razorlash costs {4} less against four
   for (let i = 0; i < 4; i++) await onField(g, b, card('Dual', 'Land', '{T}: Add {G}.', { cmc: 0 }));
   assert.equal(g.abilityMana(c, rz.activated[0]).generic, 0);
   assert.deepEqual(unh(card('God-Eternal Bontu', 'Legendary Creature — Zombie God', 'When God-Eternal Bontu dies or is put into exile from the battlefield, you may put her into her owner\'s library third from the top.', { power: '5', toughness: '6' })), []);
+});
+
+console.log('Slivers and Eldrazi decks (v1.38)');
+const SE = [
+ ['Bloom Tender', 'Creature — Elf Druid', '{T}: For each color among permanents you control, add one mana of that color.', '{1}{G}', '1', '1'],
+ ['Coat of Arms', 'Artifact', 'Each creature gets +1/+1 for each other creature on the battlefield that shares at least one creature type with it. (For example, if two Goblin Warriors and a Goblin Shaman are on the battlefield, each gets +2/+2.)', '{5}'],
+ ['Convergence of Dominion', 'Artifact', "Dynastic Command Node — As long as you control your commander, activated abilities of cards in your graveyard cost {2} less to activate. This effect can't reduce the mana in that ability's activation cost to less than one mana.\nTranslocation Protocols — {3}, {T}: Mill three cards.", '{3}'],
+ ['Essence Sliver', 'Creature — Sliver', 'Whenever a Sliver deals damage, its controller gains that much life.', '{3}{W}', '3', '3'],
+ ['Homing Sliver', 'Creature — Sliver', "Each Sliver card in each player's hand has slivercycling {3}.\nSlivercycling {3} ({3}, Discard this card: Search your library for a Sliver card, reveal it, put it into your hand, then shuffle.)", '{2}{R}', '2', '2'],
+ ['Morophon, the Boundless', 'Legendary Creature — Shapeshifter', 'Changeling (This card is every creature type.)\nAs Morophon, the Boundless enters, choose a creature type.\nSpells of the chosen type you cast cost {W}{U}{B}{R}{G} less to cast. This effect reduces only the amount of colored mana you pay.\nOther creatures you control of the chosen type get +1/+1.', '{7}', '6', '6'],
+ ['Sliver Legion', 'Legendary Creature — Sliver', 'All Sliver creatures get +1/+1 for each other Sliver on the battlefield.', '{W}{U}{B}{R}{G}', '7', '7'],
+ ['Sundial of the Infinite', 'Artifact', '{1}, {T}: End the turn. Activate only during your turn.', '{2}'],
+ ['The First Sliver', 'Legendary Creature — Sliver', 'Cascade\nSliver spells you cast have cascade.', '{W}{U}{B}{R}{G}', '7', '7'],
+ ['Zhulodok, Void Gorger', 'Legendary Creature — Eldrazi', 'Colorless spells you cast from your hand with mana value 7 or greater have "Cascade, cascade." (When you cast one, exile cards from the top of your library until you exile a nonland card that costs less. You may cast it without paying its mana cost. Put the exiled cards on the bottom in a random order. Then do it again.)', '{5}{C}', '7', '4'],
+ ['Abstruse Archaic', 'Creature — Avatar', 'Vigilance\n{1}, {T}: Copy target activated or triggered ability you control from a colorless source. You may choose new targets for the copy. (Mana abilities can\'t be targeted.)', '{4}', '3', '4'],
+ ['Arcane Lighthouse', 'Land', "{T}: Add {C}.\n{1}, {T}: Until end of turn, creatures your opponents control lose hexproof and shroud and can't have hexproof or shroud.", ''],
+ ['Arch of Orazca', 'Land', "Ascend (If you control ten or more permanents, you get the city's blessing for the rest of the game.)\n{T}: Add {C}.\n{5}, {T}: Draw a card. Activate only if you have the city's blessing.", ''],
+ ['Darksteel Monolith', 'Artifact', 'Indestructible\nOnce each turn, you may pay {0} rather than pay the mana cost for a colorless spell that you cast from your hand.', '{8}'],
+ ['Desecrate Reality', 'Instant', 'For each opponent, exile up to one target permanent that player controls with an even mana value. (Zero is even.)\nAdamant — If at least three colorless mana was spent to cast this spell, return a permanent card with an odd mana value from your graveyard to the battlefield.', '{7}'],
+ ['Duplicant', 'Artifact Creature — Shapeshifter', "Imprint — When Duplicant enters, you may exile target nontoken creature.\nAs long as a card exiled with Duplicant is a creature card, Duplicant has the power, toughness, and creature types of the last creature card exiled with Duplicant. It's still a Shapeshifter.", '{6}', '2', '4'],
+ ['Forge of Heroes', 'Land', "{T}: Add {C}.\n{T}: Choose target commander that entered this turn. Put a +1/+1 counter on it if it's a creature and a loyalty counter on it if it's a planeswalker.", ''],
+ ['Forsaken Monument', 'Legendary Artifact', 'Colorless creatures you control get +2/+2.\nWhenever you tap a permanent for {C}, add an additional {C}.\nWhenever you cast a colorless spell, you gain 2 life.', '{5}'],
+ ["Investigator's Journal", 'Artifact — Book Clue', "Investigator's Journal enters with a number of suspect counters on it equal to the greatest number of creatures a player controls.\n{2}, {T}, Remove a suspect counter from Investigator's Journal: Draw a card.\n{2}, Sacrifice Investigator's Journal: Draw a card.", '{2}'],
+ ['It That Betrays', 'Creature — Eldrazi', 'Annihilator 2 (Whenever this creature attacks, defending player sacrifices two permanents.)\nWhenever an opponent sacrifices a nontoken permanent, put that card onto the battlefield under your control.', '{12}', '11', '11'],
+ ['Kaldra Compleat', 'Legendary Artifact — Equipment', 'Living weapon\nIndestructible\nEquipped creature gets +5/+5 and has first strike, trample, indestructible, haste, and "Whenever this creature deals combat damage to a creature, exile that creature."\nEquip {7}', '{7}'],
+ ['Kozilek, the Great Distortion', 'Legendary Creature — Eldrazi', 'When you cast this spell, if you have fewer than seven cards in hand, draw cards equal to the difference.\nMenace\nDiscard a card with mana value X: Counter target spell with mana value X.', '{8}{C}{C}', '12', '12'],
+ ['Mage-Ring Network', 'Land', '{T}: Add {C}.\n{1}, {T}: Put a storage counter on Mage-Ring Network.\n{T}, Remove any number of storage counters from Mage-Ring Network: Add {C} for each storage counter removed this way.', ''],
+ ['Mazemind Tome', 'Artifact', '{T}, Put a page counter on Mazemind Tome: Scry 1.\n{2}, {T}, Put a page counter on Mazemind Tome: Draw a card.\nWhen there are four or more page counters on Mazemind Tome, exile it. If you do, you gain 4 life.', '{2}'],
+ ['Metalwork Colossus', 'Artifact Creature — Construct', 'This spell costs {X} less to cast, where X is the total mana value of noncreature artifacts you control.\nSacrifice two artifacts: Return Metalwork Colossus from your graveyard to your hand.', '{11}', '10', '10'],
+ ['Mirage Mirror', 'Artifact', '{2}: Mirage Mirror becomes a copy of target artifact, creature, enchantment, or land until end of turn.', '{3}'],
+ ['Myriad Construct', 'Artifact Creature — Construct', 'Kicker {3}\nIf Myriad Construct was kicked, it enters with a +1/+1 counter on it for each nonbasic land your opponents control.\nWhen Myriad Construct becomes the target of a spell, sacrifice it and create a number of 1/1 colorless Construct artifact creature tokens equal to its power.', '{4}', '4', '4'],
+ ['Not of This World', 'Kindred Instant — Eldrazi', 'Counter target spell or ability that targets a permanent you control.\nThis spell costs {7} less to cast if it targets a spell or ability that targets a creature you control with power 7 or greater.', '{7}'],
+ ['Oblivion Sower', 'Creature — Eldrazi', 'When you cast this spell, target opponent exiles the top four cards of their library, then you may put any number of land cards that player owns from exile onto the battlefield under your control.', '{6}', '5', '8'],
+ ['Omarthis, Ghostfire Initiate', 'Legendary Creature — Spirit Snake', 'Omarthis, Ghostfire Initiate enters with X +1/+1 counters on it.\nWhenever you put one or more +1/+1 counters on another colorless creature, you may put a +1/+1 counter on Omarthis.\nWhen Omarthis dies, manifest a number of cards from the top of your library equal to the number of counters on it.', '{X}{X}', '0', '0'],
+ ['Ruins of Oran-Rief', 'Land', 'Ruins of Oran-Rief enters tapped.\n{T}: Add {C}. ({C} represents colorless mana.)\n{T}: Put a +1/+1 counter on target colorless creature that entered this turn.', ''],
+ ['Tyrite Sanctum', 'Land', '{T}: Add {C}.\n{2}, {T}: Target legendary creature becomes a God in addition to its other types. Put a +1/+1 counter on it.\n{4}, {T}, Sacrifice Tyrite Sanctum: Put an indestructible counter on target God.', ''],
+ ["Ugin's Mastery", 'Enchantment', 'Whenever you cast a colorless creature spell, manifest the top card of your library. (Put it onto the battlefield face down as a 2/2 creature. Turn it face up any time for its mana cost if it\'s a creature card.)\nWhenever you attack with creatures with total power 6 or greater, you may turn a face-down creature you control face up.', '{4}'],
+ ['Ugin, the Ineffable', 'Legendary Planeswalker — Ugin', 'Colorless spells you cast cost {2} less to cast.\n[+1]: Exile the top card of your library face down and look at it. Create a 2/2 colorless Spirit creature token. When that token leaves the battlefield, put the exiled card into your hand.\n[−3]: Destroy target permanent that\'s one or more colors.', '{6}'],
+];
+const mvOf = (mc) => (mc.match(/\{[^}]+\}/g) || []).reduce((n, x) => n + (/^\{\d+\}$/.test(x) ? +x.slice(1, -1) : /x/i.test(x) ? 0 : 1), 0);
+const se = (n) => { const c = SE.find((x) => x[0] === n); const mc = c[3] ?? '{2}'; return card(c[0], c[1], c[2], { mana_cost: mc, cmc: mvOf(mc), power: c[4], toughness: c[5], colors: [...new Set(mc.match(/[WUBRG]/g) || [])] }); };
+await test('every remaining Slivers and Eldrazi card parses (34 cards)', async () => {
+  const bad = SE.map((c) => [c[0], unh(se(c[0]))]).filter(([, u]) => u.length);
+  assert.deepEqual(bad, [], JSON.stringify(bad));
+});
+const sl = (n = 'Sliver', extra = {}) => card(n, 'Creature — Sliver', '', { power: '1', toughness: '1', ...extra });
+await test('Sliver Legion, Coat of Arms, Essence Sliver', async () => {
+  const g = game(); const [a, b] = g.players;
+  const leg = await onField(g, a, se('Sliver Legion')); const s1 = await onField(g, a, sl()); await onField(g, b, sl());
+  assert.equal(g.power(leg), 9, '7 + two other Slivers'); assert.equal(g.power(s1), 3, '1 + Legion + the other Sliver');
+  const g2 = game(); const p = g2.players[0];
+  await onField(g2, p, se('Coat of Arms'));
+  const gw = await onField(g2, p, card('Goblin Warrior', 'Creature — Goblin Warrior', '', { power: '1', toughness: '1' }));
+  await onField(g2, p, card('Goblin Shaman', 'Creature — Goblin Shaman', '', { power: '1', toughness: '1' }));
+  await onField(g2, p, card('Goblin Warrior', 'Creature — Goblin Warrior', '', { power: '1', toughness: '1' }));
+  await onField(g2, p, bear());
+  assert.equal(g2.power(gw), 3, 'the example on the card: +2/+2');
+  const g3 = game(); const [q, r] = g3.players;
+  await onField(g3, q, se('Essence Sliver')); const att = await onField(g3, q, sl('Muscle Sliver', { power: '2', toughness: '2' }));
+  g3.dealDamage(att, { kind: 'player', player: r }, 2); await g3.flushEvents();
+  assert.equal(q.life, 42, 'gained that much life');
+});
+await test('Homing Sliver grants slivercycling to Sliver cards in hands; The First Sliver and Zhulodok cascade', async () => {
+  const g = game(); const [a, b] = g.players;
+  await onField(g, a, se('Homing Sliver')); for (let i = 0; i < 3; i++) await onField(g, b, land('Mountain', 'R'));
+  const h = g.makeCard(sl('Hand Sliver', { cmc: 4, mana_cost: '{4}' }), b); g.put(h, b, 'hand');
+  const tgt = g.makeCard(sl('Library Sliver'), b); g.put(tgt, b, 'library', true);
+  const act = g.legalActions(b, { instantOnly: true }).find((x) => x.type === 'cycle' && x.card === h);
+  assert.ok(act && act.kind === 'slivercycling', "opponent's Sliver card has slivercycling too");
+  await g.perform(b, act); assert.equal(h.zone, 'graveyard'); assert.equal(tgt.zone, 'hand');
+  const fs = se('The First Sliver'); assert.ok(fs.keywords.has('cascade'));
+  const g2 = game(); const p = g2.players[0]; let n = 0; g2.cascade = async () => { n++; };
+  await onField(g2, p, se('The First Sliver'));
+  for (let i = 0; i < 3; i++) await onField(g2, p, land('Plains', 'W'));
+  const s3 = g2.makeCard(sl('Cheap Sliver', { mana_cost: '{2}', cmc: 2 }), p); g2.put(s3, p, 'hand'); g2.phase = 'main1'; g2.active = 0;
+  await g2.castSpell(p, s3, {}); assert.equal(n, 1, 'a Sliver spell cascades');
+  const g3 = game(); const q = g3.players[0]; let k = 0; g3.cascade = async () => { k++; };
+  await onField(g3, q, se('Zhulodok, Void Gorger'));
+  for (let i = 0; i < 7; i++) await onField(g3, q, card('Wastes', 'Basic Land — Wastes', '{T}: Add {C}.', { cmc: 0, mana_cost: '' }));
+  const big = g3.makeCard(card('Big Eldrazi', 'Creature — Eldrazi', '', { mana_cost: '{7}', cmc: 7, power: '7', toughness: '7' }), q); g3.put(big, q, 'hand'); g3.phase = 'main1'; g3.active = 0;
+  await g3.castSpell(q, big, {}); assert.equal(k, 2, 'cascade, cascade');
+});
+await test('Morophon makes chosen-type spells cost {W}{U}{B}{R}{G} less; Bloom Tender; Convergence of Dominion; Sundial ends the turn', async () => {
+  const g = game(); const a = g.players[0];
+  const mo = await onField(g, a, se('Morophon, the Boundless')); mo.flags.chosenType = 'sliver';
+  const fs = g.makeCard(se('The First Sliver'), a); g.put(fs, a, 'hand');
+  assert.equal(costTotal(g.castCost(fs).cost), 0, 'WUBRG all taken off');
+  const g2 = game(); const p = g2.players[0];
+  const bt = await onField(g2, p, se('Bloom Tender')); bt.sick = false;
+  await onField(g2, p, card('Gold Thing', 'Artifact', '', { mana_cost: '{W}{U}', colors: ['W', 'U'] }));
+  const { manaSources } = await import('../js/mana.js');
+  const src = manaSources(g2, p).find((x) => x.perm === bt); assert.equal(src.units.length, 3, 'green, white, blue');
+  const cv = await onField(g2, p, se('Convergence of Dominion'));
+  const gyc = g2.makeCard(card('Grave Thing', 'Creature — Zombie', '{3}{B}: Return this card from your graveyard to your hand.', { power: '1', toughness: '1' }), p); g2.put(gyc, p, 'graveyard');
+  const ab = gyc.def.activated[0]; assert.equal(costTotal(g2.abilityMana(gyc, ab)), 4, 'no commander yet');
+  const cm = await onField(g2, p, bear()); cm.isCommander = true; assert.equal(costTotal(g2.abilityMana(gyc, ab)), 2); assert.ok(cv);
+  const g3 = game(); const q = g3.players[0];
+  const sd = await onField(g3, q, se('Sundial of the Infinite')); await onField(g3, q, land('Plains', 'W'));
+  g3.active = 0; g3.phase = 'main1';
+  await g3.activate(q, sd, 0); assert.ok(g3.endTurnNow, 'turn ends');
+});
+const wastes = () => card('Wastes', 'Basic Land — Wastes', '{T}: Add {C}.', { cmc: 0, mana_cost: '' });
+await test('Forsaken Monument adds {C}; Mage-Ring storage; Darksteel Monolith {0} once a turn; Metalwork Colossus', async () => {
+  const { manaSources } = await import('../js/mana.js');
+  const g = game(); const a = g.players[0];
+  const w = await onField(g, a, wastes());
+  assert.equal(manaSources(g, a).find((x) => x.perm === w).units.length, 1);
+  await onField(g, a, se('Forsaken Monument'));
+  assert.equal(manaSources(g, a).find((x) => x.perm === w).units.length, 2, 'an additional {C}');
+  const mr = await onField(g, a, se('Mage-Ring Network')); mr.counters.storage = 3;
+  assert.equal(manaSources(g, a).find((x) => x.perm === mr).units.length, 4, '3 storage, plus Monument');
+  const g2 = game(); const p = g2.players[0];
+  await onField(g2, p, se('Darksteel Monolith')); g2.phase = 'main1'; g2.active = 0;
+  const big = g2.makeCard(card('Colorless Titan', 'Creature — Eldrazi', '', { mana_cost: '{10}', cmc: 10, power: '10', toughness: '10' }), p); g2.put(big, p, 'hand');
+  const red = g2.makeCard(card('Red Titan', 'Creature — Giant', '', { mana_cost: '{9}{R}', cmc: 10, colors: ['R'], power: '9', toughness: '9' }), p); g2.put(red, p, 'hand');
+  const acts = g2.legalActions(p).filter((x) => x.flashback === 'monolith');
+  assert.deepEqual(acts.map((x) => x.card), [big], 'only the colorless spell');
+  await g2.castSpell(p, big, { flashback: 'monolith' }); assert.equal(big.zone, 'battlefield');
+  const big2 = g2.makeCard(card('Colorless Titan', 'Creature — Eldrazi', '', { mana_cost: '{10}', cmc: 10, power: '10', toughness: '10' }), p); g2.put(big2, p, 'hand');
+  assert.ok(!g2.legalActions(p).some((x) => x.flashback === 'monolith'), 'once each turn');
+  const g3 = game(); const q = g3.players[0];
+  await onField(g3, q, card('Signet', 'Artifact', '', { cmc: 2 })); await onField(g3, q, card('Monolith', 'Artifact', '', { cmc: 8 }));
+  const mc = g3.makeCard(se('Metalwork Colossus'), q); g3.put(mc, q, 'hand');
+  assert.equal(costTotal(g3.castCost(mc).cost), 1, '11 - 10');
+});
+await test('Desecrate Reality: exiles an even-MV permanent per opponent, Adamant needs three colorless mana', async () => {
+  const g = game(); const [a, b] = g.players;
+  for (let i = 0; i < 7; i++) await onField(g, a, wastes());
+  const even = await onField(g, b, card('Two Drop', 'Creature — Bear', '', { cmc: 2, power: '2', toughness: '2' }));
+  const odd = await onField(g, b, card('Three Drop', 'Creature — Bear', '', { cmc: 3, power: '3', toughness: '3' }));
+  const back = g.makeCard(card('Odd Card', 'Creature — Eldrazi', '', { cmc: 5, mana_cost: '{5}', power: '5', toughness: '5' }), a); g.put(back, a, 'graveyard');
+  const dr = g.makeCard(se('Desecrate Reality'), a); g.put(dr, a, 'hand'); g.phase = 'main1'; g.active = 0;
+  await g.castSpell(a, dr, {});
+  assert.equal(even.zone, 'exile'); assert.equal(odd.zone, 'battlefield'); assert.equal(back.zone, 'battlefield', 'adamant: 7 colorless spent');
+});
+await test('Duplicant copies the exiled creature\'s P/T and types; Forge of Heroes; Ruins of Oran-Rief; Tyrite Sanctum', async () => {
+  const g = game(); const [a, b] = g.players;
+  const dino = await onField(g, b, card('Big Dino', 'Creature — Dinosaur', '', { power: '6', toughness: '7' }));
+  const du = await onField(g, a, se('Duplicant'));
+  assert.equal(dino.zone, 'exile'); assert.equal(g.power(du), 6); assert.equal(g.toughness(du), 7); assert.ok(g.hasSubtype(du, 'dinosaur')); assert.ok(g.hasSubtype(du, 'shapeshifter'));
+  const fh = await onField(g, a, se('Forge of Heroes'));
+  const cmd = await onField(g, a, bear()); cmd.isCommander = true;
+  const ab = fh.def.activated.find((x) => x.effects[0]?.type === 'forgeCounter');
+  await g.runEffects(ab.effects, { source: fh, controller: a, targets: [[{ kind: 'perm', perm: cmd }]] }); assert.equal(cmd.counters.p1p1, 1);
+  assert.equal(g.legalTargets(ab.effects[0].target, a, fh).length, 1, 'only the commander that entered this turn');
+  g.turn++; assert.equal(g.legalTargets(ab.effects[0].target, a, fh).length, 0, 'not next turn');
+  const ro = se('Ruins of Oran-Rief'); const t = ro.activated[0].effects[0].target;
+  const col = await onField(g, a, card('Thought-Knot', 'Creature — Eldrazi', '', { power: '4', toughness: '4' }));
+  const green = await onField(g, a, card('Elf', 'Creature — Elf', '', { power: '1', toughness: '1', colors: ['G'] }));
+  const lt = g.legalTargets(t, a, null).map((z) => z.perm); assert.ok(lt.includes(col) && !lt.includes(green) && !lt.includes(cmd));
+  const ts = se('Tyrite Sanctum');
+  await g.runEffects(ts.activated.find((x) => x.effects[0]?.type === 'addSubtype').effects, { source: null, controller: a, targets: [[{ kind: 'perm', perm: col }]] });
+  assert.ok(g.hasSubtype(col, 'god')); assert.equal(col.counters.p1p1, 1);
+  const ind = ts.activated.find((x) => x.effects[0]?.type === 'kwCounter'); assert.ok(g.legalTargets(ind.effects[0].target, a, null).some((z) => z.perm === col));
+});
+await test('Investigator\'s Journal, Mazemind Tome threshold, Myriad Construct, It That Betrays, Oblivion Sower', async () => {
+  const g = game(); const [a, b] = g.players;
+  for (let i = 0; i < 3; i++) await onField(g, b, bear());
+  const ij = await onField(g, a, se("Investigator's Journal")); assert.equal(ij.counters.suspect, 3);
+  for (let i = 0; i < 2; i++) await onField(g, a, land('Island', 'U'));
+  const h = a.hand.length; await g.activate(a, ij, ij.def.activated.findIndex((x) => x.cost.removeCounter)); assert.equal(ij.counters.suspect, 2); assert.equal(a.hand.length, h + 1);
+  const mt = await onField(g, a, se('Mazemind Tome')); mt.counters.page = 4; await g.checkSBA();
+  assert.equal(mt.zone, 'exile'); assert.equal(a.life, 44);
+  const g2 = game(); const [p, q] = g2.players;
+  const my = await onField(g2, p, se('Myriad Construct'));
+  await g2.targetEvents(q, { targets: [[{ kind: 'perm', perm: my }]] }, true);
+  assert.equal(my.zone, 'graveyard'); assert.equal(named(p, 'Construct Token').length, 4);
+  const itb = await onField(g2, p, se('It That Betrays'));
+  const qb = await onField(g2, q, bear()); await g2.sacrifice(qb);
+  assert.equal(qb.zone, 'battlefield'); assert.equal(qb.controller, p); assert.ok(itb);
+  const g3 = game(); const [r, o] = g3.players;
+  for (let i = 0; i < 4; i++) g3.put(g3.makeCard(makeDef(trim(byName.Forest)), o), o, 'library', true);
+  const os = se('Oblivion Sower');
+  await g3.runEffects(os.triggers[0].effects, { source: { def: os }, controller: r, targets: [[{ kind: 'player', player: o }]] });
+  assert.equal(r.battlefield.filter((c) => c.def.isLand).length, 4);
+});
+await test('Kaldra Compleat: living weapon Germ 5/5 with the granted exile trigger', async () => {
+  const g = game(); const [a, b] = g.players;
+  const kc = await onField(g, a, se('Kaldra Compleat'));
+  const germ = kc.attachedTo; assert.ok(germ && germ.def.name.includes('Germ'));
+  assert.equal(g.power(germ), 5); assert.ok(g.hasKw(germ, 'trample') && g.hasKw(germ, 'indestructible') && g.hasKw(germ, 'haste'));
+  const blk = await onField(g, b, card('Wall', 'Creature — Wall', 'Defender', { power: '0', toughness: '8' }));
+  g.dealDamage(germ, { kind: 'perm', perm: blk }, 5, { combat: true }); await g.flushEvents();
+  assert.equal(blk.zone, 'exile');
+});
+await test('Kozilek counters a spell by discarding the same mana value; Not of This World counters an ability; Abstruse Archaic copies one', async () => {
+  const g = game(); const [a, b] = g.players;
+  const kz = await onField(g, a, se('Kozilek, the Great Distortion'));
+  const three = g.makeCard(card('Three', 'Sorcery', 'Draw a card.', { cmc: 3 }), a); g.put(three, a, 'hand');
+  const spell = g.makeCard(card('Their Spell', 'Sorcery', 'Draw a card.', { cmc: 3 }), b);
+  const item = { id: 'x', kind: 'spell', card: spell, controller: b, chosen: { effects: [], targets: [] } }; g.stack.push(item); spell.zone = 'stack';
+  const act = g.legalActions(a, { instantOnly: true }).find((x) => x.type === 'activate' && x.perm === kz); assert.ok(act, 'offered');
+  await g.perform(a, act); assert.ok(item.countered); assert.equal(three.zone, 'graveyard');
+  const g2 = game(); const [p, q] = g2.players;
+  for (let i = 0; i < 7; i++) await onField(g2, p, wastes());
+  const not = g2.makeCard(se('Not of This World'), p); g2.put(not, p, 'hand');
+  const mine = await onField(g2, p, bear());
+  const zap = await onField(g2, q, card('Zapper', 'Creature — Wizard', '{T}: Zapper deals 1 damage to target creature.', { power: '1', toughness: '1' })); zap.sick = false;
+  await g2.runEffects; const ch = { effects: zap.def.activated[0].effects, targets: [[{ kind: 'perm', perm: mine }]] };
+  const w = await g2.abilityWindow(q, zap, ch); assert.ok(w.countered, 'countered'); assert.equal(not.zone, 'graveyard');
+  const g3 = game(); const r = g3.players[0];
+  const aa = await onField(g3, r, se('Abstruse Archaic')); aa.sick = false; await onField(g3, r, wastes());
+  const drawer = await onField(g3, r, card('Colorless Drawer', 'Artifact', '{T}: Draw a card.', { cmc: 2 }));
+  const hh = r.hand.length; await g3.activate(r, drawer, 0);
+  assert.equal(r.hand.length, hh + 2, 'copied'); assert.ok(aa.tapped);
+});
+await test('Omarthis grows from counters on colorless creatures and manifests on death; Ugin\'s Mastery turns a manifest face up; Ugin +1 and −3', async () => {
+  const g = game(); const [a, b] = g.players;
+  const om = await onField(g, a, se('Omarthis, Ghostfire Initiate')); om.counters.p1p1 = 2;
+  const ed = await onField(g, a, card('Eldrazi Scion', 'Creature — Eldrazi', '', { power: '1', toughness: '1' }));
+  g.addCounters(ed, 'p1p1', 1); await g.flushEvents(); assert.equal(om.counters.p1p1, 3);
+  for (let i = 0; i < 4; i++) g.put(g.makeCard(bear(), a), a, 'library', true);
+  await g.destroy(om); assert.equal(named(a, 'Manifest Token').length, 3);
+  const g2 = game(); const p = g2.players[0];
+  await onField(g2, p, se("Ugin's Mastery"));
+  const top = g2.makeCard(card('Hidden Giant', 'Creature — Giant', '', { power: '7', toughness: '7' }), p); g2.put(top, p, 'library', true);
+  await g2.fireTriggers('cast', { player: p, subject: g2.makeCard(card('Colorless Guy', 'Artifact Creature — Golem', '', { power: '3', toughness: '3' }), p) });
+  const mf = named(p, 'Manifest Token')[0]; assert.ok(mf);
+  const big = await onField(g2, p, card('Seven', 'Creature — Eldrazi', '', { power: '7', toughness: '7' }));
+  g2.combat = { attacker: p, attackers: [{ attacker: big, defender: g2.players[1], blockers: [] }] };
+  await g2.fireTriggers('youAttack', { player: p });
+  assert.equal(top.zone, 'battlefield', 'turned face up'); assert.equal(mf.zone, 'gone');
+  const g3 = game(); const [q, o] = g3.players;
+  const ug = await onField(g3, q, se('Ugin, the Ineffable'));
+  const tc = g3.makeCard(bear(), q); g3.put(tc, q, 'library', true);
+  await g3.runEffects(ug.def.loyaltyAbilities[0].effects, { source: ug, controller: q, targets: [] });
+  const sp = named(q, 'Spirit Token')[0]; assert.ok(sp); assert.equal(tc.zone, 'exile');
+  await g3.destroy(sp); assert.equal(tc.zone, 'hand');
+  const red = await onField(g3, o, card('Red', 'Creature — Goblin', '', { power: '1', toughness: '1', colors: ['R'] }));
+  const art = await onField(g3, o, card('Rock', 'Artifact', '', {}));
+  const lt = g3.legalTargets(ug.def.loyaltyAbilities[1].effects[0].target, q, ug).map((z) => z.perm);
+  assert.ok(lt.includes(red) && !lt.includes(art), 'only coloured permanents');
+  const cs = g3.makeCard(card('Colorless Spell', 'Artifact', '', { mana_cost: '{4}', cmc: 4 }), q); g3.put(cs, q, 'hand');
+  assert.equal(costTotal(g3.castCost(cs).cost), 2, 'colorless spells cost {2} less');
+});
+await test('Arcane Lighthouse strips hexproof; Arch of Orazca draws only with the city\'s blessing', async () => {
+  const g = game(); const [a, b] = g.players;
+  const hx = await onField(g, b, card('Hexy', 'Creature — Beast', 'Hexproof', { power: '3', toughness: '3' }));
+  assert.ok(g.hasKw(hx, 'hexproof'));
+  await run(g, a, 'Until end of turn, creatures your opponents control lose hexproof and shroud and can\'t have hexproof or shroud.');
+  assert.ok(!g.hasKw(hx, 'hexproof'));
+  const arch = await onField(g, a, se('Arch of Orazca')); for (let i = 0; i < 5; i++) await onField(g, a, wastes());
+  const idx = arch.def.activated.findIndex((x) => x.effects.some((e) => e.type === 'draw'));
+  assert.ok(!g.legalActions(a).some((x) => x.perm === arch && x.index === idx), 'no blessing');
+  for (let i = 0; i < 4; i++) await onField(g, a, wastes()); await g.checkSBA();
+  assert.ok(a.cityBlessing);
 });
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
