@@ -2,7 +2,7 @@
 // sentence templates used by the fix builder. Safe to import in Node and Web Workers (no DOM).
 import { SHIPPED_FIXES, SHIPPED_CARDS } from './rulefixes.js';
 
-export const APP_VERSION = 'v37'; // keep in step with VERSION in sw.js
+export const APP_VERSION = 'v38'; // keep in step with VERSION in sw.js
 const FIXES = 'edhsim.dev.fixes.v1';
 const FOUND = 'edhsim.dev.found.v1';
 const DEV = 'edhsim.dev.on';
@@ -189,6 +189,14 @@ export const TEMPLATES = [
   T('Become a copy until end of turn', [], () => "Until end of turn, ~ becomes a copy of target creature you control of the chosen type, except it's an artifact in addition to its other types."),
   T('Exile top card face down, play it free', [], () => 'Exile the top card of your library face down. You may play that card without paying its mana cost for as long as ~ remains on the battlefield.'),
   T('Edict, or a token if they can\'t', [{ name: 'tk', label: 'Token', type: 'text', def: '3/3 black Cat Dragon creature token with flying' }], (v) => `That player sacrifices a creature. If the player can't, you create a ${v.tk}.`),
+  // v38
+  T('Draw unless that player pays (Rhystic Study)', [{ name: 'n', label: 'They pay', type: 'number', def: 1 }], (v) => `You may draw a card unless that player pays {${v.n}}.`),
+  T('Gain control of a creature', [{ name: 'd', label: 'For', type: 'select', options: ['until end of turn', 'for as long as you control ~', 'for good'] }], (v) => `Gain control of target creature${v.d === 'for good' ? '' : ' ' + v.d}.`),
+  T('Take an extra turn', [], () => 'Take an extra turn after this one.'),
+  T('Return all cards of a type from your graveyard', [{ name: 'ty', label: 'Type', type: 'select', options: ['land', 'creature', 'artifact', 'enchantment'] }, { name: 'tap', label: 'Tapped?', type: 'select', options: ['tapped', 'untapped'] }], (v) => `Return all ${v.ty} cards from your graveyard to the battlefield${v.tap === 'tapped' ? ' tapped' : ''}.`),
+  T('Each opponent loses X (devotion)', [{ name: 'c', label: 'Devotion to', type: 'select', options: ['black', 'white', 'blue', 'red', 'green'] }], (v) => `Each opponent loses X life, where X is your devotion to ${v.c}.`),
+  T('Win the game', [], () => 'You win the game.'),
+  T('Put a card from your graveyard on top', [{ name: 'ty', label: 'Card', type: 'select', options: ['instant or sorcery', 'creature', 'artifact', 'land'] }], (v) => `Put target ${v.ty} card from your graveyard on top of your library.`),
   T('Ignore this text (do nothing)', [], () => ''),
 ];
 // Openings for whole abilities ("paragraph" fixes). The effect sentence goes after the comma.
@@ -225,11 +233,17 @@ export const CONDITIONS = [
   ['that player attacked you last turn', 'that player attacked you during their last turn'],
   ['cast from hand with 5+ other creatures out', (v) => `you cast it from your hand and there are ${word(v.n)} or more other creatures on the battlefield`, [{ ...N, def: 5 }]],
   ['the player couldn\'t (after "sacrifices")', "the player can't"],
+  ['a card left your graveyard this turn', (v) => `a ${v.ty === 'any' ? '' : v.ty + ' '}card left your graveyard this turn`, [{ name: 'ty', label: 'Card', type: 'select', options: ['any', 'creature', 'land'] }]],
+  ['you have the city\'s blessing (ascend)', "you have the city's blessing"],
+  ['this card has N or more counters of a kind', (v) => `~ has ${word(v.n)} or more ${v.k} counters on it`, [{ ...N, def: 7 }, { name: 'k', label: 'Counter', type: 'select', options: ['quest', 'charge', 'time', 'lore'] }]],
 ];
 // "… for each X" multipliers.
 export const COUNTS = ['creature you control', 'other creature you control', 'artifact you control', 'enchantment you control', 'land you control', 'creature you control with power 4 or greater', 'card in your hand', 'creature card in your graveyard', 'card in your graveyard', 'opponent you have', 'player', 'creature on the battlefield', '+1/+1 counter on ~'];
 // Whole static abilities.
 export const STATICS = [
+  T('Opponents can\'t cast spells on your turn', [], () => "Your opponents can't cast spells during your turn."),
+  T('Cast this card from your graveyard', [{ name: 'ty', label: 'While you control a', type: 'text', def: 'Zombie' }], (v) => `You may cast ~ from your graveyard as long as you control a ${v.ty}.`),
+  T('Extra tokens whenever you make tokens', [{ name: 'tk', label: 'Token', type: 'text', def: '1/1 green Squirrel creature' }], (v) => `If one or more tokens would be created under your control, those tokens plus that many ${v.tk} tokens are created instead.`),
   T('Enters tapped', [], () => '~ enters tapped.'),
   T('Enters with +1/+1 counters', [N], (v) => `~ enters with ${word(v.n)} +1/+1 ${plural(v.n, 'counter')} on it.`),
   T('Enters with a counter for each…', [{ name: 'c', label: 'For each', type: 'select', options: ['creature card in your graveyard', 'Zombie card in your graveyard', 'other creature you control', 'artifact you control', 'land you control', 'opponent you have', 'card in your hand'] }], (v) => `~ enters with a +1/+1 counter on it for each ${v.c}.`),

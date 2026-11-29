@@ -51,6 +51,9 @@ export function kwStatus(k) {
   let st;
   if (k.k === 'abilityWord') st = { s: 'label', why: 'An ability word is only a name. The text after the dash is what the game reads.' };
   else if (['Enchant', 'Partner', 'Devoid', 'Changeling', 'Equip'].includes(k.n)) st = { s: 'auto', why: 'Handled by the deck and attachment rules.' };
+  else if (['Cast', 'Play', 'Activate'].includes(k.n)) st = { s: 'core', why: 'A basic game action (casting spells, playing lands, activating abilities): the game does it for every card.' };
+  else if (k.n === 'Ascend') st = { s: 'auto', why: "Automated (v38): with ten or more permanents while you control an ascend card (or cast an ascend spell) you get the city's blessing for the rest of the game." };
+  else if (k.n === 'Fuse') st = { s: 'auto', why: 'Automated: split cards with fuse offer both halves together from your hand (v35).' };
   else if (!k.p) st = { s: 'core', why: 'A basic game action, or something a simple simulator skips.' };
   else {
     let un = []; let what = [];

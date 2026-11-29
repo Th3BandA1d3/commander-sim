@@ -294,6 +294,11 @@ export class AIController {
       const sickPower = sick.reduce((s2, c) => s2 + Math.max(0, g.power(c)), 0);
       return !v.sick && (parseInt(v.def.power, 10) || 0) >= 3 && (sickPower >= a.n || crewers.length >= 2) ? 2 + rnd : -1;
     }
+    if (a.type === 'suspend') {
+      // Suspend when the card is too expensive to hard-cast soon (the free cast comes in a few turns).
+      const d = a.card.def; const lands = pl.battlefield.filter((p) => g.isLand(p)).length; const su = d.kw.suspend;
+      return d.cmc >= lands + 2 || !d.cost || (d.cost.generic + (d.cost.X ? 99 : 0) === 0 && !d.cmc) ? 2 + d.cmc * 0.3 - (su.n === 'x' ? 0 : su.n * 0.2) + rnd : -1;
+    }
     if (a.type === 'encore') {
       // A hasty copy for each opponent, gone at end of turn: worth it when the copies can hit.
       const n = g.opponents(pl).length; const pw = parseInt(a.card.def.power, 10) || 0;

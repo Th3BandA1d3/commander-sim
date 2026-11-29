@@ -231,3 +231,31 @@ abilities (that found Special Move's named modes in Turtle Power!). New pieces:
   Turtles list (Leonardo + Michelangelo, 100 cards) had 0 untouched cards, and 40 games had 0 errors and 0 manual steps
   from its cards.
 
+
+## Deck checks, daily fixes and keywords (v38)
+- Rule-fix "Deck check:" issues from Dev → Decks are worked through card by card; each run comments on the issue with what
+  was built in and what's left, and closes it once the list is empty.
+- New effects: `returnAllGy` (+ `distinct`), `drawUpTo`, `drawUnlessPays` (AI pays on its own turn, for {1}, or with a
+  small hand), `extraTurn` (`pl.extraTurns`, checked in `run()`), `randomOpp` (sets `memo.that`), `addCounter` (any
+  counter kind), `gainPerHand`, `winGame`, `gainControl` / `gainControlAll` (`Game.changeControl`; `flags.controlEOT`
+  reverts at cleanup, `flags.controlWhile` in SBA), `gyToTop`, `sacUnless`, `sacAllColored`, `copyEachToken`,
+  `copySelfToken`, `castCommanderFree` (tax still paid: `castSpell({ free, keepTax })`), `revealTop` /
+  `revealedToBattlefield` / `revealedToHand`, `sacAnyDraw`, `castFromGyThisTurn`, `attachEquip` (the Attach action),
+  `exploreEach`, `attackedLose`, `mentor`; `edict` gained `who: 'opponents' | 'defending'`, `exile` and `greatest`.
+- "…instead" after a sentence (`insteadOfPrev`) gives the sentence before it the opposite condition (`{ k: 'not' }`);
+  `{ k: 'all', of: [...] }` combines conditions. A trailing "<effect> if you control …" rule sits last in cards.js.
+- New conditions: `leftGy` (`pl.leftGy`, set in `remove()`), `namedSelf`, `selfAttacking`, `selfCounters`,
+  `cityBlessing` (`checkAscend`, also in SBA), `evolve`, `training`, `dethrone`, `diedThisTurn` (`pl.diedTurn`),
+  `lifeAboveStart` (`pl.startLife`, set in `start()` with `pl.startDeckSize`).
+- X: `@devotion:B`, `@targetPower`, `@spellMv`, `@oppsAttacked`, and `xHalf` ("half …, rounded down/up").
+- Statics: `plusTokens` (Chatterfang; `extraMutagen(owner, n)`), `noOppCastMyTurn`, `castSelfFromGy`, `untapOthers`,
+  `devotionNotCreature` (checked in `isCreature`), `castFromTop` with `filter` (Mystic Forge, Elven Chorus).
+- Keywords: Suspend (`def.kw.suspend = { n, cost }`, a `suspend` legal action, `suspendUpkeep`, `flags.suspendHaste`),
+  Jump-start (`'jumpstart'` cast mode from the graveyard: discard, then exile), Buyback and Offspring (paid in
+  `castSpell` like kicker; `item.buyback` returns to hand, `item.offspring` makes a 1/1 token copy), Riot
+  (`flags.riot` → counter or `flags.riotHaste`). Extort, Mentor, Evolve, Training, Battle cry, Melee and Dethrone now
+  expand to their exact reminder text in `KW_EXPAND` (no approximation). Dev → Keywords lists Cast/Play/Activate as
+  core actions and Fuse/Ascend as automated.
+- Trigger `landPlayed` (Burgeoning); "When ~ enters untapped"; subjects "with power N or less"; "enter" (plural); short
+  names before "of/the/and" become `~` ("Ureni", "Shang-Chi").
+- Whtz: "no maximum deck size" in `deckSizeRule`; its ability is {3} cheaper with a 200+ card starting deck.

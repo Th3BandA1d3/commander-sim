@@ -99,8 +99,10 @@ Open a deck and tap **Deck Lab**.
   - combat, including attacking planeswalkers, and these keywords: flying, reach, menace, trample, deathtouch, lifelink, first and double strike, vigilance, haste, defender, infect, wither, toxic, indestructible, fear, intimidate, skulk, landwalk, exalted and annihilator
   - state-based actions, the legend rule, equipment and auras, anthems, planeswalker loyalty abilities, regeneration, undying and persist
   - the monarch, cycling and landcycling, flashback, crew and cascade
+  - suspend (time counters, a free cast with haste), jump-start, buyback, offspring, extort, mentor, evolve, training, battle cry, melee, dethrone, riot and ascend (the city's blessing), all following their reminder text
+  - extra turns, gaining control (until end of turn, for as long as you control a card, or for good), "you win the game", Theros gods' devotion and Rhystic Study-style "unless that player pays"
   - tokens, including official token art from Scryfall
-- **Parsed card text:** about 60% of the cards in real Commander precons (weighted by how often they appear) are fully automated. This includes:
+- **Parsed card text:** about 70% of the cards in real Commander precons (weighted by how often they appear) are fully automated. This includes:
   - draw, damage, destroy/exile/bounce (single and "all"), counterspells
   - life gain and loss, land ramp (including Cultivate, fetchable dual types and bounce lands), tutors, digging through the top of your library, and playing cards from exile
   - tokens, including every predefined token (Treasure, Food, Clue, Blood, Map, Powerstone, Junk, Lander, Mutagen, Gold, Shard, Incubator, Walker), Role tokens, tokens with quoted abilities, "for each" tokens, tapped-and-attacking tokens, copies, populate and amass
