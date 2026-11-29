@@ -341,3 +341,17 @@ to write a second `if`). The translated lines go through the same checks as type
   `loopStep` counts repeats; ∞ runs SBA each time and ends by itself (players die) or after `LOOP_CAP` (150), when
   `loopLimit` works it out: anyone losing life each time drops to 0, anyone gaining gets `INF_LIFE` (shown as ∞).
   The log goes quiet after two repeats and ends with a summary line. Targets are reused while still legal.
+- Deck lists with bullets ("1 • 1 Sol Ring", "1 • 26 Swamp" = 26 Swamps) import correctly (`stripBullet`); decks
+  saved with bulleted names are repaired when loaded (`cleanEntry` in `storage.js`).
+- The owner's K'rrik deck "Evil" (`tools/decks/evil-krrik.txt`): 36 → 72 of 75 cards automated. New: K'rrik
+  (`blackForLife` → {B} as Phyrexian in `planPayment`, which now pays Phyrexian with mana while there's spare and
+  otherwise life, retrying with more life), Crypt Ghast / Nirkana (`extraLandMana`), Urborg (`allLandsType`: lands
+  are Swamps and tap for {B}), Necropotence (`skipDraw`, `necro`), Archfiend of Despair (`oppNoLifeGain`,
+  `lifeLostTurn`), Bloodletter (`doubleOppLoss` via `lossMult`), Kothophed (`toGy` + `ownerOther`), Entomb /
+  Buried Alive / Vampiric / Varragoth tutors, Exhume, Command Beacon, Cabal Ritual threshold, Soldevi Adnate
+  (`sacMv`), Animate Dead (cast with a graveyard target; the creature is sacrificed when it leaves), Malakir Rebirth
+  (`flags.rebirth`), Archfiend of Depravity (`keepN`), Lord of the Void, Shadowborn Demon, Torment of Hailfire,
+  Nykthos (`devotionMana`), Burning-Rune Demon (`gifted2`), Whip of Erebos (`exileIfLeaves`), Takenuma, Lashwrithe.
+  `afterLeave` gets the card's flags from before the zone change (`had.flags`). Still manual: Sower of Discord,
+  Valgavoth, Takenuma's cost reduction.
+- `forge_import.mjs` also adds the cards of `tools/decks/*.txt` to the corpus; `realsim --list` knows front-face names.

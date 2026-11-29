@@ -1,3 +1,4 @@
+import { cleanEntry } from './deckparse.js';
 // Saved decks and settings live in the browser's localStorage (decks are small text-like records;
 // full card data is cached separately in IndexedDB by scryfall.js).
 const DECKS = 'edhsim.decks.v1';
@@ -6,7 +7,15 @@ const SETTINGS = 'edhsim.settings.v1';
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
 
-export function listDecks() { return read(DECKS, []).sort((a, b) => (b.updated || 0) - (a.updated || 0)); }
+// Decks saved before v1.41 could keep "• 1 Sol Ring"-style names from bulleted lists: repair them on load.
+const BULLET = /^[•·●▪◦‣\-–—*]\s/;
+function repair(d) {
+  if (![...(d.cards || []), ...(d.commanders || [])].some((e) => BULLET.test(e.name || ''))) return d;
+  const fix = (list) => { const m = new Map(); for (const e of (list || []).map(cleanEntry)) { const k = e.name.toLowerCase(); if (m.has(k)) m.get(k).qty += e.qty; else m.set(k, { ...e }); } return [...m.values()]; };
+  const commanders = fix(d.commanders); const cn = new Set(commanders.map((c) => c.name.toLowerCase()));
+  return { ...d, commanders, cards: fix(d.cards).filter((c) => !cn.has(c.name.toLowerCase())) };
+}
+export function listDecks() { return read(DECKS, []).map(repair).sort((a, b) => (b.updated || 0) - (a.updated || 0)); }
 export function getDeck(id) { return listDecks().find((d) => d.id === id); }
 export function saveDeck(deck) {
   const all = read(DECKS, []);

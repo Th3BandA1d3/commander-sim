@@ -19,10 +19,15 @@ export function manaSources(game, player, opts = {}) {
   const auras = game.allPerms().filter((a) => a.attachedTo && a.def.statics.some((s) => s.kind === 'attachedMana'));
   const grant = player.battlefield.flatMap((c) => c.def.statics.filter((s) => s.kind === 'grantMana'));
   const monuments = player.battlefield.reduce((n, c) => n + c.def.statics.filter((s) => s.kind === 'extraColorless').length, 0);
+  // Crypt Ghast / Nirkana Revenant: "Whenever you tap a Swamp for mana, add an additional {B}."
+  const extraLand = player.battlefield.flatMap((c) => c.def.statics.filter((s) => s.kind === 'extraLandMana'));
+  // Urborg, Tomb of Yawgmoth: every land is also a Swamp (so it can tap for {B}).
+  const allType = game.allPerms().flatMap((c) => c.def.statics.filter((s) => s.kind === 'allLandsType'));
   for (const p of player.battlefield) {
     let abilities = p.def.mana || [];
     { const gg = game.grantsFor ? game.grantsFor(p) : []; if (gg.length) abilities = abilities.concat(gg.flatMap((x) => x.mana)); }
     if (grant.length && game.isCreature(p) && Object.values(p.counters).some((v) => v > 0)) abilities = [...abilities, ...grant.map((g) => ({ cost: { tap: true }, produce: [g.color ? [g.color] : COLORS] }))];
+    if (!abilities.length && allType.length && game.isLand(p)) abilities = [{ cost: { tap: true }, produce: [[]] }];
     if (!abilities.length) continue;
     // Choose the best usable ability (most units, then most colours).
     let best = null;
@@ -44,6 +49,8 @@ export function manaSources(game, player, opts = {}) {
     // Forsaken Monument: "Whenever you tap a permanent for {C}, add an additional {C}."
     if (best.a.cost.tap && monuments && best.units.some((u) => u.length === 1 && u[0] === 'C')) best = { ...best, units: [...best.units, ...Array.from({ length: monuments }, () => ['C'])] };
     if (anyColor && game.isLand(p)) best = { ...best, units: best.units.map(() => COLORS) };
+    if (allType.length && game.isLand(p) && best.a.cost.tap && best.units.length === 1) { const add = allType.map((t) => ({ swamp: 'B', forest: 'G', island: 'U', mountain: 'R', plains: 'W' })[t.sub]); best = { ...best, units: [[...new Set([...best.units[0], ...add])]] }; }
+    if (extraLand.length && best.a.cost.tap && game.isLand(p)) for (const x of extraLand) if (game.hasSubtype(p, x.sub)) best = { ...best, units: [...best.units, [x.color]] };
     if (best.a.cost.tap && game.isLand(p)) for (const a of auras) if (a.attachedTo === p) for (const s of a.def.statics) if (s.kind === 'attachedMana') best = { ...best, units: [...best.units, ...Array.from({ length: s.n }, () => (s.color ? [s.color] : COLORS))] };
     const flex = new Set(best.units.flat()).size;
     let pref = 0;
@@ -78,6 +85,14 @@ export function colorsAvailable(game, player) {
 
 // Returns a payment plan or null. cost: parsed cost object. x: value chosen for X.
 export function planPayment(game, player, cost, x = 0, extraGeneric = 0, opts = {}) {
+  // With Phyrexian mana, try paying as much as possible with mana, then fall back to more life.
+  const plan = planPayment1(game, player, cost, x, extraGeneric, opts);
+  if (plan || opts.phyMax !== undefined) return plan;
+  const k = (cost.phyrexian || []).length + (cost.B && player.battlefield.some((c) => c.def.statics.some((s) => s.kind === 'blackForLife')) ? cost.B : 0);
+  for (let m = k - 1; m >= 0; m--) { const p2 = planPayment1(game, player, cost, x, extraGeneric, { ...opts, phyMax: m }); if (p2) return p2; }
+  return null;
+}
+function planPayment1(game, player, cost, x = 0, extraGeneric = 0, opts = {}) {
   const sources = manaSources(game, player, opts);
   const units = [];
   player.pool.forEach((c, i) => units.push({ opts: [c], src: null, poolIdx: i, pref: -1 }));
@@ -85,12 +100,17 @@ export function planPayment(game, player, cost, x = 0, extraGeneric = 0, opts = 
   units.sort((a, b) => a.pref - b.pref || a.opts.length - b.opts.length);
 
   // Requirements that need a specific colour.
+  // K'rrik: each {B} may be paid with 2 life instead.
+  if (cost.B && player.battlefield.some((c) => c.def.statics.some((s) => s.kind === 'blackForLife'))) cost = { ...cost, phyrexian: [...(cost.phyrexian || []), ...Array.from({ length: cost.B }, () => 'B')], B: 0 };
   const reqs = [];
   for (const c of [...COLORS, 'C']) for (let i = 0; i < (cost[c] || 0); i++) reqs.push([c]);
   let generic = (cost.generic || 0) + (cost.X || 0) * x + extraGeneric;
   let lifePaid = 0;
+  // Phyrexian mana: pay with mana while there is enough of that colour (beyond the coloured costs), the rest with 2 life each.
+  const spare = {};
   for (const p of cost.phyrexian || []) {
-    if (units.some((u) => u.opts.includes(p))) reqs.push([p]); else lifePaid += 2;
+    if (spare[p] === undefined) spare[p] = units.filter((u) => u.opts.includes(p)).length - reqs.filter((r) => r.includes(p)).length;
+    if (spare[p] > 0 && (opts.phyMax === undefined || opts.phyMax > 0)) { reqs.push([p]); spare[p]--; if (opts.phyMax !== undefined) opts = { ...opts, phyMax: opts.phyMax - 1 }; } else lifePaid += 2;
   }
   const hybridReqs = [];
   for (const h of cost.hybrid || []) hybridReqs.push(h);

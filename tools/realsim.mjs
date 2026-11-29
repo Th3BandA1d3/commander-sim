@@ -11,6 +11,7 @@ const args = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const JSON_OUT = (process.argv.find((a) => a.startsWith('--json=')) || '').slice(7);
 const N = +(args[0] || 40); const DIR = args[1] || '/tmp/realdata'; const S0 = +(args[2] || 1);
 const cards = new Map(JSON.parse(fs.readFileSync(DIR + '/cards.json', 'utf8')).map((c) => [c.name, c]));
+for (const c of [...cards.values()]) if (c.name.includes(' // ') && !cards.has(c.name.split(' // ')[0])) cards.set(c.name.split(' // ')[0], c); // front face names (Malakir Rebirth)
 const precons = JSON.parse(fs.readFileSync(DIR + '/precons.json', 'utf8')).filter((d) => d.cards.reduce((s, e) => s + e.qty, 0) >= 90);
 const FORCED = ((process.argv.find((a) => a.startsWith('--decks=')) || '').slice(8)).split('|').filter(Boolean).map((t) => {
   const d = precons.find((x) => x.title === t); if (!d) throw new Error(`No precon called "${t}"`); return d;

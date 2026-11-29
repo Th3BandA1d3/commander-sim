@@ -403,7 +403,7 @@ rule(new RegExp(`^add ${NUM} mana of any (?:one )?colou?r$`), (m) => ({ type: 'a
 rule(/^add ((?:\{[wubrgc]\})+)$/, (m) => ({ type: 'addMana', symbols: m[1].toUpperCase().match(/[WUBRGC]/g) }));
 rule(/^(?:you may )?put a land card from your hand onto the battlefield( tapped)?$/, () => ({ type: 'putLand' }));
 rule(/^(?:you may )?play an additional land (this turn|on each of your turns)$/, () => ({ type: 'extraLand' }));
-rule(/^put target (.*?)card from a graveyard onto the battlefield under your control$/, (m) => ({ type: 'reanimate', filter: m[1].trim(), dest: 'battlefield', from: 'any' }));
+rule(/^put target (.*?)card from a graveyard onto the battlefield under your control( tapped)?$/, (m) => ({ type: 'reanimate', filter: m[1].trim(), dest: 'battlefield', from: 'any', tapped: !!m[2] }));
 rule(/^draw a card for each (.+?) you control$/, (m) => ({ type: 'draw', n: 'x', who: 'you', xCount: m[1] }));
 rule(/^(all|other) creatures get ([+-]\d+)\/([+-]\d+) until end of turn$/, (m) => ({ type: 'pumpAll', p: m[2], t: m[3] }));
 rule(/^return ~ to its owner's hand$/, () => ({ type: 'returnSelf', dest: 'hand' }));
@@ -485,6 +485,24 @@ export function parseEffectText(text, depth = 0) {
   const dig = parseDig(t);
   let fm;
   if (dig) return { effects: [dig], unhandled: [] };
+  // ---- v1.41: K'rrik deck ----
+  // Nykthos: "Choose a color. Add an amount of mana of that color equal to your devotion to that color."
+  if (/^choose a colou?r\. add an amount of mana of that colou?r equal to your devotion to that colou?r\.?$/i.test(t)) return { effects: [{ type: 'devotionMana' }], unhandled: [] };
+  // Malakir Rebirth: "Choose target creature. You lose 2 life. Until end of turn, that creature gains 'When this creature dies, return it to the battlefield tapped under its owner's control.'"
+  if ((fm = /^choose target creature\. you lose (\d+) life\. until end of turn, that creature gains "when (?:this creature|~) dies, return it to the battlefield tapped under its owner's control\.?"\.?$/i.exec(t))) return { effects: [{ type: 'rebirth', target: parseTarget('target creature') }, { type: 'loseLife', n: +fm[1], who: 'you' }], unhandled: [] };
+  // Burning-Rune Demon: two different cards, an opponent picks which one goes to your hand (the other to the graveyard).
+  if (/^you may search your library for exactly two cards not named ~ that have different names\. if you do, reveal those cards\. an opponent chooses one of them\. put the chosen card into your hand and the other into your graveyard, then shuffle\.?$/i.test(t)) return { effects: [{ type: 'gifted2' }], unhandled: [] };
+  // Torment of Hailfire
+  if (/^repeat the following process x times\. each opponent loses 3 life unless that player sacrifices a nonland permanent or discards a card\.?$/i.test(t)) return { effects: [{ type: 'hailfire', n: 'x' }], unhandled: [] };
+  // Necropotence: "Exile the top card of your library face down. Put that card into your hand at the beginning of your next end step."
+  if (/^exile the top card of your library face down\. put that card into your hand at the beginning of your next end step\.?$/i.test(t)) return { effects: [{ type: 'necro' }], unhandled: [] };
+  // Cabal Ritual: "Add {B}{B}{B}. Threshold — Add {B}{B}{B}{B}{B} instead if there are seven or more cards in your graveyard."
+  if ((fm = /^add ((?:\{[wubrgc]\})+)\.\s*threshold — add ((?:\{[wubrgc]\})+) instead if there are seven or more cards in your graveyard\.?$/i.exec(t))) {
+    const sy = (q) => q.match(/\{([wubrgc])\}/gi).map((z) => z[1].toUpperCase());
+    return { effects: [{ type: 'addMana', symbols: sy(fm[1]), thresholdSymbols: sy(fm[2]) }], unhandled: [] };
+  }
+  // Animate Dead (the whole enters-ability): reanimate a creature card from any graveyard with this Aura attached.
+  if (/^(?:when ~ enters, )?if it's on the battlefield, it loses "enchant creature card in a graveyard".*return enchanted creature card to the battlefield under your control and attach ~ to it\b/i.test(t)) return { effects: [{ type: 'animateDead' }], unhandled: [] };
   // "Reveal that many cards from the top of your library. Put any number of Dinosaur creature cards from among them onto the battlefield and the rest …"
   if ((fm = /^reveal (that many|the top (\w+)|(\w+)) cards (?:from the top|of the top) of your library\. put (?:any number of|all) ([a-z ]+?) cards? (?:from among them|revealed this way) (onto the battlefield|into your hand) and the rest (on the bottom of your library|into your graveyard)[^.]*\.?$/i.exec(t.trim()) || /^reveal (that many|the top (\w+)|(\w+)) cards of your library\. put (?:any number of|all) ([a-z ]+?) cards? (?:from among them|revealed this way) (onto the battlefield|into your hand) and the rest (on the bottom of your library|into your graveyard)[^.]*\.?$/i.exec(t.trim()))) return { effects: [{ type: 'revealPut', n: /that many/i.test(fm[1]) ? '@amount' : wordToNum(fm[2] || fm[3]), filter: fm[4].toLowerCase(), dest: /battlefield/.test(fm[5]) ? 'battlefield' : 'hand', rest: /graveyard/.test(fm[6]) ? 'graveyard' : 'bottom' }], unhandled: [] };
   // "Reveal cards from the top of your library until you reveal a creature card. Put that card into your hand and the rest …"
@@ -593,6 +611,20 @@ rule(/^until end of turn, ~ becomes a copy of (target creature you control of th
 rule(/^(?:that permanent|it) doesn't untap during its controller's next untap step$/, () => ({ type: 'skipNextUntap' }));
 rule(/^put a \+1\/\+1 counter on ~ for each of that spell's colou?rs$/, () => ({ type: 'counters', who: 'self', n: 'x', xCount: '@spellColors' }));
 rule(/^search your library for an? (.+?) card and put it into your graveyard$/, (m) => ({ type: 'searchToGy', filter: m[1] }));
+// Entomb, Buried Alive, Vampiric Tutor, Varragoth
+rule(new RegExp(`^search your library for (?:a|an|up to ${NUM}) ?(.*?)cards?, put (?:that card|it|them) into your graveyard(?:, then shuffle)?$`), (m) => ({ type: 'searchToGy', filter: m[2].trim(), upTo: m[1] || 1 }));
+rule(/^search your library for a card, then shuffle and put that card on top$/, () => ({ type: 'tutor', filter: '', dest: 'top' }));
+rule(/^target player searches their library for a card, then shuffles and puts that card on top$/, () => ({ type: 'tutor', filter: '', dest: 'top', forTarget: true, target: { playersOnly: true, count: 1 } }));
+rule(/^each player puts a creature card from their graveyard onto the battlefield$/, () => ({ type: 'exhume' }));
+rule(/^put your commander into your hand from the command zone$/, () => ({ type: 'commanderToHand' }));
+rule(/^that player chooses up to (\w+) creatures they control, then sacrifices the rest$/, (m) => ({ type: 'keepN', n: m[1], who: 'that' }));
+rule(/^exile the top (\w+) cards of that player's library, then put a creature card from among them onto the battlefield under your control$/, (m) => ({ type: 'lordVoid', n: m[1] }));
+rule(/^if there are fewer than (\w+) creature cards in your graveyard, sacrifice a creature$/, (m) => ({ type: 'sacIfFewGy', n: m[1] }));
+rule(/^each opponent loses life equal to the life that player lost this turn$/, () => ({ type: 'loseLostThisTurn' }));
+rule(/^exile that card from your graveyard$/, () => ({ type: 'exileSubjectGy' }));
+rule(/^if it would leave the battlefield, exile it instead of putting it anywhere else$/, () => ({ type: 'exileIfLeaves' }));
+rule(/^add an amount of \{b\} equal to the sacrificed creature's mana value$/, () => ({ type: 'addMana', symbols: [], perSacMv: 'B' }));
+rule(/^mill (\w+) cards, then return a creature or planeswalker card from your graveyard to your hand$/, (m) => [{ type: 'mill', n: m[1] }, { type: 'reanimate', filter: 'creature|planeswalker', dest: 'hand', from: 'you' }]);
 rule(/^~ becomes a copy of that card until end of turn$/, () => ({ type: 'tempCopy', fromFound: true, cond: { k: 'didIt' } }));
 rule(/^creatures defending player controls get ([+-]\d+)\/([+-]\d+) until end of turn$/, (m) => ({ type: 'pumpDefending', p: m[1], t: m[2] }));
 rule(/^that spell gains rebound$/, () => ({ type: 'giveRebound' }));
@@ -1317,6 +1349,8 @@ function parseTrigger(p) {
   }
   if ((m = /^whenever you (?:draw a card|draw your second card each turn), (.+)$/.exec(l))) return trig({ event: 'draw', scope: 'you' }, m[1]);
   if ((m = /^whenever you gain life, (.+)$/.exec(l))) return trig({ event: 'gainLife', scope: 'you' }, m[1]);
+  // Kothophed: "Whenever a permanent owned by another player is put into a graveyard from the battlefield, …"
+  if ((m = /^whenever a permanent owned by another player is put into a graveyard from the battlefield, (.+)$/.exec(l))) return trig({ event: 'toGy', ownerOther: true }, m[1]);
   // Exquisite Blood: "Whenever an opponent loses life, you gain that much life."
   if ((m = /^whenever (an opponent|a player|you) loses? life, (.+)$/.exec(l))) return trig({ event: 'loseLife', scope: m[1] === 'you' ? 'you' : m[1] === 'an opponent' ? 'opponent' : 'any' }, m[2]);
   if ((m = /^whenever you (?:cycle|discard|cycle or discard) (?:a|another) card, (.+)$/.exec(l))) return trig({ event: 'cycled', scope: 'you' }, m[1]);
@@ -1378,6 +1412,14 @@ function parseStatic(l) {
   if (/^once each turn, you may pay \{0\} rather than pay the mana cost for a colorless spell (?:that )?you cast from your hand$/.test(l)) return { kind: 'monolithAlt' };
   if (/^as long as a card exiled with ~ is a creature card, ~ has the power, toughness, and creature types of the last creature card exiled with ~\. it's still a shapeshifter$/.test(l)) return { kind: 'duplicant' };
   if (/^whenever you tap a permanent for \{c\}, add an additional \{c\}$/.test(l)) return { kind: 'extraColorless' };
+  // Crypt Ghast, Nirkana Revenant, Mana Flare-style: "Whenever you tap a Swamp for mana, add an additional {B}."
+  if ((m = /^whenever you tap an? (swamp|forest|island|mountain|plains) for mana, add an additional \{([wubrg])\}$/.exec(l))) return { kind: 'extraLandMana', sub: m[1], color: m[2].toUpperCase() };
+  if ((m = /^each land is an? (swamp|forest|island|mountain|plains) in addition to its other land types$/.exec(l))) return { kind: 'allLandsType', sub: m[1] };
+  // K'rrik: "For each {B} in a cost, you may pay 2 life rather than pay that mana."
+  if (/^for each \{b\} in a cost, you may pay 2 life rather than pay that mana$/.test(l)) return { kind: 'blackForLife' };
+  if (/^skip your draw step$/.test(l)) return { kind: 'skipDraw' };
+  if (/^your opponents can't gain life$/.test(l)) return { kind: 'oppNoLifeGain' };
+  if (/^if an opponent would lose life during your turn, they lose twice that much life instead$/.test(l)) return { kind: 'doubleOppLoss' };
   if (/^~ can't attack or block unless you have the city's blessing$/.test(l)) return { kind: 'selfIf', p: 0, t: 0, keywords: ['pacified'], cond: { k: 'not', c: { k: 'cityBlessing' } } };
   if ((m = /^you may cast ((?:creature|artifact|colorless|instant|sorcery)(?: spells)?(?: and (?:creature|artifact|colorless) spells)?) spells? from the top of your library$|^you may cast (artifact spells and colorless) spells from the top of your library$/.exec(l))) return { kind: 'castFromTop', filter: (m[1] || m[2]).replace(/ spells/g, '').split(/ and /) };
   if ((m = /^creature spells of the chosen type cost \{(\d+)\} less to cast$/.exec(l))) return { kind: 'costReduce', filter: '@chosen', n: +m[1] };
@@ -1470,7 +1512,7 @@ function parseStatic(l) {
   if ((m = /^~ enters (?:the battlefield )?with (\w+) (charge|oil|loyalty|time|quest|lore|storage|gem|ki|study|fade|age|verse) counters? on it$/.exec(l))) return { kind: 'etbCounters', n: m[1], counter: m[2] };
   // Roles and other Auras/Equipment.
   if ((m = /^enchanted creature has base power and toughness (\d+)\/(\d+)$/.exec(l))) return { kind: 'attached', p: 0, t: 0, keywords: [], base: [+m[1], +m[2]] };
-  if ((m = /^enchanted creature gets \+(\d+)\/\+(\d+) for each (.+)$/.exec(l))) return { kind: 'attached', p: 0, t: 0, keywords: [], perEach: { p: +m[1], t: +m[2], count: m[3] } };
+  if ((m = /^(?:enchanted|equipped) creature gets \+(\d+)\/\+(\d+) for each (.+)$/.exec(l))) return { kind: 'attached', p: 0, t: 0, keywords: [], perEach: { p: +m[1], t: +m[2], count: m[3] } };
   if ((m = /^(equipped|enchanted) creature (?:gets ([+-]\d+)\/([+-]\d+) and )?has "(.+)"$/.exec(l))) { const tr = parseTrigger(m[4].replace(/\.$/, '').replace(/this creature/g, '~')); return tr ? { kind: 'attached', p: m[2] ? +m[2] : 0, t: m[3] ? +m[3] : 0, keywords: [], grant: tr } : null; }
   if ((m = /^(equipped|enchanted) creature gets ([+-]\d+)\/([+-]\d+) and has ward \{\d+\}$/.exec(l))) return { kind: 'attached', p: +m[2], t: +m[3], keywords: ['ward'] };
   if ((m = /^(equipped|enchanted) creature gets ([+-]\d+)\/([+-]\d+)(?: and has ([a-z ,]+))?$/.exec(l))) return { kind: 'attached', p: +m[2], t: +m[3], keywords: kwList(m[4]) };

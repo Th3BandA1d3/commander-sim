@@ -91,6 +91,17 @@ for (const file of fs.readdirSync(PRECONS).filter((f) => f.endsWith('.dck'))) {
   }
   if (deck.commanders.length) decks.push(deck);
 }
+// The owner's own decks (tools/decks/*.txt) are added too, so tools/mydecks.mjs and realsim --list can check every card.
+const MY = new URL('./decks/', import.meta.url).pathname;
+const myMissing = new Set();
+if (fs.existsSync(MY)) for (const f of fs.readdirSync(MY).filter((x) => x.endsWith('.txt'))) {
+  for (const raw of fs.readFileSync(path.join(MY, f), 'utf8').split('\n')) {
+    const m = /^(\d+)\s*[xX]?\s+(.+?)(?:\s+\([A-Za-z0-9]{2,6}\).*)?$/.exec(raw.trim()); if (!m) continue;
+    const card = byName.get(m[2].trim().toLowerCase()) || byName.get(m[2].split(' // ')[0].trim().toLowerCase());
+    if (card) used.set(card.name, card); else myMissing.add(m[2].trim());
+  }
+}
+if (myMissing.size) console.log('Not in Forge (your decks):', [...myMissing].join(', '));
 fs.writeFileSync(path.join(OUT, 'cards.json'), JSON.stringify([...used.values()]));
 fs.writeFileSync(path.join(OUT, 'precons.json'), JSON.stringify(decks));
 console.log(`Precons: ${decks.length}, unique cards used: ${used.size}, missing names: ${missing.size}`, [...missing].slice(0, 8));

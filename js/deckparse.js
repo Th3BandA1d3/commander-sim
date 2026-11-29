@@ -19,8 +19,24 @@ function sectionFor(line) {
 // "1x Sol Ring (CMR) 472 *F*", "Sol Ring", "1 Fire // Ice (MH2) 290", "1x Atraxa [Commander{top}]"
 const LINE_RE = /^(?:(\d+)\s*[xX]?\s+)?(.+?)(?:\s+\(([A-Za-z0-9]{2,6})\)(?:\s+([A-Za-z0-9★\-]+))?)?(\s+\*[FE]\*)?(?:\s+\[([^\]]*)\])?(?:\s+\^[^^]*\^)?\s*$/;
 
+// Lists copied from some apps and web pages put a bullet in front: "• Sol Ring", "1 • 1 Sol Ring", "1 • 26 Swamp".
+// The number after the bullet is the real count (the one in front is a line count), so "1 • 26 Swamp" is 26 Swamps.
+const BULLET_RE = /^(?:(\d+)\s*[xX]?\s*)?[•·●▪◦‣\-–—*]\s+(?:(\d+)\s*[xX]?\s+)?(?=\S)/;
+export function stripBullet(line) {
+  const m = BULLET_RE.exec(line);
+  if (!m || /^\*[A-Z]+\*/.test(line)) return line;
+  const qty = (m[1] ? +m[1] : 1) * (m[2] ? +m[2] : 1);
+  return `${qty} ${line.slice(m[0].length)}`;
+}
+// Repairs a saved deck entry whose name still has a bullet and count in it ("• 26 Swamp" → 26 × Swamp).
+export function cleanEntry(e) {
+  const m = /^[•·●▪◦‣\-–—*]\s*(?:(\d+)\s*[xX]?\s+)?(.+)$/.exec(e.name || '');
+  if (!m || !m[2].trim()) return e;
+  return { ...e, name: m[2].trim(), qty: (e.qty || 1) * (m[1] ? +m[1] : 1) };
+}
+
 export function parseLine(raw) {
-  let line = raw.replace(/\t/g, ' ').trim();
+  let line = stripBullet(raw.replace(/\t/g, ' ').trim());
   if (!line) return null;
   let isCmdr = false;
   if (/\*CMDR\*/i.test(line) || /#!?commander\b/i.test(line)) { isCmdr = true; line = line.replace(/\*CMDR\*/ig, '').replace(/#!?commander\b/ig, '').trim(); }
