@@ -355,3 +355,11 @@ to write a second `if`). The translated lines go through the same checks as type
   `afterLeave` gets the card's flags from before the zone change (`had.flags`). Still manual: Sower of Discord,
   Valgavoth, Takenuma's cost reduction.
 - `forge_import.mjs` also adds the cards of `tools/decks/*.txt` to the corpus; `realsim --list` knows front-face names.
+- Top of the library: `topPermission(text)` (cards.js) turns "You may play lands and cast spells / cast X spells /
+  play the top card … from the top of your library" into a `castFromTop` static with `what` (spell filter text),
+  `lands`, `once`, `cond`/`condK` (as long as …: more lands, attached, attacked, coven, delirium, cast this turn),
+  `citadel` (pay life = mana value), `flash`, `haste`, `counter`. Engine: `topWhatOk`, `topPerms`, `topPermFor`;
+  `legalActions` offers the top card (lands and spells), mode `citadel` costs {0} and life, once-a-turn uses are kept
+  in `pl.topOnce`. "Look at the top (card) of your library any time" (also with an ability word, or "…, and you may
+  play lands …") shows the top card next to the Library button. Experimental Frenzy: `noHandPlay`, "Destroy ~".
+  Forge cards with "look at the top card … any time": 8 → 31 of 55 fully automated.

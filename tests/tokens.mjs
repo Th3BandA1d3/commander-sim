@@ -4,7 +4,7 @@ import { toGameWords, setPreviewCard } from '../js/devfixes.js';
 import { makeDef, costTotal, parseEffectText } from '../js/cards.js';
 import { trim } from '../js/scryfall.js';
 import { Game, validateDeck, INF_LIFE } from '../js/engine.js';
-import { pairProblem, partnerInfo } from '../js/cards.js';
+import { pairProblem, partnerInfo, topPermission } from '../js/cards.js';
 import { nowAutomated } from '../js/ui/devui.js';
 import { AIController } from '../js/ai.js';
 import { planPayment } from '../js/mana.js';
@@ -1769,6 +1769,69 @@ await test('Bulleted deck lists ("1 • 1 Sol Ring", "1 • 26 Swamp") import wi
   assert.deepEqual(cleanEntry({ name: 'Sol Ring', qty: 1 }), { name: 'Sol Ring', qty: 1 });
   // Lines that only look like bullets are left alone.
   assert.equal(parseDeckText('1 Lim-Dûl the Necromancer\n1 *Asterisk* Card').cards[0].name, 'Lim-Dûl the Necromancer');
+});
+
+console.log('Top of the library (v1.41)');
+await test('"Look at the top card any time" cards: cast/play from the top with their conditions and costs', async () => {
+  const g = comboGame(2); const [a, b] = g.players; g.active = 0; g.phase = 'main1';
+  const setTop = (def) => { const c = g.makeCard(def, a); g.put(c, a, 'library'); return c; };
+  const topActs = (c) => g.legalActions(a).filter((x) => x.card === c);
+  await lands(g, a, 4);
+  // Mystic Forge (new shape): artifacts and colorless only.
+  await onField(g, a, card('Mystic Forge', 'Artifact', 'You may look at the top card of your library any time.\nYou may cast artifact spells and colorless spells from the top of your library.\n{T}, Pay 1 life: Exile the top card of your library.', { mana_cost: '{4}', cmc: 4 }));
+  let t = setTop(card('Ornithopter Test', 'Artifact Creature — Thopter', 'Flying', { power: '0', toughness: '2', mana_cost: '{1}', cmc: 1 }));
+  assert.ok(topActs(t).some((x) => x.type === 'cast'), 'artifact castable from top');
+  t = setTop(card('Green Bear', 'Creature — Bear', '', { power: '2', toughness: '2', mana_cost: '{1}{G}', cmc: 2, colors: ['G'] }));
+  assert.ok(!topActs(t).some((x) => x.type === 'cast'), 'green creature is not');
+  // Bolas's Citadel: anything, paid with life.
+  const cit = card("Bolas's Citadel", 'Legendary Artifact', "You may look at the top card of your library any time.\nYou may play lands and cast spells from the top of your library. If you cast a spell this way, pay life equal to its mana value rather than pay its mana cost.\n{T}, Sacrifice ten nonland permanents: Each opponent loses 10 life.", { mana_cost: '{3}{B}{B}{B}', cmc: 6 });
+  assert.deepEqual(unh(cit).filter((x) => !/sacrifice ten/i.test(x)), []);
+  await onField(g, a, cit);
+  const cast = topActs(t).find((x) => x.type === 'cast');
+  assert.ok(cast && /2 life/.test(cast.label), cast?.label);
+  const life = a.life; await g.perform(a, cast); await g.resolveStack();
+  assert.equal(a.life, life - 2); assert.equal(t.zone, 'battlefield');
+  const land = setTop(card('Forest', 'Basic Land — Forest', '({T}: Add {G}.)', { mana_cost: '', cmc: 0 }));
+  assert.ok(topActs(land).some((x) => x.type === 'land'), 'land from the top');
+});
+await test('Once-per-turn, conditional and no-hand top-of-library permissions; flash, haste and counter riders', async () => {
+  const g = comboGame(2); const [a, b] = g.players; g.active = 0; g.phase = 'main1';
+  const setTop = (def) => { const c = g.makeCard(def, a); g.put(c, a, 'library'); return c; };
+  const can = (c, type = 'cast') => g.legalActions(a).some((x) => x.card === c && x.type === type);
+  await lands(g, a, 6);
+  await onField(g, a, card('Johann, Apprentice Sorcerer', 'Legendary Creature — Human Wizard', 'You may look at the top card of your library any time.\nOnce each turn, you may cast an instant or sorcery spell from the top of your library. (You still pay its costs. Timing rules still apply.)', { power: '2', toughness: '5' }));
+  let s1 = setTop(card('Draw Two', 'Sorcery', 'Draw two cards.', { mana_cost: '{1}', cmc: 1 }));
+  assert.ok(can(s1)); await g.perform(a, g.legalActions(a).find((x) => x.card === s1 && x.type === 'cast')); await g.resolveStack();
+  const s2 = setTop(card('Draw Two B', 'Sorcery', 'Draw two cards.', { mana_cost: '{1}', cmc: 1 }));
+  assert.ok(!can(s2), 'only once each turn');
+  // Verge Rangers: lands from the top only while an opponent has more lands.
+  const g2 = comboGame(2); const [c, d] = g2.players; g2.active = 0; g2.phase = 'main1';
+  await onField(g2, c, card('Verge Rangers', 'Creature — Human Scout Ranger', 'First strike\nYou may look at the top card of your library any time.\nAs long as an opponent controls more lands than you, you may play lands from the top of your library.', { power: '3', toughness: '3' }));
+  const tl = g2.makeCard(card('Forest', 'Basic Land — Forest', '({T}: Add {G}.)', { mana_cost: '', cmc: 0 }), c); g2.put(tl, c, 'library');
+  assert.ok(!g2.legalActions(c).some((x) => x.card === tl), 'not while lands are even');
+  await lands(g2, d, 2);
+  assert.ok(g2.legalActions(c).some((x) => x.card === tl && x.type === 'land'), 'opponent has more lands');
+  // Experimental Frenzy: top of library yes, hand no.
+  const g3 = comboGame(2); const [e] = g3.players; g3.active = 0; g3.phase = 'main1';
+  await lands(g3, e, 3, 'Mountain', 'R');
+  const fr = card('Experimental Frenzy', 'Enchantment', "You may look at the top card of your library any time.\nYou may play lands and cast spells from the top of your library.\nYou can't play lands or cast spells from your hand.\n{3}{R}: Destroy Experimental Frenzy.", { mana_cost: '{3}{R}', cmc: 4 });
+  assert.deepEqual(unh(fr), []);
+  await onField(g3, e, fr);
+  const inHand = g3.makeCard(card('Hand Bolt', 'Instant', 'Draw a card.', { mana_cost: '{R}', cmc: 1 }), e); g3.put(inHand, e, 'hand');
+  assert.ok(!g3.legalActions(e).some((x) => x.card === inHand), 'nothing from hand');
+  // Thundermane Dragon: power 4+ creatures, with haste; Mikey & Don: an extra +1/+1 counter.
+  const td = card('Thundermane Dragon', 'Creature — Dragon', 'Flying\nYou may look at the top card of your library any time.\nYou may cast creature spells with power 4 or greater from the top of your library. If you cast a creature spell this way, it gains haste until end of turn.', { power: '4', toughness: '4' });
+  const md = card('Mikey & Don, Party Planners', 'Legendary Creature — Mutant Ninja Turtle', 'You may look at the top card of your library any time.\nYou may play lands and cast Mutant, Ninja, or Turtle spells from the top of your library. If you cast a creature spell this way, that creature enters with an additional +1/+1 counter on it.', { power: '3', toughness: '4' });
+  assert.deepEqual(unh(td), []); assert.deepEqual(unh(md), []);
+  const g4 = comboGame(2); const [f] = g4.players; g4.active = 0; g4.phase = 'main1';
+  await lands(g4, f, 6); await onField(g4, f, td); await onField(g4, f, md);
+  const big = g4.makeCard(card('Big Turtle', 'Creature — Turtle', '', { power: '5', toughness: '5', mana_cost: '{3}', cmc: 3 }), f); g4.put(big, f, 'library');
+  await g4.perform(f, g4.legalActions(f).find((x) => x.card === big && x.type === 'cast')); await g4.resolveStack();
+  assert.equal(big.zone, 'battlefield');
+  assert.ok(g4.hasKw(big, 'haste') || big.counters.p1p1 === 1, 'one of the riders applied');
+  // Muad'Dib / The Lunar Whale wording and the "top of your library" look wording.
+  assert.equal(makeDef({ name: 'Peeker', type_line: 'Creature — Human', oracle_text: 'You may look at the top of your library any time.', oracle_id: 'pk', cmc: 1, color_identity: [] }).flags.peekTop, true);
+  assert.ok(topPermission('as long as ~ attacked this turn, you may play the top card of your library'));
 });
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

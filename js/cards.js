@@ -617,6 +617,7 @@ rule(/^search your library for a card, then shuffle and put that card on top$/, 
 rule(/^target player searches their library for a card, then shuffles and puts that card on top$/, () => ({ type: 'tutor', filter: '', dest: 'top', forTarget: true, target: { playersOnly: true, count: 1 } }));
 rule(/^each player puts a creature card from their graveyard onto the battlefield$/, () => ({ type: 'exhume' }));
 rule(/^put your commander into your hand from the command zone$/, () => ({ type: 'commanderToHand' }));
+rule(/^destroy ~$/, () => ({ type: 'destroySelf' }));
 rule(/^that player chooses up to (\w+) creatures they control, then sacrifices the rest$/, (m) => ({ type: 'keepN', n: m[1], who: 'that' }));
 rule(/^exile the top (\w+) cards of that player's library, then put a creature card from among them onto the battlefield under your control$/, (m) => ({ type: 'lordVoid', n: m[1] }));
 rule(/^if there are fewer than (\w+) creature cards in your graveyard, sacrifice a creature$/, (m) => ({ type: 'sacIfFewGy', n: m[1] }));
@@ -797,6 +798,42 @@ rule(/^(target opponent|each opponent) sacrifices a creature with the greatest p
 // Razorlash Transmogrant: "Return ~ from the graveyard to the battlefield with a +1/+1 counter on it."
 rule(/^return ~ from (?:the|your) graveyard to the battlefield(?: tapped)? with a \+1\/\+1 counter on it$/, () => ({ type: 'returnSelfGy', dest: 'battlefield', p1p1: 1 }));
 rule(/^this ability costs \{1\} less to activate for each ([a-z]+) counter on ~$/, (m) => ({ type: 'abilityCostLess', counter: m[1] }));
+// "You may play lands and cast spells from the top of your library", "Once each turn, you may cast an instant or sorcery
+// spell from the top of your library", "As long as an opponent controls more lands than you, you may play lands from …",
+// Bolas's Citadel (pay life instead of mana), Elsha (as though it had flash). Returns a castFromTop static or null.
+export function topPermission(l) {
+  l = String(l).toLowerCase().replace(/\.$/, '').trim().replace(/^(?:coven|delirium|threshold|[a-z' ]{3,30}) — (?=as long as|you may|once)/, '');
+  let m; let cond = null; let condK = null; let once = false; let citadel = false; let flash = false;
+  if (/\. if you cast a spell this way, pay life equal to its mana value rather than pay its mana cost$/.test(l)) { citadel = true; l = l.replace(/\. if you cast a spell this way, pay life equal to its mana value rather than pay its mana cost$/, ''); }
+  let haste = false; let counter = false;
+  if (/\. if you cast a creature spell this way, it gains haste until end of turn$/.test(l)) { haste = true; l = l.replace(/\. if you cast a creature spell this way, it gains haste until end of turn$/, ''); }
+  if (/\. if you cast a creature spell this way, that creature enters with an additional \+1\/\+1 counter on it$/.test(l)) { counter = true; l = l.replace(/\. if you cast a creature spell this way, that creature enters with an additional \+1\/\+1 counter on it$/, ''); }
+  l = l.replace(/(you may) play the top card of your library$/, '$1 play cards from the top of your library');
+  if (/\. if you cast a spell this way, you may cast it as though it had flash$/.test(l)) { flash = true; l = l.replace(/\. if you cast a spell this way, you may cast it as though it had flash$/, ''); }
+  if ((m = /^as long as (.+?), (you may .+)$/.exec(l))) {
+    const c = m[1]; l = m[2];
+    if (/^an opponent controls more lands than you$/.test(c)) condK = 'oppMoreLands';
+    else if (/^~ is attached to a creature$/.test(c)) condK = 'attached';
+    else if (/^~ attacked this turn$/.test(c)) condK = 'selfAttacked';
+    else if (/^you control three or more creatures with different powers$/.test(c)) condK = 'diffPowers3';
+    else if (/^there are four or more card types among cards in your graveyard$/.test(c)) condK = 'delirium';
+    else if (/^you've cast a spell this turn$/.test(c)) condK = 'castThisTurn';
+    else { cond = parseCond(c); if (!cond) return null; }
+  }
+  if ((m = /^once (?:each turn|during each of your turns), (you may .+)$/.exec(l))) { once = true; l = m[1]; }
+  if (!(m = /^you may (play lands and cast|play|cast) (.+?) from the top of your library$/.exec(l))) return null;
+  let lands = false; let what = m[2];
+  if (m[1] === 'play lands and cast') lands = true;
+  else if (m[1] === 'play') {
+    if (/^(?:the top card|cards)$/.test(what)) { lands = true; what = 'spells'; }
+    else if (/^lands$/.test(what)) { lands = true; what = null; }
+    else if ((m = /^(?:a )?(historic|snow) lands? (?:and|or) cast (?:a )?(historic|snow) spells?$/.exec(what))) { lands = m[1]; what = m[2] + ' spells'; }
+    else return null;
+  }
+  if (what && !/spells?$|spells? with .+$/.test(what)) return null;
+  return { kind: 'castFromTop', what, lands, cond, condK, once, citadel, flash, haste, counter };
+}
+
 export function parseCond(c) {
   c = c.trim(); let m;
   if ((m = /^you control (one|two|three|four|five|six|seven|eight|nine|ten|twenty|\d+) or more ([a-z]+?)s? named ~$/.exec(c))) return { k: 'namedSelf', min: wordToNum(m[1], 1), what: m[2] };
@@ -1140,7 +1177,9 @@ export function parseAbilities(def) {
     // Suspend N—{cost}: exile it from hand with N time counters; remove one each upkeep; cast it free when the last is removed.
     if ((m = /^suspend (\d+|x)\s*[—-]\s*((?:\{[^}]+\})+)/.exec(lower))) { def.kw.suspend = { n: m[1] === 'x' ? 'x' : +m[1], cost: m[2] }; continue; }
     if (/^as ~ enters(?: the battlefield)?, choose a creature type\.?$/.test(lower)) { def.flags.choosesType = true; continue; }
-    if (/^you may look at the top card of your library (?:any time|at any time)\.?$/.test(lower)) { def.flags.peekTop = true; continue; }
+    if (/^(?:[a-z' ]+ — )?you may look at the top (?:card )?of your library (?:any time|at any time)\.?$/.test(lower)) { def.flags.peekTop = true; continue; }
+    // Radha: "You may look at the top card of your library any time, and you may play lands from the top of your library."
+    if ((m = /^you may look at the top (?:card )?of your library (?:any time|at any time),? and (you may .+ from the top of your library)\.?$/.exec(lower))) { const st2 = topPermission(m[1]); if (st2) { def.flags.peekTop = true; def.statics.push({ ...st2, text: raw }); continue; } }
     if (/^~ enters (the battlefield )?tapped/.test(lower) || /^as ~ enters/.test(lower) || /^you may pay 2 life/.test(lower)) continue;
 
     // Cost changes and restrictions that apply to casting this card.
@@ -1418,9 +1457,11 @@ function parseStatic(l) {
   // K'rrik: "For each {B} in a cost, you may pay 2 life rather than pay that mana."
   if (/^for each \{b\} in a cost, you may pay 2 life rather than pay that mana$/.test(l)) return { kind: 'blackForLife' };
   if (/^skip your draw step$/.test(l)) return { kind: 'skipDraw' };
+  if (/^you can't play lands or cast spells from your hand$/.test(l)) return { kind: 'noHandPlay' };
   if (/^your opponents can't gain life$/.test(l)) return { kind: 'oppNoLifeGain' };
   if (/^if an opponent would lose life during your turn, they lose twice that much life instead$/.test(l)) return { kind: 'doubleOppLoss' };
   if (/^~ can't attack or block unless you have the city's blessing$/.test(l)) return { kind: 'selfIf', p: 0, t: 0, keywords: ['pacified'], cond: { k: 'not', c: { k: 'cityBlessing' } } };
+  { const tp = topPermission(l); if (tp) return tp; }
   if ((m = /^you may cast ((?:creature|artifact|colorless|instant|sorcery)(?: spells)?(?: and (?:creature|artifact|colorless) spells)?) spells? from the top of your library$|^you may cast (artifact spells and colorless) spells from the top of your library$/.exec(l))) return { kind: 'castFromTop', filter: (m[1] || m[2]).replace(/ spells/g, '').split(/ and /) };
   if ((m = /^creature spells of the chosen type cost \{(\d+)\} less to cast$/.exec(l))) return { kind: 'costReduce', filter: '@chosen', n: +m[1] };
   if ((m = /^you may cast ~ from your graveyard as long as you control (?:a|an) ([a-z]+)$/.exec(l))) return { kind: 'castSelfFromGy', cond: { k: 'count', what: m[1], min: 1 } };
