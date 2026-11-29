@@ -1032,6 +1032,8 @@ export function parseSubject(phrase) {
   if (/^another /.test(p) || /^other /.test(p)) { f.other = true; p = p.replace(/^(another|other) /, ''); }
   if (/^nontoken /.test(p)) { f.nontoken = true; p = p.replace(/^nontoken /, ''); }
   if (/^token /.test(p)) { f.token = true; p = p.replace(/^token /, ''); }
+  // A list of card types: "a creature or planeswalker you control".
+  { const ws = p.replace(/s$/, '').split(/,? or |, /).map((w) => w.trim().replace(/s$/, '')); if (ws.length > 1 && ws.every((w) => TYPE_WORDS.includes(w) && w !== 'permanent')) { f.types = ws; return f; } }
   // A list of creature types: "a Mutant, Ninja, or Turtle you control" (matches any of them).
   { const lm = /^([a-z'-]+(?:, [a-z'-]+)*),? (?:or|and\/or) ([a-z'-]+)$/.exec(p);
     if (lm) { const ws = [...lm[1].split(', '), lm[2]]; if (!ws.some((w) => TYPE_WORDS.includes(w.replace(/s$/, '')))) { f.types = ['creature']; f.subtype = ws.map((w) => PLURALS[w] || w.replace(/s$/, '')).join('|'); return f; } } }
@@ -1173,7 +1175,7 @@ function parseStatic(l) {
   if (/^enchanted creature is goaded$/.test(l)) return { kind: 'attachedIf', p: 0, t: 0, keywords: ['goadedAura'] };
   if (/^prevent all combat damage that would be dealt to and dealt by ~$/.test(l)) return { kind: 'fogBank' };
   // Always-on wording written with "gain": "Zombies you control gain deathtouch" = "have"; "gain +1/+1" = "get +1/+1".
-  if (!/until|this turn|for as long|^when|^whenever|^at the beginning/.test(l)) {
+  if (!/until|this turn|for as long|^when|^whenever|^at the beginning|^if /.test(l)) {
     l = l.replace(/ gains? ([+-]\d+\/[+-]\d+)/, ' get $1').replace(/^(~) gains /, '$1 has ').replace(/^((?!~)[a-z ,'-]+?) gains? (?=[a-z])/, '$1 have ');
   }
   // "Skeletons you control and other Zombies you control get +1/+1 and have deathtouch": one anthem per group.

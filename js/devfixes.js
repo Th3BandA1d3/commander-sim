@@ -2,7 +2,7 @@
 // sentence templates used by the fix builder. Safe to import in Node and Web Workers (no DOM).
 import { SHIPPED_FIXES, SHIPPED_CARDS } from './rulefixes.js';
 
-export const APP_VERSION = 'v36'; // keep in step with VERSION in sw.js
+export const APP_VERSION = 'v37'; // keep in step with VERSION in sw.js
 const FIXES = 'edhsim.dev.fixes.v1';
 const FOUND = 'edhsim.dev.found.v1';
 const DEV = 'edhsim.dev.on';
@@ -173,6 +173,22 @@ export const TEMPLATES = [
   T('Counters on each creature of a type', [{ name: 'ty', label: 'Type', type: 'text', def: 'Elf' }], (v) => `Put a +1/+1 counter on each ${v.ty.toLowerCase()} you control.`),
   T('Reveal top: if it\'s a type, put it in hand', [{ name: 'ty', label: 'Card type', type: 'select', options: ['land', 'creature', 'artifact', 'instant', 'sorcery'] }], (v) => `Reveal the top card of your library. If it's a ${v.ty} card, put it into your hand.`),
   T('Brainstorm (draw, put back)', [{ name: 'n', label: 'Draw', type: 'number', def: 3 }, { name: 'k', label: 'Put back', type: 'number', def: 2 }], (v) => `Draw ${word(v.n)} cards, then put ${word(v.k)} cards from your hand on top of your library in any order.`),
+  // ---- added with v35–v37 (Slivers, Turtles, The Ur-Dragon) ----
+  T('Optional payment (the rest needs it)', [{ name: 'm', label: 'Pay', type: 'text', def: '{2}{B}' }], (v) => `You may pay ${v.m}.`),
+  T('Additional combat phase', [{ name: 'u', label: 'Untap attackers?', type: 'select', options: ['yes', 'no'] }], (v) => (v.u === 'yes' ? 'Untap all attacking creatures and after this phase, there is an additional combat phase.' : 'After this phase, there is an additional combat phase.')),
+  T('Untap all your nonland permanents', [], () => 'Untap all nonland permanents you control.'),
+  T('Put a permanent from your hand onto the battlefield', [], () => 'You may put a permanent card from your hand onto the battlefield.'),
+  T('Search: card into your graveyard', [{ name: 'ty', label: 'Card', type: 'select', options: ['Dragon permanent', 'creature', 'Zombie', 'artifact', 'permanent'] }], (v) => `Search your library for ${/^[aeiouAE]/.test(v.ty) ? 'an' : 'a'} ${v.ty} card and put it into your graveyard.`),
+  T('Tap and lock down (no untap next turn)', [], () => "Tap target nonland permanent an opponent controls. That permanent doesn't untap during its controller's next untap step."),
+  T('Keyword counter', [{ name: 'k', label: 'Counter', type: 'select', options: ['flying', 'first strike', 'deathtouch', 'lifelink', 'trample', 'vigilance', 'menace', 'reach', 'hexproof', 'indestructible'] }, { name: 't', label: 'On', type: 'select', options: ['target creature you control', 'target creature'] }], (v) => `Put a ${v.k} counter on ${v.t}.`),
+  T('Defending player\'s creatures shrink', [{ name: 'p', label: '−Power', type: 'number', def: 1 }, { name: 'tt', label: '−Toughness', type: 'number', def: 1 }], (v) => `Creatures defending player controls get -${v.p}/-${v.tt} until end of turn.`),
+  T('That player discards a colour', [], () => 'Choose a color, then that player reveals their hand and discards all cards of that color.'),
+  T('Goad every opposing creature', [], () => 'Goad all creatures your opponents control.'),
+  T('Curse: attackers share it', [{ name: 'd', label: 'Effect', type: 'select', options: ['you draw a card', 'create a Gold token', 'create a Treasure token', 'untap all nonland permanents you control'] }], (v) => `${v.d[0].toUpperCase() + v.d.slice(1)}. Each opponent attacking that player does the same.`),
+  T('Exile, others get a token copy', [], () => "Exile target nonland permanent. Each player other than its controller creates a token that's a copy of it."),
+  T('Become a copy until end of turn', [], () => "Until end of turn, ~ becomes a copy of target creature you control of the chosen type, except it's an artifact in addition to its other types."),
+  T('Exile top card face down, play it free', [], () => 'Exile the top card of your library face down. You may play that card without paying its mana cost for as long as ~ remains on the battlefield.'),
+  T('Edict, or a token if they can\'t', [{ name: 'tk', label: 'Token', type: 'text', def: '3/3 black Cat Dragon creature token with flying' }], (v) => `That player sacrifices a creature. If the player can't, you create a ${v.tk}.`),
   T('Ignore this text (do nothing)', [], () => ''),
 ];
 // Openings for whole abilities ("paragraph" fixes). The effect sentence goes after the comma.
@@ -181,7 +197,11 @@ export const TRIGGERS = ['When ~ enters,', 'When ~ dies,', 'When ~ leaves the ba
   'Whenever you cast a spell,', 'Whenever you cast a creature spell,', 'Whenever you cast a noncreature spell,', 'Whenever you cast an instant or sorcery spell,', 'Whenever an opponent casts a spell,',
   'Whenever a creature you control enters,', 'Whenever another creature you control enters,', 'Whenever ~ or another creature you control enters,', 'Whenever a land you control enters,',
   'Whenever a creature you control dies,', 'Whenever another creature you control dies,', 'Whenever a creature an opponent controls dies,',
-  'Whenever you gain life,', 'Whenever you draw a card,', 'Whenever you cycle or discard a card,'];
+  'Whenever you gain life,', 'Whenever you draw a card,', 'Whenever you cycle or discard a card,',
+  'Whenever one or more Dragons you control attack,', 'Whenever enchanted player is attacked,', 'Whenever ~ deals damage to a player,', 'Whenever ~ is dealt damage,', 'Whenever ~ becomes tapped,',
+  'Whenever a creature you control with flying enters,', 'Whenever a creature you control of the chosen type enters or attacks,', 'Whenever a Dragon you control dies while ~ is in your graveyard,',
+  'Whenever a creature you control becomes the target of a spell or ability an opponent controls,', 'Whenever you cast an instant or sorcery spell from your hand,',
+  'Whenever you draw your second card each turn,', 'Whenever you put one or more +1/+1 counters on a creature you control,'];
 // "Only if …" conditions (the effect happens only when true).
 export const CONDITIONS = [
   ['you control your commander', 'you control your commander'],
@@ -195,6 +215,16 @@ export const CONDITIONS = [
   ['it\'s not your turn', "it's not your turn"],
   ['an opponent controls more creatures', 'an opponent controls more creatures than you'],
   ['N or more creature cards in your graveyard', (v) => `there are ${word(v.n)} or more creature cards in your graveyard`, [{ ...N, def: 3 }]],
+  ['you attacked this turn', 'you attacked this turn'],
+  ['you\'re the monarch', "you're the monarch"],
+  ['this card attacked this turn', '~ attacked this turn'],
+  ['it has power N or greater', (v) => `it has power ${v.n} or greater`, [{ ...N, def: 10 }]],
+  ['you gained N or more life this turn', (v) => `you gained ${v.n} or more life this turn`, [{ ...N, def: 3 }]],
+  ['you\'ve cast a noncreature spell this turn', "you've cast a noncreature spell this turn"],
+  ['you\'ve created a token this turn', "you've created a token this turn"],
+  ['that player attacked you last turn', 'that player attacked you during their last turn'],
+  ['cast from hand with 5+ other creatures out', (v) => `you cast it from your hand and there are ${word(v.n)} or more other creatures on the battlefield`, [{ ...N, def: 5 }]],
+  ['the player couldn\'t (after "sacrifices")', "the player can't"],
 ];
 // "… for each X" multipliers.
 export const COUNTS = ['creature you control', 'other creature you control', 'artifact you control', 'enchantment you control', 'land you control', 'creature you control with power 4 or greater', 'card in your hand', 'creature card in your graveyard', 'card in your graveyard', 'opponent you have', 'player', 'creature on the battlefield', '+1/+1 counter on ~'];
@@ -225,6 +255,14 @@ export const STATICS = [
   T('P/T equal to a count', [{ name: 'c', label: 'Count', type: 'select', options: ['creatures you control', 'artifacts you control', 'lands you control', 'cards in your hand', 'creature cards in your graveyard'] }], (v) => `~'s power and toughness are each equal to the number of ${v.c}.`),
   T('Gets +1/+1 for each …', [{ name: 'c', label: 'For each', type: 'select', options: ['other creature you control', 'artifact you control', 'land you control', 'card in your hand', 'creature card in your graveyard'] }], (v) => `~ gets +1/+1 for each ${v.c}.`),
   T('Equipment / Aura bonus', [{ name: 'w', label: 'For', type: 'select', options: ['Equipped', 'Enchanted'] }, { name: 'p', label: '+Power', type: 'number', def: 2 }, { name: 'tt', label: '+Toughness', type: 'number', def: 2 }, { name: 'k', label: 'and has (optional)', type: 'text', def: '' }], (v) => `${v.w} creature gets +${v.p}/+${v.tt}${v.k ? ' and has ' + v.k : ''}.`),
+  T('Eminence cost reduction (works from the command zone)', [{ name: 'ty', label: 'Spells', type: 'select', options: ['Dragon', 'Elf', 'Zombie', 'Angel', 'Sliver', 'Vampire'] }, { name: 'n', label: 'Less', type: 'number', def: 1 }], (v) => `Eminence — As long as ~ is in the command zone or on the battlefield, other ${v.ty} spells you cast cost {${v.n}} less to cast.`),
+  T('Your spells can\'t be countered', [{ name: 'ty', label: 'Plus', type: 'select', options: ['Dragon', 'creature', 'Sliver'] }], (v) => `Instant, sorcery, and ${v.ty} spells you control can't be countered.`),
+  T('Cast a type as though it had flash', [{ name: 'w', label: 'Who', type: 'select', options: ['You', 'Any player'] }, { name: 'ty', label: 'Spells', type: 'select', options: ['Sliver', 'creature', 'artifact', 'Dragon'] }], (v) => `${v.w} may cast ${v.ty} spells as though they had flash.`),
+  T('A group has a quoted ability', [{ name: 'g', label: 'Group', type: 'text', def: 'Sliver creatures you control' }, { name: 'a', label: 'Ability', type: 'text', def: 'Whenever this creature attacks, draw a card' }], (v) => `${v.g} have "${v.a.replace(/\.$/, '')}."`),
+  T('Lieutenant (with your commander)', [{ name: 'p', label: '+Power', type: 'number', def: 2 }, { name: 'tt', label: '+Toughness', type: 'number', def: 2 }, { name: 'a', label: 'and has (ability)', type: 'text', def: 'Whenever ~ attacks, draw a card' }], (v) => `Lieutenant — As long as you control your commander, ~ gets +${v.p}/+${v.tt} and has "${v.a.replace(/\.$/, '')}."`),
+  T('Legend rule doesn\'t apply to a type', [{ name: 'ty', label: 'Type', type: 'text', def: 'Sliver' }], (v) => `The "legend rule" doesn't apply to ${v.ty}s you control.`),
+  T('Pay {W}{U}{B}{R}{G} instead (Fist of Suns)', [], () => 'You may pay {W}{U}{B}{R}{G} rather than pay the mana cost for spells that you cast.'),
+  T('Graveyard cards of a type have encore', [{ name: 'ty', label: 'Type', type: 'text', def: 'Sliver' }], (v) => `Each ${v.ty} creature card in your graveyard has encore {X}, where X is its mana value.`),
   T('Ignore (no effect)', [], () => ''),
 ];
 // Activated abilities: cost parts.
@@ -433,6 +471,7 @@ export const WORD_CHIPS = [
   ['Always on', ['Creatures you control get +1/+1.', 'Zombies you control have deathtouch.', 'Skeleton and Zombie creatures you control get +1/+1.', 'Other Elf creatures you control get +1/+1 and have trample.', 'Creatures your opponents control get -1/-0.', 'Enchanted creature gets +2/+2.']],
   ['Follow-ups ("it")', ['If it was an artifact, put a +1/+1 counter on ~.', 'If it was a creature card, you gain 2 life.', 'If it was a creature card, draw a card.']],
   ['Keywords with a cost', ['Replicate {2}', 'Kicker {2}', 'Flashback {2}{R}', 'Cycling {2}', 'Escape—{3}{B}{B}, Exile four other cards from your graveyard.']],
+  ['New in v35–v37', ['You may pay {2}{B}. ', 'Each opponent attacking that player does the same.', 'After this phase, there is an additional combat phase.', "That permanent doesn't untap during its controller's next untap step.", 'Creatures defending player controls get -1/-1 until end of turn.', 'target creature defending player controls', 'target nonland permanent that player controls', 'target creature you control of the chosen type', 'Whenever enchanted player is attacked, ', 'Whenever one or more Dragons you control attack, ', 'Draw that many cards.']],
   ['Time / if', ['until end of turn', 'this turn', 'for each ', 'If you gained 3 or more life this turn, ', 'As an additional cost to cast ~, reveal a creature card from your hand.']],
 ];
 

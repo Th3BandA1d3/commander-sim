@@ -213,3 +213,17 @@ abilities (that found Special Move's named modes in Turtle Power!). New pieces:
   as "control a Dragon or have one in hand"), `notDid`, `selfAttacked`, `selfPower` (also for "if it has power N…").
 - Named modes ("• Dash Attack — …") parse; "attacking or blocking" targets (`inCombat`).
 
+## Dev tools refresh (v37)
+- `js/ui/explain.js` now has plain-English text for every effect type, condition, trigger event and always-on kind the
+  parser produces (`explainEffect`, `explainCond`, `explainTrigger`, `explainStatic`). The card lab, Check it and the
+  fix editor use them (conditions read "only if …" instead of "with a condition"; whole-ability checks also accept
+  always-on lines). A test fails if a new kind is added without words.
+- Builders gained the v35–v37 wordings: optional payments, extra combat, curses, lock-down taps, keyword counters,
+  copy-until-end-of-turn, Intet-style exile, edict-or-token, search-to-graveyard; 16 trigger openings; 10 conditions;
+  8 always-on builders (eminence, can't be countered, flash for a type, quoted group abilities, Lieutenant, legend rule,
+  Fist of Suns, encore). A test checks every builder's default output parses (alone and inside a trigger).
+- Syntax tab: "that player" targets, optional payments, quoted group abilities, copies, command-zone (eminence) wording.
+- Dev → Decks explains that Send all to Claude posts a GitHub issue for the daily scheduled task (or a chat).
+- Parser fixes found on the way: "creature or planeswalker" subjects; "If you would gain life…" lines were rewritten
+  by the "gain = have" rule.
+

@@ -868,6 +868,37 @@ await test('Spellbound Dragon, Territorial Hellkite, Intet, Hellkite Charger', a
   g.extraCombats = 0; await g.runEffects([{ type: 'extraCombat' }], { source: it, controller: a, targets: [] }); assert.equal(g.extraCombats, 1);
 });
 
+console.log('Dev tools (v37)');
+await test('every builder writes text the game understands (effects, triggers, conditions, always-on)', async () => {
+  const { TEMPLATES, TRIGGERS, CONDITIONS, STATICS } = await import('../js/devfixes.js');
+  const defaults = (fields = []) => Object.fromEntries(fields.map((f) => [f.name, f.def ?? f.options?.[0] ?? '']));
+  const bad = [];
+  for (const tp of TEMPLATES) {
+    const txt = tp.make(defaults(tp.fields)); if (!txt) continue;
+    const r = parseEffectText(txt); if (r.unhandled.length || !r.effects.length) bad.push(`effect "${tp.label}": ${txt}`);
+    const d = card('Builder Test', 'Creature — Test', `Whenever Builder Test attacks, ${txt[0].toLowerCase() + txt.slice(1)}`, { power: '2', toughness: '2' });
+    if (d.triggers[0]?.unhandled.length) bad.push(`in a trigger "${tp.label}": ${d.triggers[0].unhandled.join(' ')}`);
+  }
+  for (const tr of TRIGGERS) { const d = card('Builder Test', 'Creature — Test', `${tr.replace(/~/g, 'Builder Test')} draw a card.`, { power: '2', toughness: '2' }); if (d.triggers.length !== 1 || d.triggers[0].unhandled.length) bad.push(`trigger: ${tr}`); }
+  for (const c of CONDITIONS) { const cs = typeof c[1] === 'function' ? c[1](defaults(c[2])) : c[1]; const r = parseEffectText(`If ${cs}, draw a card.`); if (r.unhandled.length || !r.effects[0]?.cond) bad.push(`condition: ${cs}`); }
+  for (const st of STATICS) { const txt = st.make(defaults(st.fields)); if (!txt) continue; const d = card('Builder Test', 'Creature — Test', txt.replace(/~/g, 'Builder Test'), { power: '2', toughness: '2' }); if (d.unhandledStatic.length || d.triggers.some((x) => x.unhandled.length)) bad.push(`always-on "${st.label}": ${txt}`); }
+  assert.deepEqual(bad, []);
+});
+await test('every effect, condition, trigger event and always-on ability has a plain-English explanation', async () => {
+  const fs = await import('node:fs');
+  const { explained, NOT_EFFECTS, explainCond, explainStatic, EVENTS, explainEffect } = await import('../js/ui/explain.js');
+  const src = fs.readFileSync(new URL('../js/cards.js', import.meta.url), 'utf8') + fs.readFileSync(new URL('../js/rulefixes.js', import.meta.url), 'utf8');
+  const all = (re) => [...new Set([...src.matchAll(re)].map((m) => m[1]))];
+  const types = all(/type: '([a-zA-Z0-9]+)'/g).filter((t) => !NOT_EFFECTS.includes(t));
+  assert.deepEqual(types.filter((t) => !explained(t)), [], 'effect types without words');
+  const conds = all(/\{ k: '([a-zA-Z0-9]+)'/g).filter((k) => !/^[A-Z]$|^merfolk$/.test(k));
+  assert.deepEqual(conds.filter((k) => explainCond({ k }) === k), [], 'conditions without words');
+  const statics = all(/kind: '([a-zA-Z0-9]+)'/g).filter((k) => !['ability', 'clue', 'equip', 'p1p1', 'pressure'].includes(k));
+  assert.deepEqual(statics.filter((k) => explainStatic({ kind: k }) === k), [], 'always-on kinds without words');
+  assert.deepEqual(all(/event: '([a-zA-Z0-9]+)'/g).filter((ev) => !EVENTS[ev]), [], 'trigger events without words');
+  assert.match(explainEffect({ type: 'draw', n: 'a', who: 'you', cond: { k: 'attacked' } }), /^only if you attacked this turn: you draw a card$/);
+});
+
 await test('Dev → Decks: untouched text per card and the "Send all to Claude" issue', async () => {
   const { unhandledOf } = await import('../js/cards.js');
   const { deckIssue } = await import('../js/devfixes.js');

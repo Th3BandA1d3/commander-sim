@@ -5,16 +5,12 @@ import { KEYWORDS } from '../data/keywords.js';
 import { fuzzy, autocomplete, rulings } from '../scryfall.js';
 import { inbox, saveInbox, addToInbox, githubReports, reportText, sendReportToClaude, KINDS } from './report.js';
 import { localCards, upsertCard, deleteCard, saveLocalCards, cardOverride, setPreviewCard, sendCardToClaude, manualCardIssueUrl } from '../devfixes.js';
-import { explainEffect, describeFilter } from './explain.js';
+import { explainEffect, describeFilter, explainStatic, explainTrigger, explainCond } from './explain.js';
 import { TEMPLATES, TRIGGERS, CONDITIONS, COUNTS, STATICS, COST_PARTS, buildCost, GRANT_WHO, GRANT_FLAGS, GRANT_KWS, GRANT_PROT, GRANT_COLORS, grantSentence, condDefaultText, toGameWords, WORD_CHIPS, devUnlocked, lockDev, checkDevCode, wildcardFix, setPreviewFix, normRule, fixFor, localFixes, saveLocalFixes, upsertFix, listFound, saveFound, shippedFixes, exportBundle, APP_VERSION, devOn, setDev, REPO, ghToken, setGhToken, sendFixToClaude, sentStatus, manualIssueUrl, deckIssue, sendIssue } from '../devfixes.js';
 
 
 // Check replacement text sentence by sentence: returns { ok, html }.
-function staticText(st) {
-  const who = st.filter ? describeFilter(st.filter) : st.subtype ? `${st.other ? 'other ' : ''}${st.subtype} creatures you control` : st.kind === 'selfIf' ? 'this card' : st.kind === 'attachedIf' ? 'the creature it is attached to' : `${st.other ? 'other ' : ''}creatures you control`;
-  const bits = [(st.p || st.t) ? `${st.p >= 0 ? '+' : ''}${st.p}/${st.t >= 0 ? '+' : ''}${st.t}` : '', (st.keywords || []).join(', ')].filter(Boolean).join(' and ');
-  return st.kind === 'anthem' || st.kind === 'selfIf' || st.kind === 'attachedIf' ? `${who}: ${bits || '—'}${st.cond ? ' (with a condition)' : ''}` : st.kind;
-}
+const staticText = (st) => explainStatic(st);
 function check(text, level) {
   const t = text.trim();
   if (!t) return { ok: true, html: '✓ The text will be <b>ignored</b> (no effect).' };
@@ -32,7 +28,7 @@ function check(text, level) {
   const rows = lines.map((line) => {
     const d = makeDef({ name: 'Test Card', type_line: 'Creature — Test', oracle_text: line.replace(/~/g, 'Test Card'), oracle_id: 'dev:' + line, cmc: 2, color_identity: [], power: '2', toughness: '2' });
     const un = [...d.unhandledStatic, ...d.triggers.flatMap((x) => x.unhandled), ...d.activated.flatMap((a) => [...(a.unhandled || []), ...(a.cost?.unhandled ? ['cost: ' + a.cost.raw] : [])]), ...(d.spell?.unhandled || [])];
-    const got = [...d.triggers.map((x) => `trigger <code>${h(x.on?.[0]?.event || '?')}</code> → ${x.effects.map((e) => `<code>${h(e.type)}</code>`).join(' ')}<div class="explain">${x.effects.map((e) => h(explainEffect(e))).join('<br>')}</div>`), ...d.activated.map((a) => `${a.fromGy ? 'graveyard ' : ''}ability → ${(a.effects || []).map((e) => `<code>${h(e.type)}</code>`).join(' ')}<div class="explain">${(a.effects || []).map((e) => h(explainEffect(e))).join('<br>')}</div>`), ...d.mana.map(() => 'mana ability'), ...d.statics.map((x) => `static <code>${h(x.kind)}</code>`), ...[...d.keywords].map((k) => `keyword <code>${h(k)}</code>`), ...(d.entersTapped ? ['enters tapped'] : []), ...(d.etbCounters ? ['enters with counters'] : [])];
+    const got = [...d.statics.map((st) => `always on: ${h(explainStatic(st))}`), ...d.triggers.map((x) => `when ${h(explainTrigger(x))} → ${x.effects.map((e) => `<code>${h(e.type)}</code>`).join(' ')}<div class="explain">${x.effects.map((e) => h(explainEffect(e))).join('<br>')}</div>`), ...d.activated.map((a) => `${a.fromGy ? 'graveyard ' : ''}ability → ${(a.effects || []).map((e) => `<code>${h(e.type)}</code>`).join(' ')}<div class="explain">${(a.effects || []).map((e) => h(explainEffect(e))).join('<br>')}</div>`), ...d.mana.map(() => 'mana ability'), ...d.statics.map((x) => `static <code>${h(x.kind)}</code>`), ...[...d.keywords].map((k) => `keyword <code>${h(k)}</code>`), ...(d.entersTapped ? ['enters tapped'] : []), ...(d.etbCounters ? ['enters with counters'] : [])];
     const ok = !un.length && got.length;
     return { ok, html: `${ok ? '✓' : '✗'} <i>${h(line)}</i>${ok ? ` → ${got.join('; ')}` : ` — not understood${un.length ? `: ${h(un.join(' '))}` : ''}`}` };
   });
@@ -87,6 +83,11 @@ const SYNTAX_TIPS = [
   ['Tokens', '<code>Create two 1/1 white Soldier creature tokens with flying.</code> Named tokens (Treasure, Food, Clue, Blood, Map) can be created just by name.'],
   ['Keywords', 'Keyword lines ("Flying, haste") and keyword actions (scry, surveil, mill, goad, proliferate, explore, connive, bolster…) are read directly. See the Keywords tab.'],
   ['Ignoring text', 'Leave the replacement empty to ignore reminder-style text that has no game effect. Use the notes box to say what it should really do.'],
+  ['"That player" and defending player', 'In a trigger about a player (combat damage, attacks, curses), <code>target creature that player controls</code> or <code>target creature defending player controls</code> only offers that player\'s permanents.'],
+  ['Optional payments', '<code>You may pay {2}{B}.</code> as its own sentence: everything after it happens only if you pay. <code>If you do, …</code> after a sacrifice or search works the same way.'],
+  ['Groups with abilities', 'Quote the ability: <code>Sliver creatures you control have "Whenever this creature attacks, draw a card."</code> Write it as if it were printed on each creature (this creature / ~).'],
+  ['Copies', '<code>~ becomes a copy of target creature you control until end of turn</code> lasts until the cleanup step; it ends early if the card leaves the battlefield.'],
+  ['Command zone', 'Start with <code>Eminence — As long as ~ is in the command zone or on the battlefield,</code> for abilities that work from the command zone (cost reductions).'],
   ['Any numbers', 'Tick <b>any numbers</b> so one fix covers "Draw 2", "Draw 3" and so on. Scryfall’s "Find similar cards" link shows which cards share the wording.'],
 ];
 
@@ -408,6 +409,7 @@ export function devScreen(app, { screen, go, scanDecks, testCard, decks }) {
         ${r ? `<p class="lead">${h(r.title)}: <b>${r.rows.length - bad.length} of ${r.rows.length}</b> cards fully automated${bad.length ? ` · <b>${bad.length}</b> with ⚠ text` : ' — nothing left to fix'}.</p>
           ${r.missing?.length ? `<p class="hint">Not found on Scryfall (left out): ${h(r.missing.join(', '))}</p>` : ''}${r.count && r.count !== 100 ? `<p class="hint">This list has ${r.count} cards; a game needs exactly 100.</p>` : ''}
           <div class="acts"><button class="btn go small" data-k="dtest">▶ Practice table</button><button class="btn ghost small" data-k="dtestai">▶ Quick game vs AI</button>${bad.length ? '<button class="btn ghost small" data-k="dsend">Send all to Claude</button><button class="btn ghost small" data-k="dcopy">Copy list</button>' : ''}</div>
+          ${bad.length ? `<p class="hint"><b>Send all to Claude</b> posts one GitHub issue listing every ⚠ card. It isn't sent to a chat: the morning run (Claude's daily scheduled task, when it's turned on) picks it up, builds the fixes in and closes the issue. To get it done sooner, open a chat with Claude and ask it to fix the open "Deck check" issue, or use <b>Copy list</b> and paste it in.</p>` : ''}
           ${bad.length ? `<label class="field">Note for Claude <small>(optional, sent with “Send all”)</small><textarea data-dnote rows="2" placeholder="e.g. Hatchery Sliver copies should be tokens">${h(state.dnote || '')}</textarea></label>` : ''}
           <label class="check"><input type="checkbox" data-k="donly" ${state.donly ? 'checked' : ''}> ⚠ only</label>
           <ul class="devlist decklist">${rows.map((x) => `<li data-drow="${h(x.name)}"><div class="dt"><b>${h(x.name)}</b>${x.qty > 1 ? ` <small>×${x.qty}</small>` : ''}${x.commander ? ' <small>commander</small>' : ''}</div>
@@ -473,7 +475,7 @@ export function devScreen(app, { screen, go, scanDecks, testCard, decks }) {
         <p class="hint">${n} fix${n === 1 ? '' : 'es'} ready · ${todo} text${todo === 1 ? '' : 's'} still unfixed (sent too, so they can be automated).</p>
         <div class="acts col"><button class="btn go" data-k="copy">Copy for Claude</button><button class="btn ghost" data-k="file">Download fixes file</button><button class="btn ghost" data-k="issue">Open a GitHub issue</button></div>
         <h4>Send fixes to Claude automatically</h4>
-        <p class="hint">When you save a fix with a <b>note for Claude</b>, it's sent as a GitHub issue. Claude checks for new ones every morning around 8 AM (Eastern), builds the fix in properly and pushes an update; the fix then shows <b>built in ✓</b> under Fixes. Without a token, GitHub opens with the fix filled in and you tap Submit. With a token it's sent silently. To make one: GitHub → Settings → Developer settings → Fine-grained tokens → only this repository → Issues: Read and write.</p>
+        <p class="hint">When you save a fix with a <b>note for Claude</b>, it's sent as a GitHub issue. Claude's daily scheduled task checks for new ones every morning around 7:30 AM (Eastern) while it's turned on, builds the fix in properly and pushes an update (or ask Claude in a chat to handle open rule-fix issues); the fix then shows <b>built in ✓</b> under Fixes. Without a token, GitHub opens with the fix filled in and you tap Submit. With a token it's sent silently. To make one: GitHub → Settings → Developer settings → Fine-grained tokens → only this repository → Issues: Read and write.</p>
         <label class="field">GitHub token <small>(kept on this device only)</small><input name="ghtoken" type="password" placeholder="github_pat_…" value="${h(ghToken())}"></label>
         <div class="acts"><button class="btn ghost" data-k="savetoken">Save token</button>${ghToken() ? '<button class="btn ghost" data-k="cleartoken">Remove token</button>' : ''}</div>
         <h4>Developer mode</h4><p class="hint">The Dev menu locks every time the app is reopened; enter the passcode again to come back.</p><div class="acts"><button class="btn ghost" data-k="relock">Lock now</button><button class="btn ghost" data-k="lock">Turn off Dev menu on this device</button></div>`;
@@ -584,10 +586,7 @@ export function devUnlock(checkDevCode, onDone, onCancel) {
 
 
 // ---------- Card editor: how the game reads one card, with live editing ----------
-const EV = { etb: 'enters', dies: 'dies', attacks: 'attacks', combatDamage: 'deals combat damage', cast: 'a spell is cast', upkeep: 'upkeep', endstep: 'end step', leaves: 'leaves the battlefield', blocks: 'blocks', blocked: 'becomes blocked', main1: 'first main phase', main2: 'second main phase', draw: 'a card is drawn', gainLife: 'life is gained', sacrificed: 'a permanent is sacrificed', youAttack: 'you attack', landfall: 'a land enters', toGy: 'goes to a graveyard' };
-function trigText(t) {
-  return (t.on || []).map((o) => `${o.self ? 'this card ' : o.mine ? 'one of yours ' : o.opp ? "an opponent's " : ''}${EV[o.event] || o.event}${o.filter ? ` (${typeof o.filter === 'string' ? o.filter : describeFilter(o.filter)})` : ''}${o.scope ? ` · ${o.scope}` : ''}`).join(' or ');
-}
+const trigText = (t) => explainTrigger(t);
 export function cardBreakdown(d) {
   const li = (ok, head, body = '') => `<li class="${ok ? 'ok' : 'warnline'}">${ok ? '✓' : '✗'} ${head}${body ? `<div class="explain">${body}</div>` : ''}</li>`;
   const ex = (effs) => (effs || []).map((e) => h(explainEffect(e))).join('<br>');
@@ -597,8 +596,8 @@ export function cardBreakdown(d) {
   if (d.addCost) rows.push(li(true, '<b>Extra cost to cast</b>', h(d.addCost)));
   if (d.entersTapped) rows.push(li(true, '<b>Enters tapped</b>'));
   for (const st of d.statics || []) rows.push(li(true, '<b>Always on</b>', h(staticText(st))));
-  for (const t of d.triggers || []) rows.push(li(!t.unhandled?.length, `<b>When</b> ${h(trigText(t))}${t.cond ? ' <small>(with a condition)</small>' : ''}${t.optional ? ' <small>(optional)</small>' : ''}`, ex(t.effects) + (t.unhandled?.length ? `<br>Not understood: ${t.unhandled.map(h).join(' / ')}` : '')));
-  for (const a of d.activated || []) rows.push(li(!a.unhandled?.length && !a.cost?.unhandled, `<b>Ability</b> <code>${h(a.cost?.raw || a.costText || '')}</code>${a.sorcery ? ' <small>(sorcery speed)</small>' : ''}${a.cond ? ' <small>(only if…)</small>' : ''}`, ex(a.effects) + (a.unhandled?.length ? `<br>Not understood: ${a.unhandled.map(h).join(' / ')}` : '')));
+  for (const t of d.triggers || []) rows.push(li(!t.unhandled?.length, `<b>When</b> ${h(trigText(t))}${t.cond ? ` <small>(only if ${h(explainCond(t.cond))})</small>` : ''}${t.optional ? ' <small>(optional)</small>' : ''}`, ex(t.effects) + (t.unhandled?.length ? `<br>Not understood: ${t.unhandled.map(h).join(' / ')}` : '')));
+  for (const a of d.activated || []) rows.push(li(!a.unhandled?.length && !a.cost?.unhandled, `<b>Ability</b> <code>${h(a.cost?.raw || a.costText || '')}</code>${a.sorcery ? ' <small>(sorcery speed)</small>' : ''}${a.cond ? ` <small>(only if ${h(explainCond(a.cond))})</small>` : ''}`, ex(a.effects) + (a.unhandled?.length ? `<br>Not understood: ${a.unhandled.map(h).join(' / ')}` : '')));
   if (d.spell) rows.push(li(!d.spell.unhandled?.length, '<b>When it resolves</b>', ex(d.spell.effects) + (d.spell.unhandled?.length ? `<br>Not understood: ${d.spell.unhandled.map(h).join(' / ')}` : '')));
   for (const u of d.unhandledStatic || []) rows.push(li(false, h(u)));
   const bad = rows.filter((r) => r.includes('warnline')).length;
