@@ -16,6 +16,11 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
+  <script>/* Pick light or dark before the first paint (js/theme.js applies the full theme). */
+    try { var st = JSON.parse(localStorage.getItem('edhsim.settings.v1') || '{}'); var t = st.theme === 'light' ? 'light' : st.theme === 'custom' && st.customTheme && /^#[0-9a-f]{6}$/i.test(st.customTheme.bg || '') ? 'custom' : 'dark';
+      if (t === 'custom') { var n = parseInt(st.customTheme.bg.slice(1), 16); t = ((n >> 16) * 0.299 + ((n >> 8) & 255) * 0.587 + (n & 255) * 0.114) > 150 ? 'light' : 'dark'; document.documentElement.style.setProperty('--bg', st.customTheme.bg); }
+      document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
 </head>
 <body>
   <main id="app"><p class="boot">Loading…</p></main>

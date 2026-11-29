@@ -18,9 +18,11 @@ import { $, h, sheet, toast, pips, download, manaCost } from './ui/dom.js';
 import { GameView, SLEEVES, MATS } from './ui/board.js';
 import { readSave, clearSave } from './save.js';
 import { Scanner } from './ui/scanner.js';
+import { applyTheme, CUSTOM_DEFAULT, CUSTOM_PRESETS } from './theme.js';
 
 const app = $('#app');
 let settings = getSettings();
+applyTheme(settings);
 edhrec.setProxy(settings.edhrecProxy);
 const SEAT_COLORS = ['#d8a842', '#4aa3df', '#c0504d', '#7cb36b'];
 
@@ -1008,6 +1010,7 @@ function settingsView(arg) {
   screen('Settings', `
     <form class="settings">
       <label class="field">Your name<input name="name" value="${h(s.name)}"></label>
+      ${themePickerHtml(s)}
       <label class="field">AI speed<select name="aiSpeed">${[[150, 'Fast'], [650, 'Normal'], [1200, 'Slow']].map(([v, l]) => `<option value="${v}" ${+s.aiSpeed === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="check"><input type="checkbox" name="animations" ${s.animations !== false ? 'checked' : ''}> Animations (attacks, tokens, counters, spells)</label>
       <label class="check"><input type="checkbox" name="coach" ${s.coach !== false ? 'checked' : ''}> Coach: show the 💡 Hint button</label>
@@ -1035,9 +1038,37 @@ function settingsView(arg) {
     settings = { ...settings, name: f.get('name') || 'You', aiSpeed: +f.get('aiSpeed'), showArt: !!f.get('showArt'), animations: !!f.get('animations'), coach: !!f.get('coach'), chatter: !!f.get('chatter'), stopForInstants: !!f.get('stopForInstants'), autoCommandZone: !!f.get('autoCommandZone'), aiAssist: f.get('aiAssist'), myAssist: f.get('myAssist'), playmat: f.get('playmat') || 'felt', sleeve: f.get('sleeve') || 'gold', edhrecProxy: String(f.get('edhrecProxy') || '').trim() };
     saveSettings(settings); edhrec.setProxy(settings.edhrecProxy); toast('Saved');
   };
+  bindThemePicker($('.themepick'));
   $('#clearcache').onclick = () => { indexedDB.deleteDatabase('edh-sim-cards'); toast('Card cache cleared'); };
   const rs = $('.reportsec'); bindReportSettings(rs, () => { rs.innerHTML = reportSettingsHtml(); });
   if (arg === 'reports') rs.scrollIntoView({ block: 'start' });
+}
+
+// ---------- theme: dark / light / custom (changes apply and save straight away) ----------
+function themePickerHtml(s) {
+  const mode = ['light', 'custom'].includes(s.theme) ? s.theme : 'dark';
+  const c = { ...CUSTOM_DEFAULT, ...(s.customTheme || {}) };
+  const card = (v, l, extra = '') => `<label class="themecard"><input type="radio" name="theme" value="${v}" ${mode === v ? 'checked' : ''}><span class="tprev ${v}" ${extra}><i></i><i></i><b></b></span>${l}</label>`;
+  return `<div class="field themepick">Theme
+    <div class="themecards">${card('dark', 'Dark')}${card('light', 'Light')}${card('custom', 'Custom', `style="--cbg:${c.bg};--cpanel:${c.panel};--caccent:${c.accent}"`)}</div>
+    ${mode === 'custom' ? `<div class="presets">${CUSTOM_PRESETS.map((p, i) => `<button type="button" data-preset="${i}"><i style="background:${p.accent}"></i>${h(p.name)}</button>`).join('')}</div>
+    <div class="customcolors">${[['accent', 'Accent'], ['bg', 'Background'], ['panel', 'Panels'], ['ink', 'Text']].map(([k, l]) => `<label>${l}<input type="color" data-cc="${k}" value="${h(c[k])}"></label>`).join('')}</div>
+    <p class="hint">Buttons, highlights and the current phase use the accent. Text is kept readable automatically: if your text colour doesn't stand out against the panels, it switches to black or white.</p>` : ''}
+  </div>`;
+}
+function bindThemePicker(el) {
+  if (!el) return;
+  const commit = (rerender) => {
+    saveSettings(settings); applyTheme(settings);
+    if (rerender) { const fresh = document.createElement('div'); fresh.innerHTML = themePickerHtml(settings); el.replaceWith(fresh.firstElementChild); bindThemePicker($('.themepick')); }
+  };
+  el.querySelectorAll('input[name=theme]').forEach((r) => (r.onchange = () => { settings = { ...settings, theme: r.value }; commit(true); }));
+  el.querySelectorAll('[data-cc]').forEach((inp) => (inp.oninput = () => {
+    settings = { ...settings, customTheme: { ...CUSTOM_DEFAULT, ...(settings.customTheme || {}), [inp.dataset.cc]: inp.value } };
+    commit(false); const pv = el.querySelector('.tprev.custom'); const c = settings.customTheme;
+    if (pv) { pv.style.setProperty('--cbg', c.bg); pv.style.setProperty('--cpanel', c.panel); pv.style.setProperty('--caccent', c.accent); }
+  }));
+  el.querySelectorAll('[data-preset]').forEach((b) => (b.onclick = () => { const { name, ...p } = CUSTOM_PRESETS[+b.dataset.preset]; settings = { ...settings, customTheme: p }; commit(true); toast(`${name} theme`); }));
 }
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
