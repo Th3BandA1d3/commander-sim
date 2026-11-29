@@ -1,5 +1,5 @@
 // Dev tool: play many 4-player AI games with real Commander precons and report problems.
-// Usage: node tools/realsim.mjs [games=40] [/tmp/realdata] [seedStart=1] [--decks="Title A|Title B"] (those decks always play)
+// Usage: node tools/realsim.mjs [games=40] [/tmp/realdata] [seedStart=1] [--decks="Title A|Title B"] [--list=deck.txt] (those decks always play)
 import fs from 'node:fs';
 import { makeDef } from '../js/cards.js';
 import { Game } from '../js/engine.js';
@@ -14,6 +14,18 @@ const precons = JSON.parse(fs.readFileSync(DIR + '/precons.json', 'utf8')).filte
 const FORCED = ((process.argv.find((a) => a.startsWith('--decks=')) || '').slice(8)).split('|').filter(Boolean).map((t) => {
   const d = precons.find((x) => x.title === t); if (!d) throw new Error(`No precon called "${t}"`); return d;
 });
+// --list=path: a deck list in export format ("1 Card Name (SET) 12"); the first two lines with a commander are the
+// commanders when the file has a "Commander" section, otherwise the first line.
+const LIST = (process.argv.find((a) => a.startsWith('--list=')) || '').slice(7);
+if (LIST) {
+  const txt = fs.readFileSync(LIST, 'utf8'); const ent = (l) => { const m = /^(\d+)x? (.+?)(?: \(|$)/.exec(l.trim()); return m && { qty: +m[1], name: m[2].trim() }; };
+  const sec = txt.split(/\n\s*(?:Deck|Mainboard)\s*\n/i);
+  const cmd = sec.length > 1 ? sec[0].split('\n').map(ent).filter(Boolean) : [ent(txt.split('\n')[0])];
+  const rest = (sec.length > 1 ? sec[1] : txt.split('\n').slice(1).join('\n')).split('\n').map(ent).filter(Boolean);
+  const unknown = [...cmd, ...rest].filter((e) => !cards.has(e.name)).map((e) => e.name);
+  if (unknown.length) { console.error(`Not in the card data: ${unknown.join(', ')}`); process.exit(1); }
+  FORCED.unshift({ title: `List: ${LIST.split('/').pop()}`, commanders: cmd, cards: rest });
+}
 const defsFor = (deck) => ({
   commanders: deck.commanders.map((e) => makeDef(cards.get(e.name))),
   cards: deck.cards.flatMap((e) => Array.from({ length: e.qty }, () => makeDef(cards.get(e.name)))),

@@ -226,4 +226,8 @@ abilities (that found Special Move's named modes in Turtle Power!). New pieces:
 - Dev → Decks explains that Send all to Claude posts a GitHub issue for the daily scheduled task (or a chat).
 - Parser fixes found on the way: "creature or planeswalker" subjects; "If you would gain life…" lines were rewritten
   by the "gain = have" rule.
+- The owner's own decks live in `tools/decks/` (export format). Play one in every sim game with
+  `node tools/realsim.mjs 40 /tmp/realdata 1 --list=tools/decks/turtles-leonardo-michelangelo.txt`. On Nov 28 the
+  Turtles list (Leonardo + Michelangelo, 100 cards) had 0 untouched cards, and 40 games had 0 errors and 0 manual steps
+  from its cards.
 
