@@ -742,8 +742,9 @@ details.chips summary { font-size: 13px; color: var(--muted); cursor: pointer; }
 /* Theme picker in Settings */
 .themepick { display: grid; gap: 8px; margin-top: 6px; }
 .themecards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.themecard { border: 2px solid var(--line); border-radius: 12px; padding: 8px; cursor: pointer; display: grid; gap: 6px; text-align: center; font-size: 13px; font-weight: 600; background: var(--panel); }
-.themecard input { position: absolute; opacity: 0; pointer-events: none; }
+.themecard { position: relative; border: 2px solid var(--line); border-radius: 12px; padding: 8px; cursor: pointer; display: grid; gap: 6px; text-align: center; font-size: 13px; font-weight: 600; background: var(--panel); }
+/* The radio sits inside its card at zero size: a full-width hidden input made the page wider than the phone. */
+.themecard input { position: absolute; inset: 0; width: 0; height: 0; margin: 0; opacity: 0; pointer-events: none; }
 .themecard:has(input:checked) { border-color: var(--gold); box-shadow: 0 0 0 2px color-mix(in srgb, var(--gold) 35%, transparent); }
 .themecard .tprev { height: 46px; border-radius: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 6px; }
 .themecard .tprev i { border-radius: 4px; }
