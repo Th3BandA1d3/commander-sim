@@ -751,6 +751,123 @@ await test('Rukarumel, Mole Module and the rest of both precons parse', async ()
   assert.equal(mole.triggers[0].unhandled.length, 0);
 });
 
+console.log('The Ur-Dragon / Draconic Domination (v36)');
+const dragon = (name, oracle = '', extra = {}) => card(name, 'Creature — Dragon', oracle, { power: '4', toughness: '4', mana_cost: '{4}{R}', cmc: 5, ...extra });
+await test('Ur-Dragon: eminence from the command zone; attacking Dragons draw that many', async () => {
+  const g = game(); const [a, b] = g.players;
+  const ur = g.makeCard(dragon('The Ur-Dragon', 'Eminence — As long as The Ur-Dragon is in the command zone or on the battlefield, other Dragon spells you cast cost {1} less to cast.\nFlying\nWhenever one or more Dragons you control attack, draw that many cards, then you may put a permanent card from your hand onto the battlefield.', { power: '10', toughness: '10', mana_cost: '{4}{W}{U}{B}{R}{G}', cmc: 9 }), a);
+  g.put(ur, a, 'command');
+  const d = g.makeCard(dragon('Shivan Dragon'), a); g.put(d, a, 'hand');
+  assert.equal(g.castCost(d).cost.generic, 3, 'one less from the command zone');
+  assert.equal(g.castCost(ur).cost.generic, 4, 'not itself');
+  const urBf = await onField(g, a, ur.def); const d1 = await onField(g, a, dragon('Red Dragon')); const d2 = await onField(g, a, dragon('Blue Dragon'));
+  g.combat = { attacker: a, attackers: [d1, d2].map((x) => ({ attacker: x, defender: b, blockers: [] })) };
+  const hand = a.hand.length;
+  const t = urBf.def.triggers[0];
+  assert.ok(g.trigMatches(t.on[0], urBf, 'youAttack', { player: a }));
+  await g.runEffects(t.effects, { source: urBf, controller: a, targets: [], trigOn: t.on });
+  assert.ok(a.hand.length >= hand + 1, 'drew two, may have put one onto the battlefield');
+});
+await test('Boneyard Scourge returns from the graveyard when a Dragon dies', async () => {
+  const g = game(); const [a] = g.players;
+  for (let i = 0; i < 2; i++) await onField(g, a, card('Swamp', 'Basic Land — Swamp', '({T}: Add {B}.)'));
+  const sc = g.makeCard(dragon('Boneyard Scourge', 'Flying\nWhenever a Dragon you control dies while Boneyard Scourge is in your graveyard, you may pay {1}{B}. If you do, return Boneyard Scourge from your graveyard to the battlefield.', { power: '4', toughness: '3' }), a);
+  g.put(sc, a, 'graveyard');
+  const d = await onField(g, a, dragon('Doomed Dragon'));
+  await g.destroy(d);
+  assert.equal(sc.zone, 'battlefield');
+});
+await test('Curses: the attacking opponent does the same; Wasitora; Fractured Identity; Fist of Suns', async () => {
+  const g = new Game({ players: [mkP('A', monoDeck('Goreclaw, Terror of Qal Sisma', 'G', ['Grizzly Bears'])), mkP('B', monoDeck('Isamaru, Hound of Konda', 'W', ['Grizzly Bears'])), mkP('C', monoDeck('Isamaru, Hound of Konda', 'W', ['Grizzly Bears']))], seed: 3, io: { assist: async () => {} } });
+  const [a, b, c] = g.players;
+  const curse = await onField(g, a, card('Curse of Opulence', 'Enchantment — Aura Curse', 'Enchant player\nWhenever enchanted player is attacked, create a Gold token. Each opponent attacking that player does the same.'));
+  curse.flags.enchantedPlayer = b.id;
+  const t = curse.def.triggers[0];
+  assert.ok(g.trigMatches(t.on[0], curse, 'playerAttacked', { player: c, defender: b }));
+  await g.runEffects(t.effects, { source: curse, controller: a, targets: [], ctxPlayer: c, that: b });
+  assert.equal(named(a, 'Gold').length, 1); assert.equal(named(c, 'Gold').length, 1);
+  // Wasitora: can't sacrifice → token
+  const w = await onField(g, a, card('Wasitora, Nekoru Queen', 'Legendary Creature — Cat Dragon', 'Flying, trample\nWhenever Wasitora, Nekoru Queen deals combat damage to a player, that player sacrifices a creature. If the player can\'t, you create a 3/3 black, red, and green Cat Dragon creature token with flying.', { power: '5', toughness: '4' }));
+  await g.runEffects(w.def.triggers[0].effects, { source: w, controller: a, targets: [], that: c });
+  assert.equal(named(a, 'Cat Dragon Token').length, 1, 'C had no creature');
+  // Fractured Identity
+  const fi = card('Fractured Identity', 'Sorcery', 'Exile target nonland permanent. Each player other than its controller creates a token that\'s a copy of it.');
+  assert.ok(!fi.spell.unhandled.length);
+  const bear = await onField(g, b, card('Big Bear', 'Creature — Bear', '', { power: '4', toughness: '4' }));
+  await g.runEffects(fi.spell.effects, { source: { def: fi, controller: a }, controller: a, targets: [[{ kind: 'perm', perm: bear }], null] });
+  assert.equal(bear.zone, 'exile'); assert.equal(named(a, 'Big Bear').length, 1); assert.equal(named(c, 'Big Bear').length, 1); assert.equal(named(b, 'Big Bear').length, 0);
+  // Fist of Suns
+  const g2 = game(); const [p] = g2.players;
+  await onField(g2, p, card('Fist of Suns', 'Artifact', 'You may pay {W}{U}{B}{R}{G} rather than pay the mana cost for spells that you cast.'));
+  for (const [n, sym] of [['Plains', 'W'], ['Island', 'U'], ['Swamp', 'B'], ['Mountain', 'R'], ['Forest', 'G']]) await onField(g2, p, card(n, `Basic Land — ${n}`, `({T}: Add {${sym}}.)`));
+  const big = g2.makeCard(dragon('Huge Dragon', '', { mana_cost: '{8}{R}', cmc: 9 }), p); g2.put(big, p, 'hand');
+  g2.phase = 'main1'; g2.active = 0;
+  const act = g2.legalActions(p).find((x) => x.card === big);
+  assert.ok(act && act.flashback === 'fist', 'only the Fist of Suns cost is affordable');
+  await g2.perform(p, act); assert.equal(big.zone, 'battlefield');
+});
+await test('Deathbringer Regent, Taigam, Tyrant\'s Familiar, Scalelord Reckoner, Ojutai, Mirror of the Forebears', async () => {
+  const g = game(); const [a, b] = g.players;
+  const db = card('Deathbringer Regent', 'Creature — Dragon', 'Flying\nWhen Deathbringer Regent enters, if you cast it from your hand and there are five or more other creatures on the battlefield, destroy all other creatures.', { power: '5', toughness: '6' });
+  for (let i = 0; i < 5; i++) await onField(g, b, card('Bear ' + i, 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  const r1 = await onField(g, a, db); // not cast from hand
+  assert.equal(b.battlefield.filter((x) => g.isCreature(x)).length, 5, 'put onto the battlefield: nothing happens');
+  await g.moveCard(r1, 'graveyard'); r1.flags.castFromHand = true; g.remove(r1); g.put(r1, a, 'battlefield'); r1.flags.castFromHand = true;
+  await g.runEffects(db.triggers[0].effects, { source: r1, controller: a, targets: [] });
+  assert.equal(b.battlefield.filter((x) => g.isCreature(x)).length, 0, 'cast from hand: wipe');
+  // Taigam
+  await onField(g, a, card('Taigam, Ojutai Master', 'Legendary Creature — Human Monk', 'Instant, sorcery, and Dragon spells you control can\'t be countered.\nWhenever you cast an instant or sorcery spell from your hand, if Taigam, Ojutai Master attacked this turn, that spell gains rebound.', { power: '3', toughness: '4' }));
+  assert.ok(g.uncounterable({ card: { def: dragon('Any Dragon') }, controller: a }));
+  assert.ok(!g.uncounterable({ card: { def: card('Bear', 'Creature — Bear', '') }, controller: a }));
+  // Tyrant's Familiar: +2/+2 and the attack trigger only with your commander out
+  const tf = await onField(g, a, dragon('Tyrant\'s Familiar', 'Flying, haste\nLieutenant — As long as you control your commander, Tyrant\'s Familiar gets +2/+2 and has "Whenever Tyrant\'s Familiar attacks, it deals 7 damage to target creature defending player controls."', { power: '5', toughness: '5' }));
+  assert.equal(g.power(tf), 5); assert.equal(g.grantsFor(tf).length, 0);
+  const cmd = await onField(g, a, card('My Commander', 'Legendary Creature — Human', '', { power: '1', toughness: '1' })); cmd.isCommander = true;
+  assert.equal(g.power(tf), 7); assert.equal(g.grantsFor(tf).length, 1);
+  // Scalelord Reckoner
+  const sr = await onField(g, a, dragon('Scalelord Reckoner', 'Flying\nWhenever a Dragon you control becomes the target of a spell or ability an opponent controls, destroy target nonland permanent that player controls.', { power: '4', toughness: '4' }));
+  const art = await onField(g, b, card('Their Rock', 'Artifact', ''));
+  await g.targetEvents(b, { targets: [[{ kind: 'perm', perm: sr }]] });
+  assert.equal(art.zone, 'graveyard', 'B targeted a Dragon: B loses a nonland permanent');
+  // Ojutai: doesn't untap next time
+  const oj = card('Ojutai, Soul of Winter', 'Legendary Creature — Dragon', 'Flying, vigilance\nWhenever a Dragon you control attacks, tap target nonland permanent an opponent controls. That permanent doesn\'t untap during its controller\'s next untap step.', { power: '5', toughness: '6' });
+  const rock2 = await onField(g, b, card('Rock Two', 'Artifact', ''));
+  await g.runEffects(oj.triggers[0].effects, { source: sr, controller: a, targets: [[{ kind: 'perm', perm: rock2 }], null] });
+  assert.ok(rock2.tapped && rock2.flags.skipUntap);
+  // Mirror of the Forebears: a copy until end of turn, then back
+  const mir = await onField(g, a, card('Mirror of the Forebears', 'Artifact', 'As Mirror of the Forebears enters, choose a creature type.\n{1}: Until end of turn, Mirror of the Forebears becomes a copy of target creature you control of the chosen type, except it\'s an artifact in addition to its other types.'));
+  mir.flags.chosenType = 'dragon';
+  assert.ok(!mir.def.activated[0].unhandled.length);
+  const cands = g.legalTargets(mir.def.activated[0].effects[0].target, a, mir);
+  assert.ok(cands.every((z) => g.hasSubtype(z.perm, 'dragon')) && cands.length >= 1);
+  await g.runEffects(mir.def.activated[0].effects, { source: mir, controller: a, targets: [[{ kind: 'perm', perm: sr }]] });
+  assert.equal(mir.def.name, 'Scalelord Reckoner'); assert.ok(g.isCreature(mir) && mir.def.types.includes('artifact'));
+  g.active = 0; await g.runPhase(a, 'cleanup');
+  assert.equal(mir.def.name, 'Mirror of the Forebears');
+});
+await test('Spellbound Dragon, Territorial Hellkite, Intet, Hellkite Charger', async () => {
+  const g = game(); const [a, b] = g.players;
+  const sp = await onField(g, a, dragon('Spellbound Dragon', 'Flying\nWhenever Spellbound Dragon attacks, draw a card, then discard a card. Spellbound Dragon gets +X/+0 until end of turn, where X is the discarded card\'s mana value.', { power: '3', toughness: '5' }));
+  const fat = g.makeCard(dragon('Fat Card', '', { mana_cost: '{6}', cmc: 6 }), a); a.hand = [fat]; fat.zone = 'hand';
+  a.ctrl.chooseCards = async (gg, pl, o) => o.cards.filter((c) => c === fat).slice(0, o.min || 1);
+  await g.runEffects(sp.def.triggers[0].effects, { source: sp, controller: a, targets: [] });
+  assert.equal(g.power(sp), 9);
+  const th = await onField(g, a, dragon('Territorial Hellkite', 'Flying, haste\nAt the beginning of combat on your turn, choose an opponent at random that Territorial Hellkite didn\'t attack during your last combat. Territorial Hellkite attacks that player this combat if able. If you can\'t choose an opponent this way, tap Territorial Hellkite.', { power: '6', toughness: '5' }));
+  th.flags.lastAttackedId = b.id;
+  await g.runEffects(th.def.triggers[0].effects, { source: th, controller: a, targets: [] });
+  assert.ok(th.tapped, 'only opponent was attacked last time');
+  const it = await onField(g, a, dragon('Intet, the Dreamer', 'Flying\nWhenever Intet, the Dreamer deals combat damage to a player, you may pay {2}{U}. If you do, exile the top card of your library face down. You may look at that card for as long as it remains exiled. You may play that card without paying its mana cost for as long as Intet remains on the battlefield.', { power: '6', toughness: '6' }));
+  for (let i = 0; i < 3; i++) await onField(g, a, card('Island', 'Basic Land — Island', '({T}: Add {U}.)'));
+  const top = g.makeCard(dragon('Top Dragon', '', { mana_cost: '{7}', cmc: 7 }), a); g.put(top, a, 'library');
+  await g.runEffects(it.def.triggers[0].effects, { source: it, controller: a, targets: [] });
+  assert.equal(top.zone, 'exile');
+  g.phase = 'main1'; g.active = 0;
+  assert.ok(g.legalActions(a).some((x) => x.card === top), 'castable free from exile');
+  const hc = dragon('Hellkite Charger', 'Flying, haste\nWhenever Hellkite Charger attacks, you may pay {5}{R}{R}. If you do, untap all attacking creatures and after this phase, there is an additional combat phase.');
+  assert.ok(hc.triggers.every((x) => !x.unhandled.length));
+  g.extraCombats = 0; await g.runEffects([{ type: 'extraCombat' }], { source: it, controller: a, targets: [] }); assert.equal(g.extraCombats, 1);
+});
+
 await test('Dev → Decks: untouched text per card and the "Send all to Claude" issue', async () => {
   const { unhandledOf } = await import('../js/cards.js');
   const { deckIssue } = await import('../js/devfixes.js');

@@ -36,6 +36,10 @@ Tips: good light, little glare, and the card filling the outline. The text recog
 
 **If no commander is detected**, open the deck and tap **Set commander**.
 
+## Themes
+
+Settings → **Theme**: **Dark** (the original playmat look), **Light** (bright surfaces with blue highlights) or **Custom**. Custom lets you pick an accent, background, panel and text colour, or start from a preset (Violet, Ocean, Forest, Ember, Sky, Blossom). Text is kept readable automatically. Changes apply straight away, and the whole app follows the theme, game table included.
+
 ## Table controls
 
 - **Play by dragging:** drag a glowing card up from your hand onto your board to play or cast it. Drag your permanents onto **Graveyard**, **Exile** or **Library**, or drag one onto an opponent's area to give them control. You can still tap a card to open its menu instead.

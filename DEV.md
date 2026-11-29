@@ -185,3 +185,31 @@ opponents, `oppZonesHtml` (hand backs/count, `data-pzone` graveyard/exile). Styl
 styles.css. Seats use `order` rather than `column-reverse` so overflow scrolls normally; name bars are sticky. A hand
 card dropped on any seat is played to your battlefield.
 
+## Themes (v36)
+`js/theme.js`: `applyTheme(settings)` sets `<html data-theme>` (dark/light) and, for custom, every theme variable from
+`customVars({ accent, bg, panel, ink })` (light or dark styling follows the background's luminance; text falls back to
+black/white below 4.5:1 contrast). styles.css keeps the dark values in `:root` and the light ones under
+`:root[data-theme=light]`; the surfaces that used to be hard-coded (board, seats, mats, hand bar, card text, stack,
+log, sheets) are variables now (`--board-a`, `--seat-bg`, `--mat-a`, `--cardtxt-a`, `--tint` for white-alpha tints…).
+The gold variables are the accent (blue in light). An inline script in index.html picks light/dark before first paint.
+Settings: `theme`, `customTheme`; picker in `settingsView` (`themePickerHtml` / `bindThemePicker`), saved on change.
+
+## The Ur-Dragon / Draconic Domination (v36)
+"C17 - Draconic Domination" (The Ur-Dragon) is fully automated, and `unhandledOf` now also checks modes and granted
+abilities (that found Special Move's named modes in Turtle Power!). New pieces:
+- Eminence cost reduction works from the command zone (`costReduce` with `eminence`, `other`).
+- Triggers: `youAttack` with `countSubtype` ("one or more Dragons you control attack", X = `@attackingSubtype`);
+  `fromGy` triggers on graveyard cards (Boneyard Scourge); `playerAttacked` + `enchanted` for curses (Enchant player
+  picks an opponent at cast; `flags.enchantedPlayer`); `chosenOf` (Kindred Discovery); `withKw` subjects;
+  `dealsDamagePlayer` (Niv-Mizzet); `becameTarget` via `targetEvents()` after targets are locked in (Scalelord);
+  cast triggers know `fromHand` (Taigam rebound).
+- Targets "that player controls" / "defending player controls" (`controller: 'that'`, from the trigger's player).
+- Effects: `sameForAttackers` (curses), `untapAll`, `discardColor`, `fortunateFew`, `copyForOthers`, `extraCombat`
+  (+ `untapAttackers`; at most 5 extra combats a turn), `intetExile` (free while the source stays), `tempCopy` (until
+  end of turn, reverted at cleanup or when it leaves; Mirror of the Forebears, Scion), `skipNextUntap`, `searchToGy`,
+  `pumpDefending`, `giveRebound` (+ rebound at upkeep), `territorial` (`mustAttackOnce`), `putFromHand`.
+- Statics: `altCostAll` (Fist of Suns, offered for MV 5+), `uncounterable`, Lieutenant `selfIf` + self-only
+  conditional `groupGrant`. Conditions: `castFromHandCrowd`, `thatAttackedYou`, `kindredAtCast` (Orator: approximated
+  as "control a Dragon or have one in hand"), `notDid`, `selfAttacked`, `selfPower` (also for "if it has power N…").
+- Named modes ("• Dash Attack — …") parse; "attacking or blocking" targets (`inCombat`).
+
