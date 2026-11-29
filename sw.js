@@ -4,7 +4,7 @@ const VERSION = 'v1.40';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png',
   'js/app.js', 'js/util.js', 'js/cards.js', 'js/mana.js', 'js/engine.js', 'js/ai.js', 'js/deckparse.js',
-  'js/scryfall.js', 'js/edhrec.js', 'js/storage.js', 'js/save.js', 'js/analysis.js', 'js/tokens.js', 'js/achievements.js', 'js/starters.js', 'js/devfixes.js', 'js/rulefixes.js', 'js/data/keywords.js', 'js/sim.js', 'js/simworker.js', 'js/ui/lab.js', 'js/theme.js', 'js/quick.js', 'js/gauntlet.js', 'js/ui/fx.js', 'js/ui/dom.js', 'js/ui/board.js', 'js/ui/scanner.js', 'js/ui/devui.js', 'js/ui/report.js', 'js/net.js', 'js/ui/explain.js',
+  'js/scryfall.js', 'js/edhrec.js', 'js/storage.js', 'js/save.js', 'js/analysis.js', 'js/tokens.js', 'js/achievements.js', 'js/starters.js', 'js/devfixes.js', 'js/rulefixes.js', 'js/data/keywords.js', 'js/sim.js', 'js/simworker.js', 'js/ui/lab.js', 'js/theme.js', 'js/quick.js', 'js/gauntlet.js', 'js/recap.js', 'js/ui/fx.js', 'js/ui/dom.js', 'js/ui/board.js', 'js/ui/scanner.js', 'js/ui/devui.js', 'js/ui/report.js', 'js/net.js', 'js/ui/explain.js',
 ];
 const IMG = 'img-v1'; // kept across app updates so card art doesn't re-download
 const MAX_IMAGES = 3000;
