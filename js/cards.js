@@ -641,6 +641,7 @@ rule(/^~ gets \+1\/\+1 until end of turn for each opponent you attacked this com
 rule(/^(?:you may )?attach (target equipment you control|an equipment you control|up to one target equipment you control|~) to (it|that creature|target creature you control|target creature|up to one target creature you control|the token)$/, (m) => ({ type: 'attachEquip', which: m[1] === '~' ? 'self' : 'choose', to: /^target|^up to one target/.test(m[2]) ? 'target' : 'prev', ...(/^target|^up to one target/.test(m[2]) ? { target: parseTarget(m[2]) } : {}) }));
 // Whtz: "This ability costs {3} less to activate if you had 200 or more cards in your starting deck."
 rule(/^this ability costs \{(\d+)\} less to activate if you had (\w+) or more cards in your starting deck$/, (m) => ({ type: 'abilityCostLess', n: +m[1], startDeckMin: wordToNum(m[2], 200) }));
+rule(/^this ability costs \{(\d+)\} less to activate if (.+)$/, (m) => { const c = parseCond(m[2]); return c ? { type: 'abilityCostLess', n: +m[1], ifCond: c } : null; });
 // Ms. Bumbleflower: "Target opponent draws a card."
 rule(new RegExp(`^target opponent draws ${NUM} cards?$`), (m) => ({ type: 'draw', n: m[1], who: 'target', target: { playersOnly: true, opponentOnly: true, count: 1 } }));
 // Angel of Destiny: "you and that player each gain that much life"
@@ -651,7 +652,7 @@ rule(/^if you don't, (.+)$/, (m) => { const r = parseEffectText(m[1][0].toUpperC
 // Angel of Destiny: "…each player ~ attacked this turn loses the game."
 rule(/^each player ~ attacked this turn loses the game$/, () => ({ type: 'attackedLose' }));
 // God-Eternals: "you may put it into its owner's library third from the top"
-rule(/^(?:you may )?put (?:it|her|him|~) into its owner's library (second|third|fourth) from the top$/, (m) => ({ type: 'selfToLibraryNth', n: { second: 2, third: 3, fourth: 4 }[m[1]] }));
+rule(/^(?:you may )?put (?:it|her|him|~) into (?:its|her|his|their) owner's library (second|third|fourth) from the top$/, (m) => ({ type: 'selfToLibraryNth', n: { second: 2, third: 3, fourth: 4 }[m[1]] }));
 // ---- v38: deck checks and the daily report ----
 rule(/^this ability triggers only once each turn$/, () => ({ type: 'noop' }));
 // "Return all land cards from your graveyard to the battlefield tapped." (Splendid Reclamation, World Shaper, Aftermath Analyst)
@@ -766,6 +767,7 @@ export function parseCond(c) {
   if ((m = /^an? ((?:creature |land |artifact )?)card left your graveyard this turn$/.exec(c))) return { k: 'leftGy', what: m[1].trim() };
   if ((m = /^you control (twenty|\d+|[a-z]+) or more (artifacts|creatures|lands|enchantments)$/.exec(c))) return { k: 'count', what: m[2], min: wordToNum(m[1], 1) };
   if (/^~ is attacking$/.test(c)) return { k: 'selfAttacking' };
+  if ((m = /^an opponent controls (\w+) or more ([a-z ]+?)s?$/.exec(c))) return { k: 'oppCount', what: m[2], min: wordToNum(m[1], 1) };
   if ((m = /^you have at least (\w+) life more than your starting life total$/.exec(c))) return { k: 'lifeAboveStart', n: wordToNum(m[1], 1) };
   if ((m = /^an? ([a-z]+) died under your control this turn$/.exec(c))) return { k: 'diedThisTurn', what: m[1] };
   if (/^a creature died this turn$/.test(c)) return { k: 'diedThisTurn', what: 'creature', any: true };
@@ -1077,6 +1079,7 @@ export function parseAbilities(def) {
     if (/^(?:~ can be your commander|partner with .*|you have no maximum hand size)\.?$/.test(lower)) { if (/no maximum/.test(lower)) def.flags.noMaxHand = true; continue; }
     if (/^~ attacks each (combat|turn) if able\.?$/.test(lower)) { def.flags.mustAttack = true; continue; }
     if (/^you may play an additional land on each of your turns\.?$/.test(lower)) { def.statics.push({ kind: 'extraLand', text: raw }); continue; }
+    if ((m = /^you may play (two|three) additional lands on each of your turns\.?$/.exec(lower))) { for (let i = 0; i < wordToNum(m[1], 2); i++) def.statics.push({ kind: 'extraLand', text: raw }); continue; }
     if (/^if you control a commander, you may cast (?:~|this spell) without paying its mana cost\.?$/.test(lower)) { def.freeIfCommander = true; continue; }
     if (/^partner(?:—| - |\s—\s)[a-z' ]+$/.test(lower.replace(/\.$/, ''))) { kws.add('partner'); continue; }
     if ((m = /^creature spells you cast with power (\d+) or greater cost \{(\d+)\} less to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costReduce', filter: '@power' + m[1], n: +m[2], text: raw }); continue; }

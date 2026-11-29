@@ -125,7 +125,7 @@ export class Game {
   // Exploding Barrel: "This ability costs {1} less to activate for each pressure counter on this artifact."
   abilityMana(p, ab) {
     const m = ab.cost?.mana; if (!m) return m;
-    const less = (ab.effects || []).filter((e) => e.type === 'abilityCostLess').reduce((n, e) => n + (e.startDeckMin ? ((p.controller?.startDeckSize || 0) >= e.startDeckMin ? e.n : 0) : p.counters?.[e.counter] || 0), 0);
+    const less = (ab.effects || []).filter((e) => e.type === 'abilityCostLess').reduce((n, e) => n + (e.startDeckMin ? ((p.controller?.startDeckSize || 0) >= e.startDeckMin ? e.n : 0) : e.ifCond ? (p.controller && this.condMet(p.controller, e.ifCond, p) ? e.n : 0) : p.counters?.[e.counter] || 0), 0);
     return less ? { ...m, generic: Math.max(0, m.generic - less) } : m;
   }
   // Scalelord Reckoner: "Whenever a Dragon you control becomes the target of a spell or ability an opponent controls…"
@@ -255,6 +255,7 @@ export class Game {
       case 'all': return c.of.every((q) => this.condMet(pl, q, source, x, ctx));
       case 'cityBlessing': this.checkAscend(pl, source); return !!pl.cityBlessing;
       case 'gift': return !!(ctx?.item?.gift || source?.flags?.gift);
+      case 'oppCount': return this.opponents(pl).some((o) => o.battlefield.filter((q) => (/^nonbasic land$/.test(c.what) ? this.isLand(q) && !q.def.supertypes?.includes('basic') : this.cardMatchesText(q.def, c.what))).length >= c.min);
       case 'lifeAboveStart': return pl.life >= (pl.startLife ?? 40) + c.n;
       case 'diedThisTurn': return (c.any ? this.alive : [pl]).some((q) => q.diedTurn?.turn === this.turn && q.diedTurn.defs.some((d) => this.cardMatchesText(d, c.what) || d.subtypes?.includes(c.what)));
       case 'leftGy': return pl.leftGy?.turn === this.turn && pl.leftGy.defs.some((d) => !c.what || this.cardMatchesText(d, c.what));

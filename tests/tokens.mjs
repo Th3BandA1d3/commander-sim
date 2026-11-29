@@ -1217,5 +1217,17 @@ await test('Kalitas exiles dying opposing creatures and makes Zombies; God-Etern
   assert.equal(bo.zone, 'library'); assert.equal(a.library[a.library.length - 3], bo);
   assert.deepEqual(unh(card('Josu Vess, Lich Knight', 'Legendary Creature — Zombie Knight', 'Kicker {5}{B}\nMenace\nWhen Josu Vess enters, if he was kicked, create eight 2/2 black Zombie Knight creature tokens with menace.', { power: '4', toughness: '5' })), []);
 });
+await test('Azusa\'s two extra land drops; Razorlash costs {4} less against four nonbasic lands', async () => {
+  const g = game(); const [a, b] = g.players;
+  await onField(g, a, card('Azusa, Lost but Seeking', 'Legendary Creature — Human Monk', 'You may play two additional lands on each of your turns.', { power: '1', toughness: '2' }));
+  await g.runPhase(a, 'untap'); assert.equal(a.landLimit, 3);
+  const rz = card('Razorlash Transmogrant', 'Artifact Creature — Construct', 'Razorlash Transmogrant can\'t block.\n{4}: Return Razorlash Transmogrant from your graveyard to the battlefield with a +1/+1 counter on it. This ability costs {4} less to activate if an opponent controls four or more nonbasic lands. Activate only as a sorcery.', { power: '3', toughness: '1' });
+  assert.deepEqual(unh(rz), []);
+  const c = g.makeCard(rz, a); g.put(c, a, 'graveyard');
+  assert.equal(g.abilityMana(c, rz.activated[0]).generic, 4);
+  for (let i = 0; i < 4; i++) await onField(g, b, card('Dual', 'Land', '{T}: Add {G}.', { cmc: 0 }));
+  assert.equal(g.abilityMana(c, rz.activated[0]).generic, 0);
+  assert.deepEqual(unh(card('God-Eternal Bontu', 'Legendary Creature — Zombie God', 'When God-Eternal Bontu dies or is put into exile from the battlefield, you may put her into her owner\'s library third from the top.', { power: '5', toughness: '6' })), []);
+});
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
