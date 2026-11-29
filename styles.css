@@ -759,3 +759,9 @@ details.chips summary { font-size: 13px; color: var(--muted); cursor: pointer; }
 .presets button { border: 1px solid var(--line); background: var(--panel2); border-radius: 999px; padding: 5px 10px; font-size: 12px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
 .presets button i { width: 12px; height: 12px; border-radius: 50%; }
 
+
+/* v1.38: script mode help in the fix editor */
+.scripthelp { margin: 6px 0; }
+.scripttab { border-collapse: collapse; width: 100%; font-size: .85em; }
+.scripttab th, .scripttab td { text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--tint, rgba(255,255,255,.12)); vertical-align: top; }
+.scriptex { background: var(--tint, rgba(255,255,255,.06)); padding: 8px; border-radius: 6px; font-size: .85em; overflow-x: auto; white-space: pre; }

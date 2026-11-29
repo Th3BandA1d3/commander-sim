@@ -6,7 +6,7 @@ import { fuzzy, autocomplete, rulings } from '../scryfall.js';
 import { inbox, saveInbox, addToInbox, githubReports, reportText, sendReportToClaude, KINDS } from './report.js';
 import { localCards, upsertCard, deleteCard, saveLocalCards, cardOverride, setPreviewCard, sendCardToClaude, manualCardIssueUrl } from '../devfixes.js';
 import { explainEffect, describeFilter, explainStatic, explainTrigger, explainCond } from './explain.js';
-import { TEMPLATES, TRIGGERS, CONDITIONS, COUNTS, STATICS, COST_PARTS, buildCost, GRANT_WHO, GRANT_FLAGS, GRANT_KWS, GRANT_PROT, GRANT_COLORS, grantSentence, condDefaultText, toGameWords, WORD_CHIPS, devUnlocked, lockDev, checkDevCode, wildcardFix, setPreviewFix, normRule, fixFor, localFixes, saveLocalFixes, upsertFix, listFound, saveFound, shippedFixes, exportBundle, APP_VERSION, devOn, setDev, REPO, ghToken, setGhToken, sendFixToClaude, sentStatus, manualIssueUrl, deckIssue, sendIssue } from '../devfixes.js';
+import { TEMPLATES, TRIGGERS, CONDITIONS, COUNTS, STATICS, COST_PARTS, buildCost, GRANT_WHO, GRANT_FLAGS, GRANT_KWS, GRANT_PROT, GRANT_COLORS, grantSentence, condDefaultText, toGameWords, scriptToRules, looksLikeScript, WORD_CHIPS, devUnlocked, lockDev, checkDevCode, wildcardFix, setPreviewFix, normRule, fixFor, localFixes, saveLocalFixes, upsertFix, listFound, saveFound, shippedFixes, exportBundle, APP_VERSION, devOn, setDev, REPO, ghToken, setGhToken, sendFixToClaude, sentStatus, manualIssueUrl, deckIssue, sendIssue } from '../devfixes.js';
 
 
 // Check replacement text sentence by sentence: returns { ok, html }.
@@ -75,7 +75,26 @@ export function kwStatus(k) {
 }
 const KW_TAG = { auto: ['ok', 'automated'], approx: ['mine', 'approximated'], label: ['', 'label only'], manual: ['todo', 'not automated'], core: ['', 'core / skipped'] };
 
+const SCRIPT_HELP = `<p class="hint">Write the card like a tiny Python program. A line ending in <code>:</code> starts a block; indent the lines inside it (4 spaces, or press Tab). Lines starting with <code>#</code> are notes and are ignored. "this" means the card itself.</p>
+<table class="scripttab"><tr><th>You write</th><th>The app reads</th></tr>
+<tr><td><code>when this enters:</code> / <code>whenever a creature you control dies:</code></td><td>a triggered ability ("When ~ enters, …")</td></tr>
+<tr><td><code>at your upkeep:</code> / <code>at each end step:</code></td><td>"At the beginning of your upkeep, …"</td></tr>
+<tr><td><code>if you control a Zombie:</code></td><td>"If you control a Zombie, …" (only then)</td></tr>
+<tr><td><code>while you control your commander:</code></td><td>"As long as …" — always on while it's true</td></tr>
+<tr><td><code>for each creature you control:</code></td><td>"… for each creature you control"</td></tr>
+<tr><td><code>activate {2}{G}, tap:</code></td><td>an activated ability "{2}{G}, {T}: …"</td></tr>
+<tr><td><code>until end of turn:</code> / <code>repeat 2:</code></td><td>"… until end of turn" / the lines inside twice</td></tr>
+<tr><td><code>draw 2</code> · <code>gain 3 life</code> · <code>lose 1</code> · <code>scry 1</code> · <code>mill 3</code> · <code>create 2 1/1 white Soldier creature tokens</code></td><td>short forms of the usual sentences; anything else is read as normal card wording</td></tr></table>
+<pre class="scriptex"># Example: a Zombie lord
+when this enters:
+    draw 2
+    if you control a Zombie:
+        gain 3 life
+while you control your commander:
+    this gets +2/+2</pre>
+<p class="hint">There's no <code>else</code> yet: write a second <code>if</code> with the opposite ("if you control no Zombies:"). Each line shows ✓ or ✗ below, with the exact problem line number.</p>`;
 const SYNTAX_TIPS = [
+  ['Script mode (Python-style)', 'In the fix editor\'s <b>Check it</b> box you can write blocks: <code>when this enters:</code>, <code>if …:</code>, <code>while …:</code> (always on), <code>for each …:</code>, <code>activate {2}, tap:</code>, then indented lines like <code>draw 2</code>. Open "Script mode" under the box for the full table.'],
   ['This card', 'Write <code>~</code> for the card’s own name. "this creature", "this artifact" and the card name all work too.'],
   ['One sentence, one effect', 'The game reads text a sentence at a time. Split long sentences: "Draw a card. You gain 2 life." Start a follow-up with <code>Then</code> if it needs the first part.'],
   ['Triggers', 'Begin with <b>When</b>, <b>Whenever</b> or <b>At the beginning of</b>, then a comma: <code>Whenever ~ attacks, draw a card.</code> Use <b>enters</b>, not "enters the battlefield" (both work).'],
@@ -166,25 +185,31 @@ export function fixEditor(texts, info = {}, onSaved) {
     <details class="builder" open><summary>Build it</summary>
       <div class="tabs small">${[['effect', 'Effect'], ['grant', 'Grant'], ['ability', 'Triggered'], ['static', 'Static'], ['activated', 'Activated']].map(([k, l]) => `<button data-tab="${k}">${l}</button>`).join('')}</div>
       <div class="bpanel"></div>
-      <div class="bxbox"><label class="field">Check it <small>(type what the card should do — game words or your own. The app shows what it understands, and this also goes into the note for Claude.)</small><textarea name="bx" rows="2" placeholder="e.g. When this enters, search your library for a basic land, put it into your hand"></textarea></label><div class="bxout"></div></div>
+      <div class="bxbox"><label class="field">Check it <small>(type what the card should do — game words or your own. The app shows what it understands, and this also goes into the note for Claude.)</small><textarea name="bx" rows="4" spellcheck="false" style="font-family:ui-monospace,Menlo,Consolas,monospace" placeholder="e.g. When this enters, search your library for a basic land, put it into your hand&#10;&#10;…or Python style:&#10;when this enters:&#10;    draw 2&#10;    if you control a Zombie:&#10;        gain 3 life"></textarea></label>
+        <details class="scripthelp"><summary>Script mode (Python-style) — how it works</summary>${SCRIPT_HELP}</details><div class="bxout"></div></div>
     </details>
     <label class="check"><input type="checkbox" name="wild"> Also fix the same wording with <b>any numbers</b> <small class="wildpv"></small></label>
     <label class="field">Notes for Claude <small>(what it should really do — if you write a note, saving also <b>sends this fix to Claude</b> to build in properly)</small><textarea name="notes" rows="2" placeholder="e.g. Only modified creatures should get flying, not all of them"></textarea></label>
     <div class="acts"><button class="btn go" data-k="save">Save fix</button><button class="btn ghost" data-k="del">Delete fix</button></div>`, { tall: true });
   const el = s.el; const rep = el.querySelector('[name=rep]'); const notes = el.querySelector('[name=notes]'); const wild = el.querySelector('[name=wild]'); const bx = el.querySelector('[name=bx]');
+  // Tab indents by 4 spaces (like a Python editor) instead of leaving the box.
+  bx.addEventListener('keydown', (ev) => { if (ev.key !== 'Tab') return; ev.preventDefault(); const a = bx.selectionStart; bx.value = bx.value.slice(0, a) + '    ' + bx.value.slice(bx.selectionEnd); bx.selectionStart = bx.selectionEnd = a + 4; bx.dispatchEvent(new Event('input')); });
   let level = 'sentence';
   // "Check it" box: what does the app make of the entered text? The result is mirrored into the note for Claude.
   const BX = /^Build it: .*$/m;
   const bxResult = () => {
-    const src = bx.value.trim(); if (!src) return null;
-    const lines = src.split(/\n+/).map((x) => x.trim()).filter(Boolean).map((line) => {
+    const src = bx.value.replace(/\s+$/, ''); if (!src.trim()) return null;
+    // Script mode: Python-style blocks ("when this enters:" / "if …:" / "while …:") become card text first.
+    const sc = looksLikeScript(src) ? scriptToRules(src) : null;
+    const lines = (sc ? sc.lines : src.split(/\n+/).map((x) => x.trim()).filter(Boolean)).map((line) => {
       const gw = (toGameWords(line, info.card || '') || line).replace(/\bthis (?:creature|card|permanent|artifact|enchantment)\b|\bthis(?= (?:enters|dies|attacks|blocks|leaves|deals|becomes|is)\b)/gi, '~');
       const whole = /^(when|whenever|at the beginning|~ enters|as an additional|as long as|during your turn|\{)/i.test(gw) || /^[^.]*:/.test(gw);
       const c = check(gw, whole ? 'paragraph' : 'sentence');
       const bad = c.ok ? [] : (whole ? [gw] : gw.split(/(?<=\.)\s+/).filter((x) => !check(x, 'sentence').ok));
       return { line, gw, whole, ok: c.ok, html: c.html, bad };
     });
-    return { lines, ok: lines.every((l) => l.ok), whole: lines.some((l) => l.whole) };
+    if (sc) for (const er of sc.errors) lines.push({ line: er, gw: er, whole: false, ok: false, html: `<div class="bad">✗ ${h(er)}</div>`, bad: [er] });
+    return { lines, ok: lines.every((l) => l.ok), whole: lines.some((l) => l.whole), script: !!sc };
   };
   const bxUpd = () => {
     const r = bxResult(); const out = el.querySelector('.bxout');

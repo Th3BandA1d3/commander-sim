@@ -287,3 +287,12 @@ Every card from the owner's Slivers (#17) and Eldrazi (#16) deck checks is autom
   `token.manifestOf`; `turnFaceUp()` swaps in the real card), `exileTopFaceDown` + `linkExiledToToken` (Ugin),
   living weapon (Germ token on entering). Targets: `colorless`, `colored`, `commander`, `enteredThisTurn`, "target God".
 - AI `chooseCards` now has a `'target'` purpose (pick-on-resolution choices) — before, "up to one" picks chose nothing.
+
+## Script mode in the fix editor (v1.39)
+The **Check it** box accepts Python-style blocks for beginners (`scriptToRules` / `looksLikeScript` in js/devfixes.js;
+help table `SCRIPT_HELP` in js/ui/devui.js; Tab inserts 4 spaces). Blocks: `when …:`, `whenever …:`, `at …:` (trigger
+openings), `if …:` ("If …, …"), `while …:` ("As long as …, …", always on), `for each …:`, `activate <cost>, tap:`,
+`until end of turn:`, `repeat N:`; `#` comments; short forms `draw 2`, `gain 3 life`, `lose 1`, `scry 1`, `mill 3`,
+`create 2 … tokens`; "this" becomes `~`. Errors name the line ("Line 3: …"). `else` is not supported yet (the error says
+to write a second `if`). The translated lines go through the same checks as typed card text.
+`splitSentences` now also splits after a number ("Scry 1. Scry 1.").

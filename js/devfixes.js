@@ -2,7 +2,7 @@
 // sentence templates used by the fix builder. Safe to import in Node and Web Workers (no DOM).
 import { SHIPPED_FIXES, SHIPPED_CARDS } from './rulefixes.js';
 
-export const APP_VERSION = 'v1.38'; // keep in step with VERSION in sw.js
+export const APP_VERSION = 'v1.39'; // keep in step with VERSION in sw.js
 const FIXES = 'edhsim.dev.fixes.v1';
 const FOUND = 'edhsim.dev.found.v1';
 const DEV = 'edhsim.dev.on';
@@ -426,6 +426,78 @@ export function condDefaultText(i) {
 // Turns everyday wording (as written in notes) into rules text the parser understands. Each step is small and safe;
 // the editor only offers the result when it actually parses better than what's in the box.
 const KWS = 'flying|trample|haste|vigilance|lifelink|deathtouch|first strike|double strike|menace|reach|indestructible|hexproof|ward';
+// ---- Script mode (v1.38): Python-style blocks for the Check it box ----
+// Lets a beginner write card rules the way they'd write a small Python program:
+//   when this enters:            → "When ~ enters, …"
+//       draw 2                   → "draw two cards"
+//       if you control a Zombie: → "If you control a Zombie, …"
+//           gain 3 life
+//   while you control your commander:   → "As long as you control your commander, …" (always on)
+//       this gets +2/+2
+//   activate {2}{G}, tap:        → "{2}{G}, {T}: …"
+//       for each creature you control:   → "… for each creature you control"
+//           gain 1 life
+//   repeat 2:  /  until end of turn:  /  # comments
+// Returns { lines: [card text lines], errors: ["Line 3: …"], isScript }.
+const SNUM = ['zero', 'a', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+export const looksLikeScript = (src) => /:\s*(#.*)?$/m.test(src) && /^\s*(when|whenever|at|if|while|for each|activate|cost|repeat|until end of turn)\b[^\n]*:\s*(#.*)?$/im.test(src);
+function shorthand(stmt) {
+  let t = stmt.trim().replace(/\.$/, '');
+  let m;
+  if ((m = /^draw(?: (\d+))?(?: cards?)?$/i.exec(t))) { const n = +(m[1] || 1); return n === 1 ? 'draw a card' : `draw ${SNUM[n] || n} cards`; }
+  if ((m = /^(gain|lose) (\d+)(?: life)?$/i.exec(t))) return `${m[1].toLowerCase()} ${m[2]} life`;
+  if ((m = /^scry (\d+)$/i.exec(t))) return `scry ${m[1]}`;
+  if ((m = /^mill (\d+)$/i.exec(t))) return `mill ${SNUM[+m[1]] || m[1]} cards`;
+  if ((m = /^create (\d+) (.+?) tokens?$/i.exec(t)) && !/token/i.test(m[2])) return `create ${+m[1] === 1 ? 'a' : SNUM[+m[1]] || m[1]} ${m[2]} token${+m[1] === 1 ? '' : 's'}`;
+  return t;
+}
+export function scriptToRules(src) {
+  const errors = []; const out = [];
+  const rows = String(src || '').split('\n').map((raw, i) => ({ n: i + 1, raw: raw.replace(/\t/g, '    ').replace(/\s+#.*$|^\s*#.*$/, '') })).filter((r) => r.raw.trim());
+  if (!rows.length) return { lines: [], errors, isScript: false };
+  // Build a tree from the indentation (like Python).
+  const root = { kids: [], ind: -1 }; const stack = [root];
+  for (const r of rows) {
+    const ind = r.raw.match(/^ */)[0].length; const text = r.raw.trim();
+    while (stack.length > 1 && ind <= stack[stack.length - 1].ind) stack.pop();
+    const node = { n: r.n, ind, text, kids: [], block: /:$/.test(text) && !/^\{[^}]*\}.*:.+/.test(text) };
+    stack[stack.length - 1].kids.push(node);
+    if (node.block) stack.push(node);
+  }
+  const head = (t) => t.replace(/:$/, '').trim();
+  const lower = (x) => x.charAt(0).toLowerCase() + x.slice(1);
+  // Walk a block: returns sentences (each "If …, …" / "… for each …" already applied).
+  const body = (nodes, wrap) => {
+    const sents = [];
+    for (const nd of nodes) {
+      const h0 = head(nd.text); let m;
+      if (!nd.block) { const w = wrap(shorthand(nd.text)); if (w) sents.push(w); continue; }
+      if (!nd.kids.length) { errors.push(`Line ${nd.n}: "${nd.text}" needs indented lines under it (like a Python block).`); continue; }
+      if ((m = /^if (.+)$/i.exec(h0))) sents.push(...body(nd.kids, (x) => wrap(`If ${m[1]}, ${lower(x)}`)));
+      else if ((m = /^for each (.+)$/i.exec(h0))) sents.push(...body(nd.kids, (x) => wrap(`${x} for each ${m[1]}`)));
+      else if (/^until end of turn$/i.test(h0)) sents.push(...body(nd.kids, (x) => wrap(`${x} until end of turn`)));
+      else if ((m = /^repeat (\d+)(?: times)?$/i.exec(h0))) { const inner = body(nd.kids, wrap); for (let i = 0; i < Math.min(+m[1], 10); i++) sents.push(...inner); }
+      else if (/^(else|otherwise)$/i.test(h0)) errors.push(`Line ${nd.n}: "else" isn't supported yet — write a second "if" with the opposite condition (e.g. "if you control no Zombies:").`);
+      else if (/^(when|whenever|at|while|activate|cost)\b/i.test(h0)) errors.push(`Line ${nd.n}: "${h0.split(' ')[0]}" has to start at the left edge (it begins a whole ability).`);
+      else errors.push(`Line ${nd.n}: I don't know the block "${nd.text}". Blocks are: when, whenever, at, if, while, for each, activate, until end of turn, repeat.`);
+    }
+    return sents;
+  };
+  const sentence = (x) => { const t = x.trim().replace(/\.$/, ''); return t ? t.charAt(0).toUpperCase() + t.slice(1) + '.' : ''; };
+  for (const nd of root.kids) {
+    const h0 = head(nd.text); let m;
+    if (!nd.block) { out.push(sentence(shorthand(nd.text))); continue; }
+    if (!nd.kids.length) { errors.push(`Line ${nd.n}: "${nd.text}" needs indented lines under it.`); continue; }
+    if ((m = /^(when|whenever) (.+)$/i.exec(h0))) out.push(`${m[1][0].toUpperCase() + m[1].slice(1).toLowerCase()} ${m[2]}, ${body(nd.kids, (x) => x).map(sentence).map((x, i) => (i ? x : lower(x))).join(' ')}`);
+    else if ((m = /^at (?:the beginning of )?(.+)$/i.exec(h0))) out.push(`At the beginning of ${m[1]}, ${body(nd.kids, (x) => x).map(sentence).map((x, i) => (i ? x : lower(x))).join(' ')}`);
+    else if ((m = /^while (.+)$/i.exec(h0))) for (const x of body(nd.kids, (y) => y)) out.push(`As long as ${m[1]}, ${lower(sentence(x))}`);
+    else if ((m = /^(?:activate|cost) (.+)$/i.exec(h0))) { const cost = m[1].split(/,\s*/).map((c) => (/^tap$/i.test(c) ? '{T}' : /^untap$/i.test(c) ? '{Q}' : c)).join(', '); out.push(`${cost}: ${body(nd.kids, (x) => x).map(sentence).join(' ')}`); }
+    else out.push(...body([nd], (x) => x).map(sentence));
+  }
+  const self = (x) => x.replace(/\bthis (?:creature|card|permanent|artifact|enchantment|land)\b/gi, '~').replace(/\bthis\b(?! (?:turn|way|ability|spell|game|combat|one))/gi, '~');
+  return { lines: out.filter(Boolean).map(self), errors, isScript: true };
+}
+
 export function toGameWords(text, cardName = '') {
   let t = String(text || '').replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim();
   if (!t) return '';

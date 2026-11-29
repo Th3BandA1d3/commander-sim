@@ -1475,5 +1475,20 @@ await test('Arcane Lighthouse strips hexproof; Arch of Orazca draws only with th
   for (let i = 0; i < 4; i++) await onField(g, a, wastes()); await g.checkSBA();
   assert.ok(a.cityBlessing);
 });
+
+console.log('Dev tools: script mode (v1.38)');
+await test('Python-style script in the Check it box becomes card text the game understands', async () => {
+  const { scriptToRules, looksLikeScript } = await import('../js/devfixes.js');
+  const src = '# my zombie card\nwhen this enters:\n    draw 2\n    if you control a Zombie:\n        gain 3 life\nwhile you control your commander:\n    this gets +2/+2\nactivate {2}{B}, tap:\n    for each creature you control:\n        gain 1 life\nat your upkeep:\n    repeat 2:\n        scry 1\n';
+  assert.ok(looksLikeScript(src)); assert.ok(!looksLikeScript('Draw a card. Gain 3 life.'));
+  const r = scriptToRules(src);
+  assert.deepEqual(r.errors, []);
+  assert.deepEqual(r.lines, ['When ~ enters, draw two cards. If you control a Zombie, gain 3 life.', 'As long as you control your commander, ~ gets +2/+2.', '{2}{B}, {T}: Gain 1 life for each creature you control.', 'At the beginning of your upkeep, scry 1. Scry 1.']);
+  const d = card('Script Card', 'Creature — Zombie', r.lines.join('\n').replace(/~/g, 'Script Card'), { power: '2', toughness: '2' });
+  assert.deepEqual(unh(d), []);
+  const e = scriptToRules('if you control a Zombie:\n    draw 1\nelse:\n    gain 2 life\nwhen this dies:');
+  assert.match(e.errors[0], /^Line 3: "else" isn't supported/); assert.match(e.errors[1], /^Line 5: .*needs indented lines/);
+  assert.match(scriptToRules('when this attacks:\n    if you attacked:\n  draw 1').errors.join(' '), /needs indented lines/);
+});
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

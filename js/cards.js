@@ -473,7 +473,7 @@ function splitSentences(text) {
     if (ch === '"' || ch === '“' || ch === '”') q = !q;
     if (ch === '\n' && !q) { out.push(cur); cur = ''; continue; }
     cur += ch;
-    if (!q && (ch === '.' || (ch === '"' && text[i - 1] === '.')) && /\s/.test(text[i + 1] || '') && !/\d$/.test(cur.slice(0, -1))) { out.push(cur); cur = ''; }
+    if (!q && (ch === '.' || (ch === '"' && text[i - 1] === '.')) && /\s/.test(text[i + 1] || '')) { out.push(cur); cur = ''; }
   }
   out.push(cur);
   return out.map((s) => s.trim()).filter(Boolean);
