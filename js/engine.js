@@ -495,6 +495,13 @@ export class Game {
     if (!by || by === victim) return;
     victim.lastHitBy = by;
     this.stats.dmg[by.index] = (this.stats.dmg[by.index] || 0) + n;
+    // Recap data: who hit whom, with which card, and on which turn.
+    const st = this.stats;
+    ((st.dmgTo ||= {})[by.index] ||= {})[victim.index] = (st.dmgTo[by.index][victim.index] || 0) + n;
+    const nm = source?.def?.name;
+    if (nm) ((st.bySource ||= {})[by.index] ||= {})[nm] = (st.bySource[by.index][nm] || 0) + n;
+    const rd = Math.max(1, ...this.players.map((q) => q.turnsTaken || 0));
+    ((st.turnDmg ||= {})[by.index] ||= {})[rd] = (st.turnDmg[by.index][rd] || 0) + n;
   }
 
   dealDamage(source, target, n, { combat = false } = {}) {

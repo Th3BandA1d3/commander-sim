@@ -311,4 +311,15 @@ to write a second `if`). The translated lines go through the same checks as type
 - Gauntlet: `js/gauntlet.js` (LADDER, runs, scores, best per deck, history; localStorage `edhsim.gauntlet.v1`),
   `gauntletView` / `playGauntletRound` in app.js, `GameView({ gauntlet: { round, record } })` reports the result in
   `gameOver` (and on leaving mid-game), no autosave for Gauntlet games. Achievements `gauntlet-3`, `gauntlet-champ`.
+- AI personalities: `PERSONALITIES` in `js/ai.js` (balanced / aggro / control / politician) adjust the difficulty
+  profile (aggression, holdInstants, counterThreshold) and add biases: `keepBack` multiplier for blockers held home,
+  creature / removal cast bonuses in `scoreAction`, attack-target scoring (aggro → lowest life, politician → grudges and
+  the leader, leaves quiet players alone). `new AIController(diff, style)`; setup and Watch rows have a style picker
+  (`o.style`, default random via `randomPersonality()`), Gauntlet and online AIs get a random style. Saved games keep it
+  (`style` in the snapshot). Seat headers show the icon (`.persona`); `chatter()` has per-style lines (`STYLE`).
+  `realsim` rotates the four styles across seats.
+- Game recap: `Game.credit()` now also records `stats.dmgTo[by][victim]`, `stats.bySource[by][cardName]` and
+  `stats.turnDmg[by][round]`. `js/recap.js` `buildRecap(g, me, winner)` → MVP card (most damage, else most-cast spell,
+  else commander), biggest turn, dealt/taken per opponent, and a plain-text summary; `gameOver` shows it with a
+  Share button (Web Share → clipboard → copy box).
 

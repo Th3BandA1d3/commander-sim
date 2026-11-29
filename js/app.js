@@ -11,7 +11,7 @@ import { makeDef, partnerInfo, pairProblem, canBeSecondCommander, unhandledOf } 
 import { validateDeck, deckSizeRule } from './engine.js';
 import { autocomplete } from './scryfall.js';
 import * as edhrec from './edhrec.js';
-import { AIController, GoldfishController } from './ai.js';
+import { AIController, PERSONALITIES, randomPersonality, GoldfishController } from './ai.js';
 import { DeckLab } from './ui/lab.js';
 import { listDecks, getDeck, saveDeck, deleteDeck, getSettings, saveSettings, listHistory } from './storage.js';
 import { $, h, sheet, toast, pips, download, manaCost } from './ui/dom.js';
@@ -390,6 +390,11 @@ function scan() {
 // ---------- game setup ----------
 const DIFF = ['easy', 'normal', 'hard'];
 let setupState = null;
+// AI personality picker for an opponent row; 'random' picks one when the game starts.
+const styleSelect = (o, i) => `<select class="stylepick" data-style="${i}" aria-label="AI ${i + 1} play style"><option value="random" ${!o.style || o.style === 'random' ? 'selected' : ''}>🎲 Random style</option>${Object.entries(PERSONALITIES).map(([k, p]) => `<option value="${k}" ${o.style === k ? 'selected' : ''}>${p.icon} ${p.label}</option>`).join('')}</select>`;
+const styleHint = () => `<details class="hint styles"><summary>What do the play styles do?</summary>${Object.values(PERSONALITIES).map((p) => `<p>${p.icon} <b>${p.label}</b> — ${h(p.blurb)}</p>`).join('')}<p>🎲 <b>Random</b> picks one when the game starts. The style shows as an icon next to the AI's name.</p></details>`;
+const pickStyle = (s) => (!s || s === 'random' ? randomPersonality() : s);
+
 function setup(deckId) {
   const ds = listDecks();
   setupState ||= { deckId: ds[0]?.id, n: 3, opps: [0, 1, 2].map(() => ({ src: 'random', diff: 'normal' })) };
@@ -406,7 +411,8 @@ function setup(deckId) {
       <option value="average" ${o.src === 'average' ? 'selected' : ''}>${o.src === 'average' && o.commander ? h(o.commander) + ' (EDHREC)' : 'EDHREC deck for a commander…'}</option>
       ${ds.map((d) => `<option value="deck:${d.id}" ${o.src === 'deck:' + d.id ? 'selected' : ''}>My deck: ${h(d.title)}</option>`).join('')}
     </select>
-    <div class="seg">${DIFF.map((d) => `<button class="${o.diff === d ? 'on' : ''}" data-o="${i}" data-diff="${d}">${d}</button>`).join('')}</div></div>`;
+    <div class="seg">${DIFF.map((d) => `<button class="${o.diff === d ? 'on' : ''}" data-o="${i}" data-diff="${d}">${d}</button>`).join('')}</div>
+    ${styleSelect(o, i)}</div>`;
   screen('New game', `
     <label class="field">Your deck<select id="mydeck">
       ${ds.length ? `<optgroup label="My decks">${ds.map((d) => `<option value="${d.id}" ${st.mySrc !== 'precon' && d.id === st.deckId ? 'selected' : ''}>${h(d.title)} — ${h(d.commanders.map((c) => c.name).join(' + '))}</option>`).join('')}</optgroup>` : ''}
@@ -420,6 +426,7 @@ function setup(deckId) {
     ${st.n === 0 ? `<div class="field">Goldfish style<div class="seg"><button class="${!st.spar ? 'on' : ''}" data-spar="0">Sitting duck</button><button class="${st.spar ? 'on' : ''}" data-spar="1">Sparring partner</button></div></div>
       <p class="hint">${st.spar ? 'Sparring partner: a goldfish that fights back. Expect spot removal from round 3, the odd counterspell on big spells, a possible board wipe once you overextend, and a growing clock from round 4. Can you win before it wins?' : 'Sitting duck: play your deck against a target dummy with 40 life that never acts. Great for checking speed and sequencing.'}</p>` : ''}
     ${st.opps.slice(0, st.n).map(oppRow).join('')}
+    ${styleHint()}
     <label class="field">Mulligans<select id="mull">${[['commander', 'Commander (first mulligan free)'], ['london', 'London (no free mulligan)'], ['unlimited', 'Casual (redraw 7 freely)']].map(([k, l]) => `<option value="${k}" ${(settings.mulligan || 'commander') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <button class="btn go big" id="start">Start game</button>
     <p class="hint">Precons come from EDHREC's precon list, so new Commander decks show up as soon as EDHREC adds them.</p>`);
@@ -439,6 +446,7 @@ function setup(deckId) {
   app.querySelectorAll('[data-n]').forEach((b) => (b.onclick = () => { st.n = +b.dataset.n; setup(); }));
   app.querySelectorAll('[data-spar]').forEach((b) => (b.onclick = () => { st.spar = b.dataset.spar === '1'; setup(); }));
   app.querySelectorAll('[data-diff]').forEach((b) => (b.onclick = () => { st.opps[+b.dataset.o].diff = b.dataset.diff; setup(); }));
+  app.querySelectorAll('select[data-style]').forEach((sl) => (sl.onchange = () => { st.opps[+sl.dataset.style].style = sl.value; }));
   app.querySelectorAll('select[data-f=src]').forEach((s) => (s.onchange = () => {
     const o = st.opps[+s.dataset.o];
     if (s.value === 'precon') return preconPicker((p) => { o.src = 'precon'; o.precon = p; setup(); }, () => setup());
@@ -688,10 +696,12 @@ function watchSetup() {
       <option value="average" ${o.src === 'average' ? 'selected' : ''}>${o.src === 'average' && o.commander ? h(o.commander) + ' (EDHREC)' : 'EDHREC deck for a commander…'}</option>
       ${ds.map((d) => `<option value="deck:${d.id}" ${o.src === 'deck:' + d.id ? 'selected' : ''}>My deck: ${h(d.title)}</option>`).join('')}
     </select>
-    <div class="seg">${DIFF.map((d) => `<button class="${o.diff === d ? 'on' : ''}" data-o="${i}" data-diff="${d}">${d}</button>`).join('')}</div></div>`;
+    <div class="seg">${DIFF.map((d) => `<button class="${o.diff === d ? 'on' : ''}" data-o="${i}" data-diff="${d}">${d}</button>`).join('')}</div>
+    ${styleSelect(o, i)}</div>`;
   screen('Watch', `
     <p class="lead">Pick two decks and watch the AIs play them out — a good way to learn how decks work, or to see how your deck does against a precon.</p>
     ${ws.seats.map(seatRow).join('')}
+    ${styleHint()}
     <div class="field">How to watch<div class="seg"><button class="${ws.mode === 'paced' ? 'on' : ''}" data-wm="paced">Auto-play</button><button class="${ws.mode === 'step' ? 'on' : ''}" data-wm="step">Step by step</button></div></div>
     <p class="hint">${ws.mode === 'paced' ? 'Auto-play: the game runs at the speed you pick, showing each decision as it happens. Pause any time and open the match summary.' : 'Step by step: the game stops before every decision (each land, spell, attack, block and response) and shows what the AI chose. Tap Next to carry it out.'}</p>
     ${ws.mode === 'paced' ? `<div class="field">Speed<div class="seg">${[[1600, 'Slow'], [900, 'Normal'], [450, 'Fast'], [150, 'Very fast']].map(([v, l]) => `<button class="${ws.speed === v ? 'on' : ''}" data-ws="${v}">${l}</button>`).join('')}</div></div>` : ''}
@@ -701,6 +711,7 @@ function watchSetup() {
   app.querySelectorAll('[data-wm]').forEach((b) => (b.onclick = () => { ws.mode = b.dataset.wm; watchSetup(); }));
   app.querySelectorAll('[data-ws]').forEach((b) => (b.onclick = () => { ws.speed = +b.dataset.ws; watchSetup(); }));
   app.querySelectorAll('[data-diff]').forEach((b) => (b.onclick = () => { ws.seats[+b.dataset.o].diff = b.dataset.diff; watchSetup(); }));
+  app.querySelectorAll('select[data-style]').forEach((sl) => (sl.onchange = () => { ws.seats[+sl.dataset.style].style = sl.value; }));
   $('#whands').onchange = (e) => { ws.showHands = e.target.checked; };
   app.querySelectorAll('select[data-f=src]').forEach((s) => (s.onchange = () => {
     const o = ws.seats[+s.dataset.o];
@@ -723,9 +734,9 @@ async function startWatch(again = false) {
         const { deck, name } = await oppDeck(ws.seats[i], used);
         const defs = await loadDefs(deck, (d, t) => b.set(`Loading ${name}… ${d}/${t}`, (i + d / t) / 2));
         if (!defs.commanders.length) throw new Error(`${name} has no commander.`);
-        seats.push({ name: `AI ${i + 1}`, deckName: name, defs, diff: ws.seats[i].diff });
+        seats.push({ name: `AI ${i + 1}`, deckName: name, defs, diff: ws.seats[i].diff, style: pickStyle(ws.seats[i].style) });
       }
-      lastWatch = () => seats.map((s2, i) => ({ name: s2.name, isAI: true, ctrl: new AIController(s2.diff), deck: s2.defs, deckName: s2.deckName, color: SEAT_COLORS[i + 1] }));
+      lastWatch = () => seats.map((s2, i) => ({ name: s2.name, isAI: true, ctrl: new AIController(s2.diff, s2.style), deck: s2.defs, deckName: s2.deckName, color: SEAT_COLORS[i + 1] }));
     }
     b.close();
     app.innerHTML = '';
@@ -762,11 +773,11 @@ async function startGame(again = false) {
         if (o.src.startsWith('deck:')) needLegalSize(deck, defs, `AI ${i + 1}'s deck`);
         if (defs.missing.length) console.warn('Missing cards', name, defs.missing);
         if (!defs.commanders.length) throw new Error(`${name} has no commander.`);
-        seats.push({ name: `AI ${i + 1}`, deckName: name, defs, diff: o.diff });
+        seats.push({ name: `AI ${i + 1}`, deckName: name, defs, diff: o.diff, style: pickStyle(o.style) });
       }
       const build = () => [
         { name: settings.name || 'You', isAI: false, deck: myDefs, deckName: mine.title, color: SEAT_COLORS[0] },
-        ...seats.map((s, i) => ({ name: s.name, isAI: true, ctrl: new AIController(s.diff), deck: s.defs, deckName: s.deckName, color: SEAT_COLORS[i + 1] })),
+        ...seats.map((s, i) => ({ name: s.name, isAI: true, ctrl: new AIController(s.diff, s.style), deck: s.defs, deckName: s.deckName, color: SEAT_COLORS[i + 1] })),
         ...(st.n === 0 ? [{ name: st.spar ? 'Sparring partner' : 'Goldfish', isAI: true, goldfish: true, sparring: !!st.spar, ctrl: new GoldfishController(), deck: { commanders: [], cards: [] }, deckName: st.spar ? 'Fights back' : 'Target dummy', color: '#8a8f96' }] : []),
       ];
       lastGame = build;
@@ -832,11 +843,11 @@ async function playGauntletRound() {
       const { deck, name } = await oppDeck({ src: 'random', diff: L.diff }, used);
       const defs = await loadDefs(deck, (d, t) => b.set(`Loading ${name}… ${d}/${t}`, (i + 1 + d / t) / (L.opps + 1)));
       if (!defs.commanders.length) { if (++tries > 3) throw new Error("Couldn't load opponent decks. Check your connection and try again."); i--; continue; }
-      seats.push({ name: `AI ${i + 1}`, deckName: name, defs });
+      seats.push({ name: `AI ${i + 1}`, deckName: name, defs, style: randomPersonality() });
     }
     const players = [
       { name: settings.name || 'You', isAI: false, deck: myDefs, deckName: mine.title, color: SEAT_COLORS[0] },
-      ...seats.map((s2, i) => ({ name: s2.name, isAI: true, ctrl: new AIController(L.diff), deck: s2.defs, deckName: s2.deckName, color: SEAT_COLORS[i + 1] })),
+      ...seats.map((s2, i) => ({ name: s2.name, isAI: true, ctrl: new AIController(L.diff, s2.style), deck: s2.defs, deckName: s2.deckName, color: SEAT_COLORS[i + 1] })),
     ];
     b.close(); clearSave(); app.innerHTML = '';
     const prev = active; active = null; prev?.destroy?.();
@@ -960,7 +971,7 @@ async function startOnline(o, myName) {
       const { deck, name } = st.aiDeck && st.aiDeck !== 'random' && getDeck(st.aiDeck) ? { deck: getDeck(st.aiDeck), name: getDeck(st.aiDeck).title } : await oppDeck({ src: 'random' }, used);
       const defs = await loadDefs(deck);
       if (st.aiDeck && st.aiDeck !== 'random') needLegalSize(deck, defs, 'The AI deck');
-      seats.push({ name: `AI ${i + 1}`, deckName: name, defs });
+      seats.push({ name: `AI ${i + 1}`, deckName: name, defs, style: randomPersonality() });
     }
     if (!g2.link.open) throw new Error(`${g2.name} disconnected.`);
     const holder = {};
@@ -968,7 +979,7 @@ async function startOnline(o, myName) {
     const players = [
       { name: myName, isAI: false, deck: myDefs, deckName: mine.name, color: SEAT_COLORS[0] },
       { name: g2.name, isAI: false, ctrl: remote, deck: theirDefs, deckName: theirs.name, color: SEAT_COLORS[1] },
-      ...seats.map((s2, i) => ({ name: s2.name, isAI: true, ctrl: new AIController(st.diff), deck: s2.defs, deckName: s2.deckName, color: SEAT_COLORS[i + 2] })),
+      ...seats.map((s2, i) => ({ name: s2.name, isAI: true, ctrl: new AIController(st.diff, s2.style), deck: s2.defs, deckName: s2.deckName, color: SEAT_COLORS[i + 2] })),
     ];
     b.close();
     const link = g2.link; online = null; // the game owns the connection now

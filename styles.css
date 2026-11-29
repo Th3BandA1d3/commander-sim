@@ -798,3 +798,23 @@ details.chips summary { font-size: 13px; color: var(--muted); cursor: pointer; }
 .runs li { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; }
 .runs li b { font: 700 16px/1 Cinzel, serif; color: var(--gold); }
 .runs li small { color: var(--muted); width: 100%; }
+
+/* v1.40 AI personalities */
+.opprow .stylepick { width: 100%; max-width: 100%; }
+.persona { font-size: .85em; margin-left: 2px; cursor: help; }
+details.styles { margin: 6px 0 12px; }
+details.styles summary { cursor: pointer; color: var(--gold); }
+details.styles p { margin: 6px 0; }
+
+/* v1.40 game recap */
+.recap { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 8px 0 12px; display: grid; gap: 8px; }
+.recap h4 { margin: 0; }
+.recap-top { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.recap .mvp { display: grid; gap: 2px; padding: 8px; border-radius: 10px; background: var(--bg); min-width: 0; }
+.recap .mvp span { font-size: .8em; opacity: .8; }
+.recap .mvp b { overflow-wrap: anywhere; }
+.recap .vs { width: 100%; border-collapse: collapse; font-size: .9em; }
+.recap .vs th, .recap .vs td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+.recap .vs td:not(:first-child), .recap .vs th:not(:first-child) { text-align: right; width: 22%; }
+.recap .btn { justify-self: start; }
+.sharebox { width: 100%; font: inherit; font-size: .85em; }

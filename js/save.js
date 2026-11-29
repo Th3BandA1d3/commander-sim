@@ -42,7 +42,7 @@ export function snapshot(game, extra = {}, opts = {}) {
     v: 1, savedAt: Date.now(), defs: defs.map((d) => { if (!opts.known) return { key: d.key, sf: d.sf, token: d.token }; const has = opts.known.has(d.key); opts.known.add(d.key); return has ? { key: d.key, token: d.token } : { key: d.key, sf: d.sf, token: d.token }; }), cards,
     players: game.players.map((p) => ({
       ...Object.fromEntries(PLAYER_FIELDS.map((k) => [k, p[k]])),
-      diff: p.isAI ? p.ctrl?.difficulty : undefined, grudge: p.isAI ? p.ctrl?.grudge : undefined,
+      diff: p.isAI ? p.ctrl?.difficulty : undefined, style: p.isAI ? p.ctrl?.personality : undefined, grudge: p.isAI ? p.ctrl?.grudge : undefined,
     })),
     game: {
       turn: game.turn, active: game.active, phase: game.phase, resumePoint: game.resumePoint, ts: game.ts,

@@ -17,6 +17,7 @@ import { ser, deser, netSnapshot, applyNetSnapshot, boardRows, boardDiff, applyB
 import { parseAbilities } from '../cards.js';
 import { tokenById, rulings } from '../scryfall.js';
 import * as fx from './fx.js';
+import { buildRecap } from '../recap.js';
 import { PREDEFINED, ROLES, COMMON_CREATURES } from '../tokens.js';
 
 export const SLEEVES = { gold: '#c9a23c', crimson: '#9b2f35', azure: '#2f6ea8', emerald: '#2f7a4f', onyx: '#2a2d33', violet: '#6a4a9c', pearl: '#d9d4c7' };
@@ -62,7 +63,7 @@ export class GameView {
       applyNetSnapshot(this.game, online.snap, this.defCache);
       const idle = new AIController('normal'); this.game.players.forEach((p) => { p.ctrl = p.index === online.seat ? this.human : idle; });
     } else if (snap) {
-      this.game = gameFromSnapshot(snap, { io, makeCtrl: (sp) => (sp.isAI ? new AIController(sp.diff || 'normal') : this.human) });
+      this.game = gameFromSnapshot(snap, { io, makeCtrl: (sp) => (sp.isAI ? new AIController(sp.diff || 'normal', sp.style) : this.human) });
       this.resumed = true;
     } else {
       const sleeves = Object.values(SLEEVES).filter((c) => c !== SLEEVES[settings.sleeve]);
@@ -311,7 +312,7 @@ export class GameView {
     const zoomAttr = opts.slot && !p.lost ? ` data-zoom="${p.id}"` : '';
     return `<section data-seat="${p.id}"${zoomAttr} class="seat ${p === this.me ? 'me' : 'opp'}${where} ${active ? 'active' : ''} ${p.lost ? 'lost' : ''} ${cand ? 'cand' : ''} ${picked || defSel ? 'picked' : ''}" style="--seat:${p.color}">
       <header data-player="${p.id}">
-        <span class="nm">${g.monarch === p ? '<b class="crown" title="The monarch">♛</b> ' : ''}${h(p.name)}${p.isAI ? `<small>${h(p.deckName)}</small>` : ''}</span>
+        <span class="nm">${g.monarch === p ? '<b class="crown" title="The monarch">♛</b> ' : ''}${h(p.name)}${p.isAI && p.ctrl?.style && p.ctrl.personality !== 'balanced' ? ` <span class="persona" title="${h(p.ctrl.style.label)}: ${h(p.ctrl.style.blurb)}">${p.ctrl.style.icon}</span>` : ''}${p.isAI ? `<small>${h(p.deckName)}</small>` : ''}</span>
         <span class="stats">
           ${p.poison ? `<span class="stat poison" title="Poison">☣${p.poison}</span>` : ''}
           ${p.energy ? `<span class="stat" title="Energy">⚡${p.energy}</span>` : ''}
@@ -955,18 +956,25 @@ export class GameView {
     if (this.settings.chatter === false || !this.game) return;
     const g = this.game; const pick = (a) => a[Math.floor(Math.random() * a.length)];
     const byName = (n) => g.players.find((p) => p.name === n);
+    // Personality-flavoured lines win half the time when the AI has a style.
+    const STYLE = {
+      aggro: { cmdr: ['Swing time!', 'No brakes on this one.', 'Hope you brought blockers.'], target: ['Out of my way!', 'Clearing a path.'], win: ['Too fast for you!', 'Should have blocked.'], out: ['Live fast, lose fast.', 'Next time I go even faster.'], hit: ['That just makes me angrier.'] },
+      control: { cmdr: ['Everything is going to plan.', 'Now I have the answers.'], target: ['I was saving that for you.', 'Answered.'], win: ['Patience wins games.', 'All according to plan.'], out: ['I ran out of answers.', 'Hm. Miscalculated.'], hit: ['Noted. You\'re next.'] },
+      politician: { cmdr: ['Let\'s keep this friendly, shall we?', 'Don\'t worry — I\'m not after you. Yet.'], target: ['You\'re winning, so you\'re the problem.', 'Nothing personal, it\'s politics.'], win: ['A fine alliance while it lasted.', 'Democracy has spoken.'], out: ['Et tu?', 'I thought we had a deal!'], hit: ['I won\'t forget that.', 'Remember who started this.'] },
+    };
+    const say = (p, ev, lines) => { const L = STYLE[p?.ctrl?.personality]?.[ev]; return pick(L && Math.random() < 0.5 ? L : lines); };
     let m; let who = null; let line = null;
     if ((m = /^(.+) is out: |^(You) are out: /.exec(msg))) {
       const p = m[2] ? this.me : byName(m[1]);
-      if (p?.isAI && !p.goldfish) { who = p; line = pick(['GG, well played.', 'I\'ll get you next time!', 'Ouch. Good game.', 'Tell my deck I loved it.']); }
+      if (p?.isAI && !p.goldfish) { who = p; line = say(p, 'out', ['GG, well played.', 'I\'ll get you next time!', 'Ouch. Good game.', 'Tell my deck I loved it.']); }
       else if (p === this.me) { who = g.alive.find((q) => q.isAI && !q.goldfish); line = pick(['One down!', 'Nothing personal.', 'Better luck next game.']); }
-    } else if ((m = /^(.+) wins!$/.exec(msg))) { const p = byName(m[1]); if (p?.isAI) { who = p; line = p.sparring ? 'Keep training. Rematch?' : pick(['Good game!', 'That was close.', 'Rematch?']); } }
+    } else if ((m = /^(.+) wins!$/.exec(msg))) { const p = byName(m[1]); if (p?.isAI) { who = p; line = p.sparring ? 'Keep training. Rematch?' : say(p, 'win', ['Good game!', 'That was close.', 'Rematch?']); } }
     else if ((m = /^(.+?) casts (.+?)(?: \(X=| targeting|\.$)/.exec(msg))) {
       const p = byName(m[1]);
-      if (p?.isAI && p.command.concat(p.battlefield).some((c) => c.isCommander && c.def.name === m[2]) && Math.random() < 0.7) { who = p; line = pick(['Behold my champion!', 'Here comes trouble.', 'Let\'s get this party started.', 'Back again!']); }
-      else if (p?.isAI && / targeting (.+)\.$/.test(msg) && msg.includes(this.me.name) && Math.random() < 0.35) { who = p; line = pick(['Sorry, not sorry.', 'That one had to go.', 'Nothing personal!']); }
+      if (p?.isAI && p.command.concat(p.battlefield).some((c) => c.isCommander && c.def.name === m[2]) && Math.random() < 0.7) { who = p; line = say(p, 'cmdr', ['Behold my champion!', 'Here comes trouble.', 'Let\'s get this party started.', 'Back again!']); }
+      else if (p?.isAI && / targeting (.+)\.$/.test(msg) && msg.includes(this.me.name) && Math.random() < 0.35) { who = p; line = say(p, 'target', ['Sorry, not sorry.', 'That one had to go.', 'Nothing personal!']); }
     } else if ((m = /^Sparring partner (casts removal|counters|casts a board wipe)/.exec(msg))) { who = g.players.find((p) => p.sparring); line = m[1] === 'counters' ? pick(['Not today!', 'Denied.']) : m[1].includes('wipe') ? 'Too many eggs in one basket!' : pick(['Not so fast!', 'Gotcha.', 'Play around that!']); }
-    else if ((m = /deals (\d+) to (AI \d)/.exec(msg)) && +m[1] >= 7) { who = byName(m[2]); if (Math.random() < 0.5) line = pick(['Ouch!', 'Hey, that hurt!', 'Noted.']); }
+    else if ((m = /deals (\d+) to (AI \d)/.exec(msg)) && +m[1] >= 7) { who = byName(m[2]); if (Math.random() < 0.5) line = say(who, 'hit', ['Ouch!', 'Hey, that hurt!', 'Noted.']); }
     if (!who || !line) return;
     const now = Date.now(); this.lastChat = this.lastChat || {};
     if (now - (this.lastChat[who.id] || 0) < 5000) return;
@@ -1426,21 +1434,33 @@ export class GameView {
     // Gauntlet: report this game's result once (a concession counts as a loss).
     if (this.gauntlet && !this.gauntletResult) this.gauntletResult = this.gauntlet.record({ won: w === me, gameRounds: rounds, life: me.life });
     const gl = this.gauntletResult;
+    const rc = buildRecap(g, me, w);
+    const recap = `<div class="recap"><h4>Game recap</h4>
+      <div class="recap-top">${rc.mvp ? `<div class="mvp"><span>⭐ MVP</span><b>${h(rc.mvp.name)}</b><small>${h(rc.mvp.why)}</small></div>` : ''}${rc.bigTurn ? `<div class="mvp"><span>💥 Biggest turn</span><b>Round ${rc.bigTurn.round}</b><small>${rc.bigTurn.dmg} damage dealt</small></div>` : ''}</div>
+      ${rc.vs.length ? `<table class="vs"><thead><tr><th>Opponent</th><th>You dealt</th><th>You took</th></tr></thead><tbody>${rc.vs.map((v) => `<tr><td><b style="color:${v.color || 'inherit'}">${h(v.name)}</b>${v.style ? ` <span title="${h(v.style.label)}">${v.style.icon}</span>` : ''}${v.out ? ' <small>out</small>' : ''}</td><td>${v.dealt}</td><td>${v.taken}</td></tr>`).join('')}</tbody></table>` : ''}
+      <button class="btn ghost small" data-k="share">📤 Share recap</button></div>`;
     const ach = (this.newAch || []).length ? `<div class="achnew"><b>Achievement${this.newAch.length > 1 ? 's' : ''} unlocked!</b>${this.newAch.map((a) => `<div class="ach"><span>${a.icon}</span><div><b>${h(a.name)}</b><small>${h(a.desc)}</small></div></div>`).join('')}</div>` : '';
     const s = sheet(`<h3>${goldfish ? (w === me ? (g.players.some((p) => p.sparring) ? `Sparring partner beaten on round ${rounds} 🥊` : `Goldfish killed on round ${rounds}`) : g.players.some((p) => p.sparring) ? 'The Sparring partner wins this one' : 'Game over') : w ? (w === me ? 'You win! 🏆' : `${h(w.name)} wins`) : 'Game over'}</h3>
       <div class="bignums small"><div><b>${rounds}</b><span>rounds</span></div>${goldfish ? '' : `<div><b>${place}</b><span>your place</span></div>`}<div><b>${myCasts.length}</b><span>spells you cast</span></div><div><b>${st.cmdrCast[me.index] ?? '—'}</b><span>commander first cast (round)</span></div><div><b>${st.dmg[me.index] || 0}</b><span>damage you dealt</span></div></div>
       ${ach}
+      ${recap}
       ${this.lifeChart()}
       <ul class="results">${rows}</ul>
       ${gl ? `<div class="gauntlet-result ${gl.outcome}"><b>${({ next: `Round ${this.gauntlet.round + 1} won! +${gl.points} points`, champion: `🐉 Gauntlet champion! +${gl.points} points`, retry: 'Round lost — one second chance used. You can replay this round.', out: 'Round lost — the gauntlet run is over.' })[gl.outcome] || ''}</b><small>Gauntlet score: ${gl.run?.score ?? 0}</small></div>` : ''}
       <div class="acts">${gl ? `<button class="btn go" data-k="home">${gl.outcome === 'next' ? 'Next round' : gl.outcome === 'retry' ? 'Back to the gauntlet' : 'See the result'}</button>` : '<button class="btn go" data-k="again">Rematch</button><button class="btn ghost" data-k="home">Home</button>'}<button class="btn ghost" data-k="stay">Look at the board</button></div>`, { dismissable: false, tall: true });
     s.el.addEventListener('click', (e) => {
       const b = e.target.closest('[data-k]'); if (!b) return;
+      if (b.dataset.k === 'share') { shareRecap(rc.text); return; }
       s.close();
       if (b.dataset.k === 'again') { this.destroy(); this.onRematch(); }
       if (b.dataset.k === 'home') this.onExit();
     });
   }
+}
+
+async function shareRecap(text) {
+  try { if (navigator.share) { await navigator.share({ title: 'Commander Sim recap', text }); return; } } catch (e) { if (e?.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(text); toast('Recap copied — paste it anywhere'); } catch { sheet(`<h3>Game recap</h3><textarea class="sharebox" readonly rows="8">${h(text)}</textarea><p class="hint">Copy the text above to share it.</p>`); }
 }
 
 // ---------- Watch mode: wrap an AI so each decision is shown (and can be stepped) before it happens ----------

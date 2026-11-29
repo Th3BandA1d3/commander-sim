@@ -11,9 +11,22 @@ const PROFILES = {
   hard: { aggression: 0.65, holdInstants: true, smartBlocks: true, randomness: 0.03, counterThreshold: 4.5, focus: true },
 };
 
+// Personalities change how an AI plays on top of its difficulty (and what it says at the table).
+export const PERSONALITIES = {
+  balanced: { label: 'Balanced', icon: '⚖️', blurb: 'A bit of everything.', aggression: 0, keepBack: 1, creature: 0, removal: 0, counter: 0 },
+  aggro: { label: 'Aggro', icon: '🔥', blurb: 'Fills the board and attacks every turn, going after the lowest life total.', aggression: 0.3, keepBack: 0.35, creature: 1.5, removal: -0.3, counter: 1 },
+  control: { label: 'Control', icon: '🛡️', blurb: 'Holds back blockers, answers your threats and wins late.', aggression: -0.25, keepBack: 1.8, creature: -0.6, removal: 1.6, counter: -1.5, holdInstants: true },
+  politician: { label: 'Politician', icon: '🤝', blurb: "Gangs up on whoever's winning, never forgets who hit it, and leaves quiet players alone.", aggression: 0, keepBack: 1, creature: 0, removal: 0.3, counter: 0 },
+};
+export const PERSONALITY_KEYS = Object.keys(PERSONALITIES);
+export const randomPersonality = () => PERSONALITY_KEYS[Math.floor(Math.random() * PERSONALITY_KEYS.length)];
+
 export class AIController {
-  constructor(difficulty = 'normal') {
-    this.profile = PROFILES[difficulty] || PROFILES.normal;
+  constructor(difficulty = 'normal', personality = 'balanced') {
+    const base = PROFILES[difficulty] || PROFILES.normal;
+    this.personality = PERSONALITIES[personality] ? personality : 'balanced';
+    const st = this.style = PERSONALITIES[this.personality];
+    this.profile = { ...base, aggression: Math.min(0.95, Math.max(0.1, base.aggression + st.aggression)), holdInstants: base.holdInstants || !!st.holdInstants, counterThreshold: base.counterThreshold + st.counter };
     this.difficulty = difficulty;
     this.grudge = {}; this.usedThisTurn = new Map(); this.turnSeen = -1;
   }
@@ -268,6 +281,8 @@ export class AIController {
         if (d.isLegendary && pl.battlefield.some((p) => p.def.name === d.name)) return -1;
         if (d.keywords.has('flash') && !instant && this.profile.holdInstants && d.isCreature) v -= 0.5;
       }
+      if (d.isCreature) v += this.style.creature;
+      if (sp && sp.effects.some((e) => ['destroy', 'exile', 'damage', 'bounce', 'destroyAll', 'exileAll'].includes(e.type))) v += this.style.removal;
       return v + d.cmc * 0.6 + rnd;
     }
     if (a.type === 'activate') {
@@ -418,7 +433,8 @@ export class AIController {
     }
     // Danger: how much could hit me back next turn?
     const crack = sum(opps, (o) => this.boardPower(g, o)) / Math.max(1, opps.length) * 1.3;
-    const keepBack = pl.life <= crack + 4 ? 1 + Math.floor(crack / 6) : 0;
+    const keepBack = Math.round((pl.life <= crack + 4 ? 1 + Math.floor(crack / 6) : this.personality === 'control' ? 1 : 0) * this.style.keepBack);
+    const leader = this.personality === 'politician' ? maxBy(opps, (o) => this.threat(g, pl, o) + o.life * 0.05) : null;
     const out = [];
     // Hard AI focuses its attacks: pick the opponent it can hurt most relative to their life.
     let focus = null;
@@ -448,6 +464,8 @@ export class AIController {
         if (!bl.length) s += 4; else if (!killers.length && !traders.length) s += 3; else if (killers.length) s -= 6; else s -= 2 * (1 - this.profile.aggression);
         if (p.isCommander) s += (o.commanderDamage[p.id] || 0) * 0.15;
         if (focus === o) s += 2.5;
+        if (this.personality === 'aggro') s += (40 - o.life) * 0.04; // go for the kill
+        if (this.personality === 'politician') { s += (this.grudge[o.id] || 0) * 1.0 + (o === leader ? 1.8 : 0); if (!this.grudge[o.id] && o !== leader) s -= 2.5; }
         if (s > bestS) { bestS = s; bestO = o; }
       }
       const threshold = -2 + (1 - this.profile.aggression) * 3;

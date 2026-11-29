@@ -40,6 +40,15 @@ Tips: good light, little glare, and the card filling the outline. The text recog
 
 Home → **Gauntlet**: take one of your decks through five games that get harder each time — Warm-up (1 easy AI), The duel (1 normal), Three's a crowd (2 normal), Full table (3 normal) and the Boss table (3 hard). Opponents are random precons. Win to move up; lose and you can replay the round once (one second chance per run), a second loss ends the run. Each win scores 100 × the round number, plus a bonus for winning in fewer game rounds and with more life left. Your best score per deck and your recent runs are kept on the phone, and there are two new achievements (Gauntlet runner, Gauntlet champion). Leaving a Gauntlet game part-way counts as losing the round, and Gauntlet games aren't auto-saved for Resume.
 
+
+## AI play styles
+
+Each AI opponent can have a play style, picked on the New game and Watch screens (default: random). 🔥 **Aggro** fills the board and attacks every turn, going after the lowest life total. 🛡️ **Control** keeps blockers home, saves removal and counterspells for your threats and wins late. 🤝 **Politician** gangs up on whoever is winning, never forgets who hit it, and leaves quiet players alone. ⚖️ **Balanced** is the classic AI. The style shows as an icon next to the AI's name, and each style has its own table talk. Gauntlet and online AIs get a random style.
+
+## Game recap
+
+When a game ends you get a recap: your MVP card (the card that dealt the most damage, or your most-cast spell), your biggest turn, and how much damage you dealt to and took from each opponent. Tap **Share recap** to send it as text.
+
 ## Quick actions in a Manual step
 
 When the game hands you a step it can't do by itself, it now looks for simple pieces in that text — draw a card, create a Treasure, gain or lose life, damage to each opponent, a +1/+1 counter on the card — and offers each as a button. Tap the ones that apply (tap again to do one twice, **Clear** to start over), then **Done**: they happen in order and show in the log as done by hand. Anything that needs a target or a choice is left to the card menus as before.

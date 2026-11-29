@@ -38,7 +38,7 @@ for (let g = 0; g < N; g++) {
   const pick = Array.from({ length: 4 }, () => precons[Math.floor(rng() * precons.length)]);
   FORCED.forEach((d, i) => { pick[(i + g) % 4] = d; });
   const diffs = ['easy', 'normal', 'hard', 'normal'];
-  const players = pick.map((d, i) => ({ name: d.title, isAI: true, ctrl: new AIController(diffs[i]), deck: defsFor(d) }));
+  const players = pick.map((d, i) => ({ name: d.title, isAI: true, ctrl: new AIController(diffs[i], ['balanced', 'aggro', 'control', 'politician'][(i + g) % 4]), deck: defsFor(d) }));
   let assists = 0;
   const game = new Game({ players, seed, settings: { maxTurns: 30 }, io: { assist: async ({ source, texts, why }) => { assists++; { const e = perCard.get(source.def.name) || { n: 0, texts: new Map(), why: new Set() }; e.n++; for (const t of texts) e.texts.set(t, (e.texts.get(t) || 0) + 1); if (why) e.why.add(why); perCard.set(source.def.name, e); } stats.assistCards.set(source.def.name, (stats.assistCards.get(source.def.name) || 0) + 1); const k = (why || '') + ' | ' + texts.join(' ').toLowerCase().replace(/\{[^}]+\}/g, '{M}').replace(/\d+/g, 'N').slice(0, 100); stats.texts.set(k, (stats.texts.get(k) || 0) + 1); } } });
   const t0 = Date.now();

@@ -1533,5 +1533,57 @@ await test('Python-style script in the Check it box becomes card text the game u
   assert.match(e.errors[0], /^Line 3: "else" isn't supported/); assert.match(e.errors[1], /^Line 5: .*needs indented lines/);
   assert.match(scriptToRules('when this attacks:\n    if you attacked:\n  draw 1').errors.join(' '), /needs indented lines/);
 });
+
+console.log('AI personalities and game recap (v1.40)');
+await test('AI play styles: defaults, unknown names fall back, profiles stay in range', async () => {
+  const { PERSONALITIES, PERSONALITY_KEYS, randomPersonality } = await import('../js/ai.js');
+  assert.deepEqual(PERSONALITY_KEYS, ['balanced', 'aggro', 'control', 'politician']);
+  assert.equal(new AIController('normal').personality, 'balanced');
+  assert.equal(new AIController('normal', 'nonsense').personality, 'balanced');
+  for (const d of ['easy', 'normal', 'hard']) for (const k of PERSONALITY_KEYS) {
+    const ai = new AIController(d, k);
+    assert.ok(ai.profile.aggression >= 0.1 && ai.profile.aggression <= 0.95, `${d}/${k}`);
+    assert.ok(Number.isFinite(ai.profile.counterThreshold));
+    assert.equal(ai.style, PERSONALITIES[k]);
+  }
+  assert.ok(new AIController('normal', 'aggro').profile.aggression > new AIController('normal', 'control').profile.aggression);
+  for (let i = 0; i < 20; i++) assert.ok(PERSONALITY_KEYS.includes(randomPersonality()));
+});
+await test('Politician attacks whoever hit it; aggro goes after the lowest life total', async () => {
+  const mk = () => new Game({ players: [mkP('A', monoDeck('Goreclaw, Terror of Qal Sisma', 'G', ['Grizzly Bears'])), mkP('B', monoDeck('Isamaru, Hound of Konda', 'W', ['Grizzly Bears'])), mkP('C', monoDeck('Isamaru, Hound of Konda', 'W', ['Grizzly Bears']))], seed: 3, io: { assist: async () => {} } });
+  let g = mk(); let [a, b, c] = g.players;
+  const bear = await onField(g, a, card('Test Bear', 'Creature — Bear', '', { power: '2', toughness: '2' })); bear.sick = false;
+  const pol = new AIController('normal', 'politician'); pol.grudge[c.id] = 3;
+  let atk = await pol.declareAttackers(g, a);
+  assert.equal(atk[0]?.defender, c, 'politician hits the one it holds a grudge against');
+  g = mk(); [a, b, c] = g.players; b.life = 9;
+  const bear2 = await onField(g, a, card('Test Bear', 'Creature — Bear', '', { power: '2', toughness: '2' })); bear2.sick = false;
+  atk = await new AIController('normal', 'aggro').declareAttackers(g, a);
+  assert.equal(atk[0]?.defender, b, 'aggro goes for the low life total');
+});
+await test('Game recap: MVP card, biggest turn, damage to and from each opponent, share text', async () => {
+  const { buildRecap } = await import('../js/recap.js');
+  const g = new Game({ players: [mkP('A', monoDeck('Goreclaw, Terror of Qal Sisma', 'G', ['Grizzly Bears'])), mkP('B', monoDeck('Isamaru, Hound of Konda', 'W', ['Grizzly Bears'])), mkP('C', monoDeck('Isamaru, Hound of Konda', 'W', ['Grizzly Bears']))], seed: 3, io: { assist: async () => {} } });
+  const [a, b, c] = g.players; a.deckName = 'Goreclaw stompy';
+  const bolt = await onField(g, a, card('Test Giant', 'Creature — Giant', '', { power: '5', toughness: '5' }));
+  const elf = await onField(g, a, card('Test Elf', 'Creature — Elf', '', { power: '1', toughness: '1' }));
+  const zap = await onField(g, b, card('Test Imp', 'Creature — Imp', '', { power: '1', toughness: '1' }));
+  a.turnsTaken = 2; b.turnsTaken = 2; c.turnsTaken = 2;
+  g.dealDamage(bolt, { kind: 'player', player: b }, 5);
+  g.dealDamage(elf, { kind: 'player', player: c }, 1);
+  a.turnsTaken = 3;
+  g.dealDamage(bolt, { kind: 'player', player: c }, 5); g.dealDamage(elf, { kind: 'player', player: c }, 1); g.loseLife(c, 2, elf);
+  g.dealDamage(zap, { kind: 'player', player: a }, 1);
+  const r = buildRecap(g, a, a);
+  assert.deepEqual(r.mvp, { name: 'Test Giant', why: 'dealt 10 damage' });
+  assert.deepEqual(r.bigTurn, { round: 3, dmg: 8 });
+  assert.deepEqual(r.vs.map((v) => [v.name, v.dealt, v.taken]), [['B', 5, 1], ['C', 9, 0]]);
+  assert.match(r.text, /^Commander Sim — Won in 3 rounds\nDeck: Goreclaw stompy\nMVP: Test Giant \(dealt 10 damage\)\nBiggest turn: round 3, 8 damage/);
+  // No damage at all: MVP falls back to the spell you cast most.
+  const g2 = game(); g2.stats.cast.push({ p: 0, name: 'Cultivate', round: 2 }, { p: 0, name: 'Cultivate', round: 4 }, { p: 1, name: 'Swords', round: 3 });
+  const r2 = buildRecap(g2, g2.players[0], g2.players[1]);
+  assert.deepEqual(r2.mvp, { name: 'Cultivate', why: 'cast 2 times' }); assert.equal(r2.bigTurn, null);
+  assert.match(r2.text, /Lost to B/);
+});
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
