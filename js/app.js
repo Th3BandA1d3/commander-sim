@@ -19,6 +19,7 @@ import { GameView, SLEEVES, MATS } from './ui/board.js';
 import { readSave, clearSave } from './save.js';
 import { Scanner } from './ui/scanner.js';
 import { applyTheme, CUSTOM_DEFAULT, CUSTOM_PRESETS } from './theme.js';
+import { LADDER, currentRun, startRun, abandonRun, recordResult, bestScores, pastRuns } from './gauntlet.js';
 
 const app = $('#app');
 let settings = getSettings();
@@ -49,7 +50,7 @@ function busy(msg) {
 }
 
 // ---------- routing ----------
-const routes = { dev: () => devScreen(app, { screen, go, scanDecks, testCard, decks: deckChecker }), watch: watchSetup, learn: learnView, home, decks, deck: deckView, import: importView, scan, setup, settings: settingsView, online: onlineView, deckedit: deckEdit, lab: labView, help: helpView, achievements: achView };
+const routes = { gauntlet: () => gauntletView(), dev: () => devScreen(app, { screen, go, scanDecks, testCard, decks: deckChecker }), watch: watchSetup, learn: learnView, home, decks, deck: deckView, import: importView, scan, setup, settings: settingsView, online: onlineView, deckedit: deckEdit, lab: labView, help: helpView, achievements: achView };
 
 function achView() {
   const have = unlocked(); const n = ACHIEVEMENTS.filter((a) => have[a.id]).length;
@@ -91,6 +92,7 @@ function home() {
       <button class="btn ${resume ? 'ghost' : 'go'} big" data-go="setup">${resume ? 'New game' : 'Play'}</button>
       <button class="btn ghost big learnbtn" data-go="learn">Learn <small>starter decks &amp; guides</small></button>
       <button class="btn ghost big" data-go="online">Play with a friend <small>online · with or without AI</small></button>
+      <button class="btn ghost big" data-go="gauntlet">Gauntlet <small>${(() => { const r = currentRun(); return r && !r.over ? `round ${r.round + 1} of ${LADDER.length} · ${h(r.deckTitle)}` : 'your deck vs a ladder of precons'; })()}</small></button>
       <button class="btn ghost big" data-go="watch">Watch <small>two AIs play each other</small></button>
       <button class="btn ghost big" data-go="decks">My decks <small>${ds.length}</small></button>
       <button class="btn ghost big" data-go="scan">Scan cards</button>
@@ -778,6 +780,72 @@ async function startGame(again = false) {
     setActive(view);
     view.start();
   } catch (e) { b.close(); toast(e.message, 6000); console.error(e); }
+}
+
+// ---------- Gauntlet: your deck vs a ladder of precons ----------
+function gauntletView() {
+  const run = currentRun(); const best = bestScores(); const ds = listDecks();
+  const ladder = (r) => `<ol class="ladder">${LADDER.map((L, i) => {
+    const res = r ? r.results.filter((x) => x.round === i) : [];
+    const won = res.some((x) => x.won); const here = r && !r.over && r.round === i;
+    return `<li class="${won ? 'won' : here ? 'here' : r && i > r.round ? 'locked' : res.length ? 'lost' : ''}"><span class="rn">${won ? '✓' : i + 1}</span><div><b>${h(L.name)}</b><small>${L.opps} ${L.diff} opponent${L.opps > 1 ? 's' : ''} · ${h(L.blurb)}</small>${won ? `<small class="pts">+${res.find((x) => x.won).points} points</small>` : ''}</div></li>`;
+  }).join('')}</ol>`;
+  if (run && !run.over) {
+    const L = LADDER[run.round];
+    screen('Gauntlet', `
+      <div class="gauntlet-head"><div><small>Deck</small><b>${h(run.deckTitle)}</b></div><div><small>Score</small><b>${run.score}</b></div><div><small>Second chances</small><b>${run.continues ? '❤️'.repeat(run.continues) : '—'}</b></div></div>
+      ${ladder(run)}
+      <button class="btn go big" data-k="play">▶ Play round ${run.round + 1}: ${h(L.name)}</button>
+      <p class="hint">Opponents are random precons. Win to move up. Lose and you can replay the round once; a second loss ends the run.</p>
+      <button class="btn ghost small" data-k="quit">Give up this run</button>`, 'home');
+  } else {
+    const last = run?.over ? run : null;
+    screen('Gauntlet', `
+      ${last ? `<div class="gauntlet-end ${last.how}"><h3>${last.how === 'champion' ? '🐉 Gauntlet champion!' : last.how === 'out' ? 'The run is over' : 'Run ended'}</h3><p><b>${last.score}</b> points with ${h(last.deckTitle)}${last.how === 'champion' ? ' — all five rounds won.' : `, reached round ${last.round + 1} (${h(LADDER[last.round].name)}).`}</p></div>` : ''}
+      <p class="hint">Take one of your decks through five games that get harder each time, from one easy opponent to a boss table of three hard AIs. Score points for every win (faster wins with more life left score more).</p>
+      ${ds.length ? `<label class="field">Your deck<select name="gdeck">${ds.map((d) => `<option value="${h(d.id)}">${h(d.title)}${best[d.id] ? ` — best ${best[d.id].score}` : ''}</option>`).join('')}</select></label>
+      <button class="btn go big" data-k="start">Start a gauntlet</button>` : `<p class="lead">Add a deck in My decks first.</p><button class="btn go" data-go="decks">My decks</button>`}
+      ${ladder(null)}
+      ${pastRuns().length ? `<h3>Recent runs</h3><ul class="runs">${pastRuns().slice(0, 6).map((r) => `<li><b>${r.score}</b> <span>${h(r.deckTitle)}</span><small>${r.how === 'champion' ? '🐉 champion' : r.how === 'abandoned' ? 'given up' : `out in round ${r.reached + 1}`} · ${new Date(r.at).toLocaleDateString()}</small></li>`).join('')}</ul>` : ''}`, 'home');
+  }
+  app.querySelector('.screen').addEventListener('click', async (e) => {
+    const k = e.target.closest('[data-k]')?.dataset.k; if (!k) return;
+    if (k === 'start') { const d = getDeck($('[name=gdeck]').value); if (!d) return; abandonRun(); startRun(d); return gauntletView(); }
+    if (k === 'quit') { if (confirm('Give up this gauntlet run? Your score so far is saved in Recent runs.')) { abandonRun(); gauntletView(); } return; }
+    if (k === 'play') return playGauntletRound();
+  });
+}
+
+async function playGauntletRound() {
+  const run = currentRun(); if (!run || run.over) return gauntletView();
+  const L = LADDER[run.round];
+  const b = busy('Preparing the gauntlet…');
+  try {
+    const mine = getDeck(run.deckId);
+    if (!mine) throw new Error('That deck is gone. Give up this run and start a new one.');
+    const myDefs = await loadDefs(mine, (d, t) => b.set(`Loading your deck… ${d}/${t}`, d / t / (L.opps + 1)));
+    if (!myDefs.commanders.length) throw new Error('Your deck has no commander. Open it in My decks and tap "Set commander".');
+    needLegalSize(mine, myDefs);
+    const used = new Set(); const seats = [];
+    for (let i = 0, tries = 0; i < L.opps; i++) {
+      b.set(`Loading opponent ${i + 1}…`, (i + 1) / (L.opps + 1));
+      const { deck, name } = await oppDeck({ src: 'random', diff: L.diff }, used);
+      const defs = await loadDefs(deck, (d, t) => b.set(`Loading ${name}… ${d}/${t}`, (i + 1 + d / t) / (L.opps + 1)));
+      if (!defs.commanders.length) { if (++tries > 3) throw new Error("Couldn't load opponent decks. Check your connection and try again."); i--; continue; }
+      seats.push({ name: `AI ${i + 1}`, deckName: name, defs });
+    }
+    const players = [
+      { name: settings.name || 'You', isAI: false, deck: myDefs, deckName: mine.title, color: SEAT_COLORS[0] },
+      ...seats.map((s2, i) => ({ name: s2.name, isAI: true, ctrl: new AIController(L.diff), deck: s2.defs, deckName: s2.deckName, color: SEAT_COLORS[i + 1] })),
+    ];
+    b.close(); clearSave(); app.innerHTML = '';
+    const prev = active; active = null; prev?.destroy?.();
+    const view = new GameView(app, {
+      players, settings, deckId: mine.id, onExit: () => go('gauntlet'), onRematch: () => playGauntletRound(),
+      gauntlet: { round: run.round, total: LADDER.length, name: L.name, record: (r) => recordResult({ ...r, opponents: seats.map((s2) => s2.deckName) }) },
+    });
+    setActive(view); view.start();
+  } catch (err) { b.close(); toast(err.message, 6000); console.error(err); }
 }
 
 // ---------- play with a friend (online) ----------

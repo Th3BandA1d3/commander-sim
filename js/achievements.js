@@ -1,9 +1,11 @@
 // Achievements: small goals checked at the end of each game. Stored per device.
 const KEY = 'edhsim.ach.v1';
 
-// ctx: { g, me, won, goldfish, sparring, rounds, opps: [{ diff }], gamesPlayed }
+// ctx: { g, me, won, goldfish, sparring, rounds, opps: [{ diff }], gamesPlayed, gauntletRound (0-based, Gauntlet games only) }
 export const ACHIEVEMENTS = [
   { id: 'first-win', icon: '🏆', name: 'First win', desc: 'Win a game against AI opponents.', test: (c) => c.won && !c.goldfish },
+  { id: 'gauntlet-3', icon: '🛡️', name: 'Gauntlet runner', desc: "Win round 3 of a Gauntlet (Three's a crowd).", test: (c) => c.won && c.gauntletRound >= 2 },
+  { id: 'gauntlet-champ', icon: '🐉', name: 'Gauntlet champion', desc: 'Beat the Boss table and finish a Gauntlet.', test: (c) => c.won && c.gauntletRound >= 4 },
   { id: 'full-table', icon: '👑', name: 'King of the table', desc: 'Win against three AI opponents.', test: (c) => c.won && c.opps.length >= 3 },
   { id: 'giant-slayer', icon: '⚔️', name: 'Giant slayer', desc: 'Win against three Hard AI opponents.', test: (c) => c.won && c.opps.length >= 3 && c.opps.every((o) => o.diff === 'hard') },
   { id: 'speed-7', icon: '🐟', name: 'Fish fry', desc: 'Kill the goldfish by round 7.', test: (c) => c.won && c.goldfish && !c.sparring && c.rounds <= 7 },

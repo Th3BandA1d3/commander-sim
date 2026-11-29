@@ -765,3 +765,36 @@ details.chips summary { font-size: 13px; color: var(--muted); cursor: pointer; }
 .scripttab { border-collapse: collapse; width: 100%; font-size: .85em; }
 .scripttab th, .scripttab td { text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--tint, rgba(255,255,255,.12)); vertical-align: top; }
 .scriptex { background: var(--tint, rgba(255,255,255,.06)); padding: 8px; border-radius: 6px; font-size: .85em; overflow-x: auto; white-space: pre; }
+
+/* v1.40: quick actions inside a Manual step */
+.prompt.assist .qa { margin: 6px 0 4px; }
+.prompt.assist .qa small { color: var(--muted); }
+.prompt.assist .qabtns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.prompt.assist .qabtns .btn.used { background: color-mix(in srgb, var(--ok) 22%, var(--panel2)); border-color: var(--ok); }
+
+/* v1.40: Gauntlet */
+.gauntlet-head { display: grid; grid-template-columns: 1.6fr 1fr 1fr; gap: 8px; margin: 4px 0 10px; }
+.gauntlet-head > div { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; display: grid; gap: 2px; min-width: 0; }
+.gauntlet-head small { color: var(--muted); font-size: 11px; }
+.gauntlet-head b { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ladder { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 6px; }
+.ladder li { display: flex; gap: 10px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; }
+.ladder li > div { display: grid; gap: 2px; min-width: 0; }
+.ladder li small { color: var(--muted); font-size: 12px; }
+.ladder .rn { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font: 700 14px/1 Cinzel, serif; background: var(--panel2); border: 1px solid var(--line); }
+.ladder li.here { border-color: var(--gold); box-shadow: 0 0 0 2px color-mix(in srgb, var(--gold) 30%, transparent); }
+.ladder li.here .rn { background: var(--gold); color: var(--accent-ink); border-color: var(--gold); }
+.ladder li.won .rn { background: var(--ok); color: #fff; border-color: var(--ok); }
+.ladder li.won .pts { color: var(--ok); }
+.ladder li.locked { opacity: .55; }
+.ladder li.lost { border-color: var(--danger); }
+.gauntlet-end, .gauntlet-result { border-radius: 12px; padding: 10px 12px; margin: 6px 0 10px; background: var(--panel); border: 1px solid var(--line); display: grid; gap: 4px; }
+.gauntlet-end h3 { margin: 0; }
+.gauntlet-end.champion, .gauntlet-result.champion, .gauntlet-result.next { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, var(--panel)); }
+.gauntlet-end.out, .gauntlet-result.out { border-color: var(--danger); }
+.gauntlet-result.retry { border-color: var(--gold); }
+.gauntlet-result small { color: var(--muted); }
+.runs { list-style: none; padding: 0; display: grid; gap: 6px; }
+.runs li { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; }
+.runs li b { font: 700 16px/1 Cinzel, serif; color: var(--gold); }
+.runs li small { color: var(--muted); width: 100%; }

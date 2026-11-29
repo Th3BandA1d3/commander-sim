@@ -296,3 +296,19 @@ openings), `if …:` ("If …, …"), `while …:` ("As long as …, …", alway
 `create 2 … tokens`; "this" becomes `~`. Errors name the line ("Line 3: …"). `else` is not supported yet (the error says
 to write a second `if`). The translated lines go through the same checks as typed card text.
 `splitSentences` now also splits after a number ("Scry 1. Scry 1.").
+
+## v1.40: quick actions, your decks first, Gauntlet
+- `js/quick.js`: `quickActions(texts)` splits a manual step's text into pieces (sentences, then/and/commas; drops
+  "if …," / "you may" / "for each …" / trailing "if …"; carries "each player" over to "and draws …"), parses each and
+  keeps single, target-free, choice-free effects (draw, token, life, damage to you/each opponent/everyone, counters on
+  the card, mill, mana…). The board's assist prompt shows them; taps are queued (`m.qaUsed`) and run in
+  `HumanController.assist()` after Done, so triggers they cause run in the normal flow.
+- New wording: "Each player loses/gains N life" (`who: 'each'`).
+- Your decks first: Dev → Decks issues carry the whole deck list (folded `<details>`) and the `my-deck` label
+  (`deckIssue`, `deckListText`); "Send deck to Claude" works for decks with no ⚠ too ("Deck list: …"). The daily
+  scheduled task saves those lists to `tools/decks/*.txt`, checks them with `node tools/mydecks.mjs` and plays them with
+  `realsim --list` before any general work, and starts its report with a "Your decks" section.
+- Gauntlet: `js/gauntlet.js` (LADDER, runs, scores, best per deck, history; localStorage `edhsim.gauntlet.v1`),
+  `gauntletView` / `playGauntletRound` in app.js, `GameView({ gauntlet: { round, record } })` reports the result in
+  `gameOver` (and on leaving mid-game), no autosave for Gauntlet games. Achievements `gauntlet-3`, `gauntlet-champ`.
+

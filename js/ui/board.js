@@ -1,5 +1,6 @@
 // Game screen: renders the table and implements the human player's controller.
 // The engine awaits promises from HumanController; the UI resolves them from taps and buttons.
+import { quickActions } from '../quick.js';
 import { Game, PHASES, PHASE_LABEL } from '../engine.js';
 import { manaSources, tapForMana } from '../mana.js';
 import { $, h, sheet, toast, manaSymbols, manaCost, sym } from './dom.js';
@@ -28,7 +29,8 @@ const SCROLL_CLASSES = ['hand', 'opps', 'seat', 'mid', 'row', 'nonland', 'lands'
 const scrollKey = (el) => [...el.classList].filter((c) => SCROLL_CLASSES.includes(c)).join('.');
 
 export class GameView {
-  constructor(root, { players, snapshot: snap, settings, deckId, onExit, onRematch, guide, watch, onWatchAgain, online }) {
+  constructor(root, { players, snapshot: snap, settings, deckId, onExit, onRematch, guide, watch, onWatchAgain, online, gauntlet }) {
+    this.gauntlet = gauntlet || null;
     this.online = online || null; // { role: 'host' | 'guest', link, ... } for a game between two phones
     this.guide = guide || null;
     // Watch mode: two AIs play while you spectate. mode 'paced' (auto, pausable) or 'step' (Next before every decision).
@@ -157,7 +159,7 @@ export class GameView {
     return { meta: { deckId: this.deckId, round: Math.max(...g.players.map((p) => p.turnsTaken || 0)), players: g.players.map((p) => ({ name: p.name, deck: p.deckName, life: p.life, lost: p.lost })) } };
   }
   autosave(g) {
-    if (this.dead || this.watch || this.online) return;
+    if (this.dead || this.watch || this.online || this.gauntlet) return; // Gauntlet games aren't resumable (Resume would lose the Gauntlet)
     this.saveSnap = snapshot(g, this.meta());
     clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => { if (!this.dead && !g.over) writeSave(this.saveSnap); }, 400);
@@ -166,7 +168,7 @@ export class GameView {
   // otherwise keep the last automatic checkpoint.
   saveNow() {
     const g = this.game;
-    if (g.over || this.watch || this.online) return;
+    if (g.over || this.watch || this.online || this.gauntlet) return;
     if (this.mode?.kind === 'main' && !g.stack.length) {
       const rp = g.resumePoint; g.resumePoint = { phase: g.phase, started: true };
       this.saveSnap = snapshot(g, this.meta()); g.resumePoint = rp;
@@ -331,6 +333,15 @@ export class GameView {
     </section>`;
   }
 
+  // Manual step quick action: tapping queues it (✓, tap again for more); the game does them when you tap Done,
+  // so anything they set off (token triggers, life-gain triggers) runs safely in the normal flow.
+  runQuick(m, i) {
+    if (!m.qa?.[i]) return;
+    m.qaUsed = { ...(m.qaUsed || {}), [i]: (m.qaUsed?.[i] || 0) + 1 };
+    if (navigator.vibrate) navigator.vibrate(15);
+    this.render();
+  }
+
   // Zoomed into an opponent: their hand (card backs and a count) and their other zones.
   oppZonesHtml(p) {
     const n = p.hand.length;
@@ -372,7 +383,7 @@ export class GameView {
         return `<div class="prompt warn"><p>${m.picked ? `Now tap the attacker for <b>${h(m.picked.def.name)}</b> to block` : 'You are attacked. Tap your creature, then the attacker it blocks.'} · Unblocked damage: <b>${dmg}</b></p><div class="btns">${this.coachOn() ? btn('hint', '💡 Hint', 'ghost') : ''}${btn('clearblocks', 'Clear', 'ghost')}${btn('block', 'Done blocking', 'go')}</div></div>`;
       }
       case 'target': return `<div class="prompt"><p>${h(m.msg)} <small>(${m.picked.length}/${m.count})</small></p><div class="btns">${btn('cancel', m.upTo ? 'Skip' : 'Cancel', 'ghost')}${m.count > 1 || m.upTo ? btn('confirm', 'Confirm', 'go') : ''}</div></div>`;
-      case 'assist': return `<div class="prompt assist"><p><b>Manual step — ${h(m.source.def.name)}</b>${m.player !== me ? ` <small>(${h(m.player.name)}'s card)</small>` : ''}</p><p class="ot">${manaSymbols(h(m.texts.join(' ')))}</p><p><small>The game can't do this part automatically. To apply it, use the card menus or Tools, then tap Done. <b>Not sure? Just tap Done</b> — the game continues without it.</small></p><div class="btns">${devUnlocked() ? btn('devfix', '🛠 Fix rule', 'ghost') : ''}${btn('flag', '🚩 Flag', 'ghost')}${btn('skipcard', 'Skip for this card', 'ghost')}${btn('tools', 'Tools', 'ghost')}${btn('done', 'Done', 'go')}</div></div>`;
+      case 'assist': return `<div class="prompt assist"><p><b>Manual step — ${h(m.source.def.name)}</b>${m.player !== me ? ` <small>(${h(m.player.name)}'s card)</small>` : ''}</p><p class="ot">${manaSymbols(h(m.texts.join(' ')))}</p>${(() => { const qa = m.player === me && !m.player.isAI ? (m.qa ||= quickActions(m.texts)) : []; return qa.length ? `<div class="qa"><small>Quick actions — tap what applies:</small><div class="qabtns">${qa.map((q, i) => `<button class="btn small ${m.qaUsed?.[i] ? 'used' : 'ghost'}" data-qa="${i}">${h(q.label)}${m.qaUsed?.[i] ? ` ✓${m.qaUsed[i] > 1 ? '×' + m.qaUsed[i] : ''}` : ''}</button>`).join('')}${m.qaUsed ? '<button class="btn small ghost" data-ui="qaclear">Clear</button>' : ''}</div><small>${m.qaUsed ? 'These happen when you tap Done.' : ''}</small></div>` : ''; })()}<p><small>The game can't do this part automatically. ${m.qa?.length ? 'Use the quick actions above, or' : 'To apply it, use'} the card menus or Tools, then tap Done. <b>Not sure? Just tap Done</b> — the game continues without it.</small></p><div class="btns">${devUnlocked() ? btn('devfix', '🛠 Fix rule', 'ghost') : ''}${btn('flag', '🚩 Flag', 'ghost')}${btn('skipcard', 'Skip for this card', 'ghost')}${btn('tools', 'Tools', 'ghost')}${btn('done', 'Done', 'go')}</div></div>`;
       default: return '';
     }
   }
@@ -519,13 +530,14 @@ export class GameView {
   // ---------- input ----------
   onClick(e) {
     if (this.suppressClick) { this.suppressClick = false; return; }
-    const t = e.target.closest('[data-ui],[data-card],[data-player],[data-def],[data-zone],[data-expand],[data-stack],[data-zoomto],[data-pzone]');
+    const t = e.target.closest('[data-ui],[data-card],[data-player],[data-def],[data-zone],[data-expand],[data-stack],[data-zoomto],[data-pzone],[data-qa]');
     if (!t) {
       // Tapping an empty part of a seat on the table zooms into that board.
       const z = e.target.closest('[data-zoom]'); if (z) { this.zoom = z.dataset.zoom; this.render(); }
       return;
     }
     const m = this.mode;
+    if (t.dataset.qa != null && m?.kind === 'assist' && m.qa) return this.runQuick(m, +t.dataset.qa);
     if (t.dataset.ui === 'table') { this.zoom = null; return this.render(); }
     if (t.dataset.zoomto) { this.zoom = t.dataset.zoomto; return this.render(); }
     if (t.dataset.pzone) { const [pid, zone] = t.dataset.pzone.split(':'); const p = this.game.players.find((x) => x.id === pid); if (p) this.zoneSheet(p, zone); return; }
@@ -631,7 +643,8 @@ export class GameView {
       case 'clearblocks': if (m) { m.assign.clear(); m.picked = null; this.render(); } return;
       case 'cancel': if (m) done([]); return;
       case 'confirm': if (m) done(m.picked); return;
-      case 'done': if (m) done(true); return;
+      case 'qaclear': if (m?.kind === 'assist') { m.qaUsed = null; this.render(); } return;
+      case 'done': if (m) done(m.kind === 'assist' && m.qaUsed ? { quick: m.qa, used: m.qaUsed } : true); return;
       case 'flag': if (m?.kind === 'assist') reportIssue({ game: this.game, card: m.source.def.name, texts: m.texts, oracle: m.source.def.oracle }); return;
       case 'skipcard': if (m) { this.skipCards.add(m.source.def.name); toast(`Won't stop for ${m.source.def.name} again this game.`); done(true); } return;
     }
@@ -1358,6 +1371,15 @@ export class GameView {
       if (k === 'speed') { this.settings.aiSpeed = this.settings.aiSpeed < 300 ? 650 : this.settings.aiSpeed < 900 ? 1200 : 150; toast('AI speed changed'); }
       if (k === 'report') reportIssue({ game: this.game });
       if (k === 'concede') this.human.yesNo(this.game, this.me, 'Concede this game? The AIs will finish it without you.').then((y) => { if (y) this.concede(); });
+      if (k === 'exit' && this.gauntlet && !this.game.over) {
+        // Leaving a Gauntlet game part-way counts as losing the round (otherwise it would be a free retry).
+        this.human.yesNo(this.game, this.me, 'Leave this Gauntlet game? It counts as losing the round.').then((y) => {
+          if (!y) return;
+          if (!this.gauntletResult) this.gauntletResult = this.gauntlet.record({ won: false, gameRounds: Math.max(...this.game.players.map((p) => p.turnsTaken || 0)), life: this.me.life });
+          clearSave(); this.onExit();
+        });
+        return;
+      }
       if (k === 'exit') { this.onExit(); toast('Game saved — resume it from Home'); }
     });
   }
@@ -1399,15 +1421,19 @@ export class GameView {
     if (this.deckId && !this.recorded) {
       this.recorded = true;
       addHistory({ deckId: this.deckId, kind: goldfish ? 'goldfish-play' : 'game', won: w === me, place, rounds, opponents: g.players.filter((p) => p !== me && !p.goldfish).map((p) => p.deckName) });
-      this.newAch = checkAchievements({ g, me, won: w === me, goldfish, sparring: g.players.some((p) => p.sparring), rounds, opps: g.players.filter((p) => p !== me && !p.goldfish).map((p) => ({ diff: p.ctrl?.difficulty })), gamesPlayed: listHistory().filter((x) => x.kind === 'game' || x.kind === 'goldfish-play').length });
+      this.newAch = checkAchievements({ g, me, won: w === me, goldfish, sparring: g.players.some((p) => p.sparring), rounds, gauntletRound: this.gauntlet ? this.gauntlet.round : undefined, opps: g.players.filter((p) => p !== me && !p.goldfish).map((p) => ({ diff: p.ctrl?.difficulty })), gamesPlayed: listHistory().filter((x) => x.kind === 'game' || x.kind === 'goldfish-play').length });
     }
+    // Gauntlet: report this game's result once (a concession counts as a loss).
+    if (this.gauntlet && !this.gauntletResult) this.gauntletResult = this.gauntlet.record({ won: w === me, gameRounds: rounds, life: me.life });
+    const gl = this.gauntletResult;
     const ach = (this.newAch || []).length ? `<div class="achnew"><b>Achievement${this.newAch.length > 1 ? 's' : ''} unlocked!</b>${this.newAch.map((a) => `<div class="ach"><span>${a.icon}</span><div><b>${h(a.name)}</b><small>${h(a.desc)}</small></div></div>`).join('')}</div>` : '';
     const s = sheet(`<h3>${goldfish ? (w === me ? (g.players.some((p) => p.sparring) ? `Sparring partner beaten on round ${rounds} 🥊` : `Goldfish killed on round ${rounds}`) : g.players.some((p) => p.sparring) ? 'The Sparring partner wins this one' : 'Game over') : w ? (w === me ? 'You win! 🏆' : `${h(w.name)} wins`) : 'Game over'}</h3>
       <div class="bignums small"><div><b>${rounds}</b><span>rounds</span></div>${goldfish ? '' : `<div><b>${place}</b><span>your place</span></div>`}<div><b>${myCasts.length}</b><span>spells you cast</span></div><div><b>${st.cmdrCast[me.index] ?? '—'}</b><span>commander first cast (round)</span></div><div><b>${st.dmg[me.index] || 0}</b><span>damage you dealt</span></div></div>
       ${ach}
       ${this.lifeChart()}
       <ul class="results">${rows}</ul>
-      <div class="acts"><button class="btn go" data-k="again">Rematch</button><button class="btn ghost" data-k="home">Home</button><button class="btn ghost" data-k="stay">Look at the board</button></div>`, { dismissable: false, tall: true });
+      ${gl ? `<div class="gauntlet-result ${gl.outcome}"><b>${({ next: `Round ${this.gauntlet.round + 1} won! +${gl.points} points`, champion: `🐉 Gauntlet champion! +${gl.points} points`, retry: 'Round lost — one second chance used. You can replay this round.', out: 'Round lost — the gauntlet run is over.' })[gl.outcome] || ''}</b><small>Gauntlet score: ${gl.run?.score ?? 0}</small></div>` : ''}
+      <div class="acts">${gl ? `<button class="btn go" data-k="home">${gl.outcome === 'next' ? 'Next round' : gl.outcome === 'retry' ? 'Back to the gauntlet' : 'See the result'}</button>` : '<button class="btn go" data-k="again">Rematch</button><button class="btn ghost" data-k="home">Home</button>'}<button class="btn ghost" data-k="stay">Look at the board</button></div>`, { dismissable: false, tall: true });
     s.el.addEventListener('click', (e) => {
       const b = e.target.closest('[data-k]'); if (!b) return;
       s.close();
@@ -1638,6 +1664,12 @@ export class HumanController {
     }
     if (this.view.skipCards.has(source.def.name)) return;
     if (this.view.settings.myAssist === 'notice') { toast(`${source.def.name}: part of its text isn't automated — see log`, 2600); return; }
-    await this.ask({ kind: 'assist', player, source, texts });
+    const r = await this.ask({ kind: 'assist', player, source, texts });
+    // Quick actions chosen in the Manual step box run now, in order, each as many times as it was tapped.
+    if (r && r.quick) for (const [i, times] of Object.entries(r.used)) for (let k = 0; k < times; k++) {
+      const q = r.quick[i]; if (!q || this.view.dead) break;
+      this.view.game.log(`${player.name} (by hand, ${source.def.name}): ${q.label}.`);
+      try { await this.view.game.runEffects([q.effect], { source, controller: player, targets: [] }); } catch (err) { console.error(err); }
+    }
   }
 }

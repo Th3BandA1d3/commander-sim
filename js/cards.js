@@ -600,6 +600,9 @@ rule(/^choose an opponent at random that ~ didn't attack during your last combat
 rule(/^~ attacks that player this combat if able$/, () => ({ type: 'noop' }));
 rule(/^if you can't choose an opponent this way, tap ~$/, () => ({ type: 'noop' }));
 rule(/^you create (a|an|\d+) (.+? token(?: with .+)?)$/, (m) => parseOne(`create ${m[1]} ${m[2]}`));
+// "Each player loses N life" / "Each player gains N life" (Rankle, Happily Ever After …).
+rule(new RegExp(`^each player loses ${NUM} life$`), (m) => ({ type: 'loseLife', n: m[1], who: 'each' }));
+rule(new RegExp(`^each player gains ${NUM} life$`), (m) => ({ type: 'gainLife', n: m[1], who: 'each' }));
 // Turtles
 rule(/^create a number of (.+?) tokens? equal to the number of \+1\/\+1 counters on (~|it)$/, (m) => { const e = parseOne(`create a ${m[1]} token`); return e ? e.map((x) => ({ ...x, n: 'x', xCount: '@selfP1P1' })) : null; });
 rule(/^goad all creatures (?:your opponents control|you don't control)$/, () => ({ type: 'goad', all: true }));

@@ -36,6 +36,14 @@ Tips: good light, little glare, and the card filling the outline. The text recog
 
 **If no commander is detected**, open the deck and tap **Set commander**.
 
+## Gauntlet
+
+Home → **Gauntlet**: take one of your decks through five games that get harder each time — Warm-up (1 easy AI), The duel (1 normal), Three's a crowd (2 normal), Full table (3 normal) and the Boss table (3 hard). Opponents are random precons. Win to move up; lose and you can replay the round once (one second chance per run), a second loss ends the run. Each win scores 100 × the round number, plus a bonus for winning in fewer game rounds and with more life left. Your best score per deck and your recent runs are kept on the phone, and there are two new achievements (Gauntlet runner, Gauntlet champion). Leaving a Gauntlet game part-way counts as losing the round, and Gauntlet games aren't auto-saved for Resume.
+
+## Quick actions in a Manual step
+
+When the game hands you a step it can't do by itself, it now looks for simple pieces in that text — draw a card, create a Treasure, gain or lose life, damage to each opponent, a +1/+1 counter on the card — and offers each as a button. Tap the ones that apply (tap again to do one twice, **Clear** to start over), then **Done**: they happen in order and show in the log as done by hand. Anything that needs a target or a choice is left to the card menus as before.
+
 ## Themes
 
 Settings → **Theme**: **Dark** (the original playmat look), **Light** (bright surfaces with blue highlights) or **Custom**. Custom lets you pick an accent, background, panel and text colour, or start from a preset (Violet, Ocean, Forest, Ember, Sky, Blossom). Text is kept readable automatically. Changes apply straight away, and the whole app follows the theme, game table included.

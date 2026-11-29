@@ -2327,13 +2327,14 @@ export class Game {
         return;
       }
       case 'gainLife': if (/^@subject/.test(e.n)) { const sj = ctx.subject; const v = sj ? (e.n === '@subjectToughness' ? this.toughness(sj) : this.power(sj)) : 0; this.gainLife(pl, v); await this.fireTriggers('gainLife', { player: pl }); return; }
+        if (e.who === 'each') { for (const q of this.alive) { this.gainLife(q, n); await this.fireTriggers('gainLife', { player: q }); } return; }
         this.gainLife(pl, e.perOpponent ? n * this.opponents(pl).length : n); await this.fireTriggers('gainLife', { player: pl });
         if (e.alsoThat && ctx.that && ctx.that !== pl && !ctx.that.lost) { this.gainLife(ctx.that, n); await this.fireTriggers('gainLife', { player: ctx.that }); }
         return;
       case 'loseLife': if (e.who === 'prevController') { for (const z of ctx.memo?.prev || []) if (!z.controller.lost) this.loseLife(z.controller, n, source); return; }
         if (e.who === 'defending') { const d = this.combat?.attackers.find((a) => a.attacker === source)?.defender; if (d && !d.lost) this.loseLife(d, n, source); return; }
       {
-        const who = e.who === 'eachOpponent' ? this.opponents(pl) : e.who === 'target' ? players : [pl];
+        const who = e.who === 'eachOpponent' ? this.opponents(pl) : e.who === 'each' ? [...this.alive] : e.who === 'target' ? players : [pl];
         for (const p of who) { const before = p.life; this.loseLife(p, n, source); if (ctx.memo) ctx.memo.lifeLost = (ctx.memo.lifeLost || 0) + Math.max(0, before - p.life); }
         return;
       }

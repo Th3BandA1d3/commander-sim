@@ -899,6 +899,46 @@ await test('every effect, condition, trigger event and always-on ability has a p
   assert.match(explainEffect({ type: 'draw', n: 'a', who: 'you', cond: { k: 'attacked' } }), /^only if you attacked this turn: you draw a card$/);
 });
 
+console.log('Quick actions and Gauntlet (v1.40)');
+await test('Manual step quick actions: simple pieces become one-tap buttons', async () => {
+  const { quickActions } = await import('../js/quick.js');
+  const labels = (t) => quickActions([t]).map((q) => q.label);
+  assert.deepEqual(labels('Draw a card for each opponent who drew two or more cards this turn, then create a treasure token for each opponent who had two or more lands'), ['Draw 1', 'Treasure token']);
+  assert.deepEqual(labels('Each player loses 1 life and draws a card.'), ['Everyone loses 1', 'Everyone draws 1']);
+  assert.deepEqual(labels('Sacrifice a creature other than ~. if you can\'t, ~ deals 7 damage to you.'), ['7 damage to you']);
+  assert.deepEqual(labels('Put a card exiled with ~ into your graveyard.'), [], 'nothing simple to offer');
+  assert.ok(quickActions(['Destroy target creature. Draw a card.']).every((q) => !q.effect.target), 'never anything that needs a target');
+  // The engine runs them like normal effects.
+  const g = game(); const [a] = g.players; const hand = a.hand.length;
+  for (const q of quickActions(['Create a Treasure token, then draw a card.'])) await g.runEffects([q.effect], { source: { def: { name: 'X' }, controller: a }, controller: a, targets: [] });
+  assert.equal(a.hand.length, hand + 1); assert.equal(named(a, 'Treasure').length, 1);
+  // "Each player gains/loses N life" now works in the rules too.
+  const g2 = game(); const [p, q] = g2.players;
+  await g2.runEffects(parseEffectText('Each player loses 2 life. Each player gains 5 life.').effects, { source: { def: { name: 'X' }, controller: p }, controller: p, targets: [] });
+  assert.equal(p.life, 43); assert.equal(q.life, 43);
+});
+await test('Gauntlet: five rounds, one second chance, scores and best score', async () => {
+  const mem = {}; globalThis.localStorage = { getItem: (k) => mem[k] ?? null, setItem: (k, v) => { mem[k] = String(v); }, removeItem: (k) => { delete mem[k]; } };
+  const G = await import('../js/gauntlet.js');
+  assert.equal(G.LADDER.length, 5); assert.equal(G.LADDER[4].diff, 'hard'); assert.equal(G.LADDER[4].opps, 3);
+  G.startRun({ id: 'd1', title: 'Turtles' });
+  let r = G.recordResult({ won: true, gameRounds: 9, life: 30 });
+  assert.equal(r.outcome, 'next'); assert.equal(r.points, G.roundScore(0, { gameRounds: 9, life: 30 })); assert.equal(G.currentRun().round, 1);
+  r = G.recordResult({ won: false, gameRounds: 12, life: 0 });
+  assert.equal(r.outcome, 'retry'); assert.equal(G.currentRun().round, 1); assert.equal(G.currentRun().continues, 0);
+  for (let i = 1; i < 4; i++) assert.equal(G.recordResult({ won: true, gameRounds: 10, life: 10 }).outcome, 'next');
+  r = G.recordResult({ won: true, gameRounds: 8, life: 20 });
+  assert.equal(r.outcome, 'champion'); assert.ok(G.currentRun().over);
+  assert.equal(G.bestScores().d1.score, G.currentRun().score); assert.ok(G.bestScores().d1.champion);
+  assert.equal(G.pastRuns()[0].how, 'champion');
+  // A second loss ends the run; a worse run doesn't replace the best score.
+  G.startRun({ id: 'd1', title: 'Turtles' });
+  G.recordResult({ won: false, gameRounds: 5, life: 0 });
+  assert.equal(G.recordResult({ won: false, gameRounds: 5, life: 0 }).outcome, 'out');
+  assert.ok(G.bestScores().d1.champion, 'best run kept');
+  assert.equal(G.roundScore(4, { gameRounds: 20, life: 100 }), 500 + 0 + 80, 'life bonus capped at 40');
+});
+
 await test('Dev → Decks: untouched text per card and the "Send all to Claude" issue', async () => {
   const { unhandledOf } = await import('../js/cards.js');
   const { deckIssue } = await import('../js/devfixes.js');
@@ -910,7 +950,10 @@ await test('Dev → Decks: untouched text per card and the "Send all to Claude" 
   const i = deckIssue('Test Deck', rows, 'please');
   assert.match(i.title, /Deck check: Test Deck — 1 card$/);
   assert.match(i.body, /1 of 2 cards/); assert.match(i.body, /\*\*Odd Card\*\* \(commander\): Wiggle/); assert.match(i.body, /Note for Claude:\*\* please/);
-  assert.ok(!/Bear/.test(i.body)); assert.deepEqual(i.labels, ['rule-fix']);
+  assert.ok(!/\*\*Bear\*\*/.test(i.body), 'only ⚠ cards are listed as needing work');
+  assert.match(i.body, /<details><summary>Full deck list \(2 cards[^]*Commander\n1 Odd Card\n\nDeck\n1 Bear/, 'the whole deck is attached for test games');
+  assert.deepEqual(i.labels, ['rule-fix', 'my-deck']);
+  assert.match(deckIssue('Clean Deck', [{ name: 'Bear', texts: [], qty: 1 }]).title, /^Deck list: Clean Deck — all automated$/);
 });
 await test('deck size: exactly 100 unless a card allows more (Yorion companion)', async () => {
   const { deckSizeRule } = await import('../js/engine.js');

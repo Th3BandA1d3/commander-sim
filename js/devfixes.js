@@ -2,7 +2,7 @@
 // sentence templates used by the fix builder. Safe to import in Node and Web Workers (no DOM).
 import { SHIPPED_FIXES, SHIPPED_CARDS } from './rulefixes.js';
 
-export const APP_VERSION = 'v1.39'; // keep in step with VERSION in sw.js
+export const APP_VERSION = 'v1.40'; // keep in step with VERSION in sw.js
 const FIXES = 'edhsim.dev.fixes.v1';
 const FOUND = 'edhsim.dev.found.v1';
 const DEV = 'edhsim.dev.on';
@@ -389,12 +389,18 @@ export async function sendFixToClaude(fix) {
 }
 
 // Dev → Decks "Send all to Claude": every card in one deck whose text isn't automated, as one rule-fix issue.
+// The whole deck in export format, so the morning run can save it to tools/decks/ and play it in test games.
+export function deckListText(rows) {
+  const line = (r) => `${r.qty || 1} ${r.name}`;
+  return ['Commander', ...rows.filter((r) => r.commander).map(line), '', 'Deck', ...rows.filter((r) => !r.commander).map(line)].join('\n');
+}
 export function deckIssue(title, rows, note = '') {
   const bad = rows.filter((r) => r.texts.length);
   const list = bad.map((r) => `- **${r.name}**${r.commander ? ' (commander)' : ''}: ${r.texts.join(' | ')}`).join('\n');
-  const body = [`Deck check from the Dev menu (app ${APP_VERSION}): **${title}** — ${bad.length} of ${rows.length} cards have text the game doesn't automate.`,
-    note ? `**Note for Claude:** ${note}` : '', list, '_Card text and the rules win over this list._'].filter(Boolean).join('\n\n');
-  return { title: `Deck check: ${title} — ${bad.length} card${bad.length === 1 ? '' : 's'}`, body, labels: ['rule-fix'] };
+  const full = `<details><summary>Full deck list (${rows.reduce((n, r) => n + (r.qty || 1), 0)} cards, for test games)</summary>\n\n\`\`\`\n${deckListText(rows)}\n\`\`\`\n</details>`;
+  const body = [`Deck check from the Dev menu (app ${APP_VERSION}): **${title}** — ${bad.length ? `${bad.length} of ${rows.length} cards have text the game doesn't automate.` : `all ${rows.length} cards are automated; please keep testing this deck.`}`,
+    note ? `**Note for Claude:** ${note}` : '', list, full, '_Card text and the rules win over this list._'].filter(Boolean).join('\n\n');
+  return { title: bad.length ? `Deck check: ${title} — ${bad.length} card${bad.length === 1 ? '' : 's'}` : `Deck list: ${title} — all automated`, body, labels: ['rule-fix', 'my-deck'] };
 }
 export async function sendIssue(issue) {
   const url = `https://github.com/${REPO}/issues/new?labels=${encodeURIComponent(issue.labels.join(','))}&title=${encodeURIComponent(issue.title)}&body=${encodeURIComponent(issue.body.slice(0, 6500))}`;
