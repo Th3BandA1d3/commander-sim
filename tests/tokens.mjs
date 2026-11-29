@@ -635,6 +635,122 @@ await test('daily report fixes: Howling Mine untapped check, untap each with a c
 });
 
 
+console.log('Sliver Swarm / Turtle Power! (v35)');
+const lands = async (g, pl, n, name = 'Forest', sym = 'G') => { for (let i = 0; i < n; i++) await onField(g, pl, card(name, `Basic Land — ${name}`, `({T}: Add {${sym}}.)`)); };
+const sliver = (name, oracle = '', extra = {}) => card(name, 'Creature — Sliver', oracle, { mana_cost: '{G}', cmc: 1, power: '1', toughness: '1', ...extra });
+await test('split cards: either half or both (fuse), with the right cost', async () => {
+  const sf = { name: 'Double Jump // Flying Kick', layout: 'split', oracle_id: 'o:dj', cmc: 4, color_identity: ['U', 'R'], colors: ['U', 'R'], type_line: 'Instant // Instant', keywords: ['Fuse'], mana_cost: '{1}{U} // {1}{R}',
+    card_faces: [{ name: 'Double Jump', mana_cost: '{1}{U}', type_line: 'Instant', oracle_text: 'Put a flying counter on target creature you control. Until end of turn, it has base power and toughness 5/5.\nFuse (You may cast one or both halves of this card from your hand.)' },
+      { name: 'Flying Kick', mana_cost: '{1}{R}', type_line: 'Instant', oracle_text: 'Target creature you control deals damage equal to its power to target creature an opponent controls.\nFuse (You may cast one or both halves of this card from your hand.)' }] };
+  const d = makeDef(sf);
+  assert.equal(d.halves.length, 2); assert.ok(d.fuse);
+  assert.ok(!d.spell.unhandled.length && !d.halves[1].spell.unhandled.length, 'both halves parse');
+  const g = game(); const [a, b] = g.players;
+  await lands(g, a, 2, 'Island', 'U'); await lands(g, a, 2, 'Mountain', 'R');
+  await onField(g, a, card('Bear A', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  await onField(g, b, card('Bear B', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  const c = g.makeCard(d, a); g.put(c, a, 'hand');
+  g.phase = 'main1'; g.active = 0;
+  const acts = g.legalActions(a).filter((x) => x.card === c).map((x) => x.flashback);
+  assert.deepEqual(acts.sort(), [false, 'fuse', 'half2'].sort());
+  assert.equal(costTotal(g.castCost(c, { alt: 'fuse' }).cost), 4);
+  assert.equal(g.castCost(c, { alt: 'half2' }).cost.R, 1);
+  await g.castSpell(a, c, { flashback: 'fuse' });
+  assert.equal(named(b, 'Bear B').length, 0, 'the 5/5 kicked the bear');
+  assert.equal(c.zone, 'graveyard');
+});
+await test('Quick Sliver flash, Hatchery Sliver replicate (copies become tokens)', async () => {
+  const g = game(); const [a, b] = g.players;
+  await onField(g, b, sliver('Quick Sliver', 'Flash\nAny player may cast Sliver spells as though they had flash.'));
+  const s1 = sliver('Plain Sliver');
+  assert.ok(g.flashGranted(a, s1), 'any player gets flash for Slivers');
+  assert.ok(!g.flashGranted(a, card('Bear', 'Creature — Bear', '')), 'not other creatures');
+  await onField(g, a, sliver('Hatchery Sliver', 'Replicate {1}{G}\nEach Sliver spell you cast has replicate. The replicate cost is equal to its mana cost.', { mana_cost: '{1}{G}' }));
+  assert.ok(g.replicateGranted(a, s1));
+  await lands(g, a, 3);
+  const c = g.makeCard(s1, a); g.put(c, a, 'hand'); g.phase = 'main1'; g.active = 0;
+  await g.castSpell(a, c, {});
+  assert.equal(named(a, 'Plain Sliver').length, 3, 'card + two replicated copies');
+  assert.equal(named(a, 'Plain Sliver').filter((x) => x.isToken).length, 2);
+});
+await test('Sliver Gravemother: encore Slivers from the graveyard; tokens attack that opponent', async () => {
+  const g = new Game({ players: [mkP('A', monoDeck('Goreclaw, Terror of Qal Sisma', 'G', ['Grizzly Bears'])), mkP('B', monoDeck('Isamaru, Hound of Konda', 'W', ['Grizzly Bears'])), mkP('C', monoDeck('Isamaru, Hound of Konda', 'W', ['Grizzly Bears']))], seed: 3, io: { assist: async () => {} } });
+  const [a] = g.players;
+  await onField(g, a, card('Sliver Gravemother', 'Legendary Creature — Sliver', 'The "legend rule" doesn\'t apply to Slivers you control.\nEach Sliver creature card in your graveyard has encore {X}, where X is its mana value.', { power: '6', toughness: '6' }));
+  const dead = g.makeCard(sliver('Gravy Sliver', '', { mana_cost: '{1}{G}', cmc: 2, power: '2', toughness: '2' }), a); g.put(dead, a, 'graveyard');
+  await lands(g, a, 2); g.phase = 'main1'; g.active = 0;
+  const act = g.legalActions(a).find((x) => x.type === 'encore' && x.card === dead);
+  assert.ok(act, 'encore offered'); assert.equal(act.cost, '{2}');
+  await g.perform(a, act);
+  const toks = named(a, 'Gravy Sliver');
+  assert.equal(toks.length, 2, 'one per opponent'); assert.equal(dead.zone, 'exile');
+  assert.deepEqual(toks.map((t) => t.flags.mustAttack).sort(), [1, 2]);
+  assert.ok(!dead.def.isTokenDef, "the card's own rules aren't marked as a token");
+});
+await test('Exploding Barrel counters + cheaper ability, Mona Lisa power mana, Coin of Mastery', async () => {
+  const g = game(); const [a, b] = g.players;
+  const barrel = await onField(g, a, card('Exploding Barrel', 'Artifact', '{T}: Add one mana of any color. Put a pressure counter on this artifact.\n{8}, {T}, Sacrifice this artifact: It deals 20 damage to target creature. This ability costs {1} less to activate for each pressure counter on this artifact. Activate only as a sorcery.', { mana_cost: '{3}', cmc: 3 }));
+  const { tapForMana, manaSources } = await import('../js/mana.js');
+  await tapForMana(g, a, barrel, 'G');
+  assert.equal(barrel.counters.pressure, 1);
+  barrel.counters.pressure = 5;
+  assert.equal(g.abilityMana(barrel, g.activatedOf(barrel)[0]).generic, 3);
+  const mona = await onField(g, a, card('Mona Lisa, Science Geek', 'Legendary Creature — Lizard Mutant', "Reach\n{T}: Add X mana of any one color, where X is Mona Lisa, Science Geek's power.", { power: '3', toughness: '3' }));
+  mona.sick = false;
+  assert.equal(manaSources(g, a).find((x) => x.perm === mona)?.units.length, 3);
+  // Coin of Mastery: two artifact mana spent → two extra counters.
+  const g2 = game(); const [p] = g2.players;
+  await onField(g2, p, card('Coin of Mastery', 'Artifact', 'Each creature you control enters with an additional +1/+1 counter on it for each mana from an artifact source spent to cast it.', { mana_cost: '{4}', cmc: 4 }));
+  for (let i = 0; i < 2; i++) await onField(g2, p, card('Mind Stone', 'Artifact', '{T}: Add {C}.'));
+  const bear = g2.makeCard(card('Bear', 'Creature — Bear', '', { power: '2', toughness: '2' }), p); g2.put(bear, p, 'hand');
+  g2.phase = 'main1'; g2.active = 0;
+  await g2.castSpell(p, bear, {});
+  assert.equal(bear.counters.p1p1, 2);
+});
+await test('Diffusion Sliver taxes abilities and spells; per-opponent-attacked cost reduction', async () => {
+  const g = game(); const [a, b] = g.players;
+  await onField(g, b, sliver('Diffusion Sliver', 'Whenever a Sliver creature you control becomes the target of a spell or ability an opponent controls, counter that spell or ability unless its controller pays {2}.'));
+  const target = named(b, 'Diffusion Sliver')[0];
+  const shock = g.makeCard(card('Shock', 'Instant', 'Shock deals 2 damage to any target.', { mana_cost: '{R}', cmc: 1 }), a); g.put(shock, a, 'hand');
+  await lands(g, a, 1, 'Mountain', 'R');
+  a.ctrl.chooseTargets = async (gg, pl, spec, cands) => [cands.find((z) => z.perm === target)];
+  g.phase = 'main1'; g.active = 0;
+  await g.castSpell(a, shock, {});
+  assert.equal(target.zone, 'battlefield', "couldn't pay {2}: Shock is countered");
+  assert.equal(shock.zone, 'graveyard');
+  const d = card('Raid Spell', 'Sorcery', 'This spell costs {1} less to cast for each opponent you attacked this turn.\nDraw a card.', { mana_cost: '{3}', cmc: 3 });
+  const c = g.makeCard(d, a); g.put(c, a, 'hand');
+  assert.equal(g.castCost(c).cost.generic, 3);
+  a.attackedTurn = g.turn; a.attackedOpps = new Set([b]);
+  assert.equal(g.castCost(c).cost.generic, 2);
+});
+await test('Irma copies a creature and keeps her trigger; Foot Chopper; Realmwalker casts from the top', async () => {
+  const g = game(); const [a] = g.players;
+  const irma = await onField(g, a, card('Irma, Part-Time Mutant', 'Legendary Creature — Human Mutant Shapeshifter', 'At the beginning of combat on your turn, Irma, Part-Time Mutant becomes a copy of up to one other target creature you control, except her name is Irma, Part-Time Mutant and she has this ability. Then put a +1/+1 counter on her.', { power: '1', toughness: '1' }));
+  assert.equal(irma.def.triggers[0].unhandled.length, 0);
+  const big = await onField(g, a, card('Big Bear', 'Creature — Bear', 'Trample', { power: '5', toughness: '5' }));
+  await g.runEffects(irma.def.triggers[0].effects, { source: irma, controller: a, targets: [[{ kind: 'perm', perm: big }], null] });
+  assert.equal(irma.def.name, 'Irma, Part-Time Mutant'); assert.equal(g.power(irma), 6); assert.equal(irma.def.triggers.length, 1);
+  const fc = card('Foot Chopper', 'Artifact — Equipment', 'When this Equipment enters, create a 1/1 black Ninja creature token, then attach this Equipment to it.\nEquipped creature has flying.\nWhenever equipped creature deals combat damage to a player, you may sacrifice it. If you do, draw cards equal to its power.\nEquip {2}');
+  assert.ok(fc.triggers.every((t) => !t.unhandled.length));
+  const hand = a.hand.length; const bear = await onField(g, a, card('Bear', 'Creature — Bear', '', { power: '3', toughness: '3' }));
+  await g.runEffects(fc.triggers[1].effects, { source: bear, subject: bear, controller: a, targets: [] });
+  assert.equal(bear.zone, 'graveyard'); assert.equal(a.hand.length, hand + 3);
+  const rw = await onField(g, a, card('Realmwalker', 'Creature — Shapeshifter', 'Changeling\nAs Realmwalker enters, choose a creature type.\nYou may look at the top card of your library any time.\nYou may cast creature spells of the chosen type from the top of your library.', { power: '2', toughness: '3' }));
+  rw.flags.chosenType = 'elf';
+  const top = g.makeCard(card('Top Elf', 'Creature — Elf', '', { mana_cost: '{G}', cmc: 1, power: '1', toughness: '1' }), a); g.put(top, a, 'library');
+  await lands(g, a, 1); g.phase = 'main1'; g.active = 0;
+  const act = g.legalActions(a).find((x) => x.card === top);
+  assert.ok(act && /from library/.test(act.label));
+  await g.perform(a, act); assert.equal(top.zone, 'battlefield');
+});
+await test('Rukarumel, Mole Module and the rest of both precons parse', async () => {
+  const ruk = card('Rukarumel, Biologist', 'Legendary Creature — Human Wizard', "As Rukarumel, Biologist enters, choose a creature type.\nSlivers you control and nontoken creatures you control are the chosen type in addition to their other creature types. The same is true for creature spells you control and creature cards you own that aren't on the battlefield.", { power: '3', toughness: '3' });
+  assert.ok(ruk.statics.some((s) => s.kind === 'typeAdd')); assert.equal(ruk.unhandledStatic.length, 0);
+  const mole = card('Mole Module', 'Artifact — Vehicle', 'Menace\nWhenever this Vehicle deals combat damage to a player, mill four cards. You may put a permanent card from among them onto the battlefield.\nCrew 2', { power: '6', toughness: '6' });
+  assert.equal(mole.triggers[0].unhandled.length, 0);
+});
+
 await test('deck size: exactly 100 unless a card allows more (Yorion companion)', async () => {
   const { deckSizeRule } = await import('../js/engine.js');
   const plain = { name: 'Bear', oracle: '' };

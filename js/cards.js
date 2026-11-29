@@ -548,6 +548,11 @@ rule(/^(.+) if you're the monarch$/, (m) => { const e = parseOne(m[1]); return e
 rule(/^otherwise, you become the monarch$/, () => ({ type: 'monarch', cond: { k: 'notMonarch' } }));
 rule(/^(?:it|~) deals that much damage to (target .+|any target)$/, (m) => ({ type: 'damage', n: 'x', xCount: '@amount', fromSubject: true, target: parseTarget(m[1] === 'any target' ? 'any target' : m[1]) }));
 rule(/^~ deals that much damage to (target .+)$/, (m) => ({ type: 'damage', n: 'x', xCount: '@amount', target: parseTarget(m[1]) }));
+// Irma, Part-Time Mutant: becomes a copy (keeping her name and this trigger), then gets a +1/+1 counter (irmaCopy adds it).
+rule(/^~ becomes a copy of up to one other target creature you control, except (?:her|his|its) name is ~ and (?:she|he|it) has this ability$/, () => ({ type: 'irmaCopy', target: { types: ['creature'], controller: 'you', count: 1, upTo: true, other: true } }));
+rule(/^(?:then )?put a \+1\/\+1 counter on (?:her|him)$/, () => ({ type: 'noop' }));
+// Foot Chopper: "…you may sacrifice it. If you do, draw cards equal to its power."
+rule(/^draw cards equal to (?:its|that creature's|the sacrificed creature's) power$/, () => ({ type: 'draw', n: 'x', xCount: '@sacPower', cond: { k: 'didIt' } }));
 // Turtles
 rule(/^create a number of (.+?) tokens? equal to the number of \+1\/\+1 counters on (~|it)$/, (m) => { const e = parseOne(`create a ${m[1]} token`); return e ? e.map((x) => ({ ...x, n: 'x', xCount: '@selfP1P1' })) : null; });
 rule(/^goad all creatures (?:your opponents control|you don't control)$/, () => ({ type: 'goad', all: true }));
@@ -577,7 +582,7 @@ rule(/^create a token that's a copy of another target creature you control, exce
 rule(/^(?:you may )?sacrifice it\. if you do, draw cards equal to its power$/, () => ({ type: 'sacSubjectDraw' }));
 rule(/^(?:you may )?sacrifice it$/, () => ({ type: 'sacSubject', optional: true }));
 rule(/^if you do, draw cards equal to its power$/, () => ({ type: 'draw', n: 'x', xCount: '@sacPower' }));
-rule(/^you may put a permanent card from among them onto the battlefield$/, () => ({ type: 'milledToBattlefield', what: 'permanent' }));
+rule(/^(?:you may )?put a permanent card from among them onto the battlefield$/, () => ({ type: 'milledToBattlefield', what: 'permanent' }));
 rule(/^put a \+1\/\+1 counter on each of those creatures$/, () => ({ type: 'countersOnDealers' }));
 rule(/^put a \+1\/\+1 counter on each of those creatures and draw a card$/, () => [{ type: 'countersOnDealers' }, { type: 'draw', n: 1 }]);
 rule(/^put (a|one|two|three|\d+) \+1\/\+1 counters? on enchanted creature$/, (m) => ({ type: 'counters', who: 'attached', kind: 'p1p1', n: wordToNum(m[1], 1) }));
@@ -695,6 +700,8 @@ export function makeDef(sf, opts = {}) {
     sf = sf.card_faces?.length ? { ...sf, ...(pick.type_line ? { type_line: pick.type_line } : {}), card_faces: [{ ...sf.card_faces[0], ...pick }, ...sf.card_faces.slice(1)] } : { ...sf, ...pick };
     sf._edited = true;
   }
+  // Split cards (Double Jump // Flying Kick): each half is its own spell; fuse casts both from hand.
+  if (sf.layout === 'split' && sf.card_faces?.length >= 2) return makeSplitDef(sf, opts);
   const face0 = sf.card_faces && ['transform', 'modal_dfc', 'flip', 'adventure', 'meld', 'reversible_card'].includes(sf.layout) ? sf.card_faces[0] : null;
   const base = face0 || sf;
   const typeLine = base.type_line || sf.type_line || '';
@@ -731,6 +738,24 @@ export function makeDef(sf, opts = {}) {
   def.isClass = /\bClass\b/.test(def.typeLine || '') && /:\s*Level \d/i.test(def.oracle || '');
   { const lv = /:L(\d+)$/.exec(sf.oracle_id || ''); if (lv && def.isClass) def.classLevel = +lv[1]; }
   parseAbilities(def);
+  return def;
+}
+
+function makeSplitDef(sf, opts) {
+  const faces = sf.card_faces.slice(0, 2);
+  const fuse = (sf.keywords || []).some((k) => /^fuse$/i.test(k)) || faces.some((f) => /^fuse\b/im.test(f.oracle_text || ''));
+  const strip = (t) => String(t || '').split('\n').filter((l) => !/^fuse\b/i.test(l.trim())).join('\n');
+  const half = (f, i) => makeDef({ ...sf, layout: 'split_half', card_faces: undefined, name: f.name, oracle_id: `${sf.oracle_id || sf.name}:half${i + 1}`, mana_cost: f.mana_cost || '', type_line: f.type_line || sf.type_line, oracle_text: strip(f.oracle_text), colors: f.colors || [], cmc: costTotal(parseCost(f.mana_cost || '')) }, { ...opts, noOverride: true });
+  const halves = faces.map(half);
+  // The card itself: first half's rules (so ordinary casting works), the whole card's name, colours and mana value.
+  const def = makeDef({ ...sf, layout: 'split_half', card_faces: undefined, mana_cost: faces[0].mana_cost || '', type_line: faces[0].type_line || sf.type_line, oracle_text: strip(faces[0].oracle_text) }, opts);
+  Object.assign(def, {
+    layout: 'split', sf, halves, fuse, cmc: sf.cmc ?? halves.reduce((n, h) => n + h.cmc, 0),
+    colors: sf.colors?.length ? sf.colors : [...new Set(halves.flatMap((h) => h.colors))],
+    oracle: faces.map((f) => `${f.name} ${f.mana_cost || ''}\n${strip(f.oracle_text)}`).join('\n//\n') + (fuse ? '\nFuse' : ''),
+    manaCostStr: faces.map((f) => f.mana_cost || '').join(' // '),
+  });
+  if (fuse) def.kw = { ...(def.kw || {}), fuse: true };
   return def;
 }
 
@@ -1064,8 +1089,8 @@ function parseStatic(l) {
   if ((m = /^(any player|you) may cast (\w+) spells as though they had flash$/.exec(l))) return { kind: 'flashFor', subtype: m[2].replace(/s$/, ''), any: m[1] === 'any player' };
   if (/^you may cast creature spells of the chosen type from the top of your library$/.test(l)) return { kind: 'castFromTop', chosen: true, types: ['creature'] };
   if (/^you may look at the top card of your library any time$/.test(l)) return { kind: 'lookTop' };
-  if (/^slivers you control and nontoken creatures you control are the chosen type in addition to their other types/.test(l)) return { kind: 'typeAdd', chosen: true };
-  if (/^the same is true for sliver spells you control and nontoken creature spells you control$/.test(l)) return { kind: 'noteOnly' };
+  if (/^slivers you control and nontoken creatures you control are the chosen type in addition to their other (?:creature )?types/.test(l)) return { kind: 'typeAdd', chosen: true };
+  if (/^the same is true for (?:sliver spells you control and nontoken creature spells you control|creature spells you control and creature cards you own that aren't on the battlefield)$/.test(l)) return { kind: 'noteOnly' };
   if (/^~ is the chosen type in addition to its other types$/.test(l)) return { kind: 'selfChosenType' };
   if ((m = /^(\w+?)s can't be blocked except by (\w+?)s$/.exec(l))) return { kind: 'blockOnlyBy', subtype: m[1], by: m[2] };
   if (/^if one or more tokens would be created under your control, those tokens plus an additional mutagen token are created instead$/.test(l)) return { kind: 'plusMutagen' };

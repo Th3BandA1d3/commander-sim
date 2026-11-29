@@ -9,6 +9,13 @@ import { makeDef, parseCost, costTotal, BASIC_COLOR, parseAbilities, partnerInfo
 import { planPayment, executePayment, maxX, totalAvailable } from './mana.js';
 import { PREDEFINED, PHYREXIAN, ROLES } from './tokens.js';
 
+// Adds two parsed mana costs (fused split cards).
+function sumCost(a, b) {
+  const out = { ...a, hybrid: [...(a.hybrid || []), ...(b.hybrid || [])], phyrexian: [...(a.phyrexian || []), ...(b.phyrexian || [])] };
+  for (const k of ['generic', 'W', 'U', 'B', 'R', 'G', 'C', 'X']) out[k] = (a[k] || 0) + (b[k] || 0);
+  return out;
+}
+
 export const PHASES = ['untap', 'upkeep', 'draw', 'main1', 'combat', 'main2', 'end', 'cleanup'];
 export const PHASE_LABEL = { untap: 'Untap', upkeep: 'Upkeep', draw: 'Draw', main1: 'Main 1', combat: 'Combat', main2: 'Main 2', end: 'End', cleanup: 'Cleanup' };
 const ZONES = ['library', 'hand', 'graveyard', 'exile', 'command', 'battlefield'];
@@ -86,6 +93,28 @@ export class Game {
     if (plan && (pl.isAI || await pl.ctrl.yesNo(this, pl, `Pay {${tax}}? A creature you targeted is protected — if you don't pay, ${source?.def?.name || 'it'} is countered.`, source))) { await executePayment(this, pl, plan); this.log(`${pl.name} pays {${tax}} to keep targeting.`); return true; }
     this.log(`${source?.def?.name || 'The ability'} is countered — ${pl.name} didn't pay {${tax}}.`);
     return false;
+  }
+  // Subtype check for cards that aren't on the battlefield (changeling counts as every creature type).
+  defHasSubtype(def, sub) { return !!sub && (def.subtypes.includes(sub) || (def.isCreature && (def.keywords?.has?.('changeling') || (def.scryKeywords || []).includes('changeling')))); }
+  // Quick Sliver: "Any player may cast Sliver spells as though they had flash."
+  flashGranted(pl, def) {
+    for (const q of this.alive) for (const src of q.battlefield) for (const st of src.def.statics) if (st.kind === 'flashFor' && (st.any || q === pl) && this.defHasSubtype(def, st.subtype)) return true;
+    return false;
+  }
+  // Hatchery Sliver: "Each Sliver spell you cast has replicate. The replicate cost is equal to its mana cost."
+  replicateGranted(pl, def) { return pl.battlefield.some((src) => src.def.statics.some((st) => st.kind === 'grantReplicate' && this.defHasSubtype(def, st.subtype))); }
+  // Encore cost for a graveyard card: its own Encore keyword, or {X} = mana value from Sliver Gravemother.
+  encoreCost(pl, c) {
+    if (!c.def.isCreature) return null;
+    if (typeof c.def.kw?.encore === 'string') return (c.def.kw.encore.match(/^(\{[^}]+\})+/) || [''])[0] || null;
+    if (pl.battlefield.some((src) => src.def.statics.some((st) => st.kind === 'grantEncore' && this.defHasSubtype(c.def, st.subtype)))) return `{${c.def.cmc || 0}}`;
+    return null;
+  }
+  // Exploding Barrel: "This ability costs {1} less to activate for each pressure counter on this artifact."
+  abilityMana(p, ab) {
+    const m = ab.cost?.mana; if (!m) return m;
+    const less = (ab.effects || []).filter((e) => e.type === 'abilityCostLess').reduce((n, e) => n + (p.counters?.[e.counter] || 0), 0);
+    return less ? { ...m, generic: Math.max(0, m.generic - less) } : m;
   }
   activatedOf(p) { const g = this.grantsFor(p); return g.length ? p.def.activated.concat(g.flatMap((x) => x.activated)) : p.def.activated; }
   isCreature(p) { return p.def.types.includes('creature') || !!p.flags.animated; }
@@ -339,6 +368,7 @@ export class Game {
     for (const src of card.controller.battlefield) for (const s of src.def.statics) if (s.kind === 'etbBonus' && src !== card && this.hasSubtype(card, s.subtype)) { const k = card.controller.battlefield.filter((o) => o !== card && this.hasSubtype(o, s.subtype)).length; if (k) this.addCounters(card, 'p1p1', k); }
     if (card.def.flags?.choosesType) { card.flags.chosenType = this.favouriteType(card.controller); this.log(`${card.def.name}: ${card.controller.name} chooses ${card.flags.chosenType || 'no type'}.`); }
     for (const s of card.def.statics) if (s.kind === 'etbCounters') { const k = s.n === '@kicks' ? card.flags.kicks || 0 : s.n === '@count' ? this.countFor(card.controller, s.count, card) : wordToNum(s.n); if (k) { if (s.counter === 'p1p1') this.addCounters(card, 'p1p1', k); else card.counters[s.counter] = (card.counters[s.counter] || 0) + k; } }
+    if (card.flags.artifactMana && card.def.isCreature) { const coins = card.controller.battlefield.filter((src) => src !== card && src.def.statics.some((st) => st.kind === 'coinOfMastery')).length; if (coins) { this.addCounters(card, 'p1p1', coins * card.flags.artifactMana, { quiet: true }); this.log(`${card.def.name} enters with ${coins * card.flags.artifactMana} extra +1/+1 counter(s) (Coin of Mastery).`); } }
     if (card.def.types.includes('planeswalker')) card.counters.loyalty = parseInt(card.def.loyalty, 10) || 0;
     if (opts.attachTo && opts.attachTo.zone === 'battlefield') card.attachedTo = opts.attachTo;
     if (card.def.unhandledStatic?.length && !card.isToken) { this.log(`Note: ${card.def.name} has text that isn't automated — use the manual tools if it matters.`, 'warn'); this.io.noteUnhandled?.(card, card.def.unhandledStatic); }
@@ -521,7 +551,7 @@ export class Game {
     return this.winner;
   }
 
-  async setPhase(ph, keepPool = false) { this.phase = ph; if (!keepPool) this.players.forEach((p) => (p.pool = [])); this.io.update(); }
+  async setPhase(ph, keepPool = false) { this.phase = ph; if (!keepPool) this.players.forEach((p) => { p.pool = []; p.poolArtifact = 0; }); this.io.update(); }
 
   // A safe point where the whole game can be saved: the stack is empty and no prompt is half-answered.
   // started=false: at the start of a phase (nothing in it has happened yet).
@@ -646,6 +676,7 @@ export class Game {
     per = (per || '').toLowerCase().trim();
     if (/card in your hand/.test(per)) return pl.hand.length;
     if (/card in your graveyard/.test(per)) return pl.graveyard.length;
+    if (/opponents? you attacked this turn/.test(per)) return pl.attackedTurn === this.turn ? [...(pl.attackedOpps || [])].filter((o) => !o.lost).length : 0;
     if (/opponent/.test(per)) return this.opponents(pl).length;
     const scope = /you control/.test(per) ? [pl] : /opponents? controls?/.test(per) ? this.opponents(pl) : this.alive;
     const what = per.replace(/ (you control|on the battlefield|your opponents control|an opponent controls)$/, '').replace(/^(other )?/, '').replace(/s$/, '');
@@ -662,6 +693,8 @@ export class Game {
     const def = card.def; const pl = card.owner;
     const mode = alt || (flashback === true ? 'flashback' : flashback || null);
     let cost = (mode === 'flashback' || mode === 'escape' || mode === 'overload') && typeof def.kw?.[mode] === 'string' ? parseCost(this.altExtras(def.kw[mode]).mana) : def.cost;
+    if (mode === 'half2' && def.halves) cost = def.halves[1].cost;
+    if (mode === 'fuse' && def.halves) cost = sumCost(def.halves[0].cost, def.halves[1].cost);
     if (!mode && def.freeIfCommander && pl && pl.battlefield.some((p) => p.isCommander)) cost = parseCost('');
     cost = { ...cost, hybrid: [...(cost.hybrid || [])], phyrexian: [...(cost.phyrexian || [])] };
     const extra = card.zone === 'command' ? this.commanderTax(card) : 0;
@@ -734,15 +767,22 @@ export class Game {
       else if (c.def.kw?.escape && pl.graveyard.length - 1 >= (this.altExtras(c.def.kw.escape).exileOthers || 0)) castable.push([c, 'escape']);
       else if (c.def.kw?.retrace && pl.hand.some((h) => h.def.isLand)) castable.push([c, 'retrace']);
     }
+    // Realmwalker: creature spells of the chosen type from the top of the library.
+    { const top = pl.library[pl.library.length - 1];
+      if (top && top.def.isCreature && pl.battlefield.some((src) => src.def.statics.some((st) => st.kind === 'castFromTop' && (!st.chosen || this.defHasSubtype(top.def, src.flags.chosenType))))) castable.push([top, false]); }
+    // Split cards: the second half, and both halves (fuse) from hand.
+    for (const c of pl.hand) if (c.def.halves) { castable.push([c, 'half2']); if (c.def.fuse) castable.push([c, 'fuse']); }
     for (const [c, fb] of castable) {
       if (c.def.isLand) continue;
-      const fast = c.def.types.includes('instant') || c.def.keywords.has('flash');
+      const tdef = fb === 'half2' ? c.def.halves[1] : c.def;
+      const fast = fb === 'fuse' ? c.def.halves.every((h) => h.types.includes('instant')) : tdef.types.includes('instant') || tdef.keywords.has('flash') || this.flashGranted(pl, c.def);
       if (!(sorc || fast)) continue;
       const { cost, extra, convoke } = this.castCost(c, { flashback: fb });
       const ok = (xv) => !!planPayment(this, pl, cost, xv, extra, { convoke, artifact: c.def.types.includes('artifact'), subtypes: c.def.subtypes });
       if (!ok(cost.X ? 1 : 0) && !(cost.X && ok(0))) continue;
-      if (!this.castHasTargets(pl, c) || !this.canPayAddCost(pl, c)) continue;
-      acts.push({ type: 'cast', card: c, flashback: fb, label: `${fb ? fb[0].toUpperCase() + fb.slice(1) : 'Cast'} ${c.def.name}${extra ? ` (+${extra} tax)` : ''}${c.zone === 'exile' ? ' (from exile)' : ''}` });
+      if (!this.castHasTargets(pl, c, fb) || !this.canPayAddCost(pl, c)) continue;
+      const verb = fb === 'half2' ? `Cast ${c.def.halves[1].name}` : fb === 'fuse' ? `Fuse ${c.def.name}` : c.def.halves && !fb ? `Cast ${c.def.halves[0].name}` : `${fb ? fb[0].toUpperCase() + fb.slice(1) : 'Cast'} ${c.def.name}`;
+      acts.push({ type: 'cast', card: c, flashback: fb, label: `${verb}${extra ? ` (+${extra} tax)` : ''}${c.zone === 'exile' ? ' (from exile)' : c.zone === 'library' ? ' (from library)' : ''}` });
       if (!fb && c.def.kw?.overload && c.zone === 'hand' && c.def.overloadSpell && !c.def.overloadSpell.unhandled.length) { const oc = this.castCost(c, { alt: 'overload' }); if (planPayment(this, pl, oc.cost, 0, oc.extra)) acts.push({ type: 'cast', card: c, flashback: 'overload', label: `Overload ${c.def.name}` }); }
     }
     // Cycling and landcycling (instant speed, from hand).
@@ -751,6 +791,11 @@ export class Game {
       if (!k) continue;
       const cost = parseCost(typeof c.def.kw[k] === 'string' ? c.def.kw[k] : '{2}');
       if (this.canAfford(pl, cost)) acts.push({ type: 'cycle', card: c, kind: k, label: `${k[0].toUpperCase() + k.slice(1)} ${c.def.name}` });
+    }
+    // Encore (Sliver Gravemother grants it to Sliver creature cards): sorcery speed, from the graveyard.
+    if (sorc && this.opponents(pl).length) for (const c of pl.graveyard) {
+      const ec = this.encoreCost(pl, c);
+      if (ec && this.canAfford(pl, parseCost(ec))) acts.push({ type: 'encore', card: c, cost: ec, label: `Encore ${c.def.name} ${ec}` });
     }
     // Abilities that work from the graveyard ("Return ~ from your graveyard to your hand").
     for (const c of pl.graveyard) c.def.activated.forEach((ab, idx) => {
@@ -797,7 +842,7 @@ export class Game {
     if (c.life && pl.life <= c.life) return false;
     if (c.lifeCI && pl.life <= this.ciCount(pl)) return false;
     if (c.discard && pl.hand.length < c.discard) return false;
-    if (c.mana && !this.canAfford(pl, c.mana)) return false;
+    if (c.mana && !this.canAfford(pl, this.abilityMana(p, ab))) return false;
     if (c.fromGraveyard && p.zone !== 'graveyard') return false;
     if (c.sac && pl.battlefield.filter((x) => (!c.sac.another || x !== p) && this.sacMatches(x, c.sac.filter)).length < c.sac.n) return false;
     if (c.tapOthers && pl.battlefield.filter((x) => x !== p && !x.tapped && this.sacMatches(x, c.tapOthers.filter)).length < c.tapOthers.n) return false;
@@ -812,11 +857,18 @@ export class Game {
     return this.cardMatchesText(c.def, filter) || this.hasSubtype(c, filter);
   }
 
-  castHasTargets(pl, card) {
+  // The spell text used for a cast mode: a split card's second half, or both halves fused.
+  spellFor(def, mode) {
+    if (def.halves && mode === 'half2') return def.halves[1].spell;
+    if (def.halves && mode === 'fuse') return { effects: [...def.halves[0].spell.effects, ...def.halves[1].spell.effects], unhandled: [...def.halves[0].spell.unhandled, ...def.halves[1].spell.unhandled] };
+    return def.spell;
+  }
+  castHasTargets(pl, card, mode = null) {
     const def = card.def;
     if (def.enchant && /creature/.test(def.enchant)) return this.allPerms().some((p) => this.isCreature(p));
-    if (!def.spell) return true;
-    const effs = def.spell.effects;
+    const sp = this.spellFor(def, mode);
+    if (!sp) return true;
+    const effs = sp.effects;
     if (effs.length === 1 && effs[0].type === 'modal') return true;
     for (const e of effs) {
       if (e.type === 'counter') { if (!this.stack.some((s) => s.controller !== pl && s.kind === 'spell' && this.counterMatches(e, s))) return false; continue; }
@@ -907,6 +959,15 @@ export class Game {
     if (a.type === 'activate') return this.activate(pl, a.perm, a.index);
     if (a.type === 'loyalty') return this.loyalty(pl, a.perm, a.index);
     if (a.type === 'equip') return this.equip(pl, a.perm, a.index);
+    if (a.type === 'encore') return this.encore(pl, a.card, a.cost);
+  }
+
+  async encore(pl, card, costStr) {
+    if (card.zone !== 'graveyard') return false;
+    const plan = planPayment(this, pl, parseCost(costStr)); if (!plan) return false;
+    await executePayment(this, pl, plan);
+    await this.runEffects([{ type: 'encore' }], { source: card, controller: pl, targets: [] });
+    return true;
   }
 
   async playLand(pl, card, back = false) {
@@ -923,18 +984,19 @@ export class Game {
     const altMode = opts.flashback === true ? 'flashback' : opts.flashback || null;
     // Kicker / multikicker: decide how many times to kick before paying.
     let kicks = 0;
-    const kc = !opts.free && (def.kw?.kicker || def.kw?.multikicker || def.kw?.replicate);
+    const repl = !opts.free && (def.kw?.replicate || (this.replicateGranted(pl, def) && def.manaCostStr) || null);
+    const kc = !opts.free && (def.kw?.kicker || def.kw?.multikicker || repl);
     if (kc && typeof kc === 'string') {
       const kcost = parseCost((kc.match(/^(\{[^}]+\})+/) || [''])[0]);
       const add = (a2, b2, k) => ({ ...a2, generic: a2.generic + b2.generic * k, W: a2.W + b2.W * k, U: a2.U + b2.U * k, B: a2.B + b2.B * k, R: a2.R + b2.R * k, G: a2.G + b2.G * k, C: a2.C + b2.C * k, hybrid: [...(a2.hybrid || [])], phyrexian: [...(a2.phyrexian || [])] });
-      const maxK = def.kw?.multikicker || def.kw?.replicate ? (def.kw?.replicate ? 4 : 6) : 1;
+      const maxK = def.kw?.multikicker || repl ? (repl ? 4 : 6) : 1;
       for (let k = maxK; k >= 1; k--) if (planPayment(this, pl, add(cost, kcost, k), 0, extra, { convoke, artifact: def.types.includes('artifact'), subtypes: def.subtypes })) { kicks = k; break; }
       if (kicks && !pl.isAI) {
         let want = 0;
-        for (let k = 1; k <= kicks; k++) { if (await pl.ctrl.yesNo(this, pl, `${def.kw?.replicate ? 'Replicate' : def.multikicker || def.kw?.multikicker ? 'Multikicker' : 'Kicker'} ${kc}: kick ${def.name}${k > 1 ? ` a ${k}${k === 2 ? 'nd' : k === 3 ? 'rd' : 'th'} time` : ''}?`, card)) want = k; else break; }
+        for (let k = 1; k <= kicks; k++) { if (await pl.ctrl.yesNo(this, pl, `${repl ? 'Replicate' : def.multikicker || def.kw?.multikicker ? 'Multikicker' : 'Kicker'} ${kc}: kick ${def.name}${k > 1 ? ` a ${k}${k === 2 ? 'nd' : k === 3 ? 'rd' : 'th'} time` : ''}?`, card)) want = k; else break; }
         kicks = want;
       }
-      if (kicks) { Object.assign(cost, add(cost, kcost, kicks)); card.flags.kicks = kicks; this.log(def.kw?.replicate ? `${pl.name} pays the replicate cost of ${def.name} ${kicks} time${kicks > 1 ? 's' : ''}.` : `${pl.name} kicks ${def.name}${kicks > 1 ? ` ${kicks} times` : ''}.`); }
+      if (kicks) { Object.assign(cost, add(cost, kcost, kicks)); card.flags.kicks = kicks; this.log(repl ? `${pl.name} pays the replicate cost of ${def.name} ${kicks} time${kicks > 1 ? 's' : ''}.` : `${pl.name} kicks ${def.name}${kicks > 1 ? ` ${kicks} times` : ''}.`); }
     }
     let x = 0;
     if (def.addCost === 'pay x life') {
@@ -950,10 +1012,11 @@ export class Game {
     }
     // Targets are chosen before paying.
     let chosen = { effects: [], targets: [] };
+    let artifactMana = 0;
     let attachTo = null;
     if (def.spell) {
-      chosen = await this.chooseForEffects(pl, altMode === 'overload' && def.overloadSpell ? def.overloadSpell.effects : def.spell.effects, card, x);
-      if (!chosen) { this.log(this.castHasTargets(pl, card) ? `${def.name} wasn't cast (no target chosen).` : `${def.name}: no legal targets.`); return false; }
+      chosen = await this.chooseForEffects(pl, altMode === 'overload' && def.overloadSpell ? def.overloadSpell.effects : this.spellFor(def, altMode).effects, card, x);
+      if (!chosen) { this.log(this.castHasTargets(pl, card, altMode) ? `${def.name} wasn't cast (no target chosen).` : `${def.name}: no legal targets.`); return false; }
     } else if (def.enchant) {
       const spec = { types: [/land/.test(def.enchant) ? 'land' : /artifact/.test(def.enchant) ? 'artifact' : /player/.test(def.enchant) ? 'none' : 'creature'], controller: /you control/.test(def.enchant) ? 'you' : null, count: 1 };
       const cands = this.legalTargets(spec, pl, card);
@@ -967,7 +1030,9 @@ export class Game {
       const plan = planPayment(this, pl, cost, x, extra, { convoke, artifact: def.types.includes('artifact'), subtypes: def.subtypes });
       if (!plan) { this.log(`${pl.name} can't pay for ${def.name}.`); return false; }
       if (!this.canPayAddCost(pl, card)) return false;
+      pl.lastArtifactMana = 0;
       await executePayment(this, pl, plan);
+      artifactMana = pl.lastArtifactMana || 0;
       await this.payAddCost(pl, card);
       if (altMode && def.kw?.[altMode] && typeof def.kw[altMode] === 'string') {
         const ex = this.altExtras(def.kw[altMode]);
@@ -982,12 +1047,21 @@ export class Game {
     this.stats.cast.push({ p: pl.index, name: def.name, round: pl.turnsTaken || 0, cmdr: !!card.isCommander });
     if (card.isCommander && this.stats.cmdrCast[pl.index] == null) this.stats.cmdrCast[pl.index] = pl.turnsTaken || 0;
     this.remove(card); card.zone = 'stack';
-    const item = { id: uid('s'), kind: 'spell', card, controller: pl, x, chosen, attachTo, kicks, revealedMv: card.def.addCost && /^reveal/.test(card.def.addCost) ? this.revealedMv : undefined, flashback: altMode === 'flashback' || (altMode === 'escape' && !def.isPermanentCard) };
+    const item = { id: uid('s'), kind: 'spell', card, controller: pl, x, chosen, attachTo, kicks, revealedMv: card.def.addCost && /^reveal/.test(card.def.addCost) ? this.revealedMv : undefined, flashback: altMode === 'flashback' || (altMode === 'escape' && !def.isPermanentCard), artifactMana, spell: def.halves && altMode ? this.spellFor(def, altMode) : undefined };
     this.stack.push(item);
+    // Diffusion Sliver: targeting a protected creature costs extra or the spell is countered.
+    if (!(await this.payTargetTax(pl, chosen, card))) {
+      this.stack.splice(this.stack.indexOf(item), 1); item.countered = true;
+      card.zone = null; this.put(card, card.owner, 'graveyard');
+      if (card.isCommander) await this.moveCard(card, 'command');
+      this.io.update();
+      return true;
+    }
     // Replicate: one copy of the spell for each time the replicate cost was paid (copies can have new targets).
-    if (def.kw?.replicate && kicks && def.spell) for (let i = 0; i < kicks; i++) {
-      const copyCard = { ...card, id: uid('c'), isCopy: true };
-      const ch = await this.chooseForEffects(pl, item.chosen.effects, copyCard, item.x);
+    // A copy of a permanent spell becomes a token when it resolves (Hatchery Sliver).
+    if (repl && kicks && (def.spell || def.isPermanentCard)) for (let i = 0; i < kicks; i++) {
+      const copyCard = { ...card, id: uid('c'), isCopy: true, flags: {} };
+      const ch = def.spell ? await this.chooseForEffects(pl, item.chosen.effects, copyCard, item.x) : { effects: [], targets: [] };
       if (ch) { this.stack.push({ id: uid('s'), kind: 'spell', card: copyCard, controller: pl, x: item.x, chosen: ch, isCopy: true }); this.log(`A copy of ${def.name} is put on the stack.`); }
     }
     this.log(`${pl.name} casts ${def.name}${x ? ` (X=${x})` : ''}${this.describeTargets(chosen.targets)}.`, 'cast');
@@ -1071,10 +1145,13 @@ export class Game {
     const def = card.def;
     if (def.isPermanentCard) {
       this.log(`${def.name} resolves.`);
+      if (item.isCopy) { await this.createTokenFromSf(pl, def.sf, def); return; }
       card.zone = null;
-      await this.moveCard(card, 'battlefield', { controller: pl, attachTo: item.attachTo, flags: item.kicks ? { kicks: item.kicks } : undefined });
+      const fl = {}; if (item.kicks) fl.kicks = item.kicks; if (item.artifactMana) fl.artifactMana = item.artifactMana;
+      await this.moveCard(card, 'battlefield', { controller: pl, attachTo: item.attachTo, flags: Object.keys(fl).length ? fl : undefined });
       return;
     }
+    const spell = item.spell || def.spell;
     // Instant / sorcery: check targets are still legal.
     const anyTargeted = item.chosen.targets.some((t) => t && t.length);
     const stillLegal = item.chosen.targets.map((ts) => (ts || []).filter((t) => this.targetStillLegal(t)));
@@ -1083,7 +1160,7 @@ export class Game {
     } else {
       this.log(`${def.name} resolves.`);
       await this.runEffects(item.chosen.effects, { source: card, controller: pl, targets: stillLegal, x: item.x, item });
-      if (def.spell.unhandled.length) await this.assist(pl, card, def.spell.unhandled);
+      if (spell.unhandled.length) await this.assist(pl, card, spell.unhandled);
     }
     if (item.isCopy) { this.io.update(); return; }
     card.zone = null;
@@ -1112,8 +1189,8 @@ export class Game {
     const chosen = await this.chooseForEffects(pl, ab.effects, perm);
     if (!chosen) { this.log(`${perm.def.name}: ability not used (no target chosen).`); return false; }
     const c = ab.cost;
-    if (c.mana) await executePayment(this, pl, planPayment(this, pl, c.mana, 0, 0, { artifact: true }));
-    if (c.tap) perm.tapped = true;
+    if (c.mana) await executePayment(this, pl, planPayment(this, pl, this.abilityMana(perm, ab), 0, 0, { artifact: true }));
+    if (c.tap) { perm.tapped = true; this.queueEvent('tapped', { subject: perm, player: pl }); }
     if (c.life) this.loseLife(pl, c.life, perm, true);
     if (c.lifeCI) this.loseLife(pl, this.ciCount(pl), perm, true);
     if (c.discard) { const d = await pl.ctrl.chooseCards(this, pl, { title: 'Discard a card', cards: pl.hand, min: 1, max: 1, purpose: 'discard' }); for (const x of d) await this.moveCard(x, 'graveyard'); }
@@ -1134,6 +1211,7 @@ export class Game {
     }
     if (ab.oncePerTurn) perm.flags.usedTurn = { ...(perm.flags.usedTurn || {}), [index]: this.turn };
     this.log(`${pl.name} activates ${perm.def.name}${this.describeTargets(chosen.targets)}.`);
+    if (!(await this.payTargetTax(pl, chosen, perm))) { this.io.update(); return true; }
     await this.runEffects(chosen.effects, { source: perm, controller: pl, targets: chosen.targets, sacPower });
     if (ab.unhandled.length) await this.assist(pl, perm, ab.unhandled);
     this.io.update();
@@ -1984,7 +2062,7 @@ export class Game {
         for (const c of pick) { await this.moveCard(c, 'exile'); this.lastExiledGy = c; this.lastAffected = c; this.log(`${c.def.name} is exiled from a graveyard.`); }
         return;
       }
-      case 'sacIt': { const t = ctx.subject?.zone === 'battlefield' && ctx.subject.controller === pl ? ctx.subject : source; if (t?.zone === 'battlefield') { this.log(`${pl.name} sacrifices ${t.def.name}.`); await this.sacrifice(t); } return; }
+      case 'sacIt': { const t = ctx.subject?.zone === 'battlefield' && ctx.subject.controller === pl ? ctx.subject : source; this.lastDid = false; if (t?.zone === 'battlefield') { const pw = this.isCreature(t) ? Math.max(0, this.power(t)) : 0; if (ctx.memo) ctx.memo.sacPower = pw; this.log(`${pl.name} sacrifices ${t.def.name}.`); await this.sacrifice(t); this.lastDid = true; } return; }
       case 'bounceOwn': {
         const cands = pl.battlefield.filter((c) => this.cardMatchesText(c.def, e.filter) || (e.filter === 'creature' && this.isCreature(c)));
         if (!cands.length) return;
@@ -2119,7 +2197,7 @@ export class Game {
   }
 
   async createTokenFromSf(pl, sf, shareDef = null) {
-    const def = shareDef || makeDef(sf);
+    const def = shareDef ? { ...shareDef } : makeDef(sf);
     def.isTokenDef = true;
     const c = this.makeCard(def, pl);
     c.isToken = true; c.zone = null;
@@ -2157,6 +2235,14 @@ export class Game {
   async combatPhase(pl) {
     const attackers = this.opponents(pl).length ? await pl.ctrl.declareAttackers(this, pl) : [];
     let valid = (attackers || []).filter((a) => a.attacker.zone === 'battlefield' && this.canAttack(a.attacker) && a.defender && !a.defender.lost && a.defender !== pl && !(this.goader(a.attacker) === a.defender.id && this.alive.filter((q) => q !== pl).length > 1) && (!a.pw || (a.pw.zone === 'battlefield' && a.pw.controller === a.defender)));
+    // Encore tokens attack the opponent they were made for, if able.
+    for (const p of pl.battlefield) {
+      if (p.flags.mustAttack == null || !this.canAttack(p)) continue;
+      const o = this.players.find((q) => q.index === p.flags.mustAttack && !q.lost && q !== pl);
+      if (!o) continue;
+      const cur = valid.find((a) => a.attacker === p);
+      if (cur) { cur.defender = o; cur.pw = null; } else valid.push({ attacker: p, defender: o });
+    }
     // Attack taxes: pay {N} for each creature attacking a player with Propaganda-style cards; drop what you can't pay for.
     const taxOf = (d) => d.battlefield.reduce((s2, c) => s2 + c.def.statics.filter((st) => st.kind === 'attackTax').reduce((a, st) => a + st.n, 0), 0);
     if (valid.some((a) => taxOf(a.defender))) {

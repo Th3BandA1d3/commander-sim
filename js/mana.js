@@ -30,7 +30,7 @@ export function manaSources(game, player, opts = {}) {
       if (a.restrictSub && !(opts.subtypes || []).includes(a.restrictSub)) continue;
       if (a.cost.tap && (p.tapped || (p.sick && game.isCreature(p) && !game.hasKw(p, 'haste')))) continue;
       if (a.cost.life && player.life <= a.cost.life) continue;
-      const produce = a.dynamic ? Array.from({ length: p.counters[a.dynamic] || 0 }, () => a.produce[0]) : a.produce;
+      const produce = a.dynamic ? Array.from({ length: a.dynamic === '@power' ? Math.max(0, game.power(p)) : p.counters[a.dynamic] || 0 }, () => a.produce[0]) : a.produce;
       const net = produce.length - (a.cost.mana ? costTotal(a.cost.mana) : 0);
       if (net <= 0) continue;
       const units = produce.slice(produce.length - net).map((u) => (u.includes('CI') ? ci : u));
@@ -148,12 +148,18 @@ export async function executePayment(game, player, plan) {
   player.pool = player.pool.filter((_, i) => !plan.poolUsed.includes(i));
   for (const s of plan.sources) {
     const c = s.ability.cost;
-    if (c.tap) s.perm.tapped = true;
+    if (c.tap) { s.perm.tapped = true; game.queueEvent?.('tapped', { subject: s.perm, player }); }
     if (c.life) game.loseLife(player, c.life, null, true);
+    afterMana(game, s.perm, s.ability);
     if (c.sacSelf) await game.sacrifice(s.perm);
   }
   if (plan.lifePaid) game.loseLife(player, plan.lifePaid, null, true);
   player.pool.push(...plan.floating);
+  // Coin of Mastery: remember how much of this payment came from artifact sources.
+  player.lastArtifactMana = plan.sources.filter((s) => !s.convoke && s.perm.def.types.includes('artifact')).reduce((n, s) => n + s.units.length, 0)
+    + Math.min(plan.poolUsed.length, player.poolArtifact || 0);
+  player.poolArtifact = Math.max(0, (player.poolArtifact || 0) - plan.poolUsed.length);
+  await game.flushEvents?.();
   return true;
 }
 
@@ -173,9 +179,18 @@ export async function tapForMana(game, player, perm, color) {
   const src = manaSources(game, player).find((s) => s.perm === perm);
   if (!src) return false;
   const c = src.ability.cost;
-  if (c.tap) perm.tapped = true;
+  if (c.tap) { perm.tapped = true; game.queueEvent?.('tapped', { subject: perm, player }); }
   if (c.life) game.loseLife(player, c.life, null, true);
+  // Mana from artifacts sits at the front of the pool count so Coin of Mastery can see it.
+  if (perm.def.types.includes('artifact')) player.poolArtifact = (player.poolArtifact || 0) + src.units.length;
   for (const u of src.units) player.pool.push(color && u.includes(color) ? color : u[0]);
+  afterMana(game, perm, src.ability);
   if (c.sacSelf) await game.sacrifice(perm);
+  await game.flushEvents?.();
   return true;
+}
+
+// "{T}: Add one mana of any color. Put a pressure counter on this artifact." (Exploding Barrel)
+function afterMana(game, perm, ability) {
+  if (ability?.afterCounter && perm.zone === 'battlefield') game.addCounters(perm, ability.afterCounter, 1, { quiet: true });
 }

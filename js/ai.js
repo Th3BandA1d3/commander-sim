@@ -241,11 +241,13 @@ export class AIController {
     if (a.type === 'land') return 100;
     if (a.type === 'cast') {
       const d = a.card.def;
+      const sp = d.halves ? g.spellFor(d, a.flashback) : d.spell; // split cards: the half (or both halves) being cast
       let v;
-      if (d.spell) {
-        if (d.spell.effects.some((e) => e.type === 'counter')) return -1; // only in response
-        v = this.effectsValue(g, pl, d.spell.effects, a.card, { combat }) + (d.spell.unhandled.length ? d.cmc * 0.5 : 0);
-        const removal = d.spell.effects.some((e) => ['destroy', 'exile', 'damage', 'bounce'].includes(e.type) && e.target);
+      if (sp) {
+        if (sp.effects.some((e) => e.type === 'counter')) return -1; // only in response
+        v = this.effectsValue(g, pl, sp.effects, a.card, { combat }) + (sp.unhandled.length ? d.cmc * 0.5 : 0);
+        if (a.flashback === 'fuse') v += 0.5;
+        const removal = sp.effects.some((e) => ['destroy', 'exile', 'damage', 'bounce'].includes(e.type) && e.target);
         const fast = d.types.includes('instant') || d.keywords.has('flash');
         if (removal && v < (fast && !instant && this.profile.holdInstants ? 4.5 : 2.5)) return -1;
         if (fast && !instant && this.profile.holdInstants && !removal) v -= 2; // prefer casting at end of turn
@@ -291,6 +293,11 @@ export class AIController {
       const sick = crewers.filter((c) => c.sick && !g.hasKw(c, 'haste'));
       const sickPower = sick.reduce((s2, c) => s2 + Math.max(0, g.power(c)), 0);
       return !v.sick && (parseInt(v.def.power, 10) || 0) >= 3 && (sickPower >= a.n || crewers.length >= 2) ? 2 + rnd : -1;
+    }
+    if (a.type === 'encore') {
+      // A hasty copy for each opponent, gone at end of turn: worth it when the copies can hit.
+      const n = g.opponents(pl).length; const pw = parseInt(a.card.def.power, 10) || 0;
+      return g.phase === 'main1' ? 1 + pw * n * 0.5 + this.defValue(g, a.card.def) * 0.2 + rnd : -1;
     }
     if (a.type === 'equip') {
       if (a.perm.attachedTo && g.isCreature(a.perm.attachedTo)) return -1;

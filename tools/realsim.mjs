@@ -1,5 +1,5 @@
 // Dev tool: play many 4-player AI games with real Commander precons and report problems.
-// Usage: node tools/realsim.mjs [games=40] [/tmp/realdata] [seedStart=1]
+// Usage: node tools/realsim.mjs [games=40] [/tmp/realdata] [seedStart=1] [--decks="Title A|Title B"] (those decks always play)
 import fs from 'node:fs';
 import { makeDef } from '../js/cards.js';
 import { Game } from '../js/engine.js';
@@ -11,6 +11,9 @@ const JSON_OUT = (process.argv.find((a) => a.startsWith('--json=')) || '').slice
 const N = +(args[0] || 40); const DIR = args[1] || '/tmp/realdata'; const S0 = +(args[2] || 1);
 const cards = new Map(JSON.parse(fs.readFileSync(DIR + '/cards.json', 'utf8')).map((c) => [c.name, c]));
 const precons = JSON.parse(fs.readFileSync(DIR + '/precons.json', 'utf8')).filter((d) => d.cards.reduce((s, e) => s + e.qty, 0) >= 90);
+const FORCED = ((process.argv.find((a) => a.startsWith('--decks=')) || '').slice(8)).split('|').filter(Boolean).map((t) => {
+  const d = precons.find((x) => x.title === t); if (!d) throw new Error(`No precon called "${t}"`); return d;
+});
 const defsFor = (deck) => ({
   commanders: deck.commanders.map((e) => makeDef(cards.get(e.name))),
   cards: deck.cards.flatMap((e) => Array.from({ length: e.qty }, () => makeDef(cards.get(e.name)))),
@@ -21,6 +24,7 @@ const stats = { games: 0, errors: [], turnLimit: 0, rounds: [], assists: 0, assi
 for (let g = 0; g < N; g++) {
   const seed = S0 + g; const rng = makeRng(seed * 7919);
   const pick = Array.from({ length: 4 }, () => precons[Math.floor(rng() * precons.length)]);
+  FORCED.forEach((d, i) => { pick[(i + g) % 4] = d; });
   const diffs = ['easy', 'normal', 'hard', 'normal'];
   const players = pick.map((d, i) => ({ name: d.title, isAI: true, ctrl: new AIController(diffs[i]), deck: defsFor(d) }));
   let assists = 0;
