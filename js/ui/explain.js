@@ -55,10 +55,11 @@ const num = (n) => (n == null || n === '' ? '' : n === 'a' || n === 'an' ? '1' :
 const many = (e) => (e.xCount ? `X (${countText(e.xCount)})` : num(e.n));
 // What X counts ("where X is …", "for each …").
 export function countText(x) {
+  if (/^@devotion:/.test(String(x || ''))) return `your devotion to ${COLOR[x.slice(10)] || x.slice(10)}`;
   return {
     '@sacPower': "the sacrificed creature's power", '@hand': 'cards in your hand', '@life': 'your life total', '@amount': 'that much', '@prevCmc': "its mana value",
     '@destroyed': 'creatures destroyed this way', '@selfP1P1': '+1/+1 counters on this card', '@damagedCount': 'creatures dealt damage this way',
-    '@attackingSubtype': 'the attacking creatures of that type', '@spellColors': "that spell's colours", '@discardedMv': "the discarded card's mana value",
+    '@attackingSubtype': 'the attacking creatures of that type', '@spellColors': "that spell's colours", '@discardedMv': "the discarded card's mana value", '@targetPower': "that creature's power", '@spellMv': "that spell's mana value",
   }[x] || String(x || '').replace(/^the number of /, '');
 }
 
@@ -74,6 +75,9 @@ export function explainCond(c) {
     behind: `an opponent controls more ${c.what} than you`, didIt: 'you did the step before', notDid: "the step before couldn't be done", level: `it's at level ${c.is}`,
     greatestPower: 'you control the creature with the greatest power', selfPower: `this creature has power ${c.min} or more`, lastExiledType: `the exiled card was a ${c.what}`,
     castFromHandCrowd: `you cast it from your hand and there are ${c.min}+ other creatures on the battlefield`, thatAttackedYou: 'that player attacked you during their last turn',
+    not: `not (${explainCond(c.c)})`, all: (c.of || []).map(explainCond).join(' and ') || 'all of these hold', cityBlessing: "you have the city's blessing (ascend)",
+    leftGy: `a ${c.what ? c.what + ' ' : ''}card left your graveyard this turn`, namedSelf: `you control ${c.min} or more ${c.what}s with this card's name`,
+    selfAttacking: 'this card is attacking', selfCounters: `this card has ${c.min} or more ${c.kind} counters`,
     kindredAtCast: `you control a ${cap(c.subtype)} or have one in hand (counts as revealing it)`, selfAttacked: 'this card attacked this turn',
   };
   return T[c.k] || c.k;
@@ -151,6 +155,18 @@ const E = {
   sameForAttackers: () => 'each opponent attacking that player does the same', fortunateFew: () => 'each player saves one nonland permanent they don\'t control; destroy all other nonland permanents',
   untapAttackers: () => 'untap all attacking creatures', extraCombat: () => 'an additional combat phase after this one', skipNextUntap: () => "it doesn't untap during its controller's next untap step",
   giveRebound: () => 'that spell gains rebound (exiled; cast it free at your next upkeep)', territorial: () => "picks a random opponent it didn't attack last combat and must attack them (else taps)",
+  returnAllGy: (e) => `return all ${e.filter} cards from your graveyard to the battlefield${e.tapped ? ' tapped' : ''}`, drawUpTo: (e) => `draw until you have ${e.n} cards in hand`,
+  drawUnlessPays: (e) => `you may draw a card unless that player pays {${e.n}}`, extraTurn: (e) => `${e.target ? 'target player takes' : 'take'} an extra turn after this one`,
+  randomOpp: () => 'choose an opponent at random ("that player" afterwards)', addCounter: (e) => `put ${num(e.n)} ${e.kind} counter(s) on ${whoText(e)}`,
+  gainPerHand: (e) => `gain ${e.n} life for each card in ${describeTarget(e.target)}'s hand`, winGame: () => 'you win the game', subjectBitesSelf: () => 'that creature deals damage equal to its power to this card',
+  gainControl: (e) => `${e.toThat ? 'that player gains' : 'gain'} control of ${e.attached ? 'the equipped/enchanted creature' : whoText(e)}${e.eot ? ' until end of turn' : e.whileSource ? ' for as long as you control this card' : ''}`,
+  gainControlAll: (e) => `gain control of all ${e.filter}s${e.who === 'that' ? ' that player controls' : ''}`, gyToTop: (e) => `put a ${e.filter || ''} card from your graveyard on top of your library`.replace('  ', ' '),
+  sacUnless: (e) => `sacrifice this card unless you sacrifice a ${e.filter}`,
+  sacAllColored: () => 'each player sacrifices every permanent that has a colour', copyEachToken: () => 'for each creature token you control, create a copy of it',
+  copySelfToken: () => 'create a token copy of this card', castCommanderFree: () => 'you may cast your commander from the command zone without paying its mana cost (tax still applies)',
+  revealTop: () => 'reveal the top card of your library', revealedToBattlefield: (e) => `you may put the revealed card onto the battlefield if it's a permanent with mana value ${e.maxCmc} or less`,
+  revealedToHand: () => 'otherwise put the revealed card into your hand', sacAnyDraw: () => 'sacrifice any number of other permanents, then draw that many cards',
+  castFromGyThisTurn: (e) => `choose a ${e.filter || ''}card in your graveyard; you may cast it this turn`.replace('  ', ' '),
   manual: (e) => `not automated — you'll be asked to do it by hand: ${(e.texts || []).join(' ')}`,
 };
 // Types that are builder field kinds, not effects (never produced by the parser as effects).
@@ -175,7 +191,7 @@ export const EVENTS = {
   upkeep: 'upkeep', drawstep: 'draw step', endstep: 'end step', combat: 'beginning of combat', main1: 'first main phase', main2: 'second main phase', leaves: 'leaves the battlefield', toGy: 'goes to a graveyard',
   blocks: 'blocks', blocked: 'becomes blocked', draw: 'a card is drawn', gainLife: 'life is gained', sacrificed: 'a permanent is sacrificed', youAttack: 'you attack', landfall: 'a land enters',
   cycled: 'a card is cycled', tapped: 'becomes tapped', dealtDamage: 'is dealt damage', countersPut: '+1/+1 counters are put on it', playerAttacked: 'the enchanted player is attacked',
-  becameTarget: "becomes the target of an opponent's spell or ability", dealsDamagePlayer: 'deals damage to a player',
+  becameTarget: "becomes the target of an opponent's spell or ability", dealsDamagePlayer: 'deals damage to a player', landPlayed: 'plays a land',
 };
 export function explainTrigger(t) {
   return (t?.on || []).map((o) => {
@@ -211,10 +227,13 @@ export function explainStatic(st) {
     groupGrant: () => `${st.selfOnly ? 'this card' : who} ${st.selfOnly ? 'has' : 'have'}: ${[...(st.grant?.triggers || []).map((t) => `when ${explainTrigger(t)} → ${t.effects.map(explainEffect).join(', ')}`), ...(st.grant?.activated || []).map((a) => `ability: ${(a.effects || []).map(explainEffect).join(', ')}`), (st.grant?.mana || []).length ? 'a mana ability' : '', (st.grant?.keywords || []).join(', ')].filter(Boolean).join('; ')}`,
     noLegendRule: () => `the legend rule doesn't apply to your ${typeName(st.subtype)}s`, grantEncore: () => `${typeName(st.subtype)} creature cards in your graveyard have encore {X} (X = mana value)`,
     grantReplicate: () => `your ${typeName(st.subtype)} spells have replicate (cost = mana cost; copies of permanents become tokens)`, flashFor: () => `${st.any ? 'any player' : 'you'} may cast ${typeName(st.subtype)} spells at instant speed`,
-    castFromTop: () => 'you may cast creature spells of the chosen type from the top of your library', lookTop: () => 'you may look at your top card any time', typeAdd: () => 'your Slivers and nontoken creatures are also the chosen type',
+    lookTop: () => 'you may look at your top card any time', typeAdd: () => 'your Slivers and nontoken creatures are also the chosen type',
     selfChosenType: () => 'this card is also the chosen type', blockOnlyBy: () => `${typeName(st.subtype)}s can't be blocked except by ${typeName(st.by)}s`, targetTax: () => `${who}: an opponent's spell or ability targeting one is countered unless they pay {${st.n}}`,
     plusMutagen: () => 'whenever you create tokens, also create a Mutagen token', vigor: () => 'damage to your other creatures becomes +1/+1 counters instead', drawTriggersTwice: () => 'abilities that trigger on drawing trigger an extra time',
     doubleDamage: () => 'double the damage your creatures with counters deal', coinOfMastery: () => 'your creatures enter with a +1/+1 counter per mana from artifacts spent on them',
+    untapOthers: () => "this card untaps during each other player's untap step", castFromTop: () => (st.filter ? `you may cast ${st.filter.join(' and ')} spells from the top of your library` : 'you may cast creature spells of the chosen type from the top of your library'),
+    plusTokens: () => `whenever you create tokens, also create ${st.thatMany ? 'that many' : 'one'} ${st.token?.name || ''} token(s)`, noOppCastMyTurn: () => "your opponents can't cast spells during your turn",
+    castSelfFromGy: () => `you may cast this card from your graveyard while ${explainCond(st.cond)}`,
     uncounterable: () => `your ${(st.filter || []).map(typeName).join(', ')} spells can't be countered`, noteOnly: () => 'reminder only (no effect of its own)',
   };
   return (S[st.kind] ? S[st.kind]() : st.kind) + cond;

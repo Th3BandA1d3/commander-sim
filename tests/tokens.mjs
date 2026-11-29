@@ -920,5 +920,131 @@ await test('deck size: exactly 100 unless a card allows more (Yorion companion)'
   const yorion = { name: 'Yorion, Sky Nomad', oracle: 'Companion — Your starting deck contains at least twenty cards more than the minimum deck size.\nFlying' };
   assert.ok(deckSizeRule([plain, yorion], 121).ok); assert.ok(!deckSizeRule([plain, yorion], 101).ok);
 });
+
+console.log('Deck checks and daily fixes (v38)');
+const unh = (d) => [...d.unhandledStatic, ...(d.spell?.unhandled || []), ...d.triggers.flatMap((t) => t.unhandled), ...d.activated.flatMap((a) => a.unhandled || [])];
+const bear = () => card('Grizzly Bears', 'Creature — Bear', '', { power: '2', toughness: '2' });
+await test('deck-check wordings parse (Wretched Ranks, Land Fall, The Ur King, Eldrazi, Slivers)', async () => {
+  const cards = [
+    ['Splendid Reclamation', 'Sorcery', 'Return all land cards from your graveyard to the battlefield tapped.'],
+    ['Gray Merchant of Asphodel', 'Creature — Zombie', 'When Gray Merchant of Asphodel enters, each opponent loses X life, where X is your devotion to black. You gain life equal to the life lost this way.'],
+    ['Noxious Ghoul', 'Creature — Zombie', 'Whenever Noxious Ghoul or another Zombie you control enters, all non-Zombie creatures get -1/-1 until end of turn.'],
+    ['Syphon Flesh', 'Sorcery', 'Each other player sacrifices a creature of their choice.'],
+    ['Marchesa\'s Decree', 'Enchantment', 'Whenever a creature attacks you, that creature\'s controller loses 1 life.'],
+    ['Cemetery Recruitment', 'Sorcery', 'Return target creature card from your graveyard to your hand. If it\'s a Zombie card, draw a card.'],
+    ['Castle Locthwain', 'Land', '{1}{B}{B}, {T}: Draw a card, then you lose life equal to the number of cards in your hand.'],
+    ['Endless Ranks of the Dead', 'Enchantment', 'At the beginning of your upkeep, create X 2/2 black Zombie creature tokens, where X is half the number of Zombies you control, rounded down.'],
+    ['Gravecrawler', 'Creature — Zombie Rat', 'Gravecrawler can\'t block.\nYou may cast Gravecrawler from your graveyard as long as you control a Zombie.'],
+    ['Beastmaster Ascension', 'Enchantment', 'Whenever a creature you control attacks, you may put a quest counter on Beastmaster Ascension.\nAs long as Beastmaster Ascension has seven or more quest counters on it, creatures you control get +5/+5.'],
+    ['Chatterfang, Squirrel General', 'Legendary Creature — Squirrel Warrior', 'If one or more tokens would be created under your control, those tokens plus that many 1/1 green Squirrel creature tokens are created instead.'],
+    ['Welcoming Vampire', 'Creature — Vampire', 'Whenever one or more other creatures you control with power 2 or less enter, draw a card. This ability triggers only once each turn.'],
+    ['Craterhoof Behemoth', 'Creature — Beast', 'When this creature enters, creatures you control gain trample and get +X/+X until end of turn, where X is the number of creatures you control.'],
+    ['Dragonlord Dromoka', 'Legendary Creature — Elder Dragon', 'Your opponents can\'t cast spells during your turn.'],
+    ['Burgeoning', 'Enchantment', 'Whenever an opponent plays a land, you may put a land card from your hand onto the battlefield.'],
+    ['Rhystic Study', 'Enchantment', 'Whenever an opponent casts a spell, you may draw a card unless that player pays {1}.'],
+    ['Urza\'s Incubator', 'Artifact', 'As Urza\'s Incubator enters, choose a creature type.\nCreature spells of the chosen type cost {2} less to cast.'],
+    ['Ureni of the Unwritten', 'Legendary Creature — Spirit Dragon', 'Whenever Ureni enters or attacks, look at the top eight cards of your library. You may put a Dragon creature card from among them onto the battlefield. Put the rest on the bottom of your library in a random order.'],
+    ['Rise of the Eldrazi', 'Sorcery', 'Take an extra turn after this one.'],
+    ['Bane of Bala Ged', 'Creature — Eldrazi', 'Whenever Bane of Bala Ged attacks, defending player exiles two permanents they control.'],
+    ['Skittering Cicada', 'Artifact Creature — Insect', 'Whenever you cast a colorless spell, until end of turn, this creature gains trample and gets +X/+X, where X is that spell\'s mana value.'],
+    ['Hellkite Tyrant', 'Creature — Dragon', 'Whenever Hellkite Tyrant deals combat damage to a player, gain control of all artifacts that player controls.\nAt the beginning of your upkeep, if you control twenty or more artifacts, you win the game.'],
+    ['Mystic Sanctuary', 'Land — Island', 'When Mystic Sanctuary enters untapped, you may put target instant or sorcery card from your graveyard on top of your library.'],
+    ['Wayward Swordtooth', 'Creature — Dinosaur', 'Ascend\nYou may play an additional land on each of your turns.\nWayward Swordtooth can\'t attack or block unless you have the city\'s blessing.'],
+    ['All Is Dust', 'Kindred Sorcery — Eldrazi', 'Each player sacrifices all permanents they control that are one or more colors.'],
+    ['Flayer of Loyalties', 'Creature — Eldrazi', 'When you cast this spell, gain control of target creature until end of turn. Untap that creature. Until end of turn, it has base power and toughness 10/10 and gains trample, annihilator 2, and haste.'],
+    ['Eerie Ultimatum', 'Sorcery', 'Return any number of permanent cards with different names from your graveyard to the battlefield.'],
+    ['Mirage Mirror', 'Artifact', '{2}: Mirage Mirror becomes a copy of target artifact, creature, enchantment, or land until end of turn.'],
+    ['Rhys the Redeemed', 'Legendary Creature — Elf Warrior', '{4}{G/W}{G/W}, {T}: For each creature token you control, create a token that\'s a copy of that creature.'],
+    ['Scute Swarm', 'Creature — Insect', 'Landfall — Whenever a land you control enters, create a 1/1 green Insect creature token. If you control six or more lands, create a token that\'s a copy of Scute Swarm instead.'],
+    ['Endbringer', 'Creature — Eldrazi', 'Untap Endbringer during each other player\'s untap step.\n{C}, {T}: Target creature can\'t attack or block this turn.'],
+    ['Geode Golem', 'Artifact Creature — Golem', 'Whenever Geode Golem deals combat damage to a player, you may cast your commander from the command zone without paying its mana cost.'],
+    ['Matter Reshaper', 'Creature — Eldrazi', 'When Matter Reshaper dies, reveal the top card of your library. You may put that card onto the battlefield if it\'s a permanent card with mana value 3 or less. Otherwise, put that card into your hand.'],
+    ['God-Eternal Bontu', 'Legendary Creature — Zombie God', 'When God-Eternal Bontu enters, sacrifice any number of other permanents, then draw that many cards.'],
+    ['Zul Ashur, Lich Lord', 'Legendary Creature — Zombie Warlock', '{T}: You may cast target Zombie creature card from your graveyard this turn.'],
+    ['Mystic Forge', 'Artifact', 'You may cast artifact spells and colorless spells from the top of your library.'],
+    ['Elven Chorus', 'Enchantment', 'You may cast creature spells from the top of your library.'],
+    ['Razorlash Transmogrant', 'Artifact Creature — Construct', '{4}: Return this creature from the graveyard to the battlefield with a +1/+1 counter on it.'],
+    ['Donatello, the Brains', 'Legendary Creature — Mutant Ninja Turtle', 'If one or more tokens would be created under your control, those tokens plus a Mutagen token are created instead.'],
+  ];
+  const bad = cards.map(([n, ty, tx]) => [n, unh(card(n, ty, tx, { power: '2', toughness: '2' }))]).filter(([, u]) => u.length);
+  assert.deepEqual(bad, [], JSON.stringify(bad));
+});
+await test('return all lands, devotion, non-Zombie -1/-1, each other player sacrifices', async () => {
+  const g = game(); const [a, b] = g.players;
+  for (let i = 0; i < 2; i++) { const c = g.makeCard(makeDef(trim(byName.Forest)), a); g.put(c, a, 'graveyard'); }
+  await run(g, a, 'Return all land cards from your graveyard to the battlefield tapped.');
+  assert.equal(a.battlefield.filter((c) => c.def.isLand && c.tapped).length, 2);
+  await onField(g, a, card('Black Thing', 'Creature — Zombie', '', { mana_cost: '{1}{B}{B}', power: '1', toughness: '1' }));
+  const life = b.life; await run(g, a, 'Each opponent loses X life, where X is your devotion to black.');
+  assert.equal(b.life, life - 2);
+  const bb = await onField(g, b, bear());
+  await run(g, a, 'All non-Zombie creatures get -1/-1 until end of turn.');
+  assert.equal(g.power(bb), 1); assert.equal(g.power(named(a, 'Black Thing')[0]), 1);
+  await run(g, a, 'Each other player sacrifices a creature of their choice.');
+  assert.equal(b.battlefield.filter((c) => g.isCreature(c)).length, 0);
+});
+await test('Rhystic Study draws when the caster can\'t pay; extra turns; Raving Dead; Hungry Lynx', async () => {
+  const g = game(); const [a, b] = g.players;
+  const hand = a.hand.length;
+  await g.runEffects([{ type: 'drawUnlessPays', n: 4 }], { source: { def: { name: 'Mystic Remora' } }, controller: a, targets: [], that: b });
+  assert.equal(a.hand.length, hand + 1, 'b has no mana, so a draws');
+  await run(g, a, 'Take an extra turn after this one.'); assert.equal(a.extraTurns, 1);
+  b.life = 31; await run(g, a, 'Choose an opponent at random. That player loses half their life, rounded down.'); assert.equal(b.life, 16);
+  const e = parseEffectText('Target opponent creates a 1/1 black Rat creature token with deathtouch.').effects[0];
+  await g.runEffects([e], { source: { def: { name: 'Hungry Lynx' } }, controller: a, targets: [[{ kind: 'player', player: b }]] });
+  assert.equal(named(b, 'Rat Token').length, 1); assert.ok(named(b, 'Rat Token')[0].def.keywords.has('deathtouch'));
+});
+await test('gain control until end of turn goes back at cleanup; win the game; Biovisionary condition', async () => {
+  const g = game(); const [a, b] = g.players;
+  const bb = await onField(g, b, bear());
+  g.changeControl(bb, a, { eot: true });
+  assert.equal(bb.controller, a); assert.ok(a.battlefield.includes(bb));
+  await g.runPhase(a, 'cleanup'); assert.equal(bb.controller, b); assert.ok(b.battlefield.includes(bb));
+  const bio = card('Biovisionary', 'Creature — Human Wizard', 'At the beginning of the end step, if you control four or more creatures named Biovisionary, you win the game.', { power: '2', toughness: '3' });
+  assert.deepEqual(unh(bio), []);
+  const one = await onField(g, a, bio);
+  await g.runEffects(bio.triggers[0].effects, { source: one, controller: a, targets: [] }); assert.ok(!g.over, 'one copy is not enough');
+  for (let i = 0; i < 3; i++) await onField(g, a, bio);
+  await g.runEffects(bio.triggers[0].effects, { source: one, controller: a, targets: [] }); assert.ok(b.lost && g.over && g.winner === a);
+});
+await test('Craterhoof +X/+X, Chatterfang squirrels, Scute Swarm copies with six lands, Endless Ranks halves', async () => {
+  const g = game(); const a = g.players[0];
+  for (let i = 0; i < 3; i++) await onField(g, a, bear());
+  await run(g, a, 'Creatures you control gain trample and get +X/+X until end of turn, where X is the number of creatures you control.');
+  assert.equal(g.power(a.battlefield[0]), 5); assert.ok(g.hasKw(a.battlefield[0], 'trample'));
+  await onField(g, a, card('Chatterfang, Squirrel General', 'Legendary Creature — Squirrel Warrior', 'If one or more tokens would be created under your control, those tokens plus that many 1/1 green Squirrel creature tokens are created instead.', { power: '3', toughness: '3' }));
+  await run(g, a, 'Create two Treasure tokens.');
+  assert.equal(named(a, 'Treasure').length, 2); assert.equal(named(a, 'Squirrel Token').length, 2);
+  const scute = card('Scute Swarm', 'Creature — Insect', 'Landfall — Whenever a land you control enters, create a 1/1 green Insect creature token. If you control six or more lands, create a token that\'s a copy of Scute Swarm instead.', { power: '1', toughness: '1' });
+  const g2 = game(); const p = g2.players[0]; const sc = await onField(g2, p, scute);
+  await g2.runEffects(scute.triggers[0].effects, { source: sc, controller: p, targets: [] });
+  assert.equal(named(p, 'Insect Token').length, 1); assert.equal(named(p, 'Scute Swarm').length, 1);
+  for (let i = 0; i < 6; i++) { const f = g2.makeCard(makeDef(trim(byName.Forest)), p); g2.put(f, p, 'battlefield'); }
+  await g2.runEffects(scute.triggers[0].effects, { source: sc, controller: p, targets: [] });
+  assert.equal(named(p, 'Insect Token').length, 1, 'no insect this time'); assert.equal(named(p, 'Scute Swarm').length, 2, 'a copy instead');
+  const g3 = game(); const q = g3.players[0];
+  for (let i = 0; i < 5; i++) await onField(g3, q, card('Zombie Guy', 'Creature — Zombie', '', { power: '2', toughness: '2' }));
+  await run(g3, q, 'Create X 2/2 black Zombie creature tokens, where X is half the number of Zombies you control, rounded down.');
+  assert.equal(named(q, 'Zombie Token').length, 2);
+});
+await test('Syrix / Relic Retriever: a card left your graveyard this turn; ascend gives the city\'s blessing', async () => {
+  const g = game(); const a = g.players[0];
+  await run(g, a, 'If a card left your graveyard this turn, create a Treasure token.'); assert.equal(named(a, 'Treasure').length, 0);
+  const c = g.makeCard(bear(), a); g.put(c, a, 'graveyard'); g.remove(c); g.put(c, a, 'hand');
+  await run(g, a, 'If a creature card left your graveyard this turn, create a Treasure token.'); assert.equal(named(a, 'Treasure').length, 1);
+  const sw = await onField(g, a, card('Wayward Swordtooth', 'Creature — Dinosaur', 'Ascend\nWayward Swordtooth can\'t attack or block unless you have the city\'s blessing.', { power: '5', toughness: '5' }));
+  sw.sick = false; assert.ok(!g.canAttack(sw), 'no blessing yet');
+  for (let i = 0; i < 9; i++) await onField(g, a, makeDef(trim(byName.Forest)));
+  await g.checkSBA(); assert.ok(a.cityBlessing); assert.ok(g.canAttack(sw));
+});
+await test('Matter Reshaper reveals and puts a cheap permanent onto the battlefield, else into hand', async () => {
+  const g = game(); const a = g.players[0];
+  const top = g.makeCard(bear(), a); g.put(top, a, 'library', true);
+  await run(g, a, 'Reveal the top card of your library. You may put that card onto the battlefield if it\'s a permanent card with mana value 3 or less. Otherwise, put that card into your hand.');
+  assert.equal(top.zone, 'battlefield');
+  const big = g.makeCard(card('Big', 'Creature — Giant', '', { cmc: 7, power: '7', toughness: '7' }), a); g.put(big, a, 'library', true);
+  await run(g, a, 'Reveal the top card of your library. You may put that card onto the battlefield if it\'s a permanent card with mana value 3 or less. Otherwise, put that card into your hand.');
+  assert.equal(big.zone, 'hand');
+});
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
