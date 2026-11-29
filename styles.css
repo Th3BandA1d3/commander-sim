@@ -632,3 +632,82 @@ details.chips summary { font-size: 13px; color: var(--muted); cursor: pointer; }
 .swiperow .deckrow { position: relative; z-index: 1; width: 100%; transition: transform .18s ease; touch-action: pan-y; }
 .swiperow .swipe-del { position: absolute; inset: 0 0 0 auto; width: 96px; border: 0; background: #c0504d; color: #fff; font-weight: 700; border-radius: 0 var(--r) var(--r) 0; }
 .swiperow.gone { height: 0 !important; opacity: 0; margin-top: -8px; }
+
+/* ---------- v36: table view (every seat at once) and zooming into one board ---------- */
+.table { flex: 1 1 auto; min-height: 0; display: grid; gap: 6px; padding: 4px 6px; }
+.table.n4 { grid-template: "tl tr" minmax(0, 1fr) "bl br" minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr); }
+.table.n2 { grid-template: "t" minmax(0, 1fr) "b" minmax(0, 1fr) / minmax(0, 1fr); }
+.table .slot-tl { grid-area: tl; } .table .slot-tr { grid-area: tr; } .table .slot-bl { grid-area: bl; } .table .slot-br { grid-area: br; }
+.table .slot-t { grid-area: t; } .table .slot-b { grid-area: b; }
+/* Each seat is its own playmat: an original seat-coloured mat with a faint ring, edges toward the table rim. */
+.table:not(.zoomed) .seat { position: relative; margin: 0; max-height: none; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; cursor: zoom-in;
+  border: 1px solid color-mix(in srgb, var(--seat) 45%, transparent); border-radius: 14px; padding: 4px 6px;
+  background: radial-gradient(110% 80% at 50% 50%, color-mix(in srgb, var(--seat) 15%, #0e1518) 0%, #0b1114 85%); box-shadow: inset 0 0 0 3px #0005, inset 0 0 28px #0009; }
+.table:not(.zoomed) .seat::after { content: ''; position: absolute; left: 50%; top: 50%; width: min(44%, 120px); aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--seat) 22%, transparent); box-shadow: 0 0 0 6px color-mix(in srgb, var(--seat) 6%, transparent); pointer-events: none; }
+.table:not(.zoomed) .seat.active { box-shadow: inset 0 0 0 3px #0005, inset 0 0 28px #0009, 0 0 0 1px var(--seat), 0 0 18px -4px var(--seat); }
+.table:not(.zoomed) .seat.cand { outline: 2px dashed var(--gold2); }
+.table:not(.zoomed) .seat.picked { outline: 2px solid var(--gold2); }
+/* Top seats: name at the far edge, lands next to it, creatures toward the middle. Bottom seats mirror that.
+   (Order, not column-reverse: reversed columns push overflow off the top where it can't be scrolled to.) */
+.table .seat .field, .table .seat .field.open { margin: 0; flex: none; display: flex; flex-direction: column; gap: 0; position: relative; z-index: 1; }
+.table .seat.bot > header { order: 2; margin-top: auto; padding-top: 2px; }
+.table .seat.top .field .cz { order: 0; } .table .seat.top .field .lands { order: 1; } .table .seat.top .field .handrow { order: 2; } .table .seat.top .field .nonland { order: 3; }
+.table .seat.bot .field .nonland { order: 0; } .table .seat.bot .field .handrow { order: 1; } .table .seat.bot .field .lands { order: 2; } .table .seat.bot .field .cz { order: 3; }
+.table:not(.zoomed) .field .row { flex-wrap: wrap; overflow: visible; min-height: 0; gap: 4px 3px; padding: 3px 0; align-items: center; -webkit-mask-image: none; mask-image: none; }
+.table:not(.zoomed) .field .row .empty { font-size: 11px; }
+.table:not(.zoomed) .seat header { position: relative; z-index: 1; }
+.table.n4 .card { width: 30px; } .table.n4 .card.tapped { margin: 0 5px; }
+.table.n2 .card { width: 40px; }
+.table.n4 .seat header { min-height: 24px; gap: 4px; } .table.n4 .seat .nm { font-size: 12px; } .table.n4 .seat .nm small { display: none; }
+.table.n4 .life { font-size: 17px; min-width: 26px; } .table.n4 .stats { gap: 4px; } .table.n4 .stat { font-size: 11px; }
+.table.n4 .card[data-n]::after { font-size: 8px; padding: 0 2px; }
+.table .seat.empty { display: grid; place-items: center; border: 2px dashed #ffffff1c; border-radius: 14px; color: var(--muted); font-size: 12px; background: #00000022; cursor: default; box-shadow: none; }
+.table .seat.empty::after { display: none; }
+.table .seat.lost { cursor: default; }
+
+/* Zoomed into one board */
+.table.zoomed { display: flex; flex-direction: column; gap: 6px; }
+.seatnav { display: flex; gap: 6px; overflow-x: auto; flex: none; scrollbar-width: none; padding: 1px; }
+.seatnav .chip { min-height: 34px; padding: 4px 10px; display: flex; align-items: center; gap: 6px; flex: none; font-size: 13px; }
+.seatnav .seatchip { border-left: 4px solid var(--seat); }
+.seatnav .seatchip.on { background: color-mix(in srgb, var(--seat) 30%, var(--panel2)); border-color: var(--seat); color: var(--ink); }
+.seatnav .seatchip.cand { outline: 2px dashed var(--gold2); }
+.seatnav .seatchip.lost { opacity: .5; }
+.seatnav .seatchip .cl { font: 700 15px/1 Cinzel, serif; font-variant-numeric: tabular-nums; }
+.seatnav .seatchip small { color: var(--muted); }
+.seatnav .tblbtn { font-weight: 700; }
+.table .seat.zoomed { flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto; margin: 0; display: flex; flex-direction: column; }
+.table .seat.zoomed .field { flex: 1 1 auto; }
+.seat.zoomed .card { width: 64px; } .seat.zoomed .card.tapped { margin: 0 11px; }
+.seat.zoomed .field .row { flex-wrap: wrap; overflow: visible; gap: 6px; padding: 6px 0; -webkit-mask-image: none; mask-image: none; }
+.seat.zoomed .field .row.lands { border-top: 1px dashed #ffffff14; }
+.oppzones { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding-top: 6px; margin-top: auto; border-top: 1px solid var(--line); }
+.ohand { display: flex; align-items: center; gap: 8px; }
+.ohand .lbl { font-size: 11px; color: var(--muted); }
+.ohand .backs { display: flex; padding-left: 12px; min-height: 34px; align-items: center; }
+.ohand .backs i { width: 24px; height: 34px; border-radius: 3px; margin-left: -12px; border: 1px solid #0008; transform: rotate(calc((var(--i) - 4) * 3deg));
+  background: repeating-linear-gradient(45deg, #ffffff10 0 3px, transparent 3px 7px), linear-gradient(135deg, color-mix(in srgb, var(--sl) 80%, #fff 20%), var(--sl)); }
+.ohand b { font-size: 13px; }
+.oppzones .zones { gap: 6px; }
+.zbtn.static { cursor: default; opacity: .8; }
+
+@media (min-width: 900px) {
+  .table.n4 .card { width: 44px; } .table.n2 .card { width: 54px; }
+  .seat.zoomed .card { width: 86px; }
+}
+@media (orientation: landscape) and (min-width: 640px) {
+  .table { grid-area: 2 / 1 / 4 / 2; }
+  .table .seat.me { grid-area: auto; margin: 0; }
+  .table .slot-tl { grid-area: tl; } .table .slot-tr { grid-area: tr; } .table .slot-bl { grid-area: bl; } .table .slot-br { grid-area: br; }
+  .table .slot-t { grid-area: t; } .table .slot-b { grid-area: b; }
+  .table .seat.me .field .row { flex: none; }
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  .table.n4 .card { width: 26px; } .table.n2 .card { width: 32px; } .seat.zoomed .card { width: 48px; }
+}
+/* Keep each seat's name / life bar in view while its board scrolls. */
+.table:not(.zoomed) .seat > header { position: sticky; z-index: 2; margin: 0 -6px; padding: 2px 6px; background: color-mix(in srgb, var(--seat) 10%, #0c1316f0); }
+.table:not(.zoomed) .seat.top > header { top: -4px; border-radius: 13px 13px 0 0; }
+.table:not(.zoomed) .seat.bot > header { bottom: -4px; border-radius: 0 0 13px 13px; }
+.table .seat.zoomed > header { position: sticky; top: -6px; z-index: 2; background: #10191df2; }

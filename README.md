@@ -39,7 +39,8 @@ Tips: good light, little glare, and the card filling the outline. The text recog
 ## Table controls
 
 - **Play by dragging:** drag a glowing card up from your hand onto your board to play or cast it. Drag your permanents onto **Graveyard**, **Exile** or **Library**, or drag one onto an opponent's area to give them control. You can still tap a card to open its menu instead.
-- **Opponents' boards:** every opponent's creatures, other permanents, lands (with an untapped/total count) and commander are always on screen, and tapped cards are turned sideways. Tap **View full board** under an opponent for a large view of everything they control, with tapped cards marked, plus their graveyard and exile.
+- **The table:** every seat is shown at once, like players around a real table: two players face each other; three or four sit at the corners, you bottom-left with play passing clockwise (three players leave one corner as an empty seat). Each board shows creatures and other permanents toward the middle, lands (with an untapped/total count) and the commander toward the table edge, and tapped cards turned sideways.
+- **Zoom in:** tap an empty part of any board to zoom into it, with bigger cards. Zoomed into an opponent, you also see how many cards are in their hand and can open their graveyard and exile. Chips across the top (name, life, cards in hand) switch boards, and a chip outlined in gold has something you can pick right now. **⊞ Table** goes back to the whole table.
 - **Preview a card:** press and hold any card to see it large.
 - **Card menu:** tap a card (right-click on a computer) to open it. From there you can:
   - add or remove counters of any kind

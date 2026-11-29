@@ -176,3 +176,12 @@ Every card in the Forge precons "CMM - Sliver Swarm" and "TMC - Turtle Power!" i
 - `node tools/realsim.mjs 30 /tmp/realdata 1 --decks="CMM - Sliver Swarm|TMC - Turtle Power!"` puts those decks in
   every game (30 games, 0 errors at release).
 
+## Table view and zoom (v36)
+`GameView.tableHtml(me)` in js/ui/board.js replaces the old opponents list + your seat. `seatOrder()` is turn order from
+you; slots are `bl, tl, tr, br` for 3–4 players (empty slot for 3) and `b, t` for 2. `seatHtml(p, { slot })` adds
+`slot-*` and `top`/`bot` classes plus `data-zoom`; tapping an empty part of a seat sets `this.zoom` (player id) and
+`seatHtml(p, { zoomed: true })` draws one big board with `.seatnav` chips (`data-zoomto`, `data-ui="table"`) and, for
+opponents, `oppZonesHtml` (hand backs/count, `data-pzone` graveyard/exile). Styles: the "v36" block at the end of
+styles.css. Seats use `order` rather than `column-reverse` so overflow scrolls normally; name bars are sticky. A hand
+card dropped on any seat is played to your battlefield.
+

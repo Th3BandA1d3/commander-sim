@@ -37,6 +37,7 @@ export class GameView {
     this.root = root; this.settings = settings; this.onRematch = onRematch; this.deckId = deckId; this.skipCards = new Set();
     this.onExit = () => { if (this.online) { this.online.link.send({ t: 'bye' }); setTimeout(() => this.online.link.close(), 300); } this.destroy(); onExit(); };
     this.mode = null; this.logOpen = false; this.pending = false; this.expanded = new Set();
+    this.zoom = null; // null: whole table; a player id: zoomed into that player's board
     this.anim = new Map(); this.fxPrev = null; this.rects = new Map(); this.htmlCache = new Map();
     fx.setFx(settings.animations !== false);
     this.undo = []; this.saveTimer = null; this.ptr = null; this.suppressClick = false;
@@ -266,7 +267,34 @@ export class GameView {
     return out.map(({ c, n }) => this.cardHtml(c, { mini: true, extra: n > 1 ? `data-n="${n}"` : '' }));
   }
 
-  seatHtml(p) {
+  // Seats in turn order starting with you: you sit bottom-left and play passes clockwise (up, across, down).
+  seatOrder() {
+    const ps = this.game.players; const i = Math.max(0, ps.indexOf(this.me));
+    return [...ps.slice(i), ...ps.slice(0, i)];
+  }
+  // Does this player have something to pick right now (targets, defenders)? Used to flag their chip when zoomed.
+  hasCands(p) {
+    const m = this.mode; if (!m) return false;
+    if (m.kind === 'target') return m.cands.some((t) => (t.kind === 'player' && t.player === p) || (t.kind === 'perm' && t.perm.controller === p));
+    if (m.kind === 'attack') return p !== this.me && !p.lost;
+    return false;
+  }
+  // The whole table (2 seats facing each other, or 4 corners with an empty one for 3 players), or one zoomed board.
+  tableHtml(me) {
+    const g = this.game; const order = this.seatOrder();
+    const zp = this.zoom && g.players.find((p) => p.id === this.zoom);
+    if (zp) {
+      const nm = (p) => (p === me && !this.watch ? 'You' : p.name);
+      const nav = `<nav class="seatnav"><button class="chip tblbtn" data-ui="table" aria-label="Show the whole table">⊞ Table</button>${order.map((p) => `<button class="chip seatchip ${p === zp ? 'on' : ''} ${this.hasCands(p) && p !== zp ? 'cand' : ''} ${p.lost ? 'lost' : ''}" data-zoomto="${p.id}" style="--seat:${p.color}"><b>${h(nm(p))}</b><span class="cl">${p.lost ? '✕' : p.life}</span>${p !== me ? `<small title="Cards in hand">✋${p.hand.length}</small>` : ''}</button>`).join('')}</nav>`;
+      return `<div class="table zoomed">${nav}${this.seatHtml(zp, { zoomed: true })}</div>`;
+    }
+    const four = order.length >= 3;
+    const slots = four ? ['bl', 'tl', 'tr', 'br'] : ['b', 't'];
+    const cells = slots.map((sl, i) => (order[i] ? this.seatHtml(order[i], { slot: sl }) : `<div class="seat empty slot-${sl}"><span>Empty seat</span></div>`));
+    return `<div class="table ${four ? 'n4' : 'n2'}">${cells.join('')}</div>`;
+  }
+
+  seatHtml(p, opts = {}) {
     const g = this.game; const m = this.mode;
     const cand = m?.kind === 'target' && m.cands.some((t) => t.kind === 'player' && t.player === p);
     const picked = m?.kind === 'target' && m.picked.some((t) => t.kind === 'player' && t.player === p);
@@ -277,7 +305,9 @@ export class GameView {
     const others = p.battlefield.filter((c) => !lands.includes(c));
     const open = true;
     const fan = `<span class="handfan" title="${p.hand.length} cards in hand" style="--sl:${p.sleeve || SLEEVES.gold}">${Array.from({ length: Math.min(p.hand.length, 7) }, (_, i) => `<i style="--i:${i}"></i>`).join('')}<b>${p.hand.length}</b></span>`;
-    return `<section data-seat="${p.id}" class="seat ${p === this.me ? 'me' : 'opp'} ${active ? 'active' : ''} ${p.lost ? 'lost' : ''} ${cand ? 'cand' : ''} ${picked || defSel ? 'picked' : ''}" style="--seat:${p.color}">
+    const where = opts.slot ? ` slot-${opts.slot} ${opts.slot[0] === 't' ? 'top' : 'bot'}` : opts.zoomed ? ' zoomed' : '';
+    const zoomAttr = opts.slot && !p.lost ? ` data-zoom="${p.id}"` : '';
+    return `<section data-seat="${p.id}"${zoomAttr} class="seat ${p === this.me ? 'me' : 'opp'}${where} ${active ? 'active' : ''} ${p.lost ? 'lost' : ''} ${cand ? 'cand' : ''} ${picked || defSel ? 'picked' : ''}" style="--seat:${p.color}">
       <header data-player="${p.id}">
         <span class="nm">${g.monarch === p ? '<b class="crown" title="The monarch">♛</b> ' : ''}${h(p.name)}${p.isAI ? `<small>${h(p.deckName)}</small>` : ''}</span>
         <span class="stats">
@@ -296,8 +326,19 @@ export class GameView {
         <div class="row lands">${lands.length ? `<span class="landct" title="Untapped lands / total lands">${lands.filter((c) => !c.tapped).length}<small>/${lands.length}</small></span>` : ''}${this.groupLands(lands).join('')}</div>
         ${p.command.length && p !== this.me ? `<div class="row cz"><span class="lbl">Command</span>${p.command.map((c) => this.cardHtml(c, { mini: true, extra: `data-tax="${g.commanderTax(c)}"` })).join('')}</div>` : ''}
       </div>
-      ${p !== this.me ? `<button class="expand" data-expand="${p.id}">View full board (${p.battlefield.length}) · graveyard ${p.graveyard.length}</button>` : ''}`}
+      ${opts.zoomed && p !== this.me ? this.oppZonesHtml(p) : ''}
+      ${p !== this.me && !opts.slot && !opts.zoomed ? `<button class="expand" data-expand="${p.id}">View full board (${p.battlefield.length}) · graveyard ${p.graveyard.length}</button>` : ''}`}
     </section>`;
+  }
+
+  // Zoomed into an opponent: their hand (card backs and a count) and their other zones.
+  oppZonesHtml(p) {
+    const n = p.hand.length;
+    const backs = Array.from({ length: Math.min(n, 10) }, (_, i) => `<i style="--i:${i}"></i>`).join('');
+    return `<div class="oppzones">
+      <div class="ohand" style="--sl:${p.sleeve || SLEEVES.gold}"><span class="lbl">Hand</span><span class="backs">${backs}</span><b>${n} card${n === 1 ? '' : 's'}</b></div>
+      <div class="zones"><button class="zbtn" data-pzone="${p.id}:graveyard">Graveyard ${p.graveyard.length}</button><button class="zbtn" data-pzone="${p.id}:exile">Exile ${p.exile.length}</button><span class="zbtn static">Library ${p.library.length}</span></div>
+    </div>`;
   }
 
   promptHtml() {
@@ -361,13 +402,12 @@ export class GameView {
           <button class="icon" data-ui="legend" aria-label="What do the symbols mean?">?</button>
           <button class="logbtn" data-ui="log" aria-label="Game log">Log</button>
         </div>
-        <div class="opps">${opps.map((p) => this.seatHtml(p)).join('')}</div>
+        ${this.tableHtml(me)}
         <div class="mid">
           ${stack}
           ${this.promptHtml()}
           <div class="ticker" data-ui="log">${lastLog}</div>
         </div>
-        ${this.seatHtml(me)}
         <div class="handbar">
           <div class="zones">
             <button class="zbtn" data-zone="graveyard">GY ${me.graveyard.length}</button>
@@ -479,9 +519,16 @@ export class GameView {
   // ---------- input ----------
   onClick(e) {
     if (this.suppressClick) { this.suppressClick = false; return; }
-    const t = e.target.closest('[data-ui],[data-card],[data-player],[data-def],[data-zone],[data-expand],[data-stack]');
-    if (!t) return;
+    const t = e.target.closest('[data-ui],[data-card],[data-player],[data-def],[data-zone],[data-expand],[data-stack],[data-zoomto],[data-pzone]');
+    if (!t) {
+      // Tapping an empty part of a seat on the table zooms into that board.
+      const z = e.target.closest('[data-zoom]'); if (z) { this.zoom = z.dataset.zoom; this.render(); }
+      return;
+    }
     const m = this.mode;
+    if (t.dataset.ui === 'table') { this.zoom = null; return this.render(); }
+    if (t.dataset.zoomto) { this.zoom = t.dataset.zoomto; return this.render(); }
+    if (t.dataset.pzone) { const [pid, zone] = t.dataset.pzone.split(':'); const p = this.game.players.find((x) => x.id === pid); if (p) this.zoneSheet(p, zone); return; }
     if (t.dataset.ui) return this.onButton(t.dataset.ui, t);
     if (t.dataset.expand) { const p = this.game.players.find((x) => x.id === t.dataset.expand); if (p) this.boardSheet(p); return; }
     if (t.dataset.def) {
@@ -767,7 +814,10 @@ export class GameView {
     const z = el.closest('[data-zone]'); if (z) return { zone: z.dataset.zone, el: z };
     const me = el.closest('.seat.me'); if (me) return { zone: 'battlefield', el: me };
     const hand = el.closest('.hand'); if (hand) return { zone: 'hand', el: hand };
-    const opp = el.closest('.seat.opp'); if (opp) return { zone: 'opp', id: opp.dataset.seat, el: opp };
+    const opp = el.closest('.seat.opp');
+    // A card from your hand dropped anywhere on the table (even a zoomed opponent's board) is played to your battlefield.
+    if (opp && this.ptr?.c?.zone === 'hand' && this.ptr.c.owner === this.me) return { zone: 'battlefield', el: opp };
+    if (opp) return { zone: 'opp', id: opp.dataset.seat, el: opp };
     return null;
   }
 
