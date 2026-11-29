@@ -153,3 +153,26 @@ If the guest disconnects, an `AIController` takes over the seat. No autosave and
 PeerJS 1.5 from unpkg (loaded only when you open Play with a friend), its free broker, and its default STUN/TURN. Room
 codes are `cmdrsim-v1-XXXXX`. Offline test: `/tmp/ol/test.py` pattern — two pages in one browser context with a
 BroadcastChannel stand-in for `Peer` and Scryfall answered from the Forge corpus.
+
+## Sliver Swarm / Turtle Power! and Dev → Decks (v35)
+Every card in the Forge precons "CMM - Sliver Swarm" and "TMC - Turtle Power!" is automated
+(`node tools/deckcov.mjs "CMM - Sliver Swarm" "TMC - Turtle Power!"` → 0 entries with unhandled text).
+- Quoted group grants: `grantedAbilities()` / `groupGrant` in cards.js, `grantsFor` / `activatedOf` in the engine.
+- Split cards: `makeSplitDef` builds `def.halves` (each a normal spell def) and `def.fuse`; legal actions offer
+  `flashback: 'half2'` and `'fuse'` (from hand); `castCost` / `spellFor(def, mode)` pick the cost and effects.
+- Encore: `encoreCost` (own Encore keyword, or {mana value} from Sliver Gravemother's `grantEncore`) → an `encore`
+  action at sorcery speed. Tokens carry `flags.mustAttack = opponent index`; `combatPhase` adds them as attackers.
+- Hatchery Sliver: `replicateGranted` uses the card's mana cost as replicate cost; copies of permanent spells resolve
+  as tokens (`resolveItem`, `item.isCopy`).
+- Quick Sliver `flashGranted`; Realmwalker `castFromTop` (top card castable, labelled "from library");
+  Diffusion Sliver `payTargetTax` for triggers, activated abilities and spells (spell countered if not paid).
+- mana.js: `dynamic: '@power'` (Mona Lisa), `afterCounter` (Exploding Barrel) and `tapped` events for mana sources;
+  `abilityMana` applies "costs {1} less for each … counter". Coin of Mastery: `executePayment` records
+  `player.lastArtifactMana`; the spell carries `artifactMana` to the battlefield.
+- "Costs {1} less for each opponent you attacked this turn" counts `pl.attackedOpps` (`countPer`).
+- `unhandledOf(def)` (cards.js) is the one list of untouched text, used by Dev → Decks, Scan my decks and deckcov.
+- Dev → Decks: `deckChecker` in app.js (list / check / recheck / test) and the `decks` tab in devui.js;
+  `deckIssue` + `sendIssue` in devfixes.js post the "Deck check: …" rule-fix issue.
+- `node tools/realsim.mjs 30 /tmp/realdata 1 --decks="CMM - Sliver Swarm|TMC - Turtle Power!"` puts those decks in
+  every game (30 games, 0 errors at release).
+

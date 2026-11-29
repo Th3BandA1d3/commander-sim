@@ -741,6 +741,14 @@ export function makeDef(sf, opts = {}) {
   return def;
 }
 
+// Every piece of a card's rules text the game doesn't automate (Dev → Decks, deck scans, tools/deckcov.mjs).
+export function unhandledOf(d) {
+  if (!d) return [];
+  const halves = (d.halves || []).flatMap((x) => x.spell?.unhandled || []);
+  return [...new Set([...(d.halves ? halves : d.spell?.unhandled || []), ...(d.unhandledStatic || []), ...(d.triggers || []).flatMap((t) => t.unhandled || []),
+    ...(d.activated || []).flatMap((a) => a.unhandled || []), ...(d.loyaltyAbilities || []).flatMap((a) => a.unhandled || []), ...(d.unhandledOther || [])])];
+}
+
 function makeSplitDef(sf, opts) {
   const faces = sf.card_faces.slice(0, 2);
   const fuse = (sf.keywords || []).some((k) => /^fuse$/i.test(k)) || faces.some((f) => /^fuse\b/im.test(f.oracle_text || ''));

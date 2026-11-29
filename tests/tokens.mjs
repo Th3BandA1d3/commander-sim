@@ -751,6 +751,19 @@ await test('Rukarumel, Mole Module and the rest of both precons parse', async ()
   assert.equal(mole.triggers[0].unhandled.length, 0);
 });
 
+await test('Dev → Decks: untouched text per card and the "Send all to Claude" issue', async () => {
+  const { unhandledOf } = await import('../js/cards.js');
+  const { deckIssue } = await import('../js/devfixes.js');
+  const ok = card('Bear', 'Creature — Bear', '', { power: '2', toughness: '2' });
+  const odd = card('Odd Card', 'Sorcery', 'Draw a card. Wiggle your ears three times.');
+  assert.deepEqual(unhandledOf(ok), []);
+  assert.deepEqual(unhandledOf(odd), ['Wiggle your ears three times.']);
+  const rows = [{ name: 'Bear', texts: [] }, { name: 'Odd Card', texts: unhandledOf(odd), commander: true }];
+  const i = deckIssue('Test Deck', rows, 'please');
+  assert.match(i.title, /Deck check: Test Deck — 1 card$/);
+  assert.match(i.body, /1 of 2 cards/); assert.match(i.body, /\*\*Odd Card\*\* \(commander\): Wiggle/); assert.match(i.body, /Note for Claude:\*\* please/);
+  assert.ok(!/Bear/.test(i.body)); assert.deepEqual(i.labels, ['rule-fix']);
+});
 await test('deck size: exactly 100 unless a card allows more (Yorion companion)', async () => {
   const { deckSizeRule } = await import('../js/engine.js');
   const plain = { name: 'Bear', oracle: '' };

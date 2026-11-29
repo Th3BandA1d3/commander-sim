@@ -2,7 +2,7 @@
 // sentence templates used by the fix builder. Safe to import in Node and Web Workers (no DOM).
 import { SHIPPED_FIXES, SHIPPED_CARDS } from './rulefixes.js';
 
-export const APP_VERSION = 'v34'; // keep in step with VERSION in sw.js
+export const APP_VERSION = 'v35'; // keep in step with VERSION in sw.js
 const FIXES = 'edhsim.dev.fixes.v1';
 const FOUND = 'edhsim.dev.found.v1';
 const DEV = 'edhsim.dev.on';
@@ -334,6 +334,24 @@ export async function sendFixToClaude(fix) {
     } catch (e) { return { ok: false, error: 'No connection to GitHub' }; }
   }
   return { ok: true, manual: true, url: manualIssueUrl(fix) };
+}
+
+// Dev → Decks "Send all to Claude": every card in one deck whose text isn't automated, as one rule-fix issue.
+export function deckIssue(title, rows, note = '') {
+  const bad = rows.filter((r) => r.texts.length);
+  const list = bad.map((r) => `- **${r.name}**${r.commander ? ' (commander)' : ''}: ${r.texts.join(' | ')}`).join('\n');
+  const body = [`Deck check from the Dev menu (app ${APP_VERSION}): **${title}** — ${bad.length} of ${rows.length} cards have text the game doesn't automate.`,
+    note ? `**Note for Claude:** ${note}` : '', list, '_Card text and the rules win over this list._'].filter(Boolean).join('\n\n');
+  return { title: `Deck check: ${title} — ${bad.length} card${bad.length === 1 ? '' : 's'}`, body, labels: ['rule-fix'] };
+}
+export async function sendIssue(issue) {
+  const url = `https://github.com/${REPO}/issues/new?labels=${encodeURIComponent(issue.labels.join(','))}&title=${encodeURIComponent(issue.title)}&body=${encodeURIComponent(issue.body.slice(0, 6500))}`;
+  if (!ghToken()) return { ok: true, manual: true, url, cut: issue.body.length > 6500 };
+  try {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/issues`, { method: 'POST', headers: { Authorization: `Bearer ${ghToken()}`, Accept: 'application/vnd.github+json' }, body: JSON.stringify(issue) });
+    if (r.ok) { const j = await r.json(); return { ok: true, number: j.number, url: j.html_url }; }
+    return { ok: false, error: `GitHub said ${r.status}${r.status === 401 ? ' (token not accepted)' : ''}` };
+  } catch { return { ok: false, error: 'No connection to GitHub' }; }
 }
 
 // Status of sent fixes ("open" while waiting, "closed" once Claude has built it in).

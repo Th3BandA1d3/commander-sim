@@ -7,7 +7,7 @@ import { reportIssue, flags, reportSettingsHtml, bindReportSettings, importFromH
 import { devScreen, devUnlock } from './ui/devui.js';
 import { parseDeckText, deckToText, deckCount } from './deckparse.js';
 import { fetchCards, fuzzy } from './scryfall.js';
-import { makeDef, partnerInfo, pairProblem, canBeSecondCommander } from './cards.js';
+import { makeDef, partnerInfo, pairProblem, canBeSecondCommander, unhandledOf } from './cards.js';
 import { validateDeck, deckSizeRule } from './engine.js';
 import { autocomplete } from './scryfall.js';
 import * as edhrec from './edhrec.js';
@@ -47,7 +47,7 @@ function busy(msg) {
 }
 
 // ---------- routing ----------
-const routes = { dev: () => devScreen(app, { screen, go, scanDecks, testCard }), watch: watchSetup, learn: learnView, home, decks, deck: deckView, import: importView, scan, setup, settings: settingsView, online: onlineView, deckedit: deckEdit, lab: labView, help: helpView, achievements: achView };
+const routes = { dev: () => devScreen(app, { screen, go, scanDecks, testCard, decks: deckChecker }), watch: watchSetup, learn: learnView, home, decks, deck: deckView, import: importView, scan, setup, settings: settingsView, online: onlineView, deckedit: deckEdit, lab: labView, help: helpView, achievements: achView };
 
 function achView() {
   const have = unlocked(); const n = ACHIEVEMENTS.filter((a) => have[a.id]).length;
@@ -600,6 +600,58 @@ async function testCard(name) {
   } catch (e) { b.close(); toast(e.message, 6000); console.error(e); }
 }
 
+// ---------- dev: Decks tab — check one deck card by card, then test it ----------
+// sel: { kind: 'deck', id } | { kind: 'precon', pc } (an EDHREC precon or a starter: { starter: key }).
+const deckChecker = {
+  list: () => [...listDecks().map((d) => ({ sel: { kind: 'deck', id: d.id }, label: d.title, group: 'My decks' })),
+    ...STARTERS.map((s2) => ({ sel: { kind: 'precon', pc: { deckName: s2.deckName, commander: s2.commander, slug: s2.slug, starter: s2.key } }, label: s2.deckName, group: 'Starter decks' }))],
+  pickPrecon: () => new Promise((res) => preconPicker((pc) => res({ kind: 'precon', pc }), () => res(null))),
+  label: (sel) => (sel.kind === 'deck' ? getDeck(sel.id)?.title : sel.pc?.deckName) || 'Deck',
+  async check(sel) {
+    const b = busy('Loading the deck…');
+    try {
+      const deck = await deckForSel(sel);
+      const defs = await loadDefs(deck, (d, t) => b.set(`Checking ${deck.title || 'the deck'}… ${d}/${t}`, d / t));
+      const rows = []; const by = new Map();
+      [...defs.commanders, ...defs.cards].forEach((d, i) => {
+        const r = by.get(d.name); if (r) { r.qty++; return; }
+        const row = { name: d.name, qty: 1, commander: i < defs.commanders.length, sf: d.sf, oracle: d.oracle, typeLine: d.typeLine, texts: unhandledOf(d) };
+        for (const t of row.texts) recordFound({ card: d.name, text: t, oracle: d.oracle, typeLine: d.typeLine, where: 'deck' });
+        by.set(d.name, row); rows.push(row);
+      });
+      return { title: deck.title || this.label(sel), rows, missing: defs.missing, count: deckCount(deck) };
+    } finally { b.close(); }
+  },
+  recheck: (rows) => { for (const r of rows) if (r.sf) { const d = makeDef(r.sf); r.texts = unhandledOf(d); r.oracle = d.oracle; } return rows; },
+  test: (sel, mode) => testDeck(sel, mode),
+};
+async function deckForSel(sel) {
+  const d = sel.kind === 'deck' ? getDeck(sel.id) : await loadPreconDeck(sel.pc);
+  if (!d) throw new Error('That deck is gone.');
+  return d;
+}
+// "Test this deck": a practice table (you vs a goldfish that never acts) or a quick game against one normal AI.
+async function testDeck(sel, mode = 'table') {
+  const b = busy('Setting up the game…');
+  try {
+    const deck = await deckForSel(sel);
+    const myDefs = await loadDefs(deck, (d, t) => b.set(`Loading ${deck.title || 'your deck'}… ${d}/${t}`, d / t / (mode === 'ai' ? 2 : 1)));
+    if (!myDefs.commanders.length) throw new Error('That deck has no commander. Open it in My decks and tap "Set commander".');
+    let opp;
+    if (mode === 'ai') {
+      const { deck: od, name } = await oppDeck({ src: 'random' }, new Set());
+      const odefs = await loadDefs(od, (d, t) => b.set(`Loading ${name}… ${d}/${t}`, 0.5 + d / t / 2));
+      opp = { name: 'AI 1', isAI: true, ctrl: new AIController('normal'), deck: odefs, deckName: name, color: SEAT_COLORS[1] };
+    } else opp = { name: 'Goldfish', isAI: true, goldfish: true, ctrl: new GoldfishController(), deck: { commanders: [], cards: [] }, deckName: 'Target dummy', color: '#8a8f96' };
+    const players = [{ name: settings.name || 'You', isAI: false, deck: myDefs, deckName: deck.title, color: SEAT_COLORS[0] }, opp];
+    b.close();
+    clearSave(); app.innerHTML = '';
+    const prev = active; active = null; prev?.destroy?.();
+    const view = new GameView(app, { players, settings, deckId: sel.kind === 'deck' ? sel.id : null, onExit: () => go('dev'), onRematch: () => testDeck(sel, mode) });
+    setActive(view); view.start();
+  } catch (e) { b.close(); toast(e.message, 6000); console.error(e); }
+}
+
 // ---------- dev: scan saved decks for text the game can't automate ----------
 async function scanDecks() {
   const ds = listDecks(); let n = 0;
@@ -610,7 +662,7 @@ async function scanDecks() {
       const seen = new Set();
       for (const d of [...defs.commanders, ...defs.cards]) {
         if (seen.has(d.name)) continue; seen.add(d.name);
-        const texts = [...(d.spell?.unhandled || []), ...d.unhandledStatic, ...d.triggers.flatMap((t) => t.unhandled), ...d.activated.flatMap((a) => a.unhandled || []), ...d.loyaltyAbilities.flatMap((a) => a.unhandled)];
+        const texts = unhandledOf(d);
         for (const t of texts) { recordFound({ card: d.name, text: t, oracle: d.oracle, typeLine: d.typeLine, where: 'deck' }); n++; }
       }
     }
