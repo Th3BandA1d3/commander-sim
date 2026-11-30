@@ -1833,5 +1833,29 @@ await test('Once-per-turn, conditional and no-hand top-of-library permissions; f
   assert.equal(makeDef({ name: 'Peeker', type_line: 'Creature — Human', oracle_text: 'You may look at the top of your library any time.', oracle_id: 'pk', cmc: 1, color_identity: [] }).flags.peekTop, true);
   assert.ok(topPermission('as long as ~ attacked this turn, you may play the top card of your library'));
 });
+
+console.log('Boast (v1.42)');
+await test('Boast: only after this creature attacked, once each turn; Birgi allows twice; boast triggers', async () => {
+  const g = comboGame(2); const [a, b] = g.players; g.active = 0; g.phase = 'main1';
+  await lands(g, a, 6, 'Swamp', 'B');
+  const v = await onField(g, a, card('Varragoth, Bloodsky Sire', 'Legendary Creature — Demon Rogue', 'Deathtouch\nBoast — {1}{B}: Target player searches their library for a card, then shuffles and puts that card on top. (Activate only if this creature attacked this turn and only once each turn.)', { power: '2', toughness: '3' }));
+  assert.deepEqual(unh(v.def), []);
+  assert.ok(v.def.activated[0].boast);
+  const boast = () => g.legalActions(a).find((x) => x.type === 'activate' && x.perm === v);
+  assert.ok(!boast(), "can't boast before attacking");
+  v.flags.attackedTurn = g.turn;
+  assert.ok(boast(), 'can boast after attacking');
+  await g.perform(a, boast()); await g.resolveStack();
+  assert.ok(!boast(), 'only once each turn');
+  g.turn++; assert.ok(!boast(), 'next turn it has to attack again');
+  v.flags.attackedTurn = g.turn; assert.ok(boast());
+  // Birgi: twice during your turn; Frenzied Raider: counter whenever you boast.
+  await onField(g, a, card('Birgi, God of Storytelling', 'Legendary Creature — God', "Whenever you boast, add {R}.\nCreatures you control can boast twice during each of your turns rather than once.", { power: '3', toughness: '3' }));
+  const raider = await onField(g, a, card('Frenzied Raider', 'Creature — Human Warrior', 'Whenever you activate a boast ability, put a +1/+1 counter on Frenzied Raider.', { power: '3', toughness: '2' }));
+  await g.perform(a, boast()); await g.resolveStack();
+  assert.ok(boast(), 'second boast with Birgi'); assert.equal(raider.counters.p1p1, 1);
+  await g.perform(a, boast()); await g.resolveStack();
+  assert.ok(!boast(), 'not a third time'); assert.equal(raider.counters.p1p1, 2);
+});
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

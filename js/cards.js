@@ -1238,7 +1238,8 @@ export function parseAbilities(def) {
     if (st) { for (const one of [].concat(st)) def.statics.push({ ...one, text: raw }); continue; }
     // Activated abilities "Cost: Effect"
     if ((m = /^([^:"]+?):\s*(.+)$/.exec(stripReminder(para))) && /\{|sacrifice|pay|discard|remove|tap (?:an|one|two|three|four|\w+) untapped|exile /i.test(m[1]) && !/^(enchant|equip)/i.test(m[1])) {
-      const cost = parseActivatedCost(m[1]);
+      // Ability words in front of the cost ("Boast — {1}{B}", "Exhaust — {2}") aren't part of it.
+      const cost = parseActivatedCost(m[1].replace(/^[A-Za-z' ]+?\s*[—–]\s*(?=\{|[A-Z]?[a-z]*\s*\{|sacrifice|pay|discard|remove|tap|exile)/i, ''));
       const onlyIf = /activate (?:only|this ability only) if ([^.]+)\.?/i.exec(m[2]);
       const abCond = onlyIf ? parseCond(onlyIf[1].toLowerCase()) : null;
       if (abCond) m[2] = m[2].replace(onlyIf[0], '');
@@ -1247,7 +1248,7 @@ export function parseAbilities(def) {
       const eff = parseEffectText(body || '.');
       // "Exile the top card of your library." with no play permission (Mystic Forge) only exiles it.
       if (!/\b(?:play|cast)\b/i.test(body)) for (const e of eff.effects || []) if (e.type === 'impulse') e.noPlay = true;
-      def.activated.push({ kind: 'ability', cost, text: raw, effectText: body, ...eff, sorcery: /activate (only|this ability only) (as a sorcery|any time you could cast a sorcery)/i.test(m[2]), oncePerTurn: /once each turn/i.test(m[2]), yourTurn: /during your turn/i.test(m[2]), cond: abCond || undefined });
+      def.activated.push({ kind: 'ability', cost, text: raw, effectText: body, ...eff, sorcery: /activate (only|this ability only) (as a sorcery|any time you could cast a sorcery)/i.test(m[2]), oncePerTurn: /once each turn/i.test(m[2]) && !/^boast\b/i.test(raw), boast: /^boast\s*[—–-]/i.test(raw) || undefined, yourTurn: /during your turn/i.test(m[2]), cond: abCond || undefined });
       continue;
     }
     if (/^enchant /.test(lower)) { def.enchant = lower.replace(/^enchant /, '').replace(/\.$/, ''); continue; }
@@ -1388,6 +1389,7 @@ function parseTrigger(p) {
   }
   if ((m = /^whenever you (?:draw a card|draw your second card each turn), (.+)$/.exec(l))) return trig({ event: 'draw', scope: 'you' }, m[1]);
   if ((m = /^whenever you gain life, (.+)$/.exec(l))) return trig({ event: 'gainLife', scope: 'you' }, m[1]);
+  if ((m = /^whenever you activate a boast ability, (.+)$/.exec(l))) return trig({ event: 'boast', scope: 'you' }, m[1]);
   // Kothophed: "Whenever a permanent owned by another player is put into a graveyard from the battlefield, …"
   if ((m = /^whenever a permanent owned by another player is put into a graveyard from the battlefield, (.+)$/.exec(l))) return trig({ event: 'toGy', ownerOther: true }, m[1]);
   // Exquisite Blood: "Whenever an opponent loses life, you gain that much life."
@@ -1457,6 +1459,7 @@ function parseStatic(l) {
   // K'rrik: "For each {B} in a cost, you may pay 2 life rather than pay that mana."
   if (/^for each \{b\} in a cost, you may pay 2 life rather than pay that mana$/.test(l)) return { kind: 'blackForLife' };
   if (/^skip your draw step$/.test(l)) return { kind: 'skipDraw' };
+  if (/^creatures you control can boast twice during each of your turns rather than once$/.test(l)) return { kind: 'boastTwice' };
   if (/^you can't play lands or cast spells from your hand$/.test(l)) return { kind: 'noHandPlay' };
   if (/^your opponents can't gain life$/.test(l)) return { kind: 'oppNoLifeGain' };
   if (/^if an opponent would lose life during your turn, they lose twice that much life instead$/.test(l)) return { kind: 'doubleOppLoss' };

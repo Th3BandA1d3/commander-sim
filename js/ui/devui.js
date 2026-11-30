@@ -53,6 +53,7 @@ export function kwStatus(k) {
   else if (['Enchant', 'Partner', 'Devoid', 'Changeling', 'Equip'].includes(k.n)) st = { s: 'auto', why: 'Handled by the deck and attachment rules.' };
   else if (['Cast', 'Play', 'Activate'].includes(k.n)) st = { s: 'core', why: 'A basic game action (casting spells, playing lands, activating abilities): the game does it for every card.' };
   else if (k.n === 'Ascend') st = { s: 'auto', why: "Automated (v1.38): with ten or more permanents while you control an ascend card (or cast an ascend spell) you get the city's blessing for the rest of the game." };
+  else if (k.n === 'Boast') st = { s: 'auto', why: 'Automated (v1.42): a boast ability can be activated only if the creature attacked this turn, and only once each turn (twice during your turn with Birgi). "Whenever you activate a boast ability" triggers.' };
   else if (k.n === 'Fuse') st = { s: 'auto', why: 'Automated: split cards with fuse offer both halves together from your hand (v35).' };
   else if (!k.p) st = { s: 'core', why: 'A basic game action, or something a simple simulator skips.' };
   else {

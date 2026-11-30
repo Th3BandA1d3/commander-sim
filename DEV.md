@@ -363,3 +363,10 @@ to write a second `if`). The translated lines go through the same checks as type
   in `pl.topOnce`. "Look at the top (card) of your library any time" (also with an ability word, or "…, and you may
   play lands …") shows the top card next to the Library button. Experimental Frenzy: `noHandPlay`, "Destroy ~".
   Forge cards with "look at the top card … any time": 8 → 31 of 55 fully automated.
+
+## v1.42: Boast
+- Activated abilities with an ability word in front of the cost ("Boast — {1}{B}: …", "Exhaust — …") had an
+  unparsed cost, so they could never be activated. The ability word is now stripped before `parseActivatedCost`.
+- Boast (`ab.boast`): `canBoast` — only if the creature attacked this turn (`flags.attackedTurn`), once each turn
+  (`flags.boasted`), twice during your turn with Birgi (`boastTwice`). Activating queues a `boast` event
+  ("Whenever you activate a boast ability" / "Whenever you boast"). 12 of 19 Forge boast cards fully automated.

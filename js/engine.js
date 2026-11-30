@@ -1065,6 +1065,7 @@ export class Game {
         if (ab.sorcery && !sorc) return;
         if (ab.yourTurn && this.activePlayer() !== pl) return;
         if (ab.oncePerTurn && p.flags.usedTurn?.[idx] === this.turn) return;
+        if (ab.boast && !this.canBoast(pl, p)) return;
         if (!this.canPayAbility(pl, p, ab)) return;
         acts.push({ type: 'activate', perm: p, index: idx, label: `${p.def.name}: ${ab.text.slice(0, 60)}` });
       });
@@ -1162,6 +1163,13 @@ export class Game {
   topPermFor(pl, card) {
     const ok = this.topPerms(pl).filter(({ st }) => (card.def.isLand ? (st.lands === true || (st.lands && this.topWhatOk(card.def, st.lands))) : this.topWhatOk(card.def, st.what)));
     return ok.sort((a, b) => (a.st.once ? 1 : 0) - (b.st.once ? 1 : 0) || (a.st.citadel ? 1 : 0) - (b.st.citadel ? 1 : 0))[0] || null;
+  }
+  // Boast: only if this creature attacked this turn, once each turn (twice during your turn with Birgi).
+  canBoast(pl, p) {
+    if (p.flags.attackedTurn !== this.turn) return false;
+    const used = p.flags.boasted?.turn === this.turn ? p.flags.boasted.n : 0;
+    const limit = this.activePlayer() === pl && pl.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'boastTwice')) ? 2 : 1;
+    return used < limit;
   }
   castHasTargets(pl, card, mode = null) {
     const def = card.def;
@@ -1632,6 +1640,7 @@ export class Game {
       for (const x of picked) x.tapped = true;
     }
     if (ab.oncePerTurn) perm.flags.usedTurn = { ...(perm.flags.usedTurn || {}), [index]: this.turn };
+    if (ab.boast) { const u = perm.flags.boasted; perm.flags.boasted = { turn: this.turn, n: (u?.turn === this.turn ? u.n : 0) + 1 }; this.queueEvent('boast', { player: pl, subject: perm }); }
     this.log(`${pl.name} activates ${perm.def.name}${this.describeTargets(chosen.targets)}.`);
     if (!(await this.payTargetTax(pl, chosen, perm))) { this.io.update(); return true; }
     await this.targetEvents(pl, chosen);
