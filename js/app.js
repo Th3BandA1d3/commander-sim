@@ -9,7 +9,7 @@ import { parseDeckText, deckToText, deckCount } from './deckparse.js';
 import { fetchCards, fuzzy } from './scryfall.js';
 import { makeDef, partnerInfo, pairProblem, canBeSecondCommander, unhandledOf } from './cards.js';
 import { validateDeck, deckSizeRule } from './engine.js';
-import { autocomplete } from './scryfall.js';
+import { autocomplete, commanderSuggest } from './scryfall.js';
 import * as edhrec from './edhrec.js';
 import { AIController, PERSONALITIES, randomPersonality, GoldfishController } from './ai.js';
 import { DeckLab } from './ui/lab.js';
@@ -177,9 +177,38 @@ function decks() {
   $('#avg').onclick = () => edhrecAverageSheet(async (deck) => { const d = saveDeck({ ...deck, source: 'edhrec' }); go('deck', d.id); });
 }
 
+// A scrolling list of matching commanders under a name box (Scryfall search: every typed word in the name, most
+// played first). Tapping one fills the box and submits the form.
+function attachCommanderSuggest(form) {
+  const inp = form.querySelector('input[name=c]');
+  const box = document.createElement('div'); box.className = 'suggest'; box.hidden = true; box.setAttribute('role', 'listbox');
+  form.after(box);
+  let tm = 0; let seq = 0;
+  const show = (html) => { box.innerHTML = html; box.hidden = !html; };
+  inp.addEventListener('input', () => {
+    clearTimeout(tm);
+    const q = inp.value.trim();
+    if (q.length < 2) { seq++; return show(''); }
+    tm = setTimeout(async () => {
+      const my = ++seq;
+      show('<p class="hint">Searching…</p>');
+      let list = [];
+      try { list = await commanderSuggest(q); } catch { if (my === seq) show('<p class="hint">Couldn\'t search right now — type the full name and tap the button.</p>'); return; }
+      if (my !== seq) return;
+      show(list.length ? list.map((c) => `<button type="button" class="sugrow" role="option" data-name="${h(c.name)}">${c.img && settings.showArt !== false ? `<img src="${h(c.img)}" alt="" loading="lazy">` : '<span class="noimg"></span>'}<span><b>${h(c.name)}</b><small>${h(c.type)}</small></span></button>`).join('') : `<p class="hint">No commanders match "${h(q)}".</p>`);
+    }, 280);
+  });
+  box.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-name]'); if (!b) return;
+    inp.value = b.dataset.name; seq++; show('');
+    form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event('submit', { cancelable: true }));
+  });
+}
+
 function edhrecAverageSheet(onDeck) {
   const s = sheet(`<h3>EDHREC average deck</h3><p class="hint">Builds the most common 100 cards played with a commander, so brand-new commanders work too.</p>
-    <form><input name="c" placeholder="Commander name" autocomplete="off" required><button class="btn go">Load</button></form>`);
+    <form><input name="c" placeholder="Commander name — start typing" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" required><button class="btn go">Load</button></form>`);
+  attachCommanderSuggest(s.el.querySelector('form'));
   s.el.querySelector('form').onsubmit = async (e) => {
     e.preventDefault();
     const name = new FormData(e.target).get('c');
@@ -460,7 +489,8 @@ function setup(deckId) {
 }
 
 function edhrecCommanderPick(cb) {
-  const s = sheet(`<h3>Opponent commander</h3><p class="hint">The AI will play EDHREC's average deck for this commander.</p><form><input name="c" placeholder="e.g. The Ur-Dragon" required autocomplete="off"><button class="btn go">Use</button></form>`);
+  const s = sheet(`<h3>Opponent commander</h3><p class="hint">The AI will play EDHREC's average deck for this commander.</p><form><input name="c" placeholder="e.g. The Ur-Dragon — start typing" required autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false"><button class="btn go">Use</button></form>`);
+  attachCommanderSuggest(s.el.querySelector('form'));
   s.el.querySelector('form').onsubmit = async (e) => {
     e.preventDefault();
     const { fuzzy } = await import('./scryfall.js');

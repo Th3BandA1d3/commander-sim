@@ -845,3 +845,29 @@ details.styles p { margin: 6px 0; }
 .tabs.devtabs button { flex: none; white-space: nowrap; padding: 8px 12px; }
 ul.devlist .tag { position: static; display: table; margin-top: 5px; }
 ul.devlist .dt { margin-right: 0; }
+/* Dev → fix builder (v1.48): grouped sections, even checkbox chips, aligned fields. */
+.bgroup { border: 1px solid rgb(var(--tint) / 12%); border-radius: 10px; padding: 6px 10px 10px; margin: 10px 0; min-width: 0; }
+.bgroup legend { font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); padding: 0 4px; }
+.bsub { display: block; margin: 8px 0 4px; color: var(--muted); font-size: 12px; }
+.bsub i { font-style: normal; opacity: .7; }
+.ckgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 6px; margin: 4px 0; }
+.ckgrid label.ck, .brow label.ck { display: flex; flex-direction: row; align-items: center; gap: 8px; min-height: 40px; padding: 4px 10px; border: 1px solid rgb(var(--tint) / 14%); border-radius: 8px; color: inherit; font-size: 14px; line-height: 1.2; cursor: pointer; }
+.ckgrid label.ck:has(input:checked) { border-color: var(--gold); background: rgb(201 162 60 / 12%); }
+.builder input[type=checkbox], .brow input[type=checkbox] { flex: none; width: 20px; height: 20px; min-height: 0; padding: 0; margin: 0; accent-color: var(--gold); }
+.bgrid2, .bgrid3 { display: grid; gap: 8px; margin: 6px 0; }
+.bgrid2 { grid-template-columns: 1fr 1fr; }
+.bgrid3 { grid-template-columns: 1fr 1fr 1fr; }
+@media (max-width: 420px) { .bgrid3 { grid-template-columns: 1fr 1fr; } }
+.bgrid2 label, .bgrid3 label, .brow label.wide { display: flex; flex-direction: column; gap: 2px; color: var(--muted); font-size: 12px; min-width: 0; }
+.brow label.wide { flex: 1 1 100%; }
+.bgrid2 input, .bgrid3 input, .bgrid2 select, .bgrid3 select { min-height: 40px; padding: 6px 10px; font-size: 16px; }
+/* Commander name suggestions (From EDHREC, opponent commander). */
+.suggest { margin-top: 6px; max-height: min(52dvh, 420px); overflow-y: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); }
+.suggest .hint { margin: 10px 12px; }
+.sugrow { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 8px 10px; min-height: 52px; background: none; border: 0; border-bottom: 1px solid var(--line); color: inherit; font: inherit; cursor: pointer; }
+.sugrow:last-child { border-bottom: 0; }
+.sugrow:active, .sugrow:hover { background: rgb(var(--tint) / 6%); }
+.sugrow img, .sugrow .noimg { flex: none; width: 56px; height: 41px; object-fit: cover; border-radius: 6px; background: #0004; }
+.sugrow span { display: flex; flex-direction: column; min-width: 0; }
+.sugrow b { font-weight: 600; }
+.sugrow small { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -264,19 +264,31 @@ export function fixEditor(texts, info = {}, onSaved) {
   const panels = {
     effect: () => `${effectBuilder('e')}<div class="acts"><button class="btn ghost" data-k="addeff">Add to text</button><button class="btn ghost" data-k="clear">Clear text</button></div>`,
     grant: () => `<p class="hint">Give creatures a bonus or keywords for a while — e.g. "modified creatures you control gain flying until end of turn".</p>
-      <div class="brow"><label>Who <select data-g="who">${GRANT_WHO.map(([k, l]) => `<option value="${k}">${h(l)}</option>`).join('')}</select></label></div>
-      <div class="brow">${GRANT_FLAGS.map(([k, l]) => `<label class="ck"><input type="checkbox" data-gf="${k}"> ${h(l)}</label>`).join('')}</div>
-      <div class="brow"><label>Creature type <input data-g="type" placeholder="e.g. Elf" size="8"></label><label>Colour <select data-g="color">${GRANT_COLORS.map((c) => `<option value="${c}">${c || 'any'}</option>`).join('')}</select></label><label>Power ≥ <input data-g="minPower" type="number" min="0" max="20" style="width:52px"></label></div>
-      <div class="brow"><label>Power <input data-g="p" type="number" value="0" min="-20" max="20" style="width:56px"></label><label>Toughness <input data-g="t" type="number" value="0" min="-20" max="20" style="width:56px"></label></div>
-      <div class="brow">${GRANT_KWS.map((k) => `<label class="ck"><input type="checkbox" data-gk="${k}"> ${h(k)}</label>`).join('')}<label class="ck"><input type="checkbox" data-g2="choice"> <b>choose one</b> of the ticked keywords</label></div>
-      <div class="brow"><label>Protection from <select data-g="prot">${GRANT_PROT.map((c) => `<option value="${c}">${c || '—'}</option>`).join('')}</select></label><label class="ck"><input type="checkbox" data-g2="cantBlock"> can't block</label><label class="ck"><input type="checkbox" data-g2="unblockable"> can't be blocked</label><label class="ck"><input type="checkbox" data-g2="loseAll"> loses all abilities</label></div>
-      <div class="brow"><label>For <select data-g="dur"><option>until end of turn</option><option>until your next turn</option><option value="always">always (static ability)</option></select></label><label>Only if <select data-g="condi"><option value="">always</option>${CONDITIONS.map((c, i) => `<option value="${i}">${h(c[0])}</option>`).join('')}</select></label></div>
-      <div class="brow"><select data-g="trig"><option value="">No trigger — just this effect</option>${TRIGGERS.map((t) => `<option>${h(t)}</option>`).join('')}</select><label>or cost <input data-g="cost" placeholder="e.g. {1}{W}, {T}" size="12"></label></div>
+      <fieldset class="bgroup"><legend>Who gets it</legend>
+        <div class="brow"><label class="wide">Who <select data-g="who">${GRANT_WHO.map(([k, l]) => `<option value="${k}">${h(l)}</option>`).join('')}</select></label></div>
+        <small class="bsub">Only creatures that are… <i>(optional)</i></small>
+        <div class="ckgrid">${GRANT_FLAGS.map(([k, l]) => `<label class="ck"><input type="checkbox" data-gf="${k}"><span>${h(l)}</span></label>`).join('')}</div>
+        <div class="bgrid3"><label>Creature type <input data-g="type" placeholder="e.g. Elf"></label><label>Colour <select data-g="color">${GRANT_COLORS.map((c) => `<option value="${c}">${c || 'any'}</option>`).join('')}</select></label><label>Power ≥ <input data-g="minPower" type="number" min="0" max="20" inputmode="numeric"></label></div>
+      </fieldset>
+      <fieldset class="bgroup"><legend>What they get</legend>
+        <div class="bgrid3"><label>+ Power <input data-g="p" type="number" value="0" min="-20" max="20" inputmode="numeric"></label><label>+ Toughness <input data-g="t" type="number" value="0" min="-20" max="20" inputmode="numeric"></label><label>Protection from <select data-g="prot">${GRANT_PROT.map((c) => `<option value="${c}">${c || '—'}</option>`).join('')}</select></label></div>
+        <small class="bsub">Keywords</small>
+        <div class="ckgrid">${GRANT_KWS.map((k) => `<label class="ck"><input type="checkbox" data-gk="${k}"><span>${h(k)}</span></label>`).join('')}</div>
+        <div class="ckgrid"><label class="ck"><input type="checkbox" data-g2="choice"><span><b>Choose one</b> of the ticked keywords</span></label></div>
+        <small class="bsub">Other</small>
+        <div class="ckgrid"><label class="ck"><input type="checkbox" data-g2="cantBlock"><span>can't block</span></label><label class="ck"><input type="checkbox" data-g2="unblockable"><span>can't be blocked</span></label><label class="ck"><input type="checkbox" data-g2="loseAll"><span>loses all abilities</span></label></div>
+      </fieldset>
+      <fieldset class="bgroup"><legend>When</legend>
+        <div class="bgrid2"><label>For <select data-g="dur"><option>until end of turn</option><option>until your next turn</option><option value="always">always (static ability)</option></select></label><label>Only if <select data-g="condi"><option value="">always</option>${CONDITIONS.map((c, i) => `<option value="${i}">${h(c[0])}</option>`).join('')}</select></label></div>
+        <div class="brow"><label class="wide">Trigger <select data-g="trig"><option value="">No trigger — just this effect</option>${TRIGGERS.map((t) => `<option>${h(t)}</option>`).join('')}</select></label></div>
+        <div class="brow"><label class="wide">…or an activation cost <input data-g="cost" placeholder="e.g. {1}{W}, {T}"></label></div>
+      </fieldset>
       <p class="hint gprev"></p>
       <div class="acts"><button class="btn ghost" data-k="addgrant">Add to text</button><button class="btn ghost" data-k="clear">Clear text</button></div>`,
     ability: () => `<div class="brow"><select data-b="trig">${TRIGGERS.map((t) => `<option>${h(t)}</option>`).join('')}</select></div>${effectBuilder('a')}<div class="acts"><button class="btn ghost" data-k="addab">Add ability</button><button class="btn ghost" data-k="clear">Clear text</button></div>`,
     static: () => `<div class="brow"><select data-b="st">${STATICS.map((t, i) => `<option value="${i}">${h(t.label)}</option>`).join('')}</select><div class="tplfields" data-tf="s"></div></div><div class="acts"><button class="btn ghost" data-k="addst">Add ability</button><button class="btn ghost" data-k="clear">Clear text</button></div>`,
-    activated: () => `<div class="brow"><label>Mana <input data-b="mana" placeholder="e.g. 2G" size="6"></label>${COST_PARTS.map(([k, l]) => `<label class="ck"><input type="checkbox" data-cp="${k}"> ${h(l.replace('~', 'this'))}</label>`).join('')}<label>Life <input data-b="life" type="number" value="2" min="1" max="20" style="width:52px"></label></div>
+    activated: () => `<fieldset class="bgroup"><legend>Cost</legend><div class="bgrid2"><label>Mana <input data-b="mana" placeholder="e.g. 2G"></label><label>Life (if ticked) <input data-b="life" type="number" value="2" min="1" max="20" inputmode="numeric"></label></div>
+      <div class="ckgrid">${COST_PARTS.map(([k, l]) => `<label class="ck"><input type="checkbox" data-cp="${k}"><span>${h(l.replace('~', 'this'))}</span></label>`).join('')}</div></fieldset>
       ${effectBuilder('x')}
       <div class="brow"><select data-b="restr"><option value="">Any time</option><option>Activate only as a sorcery.</option><option>Activate only once each turn.</option></select></div>
       <div class="acts"><button class="btn ghost" data-k="addact">Add ability</button><button class="btn ghost" data-k="clear">Clear text</button></div>`,

@@ -136,6 +136,15 @@ export async function autocomplete(q) {
   return j.data || [];
 }
 
+// Commanders whose name contains every typed word ("thran" → Thranduil cards, Yawgmoth, Thran Physician…),
+// most-played first. Returns [{ name, type, img }] (up to 20).
+export async function commanderSuggest(q) {
+  const words = String(q || '').toLowerCase().replace(/[^a-z0-9'\s-]/g, ' ').split(/\s+/).filter((w) => w.length > 1);
+  if (!words.length) return [];
+  const j = await call('/cards/search?order=edhrec&unique=cards&q=' + encodeURIComponent(['is:commander', 'legal:commander', ...words.map((w) => `name:"${w}"`)].join(' ')));
+  return (j.data || []).slice(0, 20).map((c) => ({ name: c.name, type: c.type_line || '', img: (c.image_uris || c.card_faces?.[0]?.image_uris)?.art_crop || '' }));
+}
+
 export async function tokenById(id) {
   const j = await call('/cards/' + id);
   return j.object === 'card' ? trim(j) : null;
