@@ -84,7 +84,7 @@ function home() {
       <svg viewBox="0 0 200 120" class="emblem" aria-hidden="true"><defs><linearGradient id="gg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#f2cf78"/><stop offset="1" stop-color="#a87a22"/></linearGradient></defs>
         ${[-24, -8, 8, 24].map((r, i) => `<rect x="78" y="22" width="44" height="62" rx="5" transform="rotate(${r} 100 100)" fill="${['#2c6a8f', '#7a3a3a', '#2f6b45', '#3b3550'][i]}" stroke="url(#gg)" stroke-width="2"/>`).join('')}
         <circle cx="100" cy="98" r="13" fill="url(#gg)"/><path d="M93 98l7-9 7 9-7 9z" fill="#2b2113"/></svg>
-      <h1>Commander Sim</h1>
+      <h1>Commander Aide</h1>
       <p>Play your decks against AI opponents in a quick game of Commander.</p>
     </div>
     <div class="menu">
@@ -934,8 +934,8 @@ function onlineView(arg) {
         body.querySelector('[name=aideck]')?.addEventListener('change', (e) => { st.aiDeck = e.target.value; });
         body.querySelector('[data-k=invite]').onclick = async () => {
           const url = `${location.origin}${location.pathname}#join=${code}`;
-          const text = `Join my Commander Sim game! Code: ${code}\n${url}`;
-          if (navigator.share) { try { await navigator.share({ title: 'Commander Sim', text }); } catch { /* cancelled */ } } else { try { await navigator.clipboard.writeText(text); toast('Invite copied'); } catch { toast(text, 6000); } }
+          const text = `Join my Commander Aide game! Code: ${code}\n${url}`;
+          if (navigator.share) { try { await navigator.share({ title: 'Commander Aide', text }); } catch { /* cancelled */ } } else { try { await navigator.clipboard.writeText(text); toast('Invite copied'); } catch { toast(text, 6000); } }
         };
         body.querySelector('[data-k=start]').onclick = () => startOnline(o, nameOf());
       };
@@ -1108,7 +1108,7 @@ function settingsView(arg) {
     <div class="acts"><button class="btn ghost" id="clearcache">Clear card cache</button></div>
     <p class="hint">Keyboard: press <kbd>?</kbd> during a game for shortcuts.</p>
     <p class="hint">Card data and images come from Scryfall. Precons, average decks and suggestions come from EDHREC. This is an unofficial fan project, not affiliated with Wizards of the Coast.</p>
-    <p class="hint center"><span id="appver">Commander Sim ${APP_VERSION}</span></p>`)
+    <p class="hint center"><span id="appver">Commander Aide ${APP_VERSION}</span></p>`)
   let taps = 0; let tapT = 0;
   $('#appver').onclick = () => { const now = Date.now(); taps = now - tapT < 800 ? taps + 1 : 1; tapT = now; if (taps >= 7) { taps = 0; if (devUnlocked()) { lockDev(); toast('Dev menu locked'); go('home'); } else devUnlock(checkDevCode, () => go('dev')); } };;
   $('form.settings').onsubmit = (e) => {

@@ -528,7 +528,7 @@ export function devScreen(app, { screen, go, scanDecks, testCard, decks }) {
     } else {
       const n = fixes.length;
       body = `<p class="lead">Send your fixes back so they can be built into the app for everyone.</p>
-        <ol class="tips"><li>Tap <b>Copy for Claude</b> and paste it into your Commander Sim chat with Claude (or download the file and attach it).</li>
+        <ol class="tips"><li>Tap <b>Copy for Claude</b> and paste it into your Commander Aide chat with Claude (or download the file and attach it).</li>
         <li>Claude reviews each fix, turns it into a proper rule (or ships it as-is), and pushes a new version.</li>
         <li>Everyone's app updates the next time it's opened. Then tap <b>Remove fixes that now ship with the app</b> under My fixes.</li></ol>
         <p class="hint">${n} fix${n === 1 ? '' : 'es'} ready · ${todo} text${todo === 1 ? '' : 's'} still unfixed (sent too, so they can be automated).</p>
@@ -622,13 +622,13 @@ export function devScreen(app, { screen, go, scanDecks, testCard, decks }) {
       if (k === 'clearfound') { saveFound(listFound().filter((f) => fixFor(f.text) == null && !nowAutomated(f))); return render(); }
       if (k === 'pruneshipped') { const sh = shippedFixes().map((x) => normRule(x.match)); saveLocalFixes(localFixes().filter((f) => !sh.includes(normRule(f.match)))); toast('Removed'); return render(); }
       const bundle = exportBundle(APP_VERSION);
-      const text = `Commander Sim — rule fixes from the Dev menu (app ${APP_VERSION}). Please review these and build them into the app for everyone.\n\n\`\`\`json\n${JSON.stringify(bundle, null, 1)}\n\`\`\``;
+      const text = `Commander Aide — rule fixes from the Dev menu (app ${APP_VERSION}). Please review these and build them into the app for everyone.\n\n\`\`\`json\n${JSON.stringify(bundle, null, 1)}\n\`\`\``;
       if (k === 'copy') { try { await navigator.clipboard.writeText(text); toast('Copied — paste it into your chat with Claude'); } catch { download('commander-sim-rule-fixes.json', JSON.stringify(bundle, null, 1)); toast('Clipboard blocked — downloaded the file instead'); } }
       if (k === 'file') download(`commander-sim-rule-fixes-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(bundle, null, 1));
       if (k === 'savetoken') { setGhToken(app.querySelector('[name=ghtoken]').value); toast(ghToken() ? 'Token saved on this device' : 'Token removed'); return render(); }
       if (k === 'cleartoken') { setGhToken(''); toast('Token removed'); return render(); }
       if (k === 'issue') {
-        const body = text.length < 6000 ? text : `Commander Sim rule fixes (app ${APP_VERSION}): ${bundle.fixes.length} fixes, ${bundle.unfixed.length} unfixed texts. The list is too long for a link — the file is attached.`;
+        const body = text.length < 6000 ? text : `Commander Aide rule fixes (app ${APP_VERSION}): ${bundle.fixes.length} fixes, ${bundle.unfixed.length} unfixed texts. The list is too long for a link — the file is attached.`;
         if (text.length >= 6000) download('commander-sim-rule-fixes.json', JSON.stringify(bundle, null, 1));
         window.open(`https://github.com/${REPO}/issues/new?title=${encodeURIComponent(`Rule fixes (${bundle.fixes.length}) — ${new Date().toLocaleDateString()}`)}&body=${encodeURIComponent(body)}`, '_blank');
       }

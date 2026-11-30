@@ -1,4 +1,4 @@
-# Commander Sim
+# Commander Aide
 
 A phone-friendly web app for playing your own Magic: The Gathering Commander (EDH) decks against 1–3 AI opponents. It installs to your home screen like an app, needs no server, and stores everything on your device.
 
@@ -182,7 +182,7 @@ Settings → tap the version number seven times → enter the dev passcode. The 
   - **Plain words:** type a fix (or the note) in your own words — "when ~ enters, ~ gets +1/+1 tokens for each Zombie in the graveyard", "search for a creature card", "give a temporary fly ability to …" — and the editor offers the game's wording with a ✓ when it parses.
   - **Words the game knows:** tap-to-insert chips for ~, targets, "When ~ enters," / "Whenever ~ attacks," and other triggers, enters-the-battlefield wordings, and search / look at / reveal / add-to-hand sentences.
   - **More builders:** search to hand or battlefield, look at the top N and take one, reveal and take all of a type, reveal until you find a type, enters tapped / with counters / with a counter for each …, and "reveal a card" additional costs.
-  - **Secret and locked:** unlock it by tapping "Commander Sim vNN" in Settings 7 times and entering the passcode. While unlocked, a 🛠 Dev button sits on the home screen; it disappears (and the menu locks) when you close the app or tap the version 7 times again. The device stays registered, so text is still collected in Found, and the in-game 🛠 Fix rule button only shows while unlocked.
+  - **Secret and locked:** unlock it by tapping "Commander Aide vNN" in Settings 7 times and entering the passcode. While unlocked, a 🛠 Dev button sits on the home screen; it disappears (and the menu locks) when you close the app or tap the version 7 times again. The device stays registered, so text is still collected in Found, and the in-game 🛠 Fix rule button only shows while unlocked.
   - **Script mode:** in the fix editor's *Check it* box you can write rules Python-style — `when this enters:`, `if you control a Zombie:` (with `else:` right after it), `while you control your commander:`, `for each …:`, `activate {2}, tap:` with indented lines like `draw 2`. Each line shows ✓ or ✗ with the line number of any problem.
   - **Grant builder:** give creatures a bonus, keywords, protection, "can't block" and so on — to a target, this creature, equipped/enchanted creature, or any group (other, modified, equipped, tokens, attacking, legendary, with counters, a creature type, a colour, power N+) — until end of turn, until your next turn, or always (static), optionally "only if …".
   - **Plain-English check:** every ✓ line explains what the game will actually do ("modified creatures you control: flying until end of turn"), so you can tell a fix is right, not just understood.
@@ -220,4 +220,4 @@ When you change files, bump `VERSION` in `sw.js` so installed copies update.
 
 Card data and images: [Scryfall](https://scryfall.com). Precons, average decks and suggestions: [EDHREC](https://edhrec.com). OCR: [Tesseract.js](https://tesseract.projectnaptha.com).
 
-Commander Sim is unofficial Fan Content permitted under the Wizards of the Coast Fan Content Policy. It is not approved or endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC. For personal, non-commercial use.
+Commander Aide is unofficial Fan Content permitted under the Wizards of the Coast Fan Content Policy. It is not approved or endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC. For personal, non-commercial use.

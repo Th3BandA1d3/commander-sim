@@ -92,15 +92,15 @@ export async function sendFlags({ who } = {}) {
   const from = who || todo.find((t) => t.from)?.from || myName();
   const code = await packReports({ v: 1, from: from && from !== 'You' ? from : '', items: todo.map(({ sent, ...r }) => r) });
   const link = `${appUrl()}#report=${code}`;
-  const summary = `Commander Sim: ${todo.length} issue${todo.length > 1 ? 's' : ''} to review${from && from !== 'You' ? ` from ${from}` : ''}\n${todo.map((r) => `• ${r.card ? r.card + ': ' : ''}${r.what.replace(/\s+/g, ' ').slice(0, 90)}`).join('\n')}\n\nOpen to review them in the app:\n${link}`;
+  const summary = `Commander Aide: ${todo.length} issue${todo.length > 1 ? 's' : ''} to review${from && from !== 'You' ? ` from ${from}` : ''}\n${todo.map((r) => `• ${r.card ? r.card + ': ' : ''}${r.what.replace(/\s+/g, ' ').slice(0, 90)}`).join('\n')}\n\nOpen to review them in the app:\n${link}`;
   const mark = () => { saveFlags(flags().map((f) => (todo.some((t) => t.id === f.id) ? { ...f, sent: Date.now() } : f))); };
   if (navigator.share) {
-    try { await navigator.share({ title: 'Commander Sim issues', text: summary }); mark(); toast('Sent — thanks for testing!', 3000); return true; } catch (err) { if (err?.name === 'AbortError') return false; }
+    try { await navigator.share({ title: 'Commander Aide issues', text: summary }); mark(); toast('Sent — thanks for testing!', 3000); return true; } catch (err) { if (err?.name === 'AbortError') return false; }
   }
   // No share sheet (most desktops): copy it, or open a text / email with it filled in.
   const s = sheet(`<h3>Send to the owner</h3><p class="hint">Send this message to the app's owner. Tapping the link opens the reports in their app.</p>
     <textarea readonly rows="6" class="sendtext">${h(summary)}</textarea>
-    <div class="acts col"><button class="btn go" data-k="copy">Copy message</button><a class="btn ghost" href="sms:?body=${encodeURIComponent(summary)}">Text message</a><a class="btn ghost" href="mailto:?subject=${encodeURIComponent('Commander Sim issues')}&body=${encodeURIComponent(summary)}">Email</a><button class="btn ghost" data-k="done">I sent it</button></div>`);
+    <div class="acts col"><button class="btn go" data-k="copy">Copy message</button><a class="btn ghost" href="sms:?body=${encodeURIComponent(summary)}">Text message</a><a class="btn ghost" href="mailto:?subject=${encodeURIComponent('Commander Aide issues')}&body=${encodeURIComponent(summary)}">Email</a><button class="btn ghost" data-k="done">I sent it</button></div>`);
   s.el.addEventListener('click', async (e) => {
     const k = e.target.closest('[data-k]')?.dataset.k; if (e.target.closest('a')) { mark(); return; }
     if (k === 'copy') { try { await navigator.clipboard.writeText(summary); mark(); toast('Copied — paste it to the owner'); } catch { s.el.querySelector('.sendtext').select(); toast('Select the text and copy it'); } }
