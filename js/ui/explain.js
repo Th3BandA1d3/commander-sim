@@ -122,6 +122,9 @@ const E = {
   dig: (e) => `look at the top ${num(e.n)} cards, take ${e.take || 1}${e.filter ? ` ${e.filter}` : ''} (to ${e.dest || 'hand'}), the rest ${e.rest || 'to the bottom'}`,
   lookTop: (e) => `look at the top ${num(e.n)} cards of your library`,
   counterPerColor: (e) => `for each color, put a +1/+1 counter on a ${e.subtype} you control of that color`, winIfFive: () => 'if five different ones got counters this way, you win the game',
+  nextUncounterable: () => "the next spell you cast this turn can't be countered", rollDie: (e) => `roll a d${e.sides}`,
+  sacAnyLands: () => 'sacrifice any number of lands', searchLandsN: () => 'search your library for that many land cards and put them onto the battlefield tapped',
+  commanderToBf: () => 'you may put your commander from the command zone onto the battlefield (it has haste and goes back at the next end step)',
   giveSunburst: () => 'that spell gains sunburst (it enters with a +1/+1 counter for each color of mana spent on it)',
   distribute: (e) => `put ${num(e.n)} +1/+1 counters, split as you like, on up to ${num(e.target?.count || e.n)} target creatures`,
   tapAllOf: () => 'tap all creatures the target player controls', loseGame: () => 'the target player loses the game',
@@ -220,7 +223,7 @@ export function explainEffect(e) {
 
 // Trigger events.
 export const EVENTS = {
-  etb: 'enters', dies: 'dies', attacks: 'attacks', combatDamage: 'deals combat damage to a player', combatDamageOnce: 'deal combat damage to a player (once per combat)', cast: 'a spell is cast',
+  etb: 'enters', landToGy: 'one or more land cards are put into your graveyard', dies: 'dies', attacks: 'attacks', combatDamage: 'deals combat damage to a player', combatDamageOnce: 'deal combat damage to a player (once per combat)', cast: 'a spell is cast',
   upkeep: 'upkeep', drawstep: 'draw step', endstep: 'end step', combat: 'beginning of combat', main1: 'first main phase', main2: 'second main phase', leaves: 'leaves the battlefield', toGy: 'goes to a graveyard',
   blocks: 'blocks', blocked: 'becomes blocked', draw: 'a card is drawn', gainLife: 'life is gained', loseLife: 'life is lost', boast: 'you activate a boast ability', sacrificed: 'a permanent is sacrificed', youAttack: 'you attack', landfall: 'a land enters',
   cycled: 'a card is cycled', tapped: 'becomes tapped', dealtDamage: 'is dealt damage', countersPut: '+1/+1 counters are put on it', playerAttacked: 'the enchanted player is attacked',
@@ -273,6 +276,7 @@ export function explainStatic(st) {
     exileInsteadDie: () => `an opponent's nontoken creature that would die is exiled instead, and you create a ${st.token?.name || ''} token`,
     devotionNotCreature: () => `this card isn't a creature while your devotion to ${(st.colors || []).map((k) => COLOR[k]).join(' and ')} is less than ${st.n}`,
     untapOthers: () => "this card untaps during each other player's untap step", castFromTop: () => (st.filter ? `you may cast ${st.filter.join(' and ')} spells from the top of your library` : st.chosen ? 'you may cast creature spells of the chosen type from the top of your library' : `${st.once ? 'once each turn, ' : ''}you may ${st.lands === true ? 'play lands' : st.lands ? `play ${st.lands} lands` : ''}${st.lands && st.what ? ' and ' : ''}${st.what ? `cast ${st.what}` : ''} from the top of your library${st.citadel ? ', paying life instead of mana' : ''}${st.flash ? ' (as though they had flash)' : ''}${st.cond || st.condK ? ' (only while its condition holds)' : ''}${st.extraCost ? (st.extraCost.cost === 'sacNonland' ? ' by also sacrificing a nonland permanent' : st.extraCost.cost === 'removeCounter' ? ' by also removing a counter from one of your creatures' : ` by also paying ${st.extraCost.n} life`) : ''}${st.equipAttach ? ' (an Equipment cast this way attaches to one of your creatures as it enters)' : ''}${st.onCast ? ' (and you get a bonus when you do)' : ''}`),
+    freeCastType: () => `you may cast ${st.subtype} spells without paying their mana costs`, oppEnterTapped: () => 'creatures and nonbasic lands your opponents control enter tapped', targetLifeTax: () => `spells your opponents cast that target this cost ${st.n} more life`,
     valgavoth: () => "a card you didn't control that would go to an opponent's graveyard is exiled instead", valgaPlay: () => 'during your turn you may play cards exiled with this, paying life equal to their mana value instead of mana',
     sowerLink: () => 'whenever one of the two chosen players is dealt damage, the other loses that much life',
     etbExtra: () => `each ${st.subtype} you control enters with an extra +1/+1 counter`, shuffleInsteadOfGy: () => 'if this card would go to a graveyard, it is shuffled into its owner\'s library instead',

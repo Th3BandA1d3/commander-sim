@@ -272,6 +272,19 @@ rule(/^(?:if you do, )?draw a card for each of that spell's colou?rs$/, () => ({
 rule(/^for each colou?r, put a \+1\/\+1 counter on an? ([a-z]+) you control of that colou?r$/, (m) => ({ type: 'counterPerColor', subtype: m[1] }));
 rule(/^if you put \+1\/\+1 counters on five ([a-z]+?)s? this way, you win the game$/, () => ({ type: 'winIfFive' }));
 // Lux Artillery: "Whenever you cast an artifact creature spell, it gains sunburst."
+// ---- v1.43 (The Ur King / Land Fall decks) ----
+rule(/^the next spell you cast this turn can't be countered$/, () => ({ type: 'nextUncounterable' }));
+rule(/^after this main phase, there is an additional combat phase followed by an additional main phase$/, () => ({ type: 'extraCombat' }));
+rule(/^search your library for (?:a|an) ([a-z ]+?) card, reveal it, then shuffle and put (?:the|that) card on top$/, (m) => ({ type: 'tutor', filter: m[1].trim(), dest: 'top' }));
+rule(/^(?:you may )?put a creature card from your hand onto the battlefield$/, () => ({ type: 'putFromHand', filter: 'creature' }));
+rule(/^~ deals damage equal to that creature's power to any target$/, () => ({ type: 'damage', n: 'x', xCount: '@subjectPower', target: parseTarget('any target') }));
+rule(/^sacrifice a (creature or land|land or creature)$/, () => ({ type: 'sacOwn', filter: 'creature or land' }));
+rule(/^sacrifice any number of lands$/, () => ({ type: 'sacAnyLands' }));
+rule(/^search your library for up to that many land cards, put them onto the battlefield tapped, then shuffle$/, () => ({ type: 'searchLandsN' }));
+rule(/^roll a d(\d+)$/, (m) => ({ type: 'rollDie', sides: +m[1] }));
+rule(/^you create a number of (.+? tokens?(?: with [a-z, ]+)?) equal to the result$/, (m) => { const e = parseOne(`create a ${m[1].replace(/tokens$/, 'token')}`); return e?.length === 1 && e[0].type === 'token' ? { ...e[0], n: 'x', xCount: '@dieRoll' } : null; });
+rule(/^(?:you may )?put a commander you own from the command zone onto the battlefield$/, () => ({ type: 'commanderToBf' }));
+rule(/^return it to the command zone at the beginning of the next end step$/, () => ({ type: 'noop' })); // done by commanderToBf
 rule(/^it gains sunburst$/, () => ({ type: 'giveSunburst' }));
 rule(/^put that many ([a-z]+) counters on ~$/, (m) => ({ type: 'addCounter', kind: m[1], n: 'x', xCount: '@amount', who: 'self' }));
 rule(/^counter target (.*?)spell(?: with mana value (\d+) or less)?$/, (m) => ({ type: 'counter', filter: m[1].trim(), maxCmc: m[2] ? +m[2] : undefined }));
@@ -1427,6 +1440,8 @@ function parseTrigger(p) {
   if ((m = /^whenever ~ deals combat damage to a creature, (.+)$/.exec(l))) return trig({ event: 'combatDamageCreature', self: true }, m[1]);
   if ((m = /^whenever an opponent sacrifices (?:a|an) (nontoken )?(permanent|creature|artifact|land|enchantment), (.+)$/.exec(l))) return trig({ event: 'sacrificed', scope: 'opponent', nontoken: !!m[1], ...(m[2] === 'permanent' ? {} : { types: [m[2]] }) }, m[3]);
   if ((m = /^when ~ becomes the target of a spell, (.+)$/.exec(l))) return trig({ event: 'becameTargetSpell', self: true }, m[1]);
+  // The Gitrog Monster (v1.43): "Whenever one or more land cards are put into your graveyard from anywhere, …"
+  if ((m = /^whenever one or more land cards are put into your graveyard from anywhere, (.+)$/.exec(l))) return trig({ event: 'landToGy', scope: 'you' }, m[1]);
   // Simic Ascendancy (v1.43): "Whenever one or more +1/+1 counters are put on a creature you control, …"
   if ((m = /^whenever one or more \+1\/\+1 counters are put on (a|another) creature you control, (.+)$/.exec(l))) return trig({ event: 'countersPut', scope: 'you', types: ['creature'], other: m[1] === 'another' }, m[2]);
   if ((m = /^whenever you put one or more \+1\/\+1 counters on another colorless creature, (.+)$/.exec(l))) return trig({ event: 'countersPut', scope: 'you', types: ['creature'], other: true, colorless: true }, m[1]);
@@ -1450,8 +1465,19 @@ function parseTrigger(p) {
     if (subj) return trig({ event: m[1] && subj.scope === 'you' && !subj.subtype ? 'youAttack' : 'attacks', ...subj }, m[3]);
   }
   // ---- spells ----
-  if ((m = /^whenever (you|an opponent|a player) casts? (?:an|a|your first|their first) ?(.*?)spell(?: [^,]*)?, (.+)$/.exec(l))) {
-    return trig({ event: 'cast', scope: m[1] === 'you' ? 'you' : m[1] === 'an opponent' ? 'opponent' : 'any', castFilter: m[2].trim() || null }, m[3]);
+  // Up the Beanstalk (v1.43): "When ~ enters and whenever you cast a spell with mana value 5 or greater, …"
+  if ((m = /^when ~ enters and whenever you cast (?:an|a) (.*?)spell with mana value (\d+) or greater, (.+)$/.exec(l))) return trig([{ event: 'etb', self: true }, { event: 'cast', scope: 'you', castFilter: m[1].trim() || null, castMvMin: +m[2] }], m[3]);
+  if ((m = /^whenever (you|an opponent|a player) casts? (an|a|your first|their first) ?(.*?)spell( [^,]*)?, (.+)$/.exec(l))) {
+    // v1.43: the words after "spell" used to be ignored; the common ones now count.
+    const tail = (m[4] || '').trim(); const extra = {};
+    let mm;
+    if ((mm = /with mana value (\d+) or (greater|less)/.exec(tail))) extra[mm[2] === 'greater' ? 'castMvMin' : 'castMvMax'] = +mm[1];
+    if (/from your hand/.test(tail)) extra.fromHand = true;
+    if (/^from (?:your |a )?graveyard/.test(tail)) extra.castFromGy = true;
+    if (/during each opponent's turn|during an opponent's turn/.test(tail)) extra.oppTurn = true;
+    if (/during (?:each of )?your turns?$/.test(tail)) extra.myTurn = true;
+    if (/each turn/.test(tail) && /first/.test(m[2])) extra.firstEachTurn = true;
+    return trig({ event: 'cast', scope: m[1] === 'you' ? 'you' : m[1] === 'an opponent' ? 'opponent' : 'any', castFilter: m[3].trim() || null, ...extra }, m[5]);
   }
   if ((m = /^whenever you (?:draw a card|draw your second card each turn), (.+)$/.exec(l))) return trig({ event: 'draw', scope: 'you' }, m[1]);
   if ((m = /^whenever you gain life, (.+)$/.exec(l))) return trig({ event: 'gainLife', scope: 'you' }, m[1]);
@@ -1496,6 +1522,12 @@ function parseStatic(l) {
   if ((m = /^(any player|you) may cast (\w+) spells as though they had flash$/.exec(l))) return { kind: 'flashFor', subtype: m[2].replace(/s$/, ''), any: m[1] === 'any player' };
   if (/^you may cast creature spells of the chosen type from the top of your library$/.test(l)) return { kind: 'castFromTop', chosen: true, types: ['creature'] };
   if (/^you may look at the top card of your library any time$/.test(l)) return { kind: 'lookTop' };
+  // Dracogenesis (v1.43): "You may cast Dragon spells without paying their mana costs."
+  if ((m = /^you may cast ([a-z]+) spells without paying their mana costs$/.exec(l))) return { kind: 'freeCastType', subtype: m[1] };
+  // Thalia and The Gitrog Monster: "Creatures and nonbasic lands your opponents control enter tapped."
+  if (/^creatures and nonbasic lands your opponents control enter tapped$/.test(l)) return { kind: 'oppEnterTapped' };
+  // Terror of the Peaks: "Spells your opponents cast that target ~ cost an additional 3 life to cast."
+  if ((m = /^spells your opponents cast that target ~ cost an additional (\d+) life to cast$/.exec(l))) return { kind: 'targetLifeTax', n: +m[1] };
   // Valgavoth, Terror Eater (v1.43).
   if (/^if a card you didn't control would be put into an opponent's graveyard from anywhere, exile it instead$/.test(l)) return { kind: 'valgavoth' };
   if (/^during your turn, you may play cards exiled with ~\. if you cast a spell this way, pay life equal to its mana value rather than pay its mana cost$/.test(l)) return { kind: 'valgaPlay' };

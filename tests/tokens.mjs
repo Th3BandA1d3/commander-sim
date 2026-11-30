@@ -2238,5 +2238,56 @@ await test('Lux Artillery: artifact creature spells gain sunburst; 10 damage wit
   await g.runEffects(lux.def.triggers[1].effects, { source: lux, controller: a, targets: [] });
   assert.equal(b.life, life - 10);
 });
+
+console.log('The Ur King / Land Fall decks (v1.43)');
+await test('Cast triggers respect "with mana value N or greater"; Up the Beanstalk; Mistrise Village; Dracogenesis', async () => {
+  const g = comboGame(2); const [a, b] = g.players; g.active = 0; g.phase = 'main1';
+  const ub = card('Up the Beanstalk', 'Enchantment', 'When Up the Beanstalk enters and whenever you cast a spell with mana value 5 or greater, draw a card.', { mana_cost: '{1}{G}', cmc: 2 });
+  assert.deepEqual(unh(ub), []);
+  const h0 = a.hand.length; await onField(g, a, ub); await g.resolveStack(); assert.equal(a.hand.length, h0 + 1, 'enters: draw');
+  await lands(g, a, 7);
+  const cheap = g.makeCard(card('Cheap Thing', 'Sorcery', 'You gain 1 life.', { mana_cost: '{1}', cmc: 1 }), a); g.put(cheap, a, 'hand');
+  let h = a.hand.length; await g.perform(a, g.legalActions(a).find((x) => x.card === cheap && x.type === 'cast')); await g.resolveStack();
+  assert.equal(a.hand.length, h - 1, 'MV 1: no draw');
+  const big = g.makeCard(card('Big Thing', 'Sorcery', 'You gain 1 life.', { mana_cost: '{5}', cmc: 5 }), a); g.put(big, a, 'hand');
+  h = a.hand.length; await g.perform(a, g.legalActions(a).find((x) => x.card === big && x.type === 'cast')); await g.resolveStack();
+  assert.equal(a.hand.length, h, 'MV 5: cast one, drew one');
+  // Mistrise Village: the next spell can't be countered.
+  await run(g, a, "The next spell you cast this turn can't be countered.");
+  const sp = g.makeCard(card('Protected', 'Sorcery', 'You gain 1 life.', { mana_cost: '{0}', cmc: 0 }), a); g.put(sp, a, 'hand');
+  assert.equal(a.uncounterNext, g.turn);
+  // Dracogenesis
+  const g2 = comboGame(2); const [c] = g2.players; g2.active = 0; g2.phase = 'main1';
+  await onField(g2, c, card('Dracogenesis', 'Enchantment', 'You may cast Dragon spells without paying their mana costs.', { mana_cost: '{6}{R}{R}', cmc: 8 }));
+  const dr = g2.makeCard(card('Huge Dragon', 'Creature — Dragon', 'Flying', { power: '8', toughness: '8', mana_cost: '{8}{R}', cmc: 9 }), c); g2.put(dr, c, 'hand');
+  const fa = g2.legalActions(c).find((x) => x.card === dr && x.type === 'cast'); assert.ok(fa && /for free/.test(fa.label), fa?.label);
+  await g2.perform(c, fa); await g2.resolveStack(); assert.equal(dr.zone, 'battlefield');
+});
+await test('Terror of the Peaks, Worldly Tutor, Scapeshift, The Gitrog Monster, Thalia and The Gitrog Monster, Hellkite Courser, Ancient Gold Dragon', async () => {
+  const g = comboGame(2); const [a, b] = g.players; g.active = 0; g.phase = 'main1';
+  const top = card('Terror of the Peaks', 'Creature — Dragon', "Flying\nSpells your opponents cast that target Terror of the Peaks cost an additional 3 life to cast.\nWhenever another creature you control enters, Terror of the Peaks deals damage equal to that creature's power to any target.", { power: '5', toughness: '4' });
+  assert.deepEqual(unh(top), []);
+  await onField(g, a, top); const life = b.life;
+  await onField(g, a, card('Big Bear', 'Creature — Bear', '', { power: '4', toughness: '4' })); await g.resolveStack();
+  assert.equal(b.life, life - 4, '4 damage to the opponent');
+  for (const t of ['Search your library for a creature card, reveal it, then shuffle and put the card on top.', 'Sacrifice any number of lands. Search your library for up to that many land cards, put them onto the battlefield tapped, then shuffle.', 'Sacrifice a creature or land, then draw a card.', 'Roll a d20. You create a number of 1/1 blue Faerie Dragon creature tokens with flying equal to the result.']) assert.deepEqual(parseEffectText(t).unhandled, [], t);
+  // Gitrog: one draw per batch of lands milled.
+  const git = await onField(g, a, card('The Gitrog Monster', 'Legendary Creature — Frog Horror', 'Deathtouch\nAt the beginning of your upkeep, sacrifice The Gitrog Monster unless you sacrifice a land.\nYou may play an additional land on each of your turns.\nWhenever one or more land cards are put into your graveyard from anywhere, draw a card.', { power: '6', toughness: '6' }));
+  assert.deepEqual(unh(git.def), []);
+  const h0 = a.hand.length;
+  for (let i = 0; i < 2; i++) { const l = g.makeCard(card('Forest', 'Basic Land — Forest', '({T}: Add {G}.)', { mana_cost: '', cmc: 0 }), a); g.put(l, a, 'hand'); await g.moveCard(l, 'graveyard'); }
+  await g.flushEvents();
+  assert.ok(a.hand.length >= h0 + 1, 'drew for lands going to the graveyard');
+  // Thalia and The Gitrog Monster: opponents' creatures enter tapped.
+  await onField(g, a, card('Thalia and The Gitrog Monster', 'Legendary Creature — Human Frog Horror', 'First strike, deathtouch\nYou may play an additional land on each of your turns.\nCreatures and nonbasic lands your opponents control enter tapped.\nWhenever Thalia and The Gitrog Monster attacks, sacrifice a creature or land, then draw a card.', { power: '4', toughness: '4' }));
+  const oc = await onField(g, b, card('Opp Creature', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  assert.ok(oc.tapped, 'enters tapped');
+  // Hellkite Courser: commander from the command zone with haste, back at the end step.
+  const g2 = comboGame(2); const [c] = g2.players; g2.active = 0; g2.phase = 'main1';
+  const cmd = c.command[0]; assert.ok(cmd);
+  await onField(g2, c, card('Hellkite Courser', 'Creature — Dragon', 'Flying\nWhen Hellkite Courser enters, you may put a commander you own from the command zone onto the battlefield. It gains haste. Return it to the command zone at the beginning of the next end step.', { power: '6', toughness: '5' }));
+  await g2.resolveStack();
+  assert.equal(cmd.zone, 'battlefield'); assert.equal(cmd.flags.atEnd, 'command');
+});
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
