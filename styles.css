@@ -21,7 +21,7 @@ h4 { margin: 1em 0 .4em; color: var(--muted); font-weight: 600; font-size: 13px;
 
 /* ---------- generic ---------- */
 .screen { max-width: 760px; margin: 0 auto; padding: calc(var(--safe-t) + 8px) 16px calc(var(--safe-b) + 40px); }
-.bar { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; margin-bottom: 12px; position: sticky; top: 0; background: linear-gradient(var(--bg) 70%, transparent); z-index: 5; padding: 6px 0; }
+.bar { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; margin-bottom: 12px; position: sticky; top: 0; background: var(--bg); z-index: 5; padding: 6px 0; }
 .bar h2 { text-align: center; font-size: 20px; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .icon { width: 44px; height: 44px; border-radius: 50%; border: 0; background: transparent; font-size: 22px; cursor: pointer; display: grid; place-items: center; }
 .icon:active { background: var(--panel2); }
@@ -470,7 +470,9 @@ dl.gloss dd { margin: 2px 0 0 0; color: var(--muted); }
 .tchip:active { background: var(--gold); color: var(--accent-ink); }
 details.custom { margin-top: 12px; }
 details.custom summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
-.peektop { display: inline-flex; outline: 1px dashed var(--gold); border-radius: 6px; }
+.peektop { display: inline-flex; flex-direction: column; align-items: center; gap: 1px; outline: 1px dashed var(--gold); border-radius: 6px; padding: 1px 2px; }
+.peektop small { font-size: 9px; line-height: 1.1; opacity: .85; white-space: nowrap; }
+.peektop.castable { outline: 2px solid var(--gold); box-shadow: 0 0 8px var(--gold); }
 
 /* ---- achievements (v11) ---- */
 .achlist { display: grid; gap: 8px; }
@@ -822,3 +824,10 @@ details.styles p { margin: 6px 0; }
 /* v1.41 infinite combo prompt */
 .loopn { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
 .loopn input { flex: 1; min-width: 0; font: inherit; font-size: 1.1em; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); color: inherit; }
+
+/* v1.43: Dev menu on a phone — one scrollable row of tabs, opaque sticky header, badges on their own line */
+.tabs.devtabs { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -webkit-overflow-scrolling: touch; position: sticky; top: 52px; z-index: 4; background: var(--bg); margin: 0 -16px 12px; padding: 6px 16px; box-shadow: 0 6px 8px -6px rgb(0 0 0 / 35%); }
+.tabs.devtabs::-webkit-scrollbar { display: none; }
+.tabs.devtabs button { flex: none; white-space: nowrap; padding: 8px 12px; }
+ul.devlist .tag { position: static; display: table; margin-top: 5px; }
+ul.devlist .dt { margin-right: 0; }

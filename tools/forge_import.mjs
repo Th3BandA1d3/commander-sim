@@ -103,5 +103,7 @@ if (fs.existsSync(MY)) for (const f of fs.readdirSync(MY).filter((x) => x.endsWi
 }
 if (myMissing.size) console.log('Not in Forge (your decks):', [...myMissing].join(', '));
 fs.writeFileSync(path.join(OUT, 'cards.json'), JSON.stringify([...used.values()]));
+// Every Forge card (for wording checks such as tools/topcheck.mjs), one entry per card.
+fs.writeFileSync(path.join(OUT, 'allcards.json'), JSON.stringify([...new Set(byName.values())]));
 fs.writeFileSync(path.join(OUT, 'precons.json'), JSON.stringify(decks));
 console.log(`Precons: ${decks.length}, unique cards used: ${used.size}, missing names: ${missing.size}`, [...missing].slice(0, 8));

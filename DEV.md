@@ -375,3 +375,27 @@ to write a second `if`). The translated lines go through the same checks as type
   Forsaken Monument: 4 > 3). `manaSources` gives it `INF_MANA` (99) {C} units marked `infinite`; paying with it
   doesn't tap it and nothing floats, so it can pay for colorless/generic costs again and again. Coloured costs still
   need other sources. Logged once per turn. The AI's 60-actions-per-main-phase cap stops runaway loops.
+
+## v1.43: top-of-library permissions, Dev menu on phones
+- Seeing the top card: `canSeeTop(viewer, owner)` / `topRevealed(owner)` in the engine. The owner sees it with any
+  "look at the top card … any time" permission (`flags.peekTop`, `lookTop` static, a temporary `tempTop`), everyone
+  sees it while a `revealTop` static applies (Courser of Kruphix, Future Sight, Garruk's Horde). The board shows it
+  next to the Library button ("Top card" / "Top · revealed" / "Cast from library" with a gold glow), and opponents'
+  revealed tops show an 👁 on their library count and in the zoomed seat. AI players use the same permissions through
+  `legalActions` (actions are labelled "Cast from library: …" / "Play from library: …").
+- `topPermission` now also reads: colors and mana value ("red spells with mana value 3 or less"), combined wordings
+  ("cast creature spells and play land cards", "play Elf cards"), a trailing "if/as long as …" condition, "by
+  paying life equal to its mana value", extra costs (`extraCost`: sacrifice a nonland permanent — Into the Pit;
+  remove a counter — Falco Spara; pay N life), Galea's Equipment attach rider (`equipAttach`), "When you do, …"
+  (`onCast`, The Fourth Doctor), ability words with punctuation. Changeling counts for Kindred spells too.
+  A card cast from the top is revealed in the log as it's cast.
+- "Until end of turn, you may look at the top card … and you may play … from the top" (The Belligerent, Gwenom):
+  effect `tempTop` (+ `tempTopCitadel`). Condition `topIs` ("as long as the top card of your library is a creature
+  card / is black" — Mul Daya Channelers, Vampire Nocturnus). Static `spendAny` (Vizier of the Menagerie, Chromatic
+  Orrery) widens mana units in `planPayment` (spell payments pass `creature` and `types`).
+- `node tools/topcheck.mjs` lists every Forge card with these wordings and what's still manual (needs
+  `/tmp/realdata/allcards.json`, now written by `tools/forge_import.mjs`).
+- Dev menu: the tab row is one horizontally scrollable row (each tab as wide as its label, the active one scrolled into
+  view); the sticky header and tabs have an opaque background; list badges sit on their own line. Every saved fix
+  has "Send to Claude" (also without a note), and "Send all N unsent fixes to Claude" sends them in one issue
+  (`allFixesIssue` / `sendAllFixesToClaude`). Builder (always-on): "May cast <what> from top of library".

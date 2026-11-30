@@ -2,7 +2,7 @@
 // sentence templates used by the fix builder. Safe to import in Node and Web Workers (no DOM).
 import { SHIPPED_FIXES, SHIPPED_CARDS } from './rulefixes.js';
 
-export const APP_VERSION = 'v1.42'; // keep in step with VERSION in sw.js
+export const APP_VERSION = 'v1.43'; // keep in step with VERSION in sw.js
 const FIXES = 'edhsim.dev.fixes.v1';
 const FOUND = 'edhsim.dev.found.v1';
 const DEV = 'edhsim.dev.on';
@@ -241,6 +241,9 @@ export const CONDITIONS = [
 export const COUNTS = ['creature you control', 'other creature you control', 'artifact you control', 'enchantment you control', 'land you control', 'creature you control with power 4 or greater', 'card in your hand', 'creature card in your graveyard', 'card in your graveyard', 'opponent you have', 'player', 'creature on the battlefield', '+1/+1 counter on ~'];
 // Whole static abilities.
 export const STATICS = [
+  // v1.43: Korlessa, Vizier of the Menagerie, Courser of Kruphix… (use "whole ability")
+  T('May cast <what> from top of library', [{ name: 'what', label: 'What', type: 'select', options: ['Dragon spells', 'creature spells', 'artifact spells', 'instant and sorcery spells', 'enchantment spells', 'spells', 'red spells', 'spells with mana value 3 or less', 'artifact spells and colorless spells'] }, { name: 'lands', label: 'Lands too?', type: 'select', options: ['no', 'yes (play lands too)'] }, { name: 'once', label: 'How often', type: 'select', options: ['any number of times', 'once each turn'] }],
+    (v) => `You may look at the top card of your library any time, and ${v.once === 'once each turn' ? 'once each turn, ' : ''}you may ${v.lands.startsWith('yes') ? 'play lands and cast' : 'cast'} ${v.what} from the top of your library.`),
   T('Opponents can\'t cast spells on your turn', [], () => "Your opponents can't cast spells during your turn."),
   T('Cast this card from your graveyard', [{ name: 'ty', label: 'While you control a', type: 'text', def: 'Zombie' }], (v) => `You may cast ~ from your graveyard as long as you control a ${v.ty}.`),
   T('Extra tokens whenever you make tokens', [{ name: 'tk', label: 'Token', type: 'text', def: '1/1 green Squirrel creature' }], (v) => `If one or more tokens would be created under your control, those tokens plus that many ${v.tk} tokens are created instead.`),
@@ -366,7 +369,7 @@ export const setGhToken = (t) => { try { if (t) localStorage.setItem(TOKEN_KEY, 
 export function fixIssue(fix) {
   const short = (fix.match || '').replace(/\s+/g, ' ').slice(0, 60);
   const payload = { kind: 'commander-sim-rule-fix', appVersion: APP_VERSION, fix: { match: fix.match, replace: fix.replace, level: fix.level, wildcard: !!fix.wildcard, card: fix.card, typeLine: fix.typeLine, oracle: fix.oracle, notes: fix.notes } };
-  const body = `**Note for Claude:** ${fix.notes}\n\n**Card:** ${fix.card || '—'}${fix.typeLine ? ` (${fix.typeLine})` : ''}\n\n**Not automated:** ${fix.match}\n\n**My fix (${fix.level === 'paragraph' ? 'whole ability' : 'sentence'}):** ${fix.replace || '(ignore this text)'}\n\n<details><summary>Data</summary>\n\n\`\`\`json\n${JSON.stringify(payload, null, 1)}\n\`\`\`\n</details>\n`;
+  const body = `**Note for Claude:** ${fix.notes || '(no note — please build this sentence in from the card\'s real text)'}\n\n**Card:** ${fix.card || '—'}${fix.typeLine ? ` (${fix.typeLine})` : ''}\n\n**Not automated:** ${fix.match}\n\n**My fix (${fix.level === 'paragraph' ? 'whole ability' : 'sentence'}):** ${fix.replace || '(ignore this text)'}\n\n<details><summary>Data</summary>\n\n\`\`\`json\n${JSON.stringify(payload, null, 1)}\n\`\`\`\n</details>\n`;
   return { title: `Rule fix: ${fix.card ? fix.card + ' — ' : ''}${short}`, body, labels: ['rule-fix'] };
 }
 
@@ -386,6 +389,26 @@ export async function sendFixToClaude(fix) {
     } catch (e) { return { ok: false, error: 'No connection to GitHub' }; }
   }
   return { ok: true, manual: true, url: manualIssueUrl(fix) };
+}
+
+// Dev → Fixes "Send all fixes to Claude": every unsent fix in one issue (v1.43).
+export function allFixesIssue(fixes) {
+  const list = fixes.map((f) => `- **${f.card || '—'}**: ${f.match} → ${f.replace ? f.replace : '(ignored)'}${f.notes ? ` _(note: ${f.notes})_` : ''}`).join('\n');
+  const payload = { kind: 'commander-sim-rule-fixes', appVersion: APP_VERSION, fixes: fixes.map((f) => ({ match: f.match, replace: f.replace, level: f.level, wildcard: !!f.wildcard, card: f.card, typeLine: f.typeLine, oracle: f.oracle, notes: f.notes })) };
+  const body = `Fixes saved on my device (app ${APP_VERSION}) — please build each one into the app.\n\n${list}\n\n<details><summary>Data</summary>\n\n\`\`\`json\n${JSON.stringify(payload, null, 1)}\n\`\`\`\n</details>\n\n_Card text and the rules win over these fixes._`;
+  return { title: `Rule fix: ${fixes.length} saved fix${fixes.length === 1 ? '' : 'es'} from the Fixes tab`, body, labels: ['rule-fix'] };
+}
+export async function sendAllFixesToClaude(fixes) {
+  const issue = allFixesIssue(fixes);
+  const token = ghToken();
+  if (token) {
+    try {
+      const r = await fetch(`https://api.github.com/repos/${REPO}/issues`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' }, body: JSON.stringify(issue) });
+      if (r.ok) { const j = await r.json(); return { ok: true, number: j.number, url: j.html_url }; }
+      return { ok: false, error: `GitHub said ${r.status}` };
+    } catch (e) { return { ok: false, error: 'No connection to GitHub' }; }
+  }
+  return { ok: true, manual: true, url: `https://github.com/${REPO}/issues/new?labels=rule-fix&title=${encodeURIComponent(issue.title)}&body=${encodeURIComponent(issue.body.slice(0, 7000))}` };
 }
 
 // Dev → Decks "Send all to Claude": every card in one deck whose text isn't automated, as one rule-fix issue.

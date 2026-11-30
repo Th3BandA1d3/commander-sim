@@ -3,7 +3,7 @@
 # Only the card scripts and Commander precon lists are fetched (sparse, shallow). Used by tools/daily.mjs.
 set -e
 OUT=${1:-/tmp/realdata}
-[ -f "$OUT/cards.json" ] && [ -f "$OUT/precons.json" ] && { echo "realdata already in $OUT"; exit 0; }
+[ -f "$OUT/cards.json" ] && [ -f "$OUT/precons.json" ] && [ -f "$OUT/allcards.json" ] && { echo "realdata already in $OUT"; exit 0; }
 DIR=/tmp/forge-src
 if [ ! -d "$DIR/forge-gui/res/cardsfolder" ]; then
   rm -rf "$DIR"

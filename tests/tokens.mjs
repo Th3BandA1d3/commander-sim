@@ -341,7 +341,7 @@ await test('echo, vanishing, backup, sacrifice triggers, lands from the top', as
   await onField(g, a, card('Courser of Kruphix', 'Enchantment Creature — Centaur', 'Play with the top card of your library revealed.\nYou may play lands from the top of your library.', { power: '2', toughness: '4' }));
   a.library.push(g.makeCard(makeDef(trim(byName.Forest)), a)); a.library[a.library.length - 1].zone = 'library';
   g.phase = 'main1'; g.active = 0; a.landsPlayed = 0;
-  assert.ok(g.legalActions(a).some((x) => x.type === 'land' && /top of library/.test(x.label)));
+  assert.ok(g.legalActions(a).some((x) => x.type === 'land' && /from library/.test(x.label)));
 });
 
 console.log('Common rules text (batch 4)');
@@ -1880,6 +1880,116 @@ await test('Basalt Monolith + Forsaken Monument: infinite colorless mana for col
   const grim = await onField(g2, b, card('Grim Monolith', 'Artifact', "This artifact doesn't untap during your untap step.\n{T}: Add {C}{C}{C}.\n{4}: Untap this artifact.", { mana_cost: '{2}', cmc: 2 }));
   await onField(g2, b, card('Forsaken Monument', 'Legendary Artifact', 'Whenever you tap a permanent for {C}, add an additional {C}.', { mana_cost: '{5}', cmc: 5 }));
   assert.ok(!manaSources(g2, b).find((x) => x.perm === grim).infinite, '3+1 = 4 is not more than 4');
+});
+
+console.log('Top-of-library permissions (v1.43)');
+const topSetup = async (n = 6, name = 'Mountain', sym = 'R') => { const g = comboGame(2); const [a, b] = g.players; g.active = 0; g.phase = 'main1'; await lands(g, a, n, name, sym); return { g, a, b, setTop: (def, who = a) => { const c = g.makeCard(def, who); g.put(c, who, 'library'); return c; }, acts: (c, who = a) => g.legalActions(who).filter((x) => x.card === c) }; };
+await test('Korlessa: look at the top any time; cast Dragon spells (changelings too) from the top, not others', async () => {
+  const { g, a, b, setTop, acts } = await topSetup();
+  const kor = card('Korlessa, Scale Singer', 'Legendary Creature — Dragon Bard', 'Flying\nYou may look at the top card of your library any time.\nYou may cast Dragon spells from the top of your library.', { power: '3', toughness: '3', mana_cost: '{1}{G}{U}', cmc: 3 });
+  assert.deepEqual(unh(kor), []);
+  assert.ok(!g.canSeeTop(a, a) || !a.battlefield.length, 'nothing yet');
+  setTop(card('Filler', 'Sorcery', 'Draw a card.', { mana_cost: '{1}', cmc: 1 }));
+  assert.equal(g.canSeeTop(a, a), false, 'no look permission before Korlessa');
+  await onField(g, a, kor);
+  assert.equal(g.canSeeTop(a, a), true, 'Korlessa lets you look'); assert.equal(g.canSeeTop(b, a), false, 'the opponent may not');
+  const notDragon = setTop(card('Not a Dragon', 'Creature — Goblin', '', { power: '1', toughness: '1', mana_cost: '{R}', cmc: 1, colors: ['R'] }));
+  assert.ok(!acts(notDragon).some((x) => x.type === 'cast'), 'non-Dragon refused');
+  const drag = setTop(card('Shivan Test Dragon', 'Creature — Dragon', 'Flying', { power: '5', toughness: '5', mana_cost: '{4}{R}', cmc: 5, colors: ['R'] }));
+  const act = acts(drag).find((x) => x.type === 'cast');
+  assert.ok(act && /Cast from library/.test(act.label), act?.label);
+  await g.perform(a, act); await g.resolveStack();
+  assert.equal(drag.zone, 'battlefield');
+  assert.ok(g.logLines.some((l) => /reveals Shivan Test Dragon from the top/.test(l.msg)), 'revealed as cast');
+  // A changeling Kindred spell counts as a Dragon spell on the stack.
+  const ch = setTop(card('Changeling Bolt', 'Kindred Instant — Shapeshifter', 'Changeling\nDraw a card.', { mana_cost: '{R}', cmc: 1, colors: ['R'], keywords: ['Changeling'] }));
+  assert.ok(acts(ch).some((x) => x.type === 'cast'), 'changeling spell is a Dragon spell');
+  // Sorcery-speed timing still applies.
+  g.phase = 'combat'; const late = setTop(card('Slow Dragon', 'Creature — Dragon', '', { power: '2', toughness: '2', mana_cost: '{1}', cmc: 1 }));
+  assert.ok(!acts(late).some((x) => x.type === 'cast'), 'creature from the top only at sorcery speed');
+});
+await test('Vizier of the Menagerie: creature spells from the top, any type of mana for creature spells', async () => {
+  const { g, a, setTop, acts } = await topSetup(3, 'Mountain', 'R');
+  const viz = card('Vizier of the Menagerie', 'Creature — Naga Cleric', 'You may look at the top card of your library any time.\nYou may cast creature spells from the top of your library.\nYou may spend mana as though it were mana of any type to cast creature spells.', { power: '3', toughness: '4', mana_cost: '{3}{G}', cmc: 4 });
+  assert.deepEqual(unh(viz), []);
+  await onField(g, a, viz);
+  const elf = setTop(card('Green Elf', 'Creature — Elf', '', { power: '2', toughness: '2', mana_cost: '{G}{G}', cmc: 2, colors: ['G'] }));
+  const act = acts(elf).find((x) => x.type === 'cast');
+  assert.ok(act, 'green creature castable with red mana via Vizier');
+  await g.perform(a, act); await g.resolveStack(); assert.equal(elf.zone, 'battlefield');
+  const spell = setTop(card('Green Spell', 'Sorcery', 'Draw a card.', { mana_cost: '{G}', cmc: 1, colors: ['G'] }));
+  assert.ok(!acts(spell).some((x) => x.type === 'cast'), 'noncreature not from the top');
+  const hand = g.makeCard(card('Green Sorcery', 'Sorcery', 'Draw a card.', { mana_cost: '{G}', cmc: 1, colors: ['G'] }), a); g.put(hand, a, 'hand');
+  assert.ok(!acts(hand).some((x) => x.type === 'cast'), 'any-type mana is only for creature spells');
+});
+await test('Courser of Kruphix: top revealed to everyone; lands from the top use the land drop', async () => {
+  const { g, a, b, setTop, acts } = await topSetup(2, 'Forest', 'G');
+  const cou = card('Courser of Kruphix', 'Enchantment Creature — Centaur', 'Play with the top card of your library revealed.\nYou may play lands from the top of your library.\nWhenever a land you control enters, you gain 1 life.', { power: '2', toughness: '4', mana_cost: '{1}{G}{G}', cmc: 3 });
+  assert.deepEqual(unh(cou), []);
+  await onField(g, a, cou);
+  const l1 = setTop(card('Forest', 'Basic Land — Forest', '({T}: Add {G}.)', { mana_cost: '', cmc: 0 }));
+  assert.ok(g.canSeeTop(a, a) && g.canSeeTop(b, a), 'revealed: both players see it');
+  const act = acts(l1).find((x) => x.type === 'land'); assert.ok(act && /Play from library/.test(act.label));
+  const life = a.life; await g.perform(a, act); await g.resolveStack();
+  assert.equal(l1.zone, 'battlefield'); assert.equal(a.life, life + 1);
+  const l2 = setTop(card('Forest', 'Basic Land — Forest', '({T}: Add {G}.)', { mana_cost: '', cmc: 0 }));
+  assert.ok(!acts(l2).some((x) => x.type === 'land'), 'land drop used');
+  const sp = setTop(card('A Spell', 'Sorcery', 'Draw a card.', { mana_cost: '{G}', cmc: 1 }));
+  assert.ok(!acts(sp).some((x) => x.type === 'cast'), 'Courser only plays lands');
+});
+await test('Top permissions: colors, mana value, combined wordings, conditions and extra costs', async () => {
+  // Color + mana value.
+  const st = topPermission('You may cast red spells with mana value 3 or less from the top of your library.');
+  assert.ok(st && st.what === 'red spells with mana value 3 or less');
+  const { g, a, setTop, acts } = await topSetup(6);
+  await onField(g, a, card('Red Seer', 'Creature — Human', 'You may cast red spells with mana value 3 or less from the top of your library.', { power: '1', toughness: '1' }));
+  const ok = setTop(card('Red Two', 'Sorcery', 'Draw a card.', { mana_cost: '{1}{R}', cmc: 2, colors: ['R'] }));
+  assert.ok(acts(ok).some((x) => x.type === 'cast'));
+  const big = setTop(card('Red Five', 'Sorcery', 'Draw a card.', { mana_cost: '{4}{R}', cmc: 5, colors: ['R'] }));
+  assert.ok(!acts(big).some((x) => x.type === 'cast'), 'mana value too high');
+  const col = setTop(card('Colorless Two', 'Artifact', '', { mana_cost: '{2}', cmc: 2 }));
+  assert.ok(!acts(col).some((x) => x.type === 'cast'), 'not red');
+  // Combined: "cast creature spells and play land cards"; play vs cast.
+  const comb = topPermission('You may cast creature spells and play land cards from the top of your library.');
+  assert.equal(comb.lands, true); assert.equal(comb.what, 'creature spells');
+  assert.equal(topPermission('You may play Elf cards from the top of your library.').lands, 'elf');
+  assert.equal(topPermission('You may cast lands from the top of your library.'), null, 'lands are played, not cast');
+  // Trailing condition and extra costs.
+  const cond = topPermission('You may cast Dragon spells from the top of your library if you control a Dragon.');
+  assert.ok(cond); 
+  const pit = topPermission('You may cast spells from the top of your library by sacrificing a nonland permanent in addition to paying their other costs.');
+  assert.deepEqual(pit.extraCost, { cost: 'sacNonland' });
+  const { g: g2, a: p2, setTop: top2, acts: acts2 } = await topSetup(6);
+  const pitC = await onField(g2, p2, card('Into the Pit', 'Enchantment', 'You may look at the top card of your library any time.\nYou may cast spells from the top of your library by sacrificing a nonland permanent in addition to paying their other costs.', { mana_cost: '{2}{B}', cmc: 3 }));
+  assert.deepEqual(unh(pitC.def), []);
+  const fodder = await onField(g2, p2, card('Fodder', 'Creature — Thrull', '', { power: '1', toughness: '1', cmc: 1 }));
+  const sp = top2(card('Pit Spell', 'Sorcery', 'Draw a card.', { mana_cost: '{1}', cmc: 1 }));
+  await g2.perform(p2, acts2(sp).find((x) => x.type === 'cast')); await g2.resolveStack();
+  assert.ok(fodder.zone !== 'battlefield' || pitC.zone !== 'battlefield', 'a nonland permanent was sacrificed');
+  // Temporary permission (The Belligerent-style effect).
+  const { g: g3, a: p3, setTop: top3, acts: acts3 } = await topSetup(4);
+  await run(g3, p3, 'Until end of turn, you may look at the top card of your library any time, and you may play lands and cast spells from the top of your library.');
+  const t3 = top3(card('Any Spell', 'Sorcery', 'Draw a card.', { mana_cost: '{1}', cmc: 1 }));
+  assert.ok(g3.canSeeTop(p3, p3) && acts3(t3).some((x) => x.type === 'cast'));
+  g3.turn++; assert.ok(!acts3(t3).some((x) => x.type === 'cast'), 'ends with the turn');
+});
+await test('Top card conditions (Mul Daya), the Fixes builder template and script mode for top-of-library permissions', async () => {
+  const { g, a, setTop } = await topSetup(1);
+  const mul = await onField(g, a, card('Mul Daya Channelers', 'Creature — Elf Druid Shaman', 'Play with the top card of your library revealed.\nAs long as the top card of your library is a creature card, Mul Daya Channelers gets +3/+3.', { power: '2', toughness: '2' }));
+  assert.deepEqual(unh(mul.def), []);
+  setTop(card('Land Top', 'Basic Land — Forest', '', { mana_cost: '', cmc: 0 }));
+  assert.equal(g.power(mul), 2);
+  setTop(card('Creature Top', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  assert.equal(g.power(mul), 5, 'creature on top: +3/+3');
+  const { TEMPLATES, scriptToRules } = await import('../js/devfixes.js');
+  const { STATICS } = await import('../js/devfixes.js'); const tpl = STATICS.find((x) => /from top of library/.test(x.label));
+  const txt = tpl.make({ what: 'Dragon spells', lands: 'no', once: 'once each turn' });
+  const d = card('Tpl Test', 'Creature — Bard', txt, { power: '1', toughness: '1' });
+  assert.deepEqual(unh(d), []); assert.ok(d.flags.peekTop && d.statics.some((st) => st.kind === 'castFromTop' && st.once && st.what === 'dragon spells'));
+  assert.deepEqual(scriptToRules(txt).errors, []);
+  const { allFixesIssue } = await import('../js/devfixes.js');
+  const iss = allFixesIssue([{ match: 'cycling {x}', replace: '', card: 'Shark Typhoon' }, { match: 'a', replace: 'b', card: 'C', notes: 'n' }]);
+  assert.ok(/2 saved fixes/.test(iss.title) && /Shark Typhoon/.test(iss.body) && iss.labels.includes('rule-fix'));
 });
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

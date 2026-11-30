@@ -324,7 +324,7 @@ export class GameView {
           ${p.energy ? `<span class="stat" title="Energy">⚡${p.energy}</span>` : ''}
           ${cmdDmg ? `<span class="stat" title="Most commander damage taken">⚔${cmdDmg}</span>` : ''}
           ${p.goldfish ? `<span class="stat">${p.sparring ? 'fights back' : 'target dummy'}</span>` : `${fan}
-          <span class="stat" title="Library">📚${p.library.length}</span>`}
+          <span class="stat" title="Library${g.canSeeTop(this.me, p) && p !== this.me ? ` — top card revealed: ${h(p.library[p.library.length - 1].def.name)}` : ''}">📚${p.library.length}${g.canSeeTop(this.me, p) && p !== this.me ? ' 👁' : ''}</span>`}
           <span class="life">${p.lost ? '✕' : lifeTxt(p.life)}</span>
         </span>
       </header>
@@ -355,7 +355,7 @@ export class GameView {
     const backs = Array.from({ length: Math.min(n, 10) }, (_, i) => `<i style="--i:${i}"></i>`).join('');
     return `<div class="oppzones">
       <div class="ohand" style="--sl:${p.sleeve || SLEEVES.gold}"><span class="lbl">Hand</span><span class="backs">${backs}</span><b>${n} card${n === 1 ? '' : 's'}</b></div>
-      <div class="zones"><button class="zbtn" data-pzone="${p.id}:graveyard">Graveyard ${p.graveyard.length}</button><button class="zbtn" data-pzone="${p.id}:exile">Exile ${p.exile.length}</button><span class="zbtn static">Library ${p.library.length}</span></div>
+      <div class="zones"><button class="zbtn" data-pzone="${p.id}:graveyard">Graveyard ${p.graveyard.length}</button><button class="zbtn" data-pzone="${p.id}:exile">Exile ${p.exile.length}</button><span class="zbtn static">Library ${p.library.length}</span>${this.game.canSeeTop(this.me, p) ? `<span class="peektop" title="Top of ${h(p.name)}'s library (revealed)"><small>Top · revealed</small>${this.cardHtml(p.library[p.library.length - 1], { mini: true })}</span>` : ''}</div>
     </div>`;
   }
 
@@ -430,7 +430,7 @@ export class GameView {
           <div class="zones">
             <button class="zbtn" data-zone="graveyard">GY ${me.graveyard.length}</button>
             <button class="zbtn" data-zone="exile">Exile ${me.exile.length}</button>
-            ${me.library.length && me.battlefield.some((c) => c.def.flags?.peekTop) ? `<span class="peektop" title="Top of your library">${this.cardHtml(me.library[me.library.length - 1], { mini: true })}</span>` : ''}
+            ${g.canSeeTop(me, me) ? `<span class="peektop${acts.some((a) => a.card === me.library[me.library.length - 1]) ? ' castable' : ''}" title="${g.topRevealed(me) ? 'Top of your library (revealed to everyone)' : 'Top of your library (only you can see it)'}"><small>${acts.some((a) => a.card === me.library[me.library.length - 1]) ? 'Cast from library' : g.topRevealed(me) ? 'Top · revealed' : 'Top card'}</small>${this.cardHtml(me.library[me.library.length - 1], { mini: true })}</span>` : ''}
             <button class="zbtn lib" data-zone="library" style="--sl:${me.sleeve || SLEEVES.gold}"><i></i>Library ${me.library.length}</button>
             ${me.command.length ? `<span class="czlbl">Commander${g.commanderTax(me.command[0]) ? `<b>+${g.commanderTax(me.command[0])} tax</b>` : ''}</span>${me.command.map((c) => this.cardHtml(c, { mini: true, extra: `data-tax="${g.commanderTax(c)}"` })).join('')}` : ''}
             ${pool}

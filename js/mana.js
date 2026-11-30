@@ -121,6 +121,12 @@ function planPayment1(game, player, cost, x = 0, extraGeneric = 0, opts = {}) {
   player.pool.forEach((c, i) => units.push({ opts: [c], src: null, poolIdx: i, pref: -1 }));
   sources.forEach((s, si) => s.units.forEach((u) => units.push({ opts: u, src: si, pref: s.pref })));
   units.sort((a, b) => a.pref - b.pref || a.opts.length - b.opts.length);
+  // Chromatic Orrery ("as though it were mana of any color"), Vizier of the Menagerie ("… of any type to cast creature spells").
+  const spendSt = player.battlefield.flatMap((c) => c.def.statics.filter((s) => s.kind === 'spendAny' && (!s.spells || (s.spells === 'creature' ? opts.creature : (opts.types || []).includes(s.spells)))));
+  if (spendSt.length) {
+    const anyType = spendSt.some((s) => s.anyType);
+    for (const u of units) if (u.opts.every((o) => typeof o === 'string' && /^[WUBRGC]$/.test(o))) u.opts = [...new Set([...u.opts, ...COLORS, ...(anyType ? ['C'] : [])])];
+  }
 
   // Requirements that need a specific colour.
   // K'rrik: each {B} may be paid with 2 life instead.

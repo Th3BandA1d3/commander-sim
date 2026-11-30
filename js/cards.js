@@ -801,14 +801,26 @@ rule(/^this ability costs \{1\} less to activate for each ([a-z]+) counter on ~$
 // "You may play lands and cast spells from the top of your library", "Once each turn, you may cast an instant or sorcery
 // spell from the top of your library", "As long as an opponent controls more lands than you, you may play lands from …",
 // Bolas's Citadel (pay life instead of mana), Elsha (as though it had flash). Returns a castFromTop static or null.
+// The Belligerent, Gwenom: "Until end of turn, you may look at the top card of your library any time, and you may play
+// lands and cast spells from the top of your library." (v1.43)
+rule(/^until end of turn, you may look at the top card of your library any time,? and (you may .+ from the top of your library)$/, (m) => { const st = topPermission(m[1]); return st ? { type: 'tempTop', st } : null; });
+rule(/^if you cast a spell this way, pay life equal to its mana value rather than pay its mana cost$/, () => ({ type: 'tempTopCitadel' }));
 export function topPermission(l) {
-  l = String(l).toLowerCase().replace(/\.$/, '').trim().replace(/^(?:coven|delirium|threshold|[a-z' ]{3,30}) — (?=as long as|you may|once)/, '');
+  l = String(l).toLowerCase().replace(/\.$/, '').trim().replace(/^(?:coven|delirium|threshold|[^—]{3,40}) — (?=as long as|you may|once)/, '');
   let m; let cond = null; let condK = null; let once = false; let citadel = false; let flash = false;
   if (/\. if you cast a spell this way, pay life equal to its mana value rather than pay its mana cost$/.test(l)) { citadel = true; l = l.replace(/\. if you cast a spell this way, pay life equal to its mana value rather than pay its mana cost$/, ''); }
   let haste = false; let counter = false;
   if (/\. if you cast a creature spell this way, it gains haste until end of turn$/.test(l)) { haste = true; l = l.replace(/\. if you cast a creature spell this way, it gains haste until end of turn$/, ''); }
   if (/\. if you cast a creature spell this way, that creature enters with an additional \+1\/\+1 counter on it$/.test(l)) { counter = true; l = l.replace(/\. if you cast a creature spell this way, that creature enters with an additional \+1\/\+1 counter on it$/, ''); }
   l = l.replace(/(you may) play the top card of your library$/, '$1 play cards from the top of your library');
+  // v1.43: riders and costs on the permission (Galea, The Fourth Doctor, Into the Pit, Falco Spara, "by paying life").
+  let equipAttach = false; let onCast = null; let extraCost = null;
+  if (/\. when you cast an equipment spell this way, it gains "when ~ enters, attach it to target creature you control\.?"$/.test(l)) { equipAttach = true; l = l.replace(/\. when you cast an equipment spell this way, it gains .+$/, ''); }
+  if ((m = /\. when you do, (create (?:a|an|one|two) [a-z ]+ tokens?)$/.exec(l))) { const r = parseEffectText(m[1][0].toUpperCase() + m[1].slice(1) + '.', 2); if (r.unhandled.length) return null; onCast = r.effects; l = l.slice(0, m.index); }
+  if ((m = / by (sacrificing a nonland permanent|removing a counter from a creature you control|paying (\d+) life) in addition to paying (?:their|its) other costs$/.exec(l))) { extraCost = m[1].startsWith('sacrificing') ? { cost: 'sacNonland' } : m[1].startsWith('removing') ? { cost: 'removeCounter' } : { cost: 'life', n: +m[2] }; l = l.slice(0, m.index); }
+  if (/ by paying life equal to (?:its|their) mana value rather than paying (?:its|their) mana costs?$/.test(l)) { citadel = true; l = l.replace(/ by paying life equal to .+$/, ''); }
+  // Trailing condition: "You may cast Dragon spells from the top of your library if you control a Dragon."
+  if ((m = /^(you may .+ from the top of your library),? (?:if|as long as) (.+)$/.exec(l))) { const c2 = parseCond(m[2]); if (!c2) return null; cond = c2; l = m[1]; }
   if (/\. if you cast a spell this way, you may cast it as though it had flash$/.test(l)) { flash = true; l = l.replace(/\. if you cast a spell this way, you may cast it as though it had flash$/, ''); }
   if ((m = /^as long as (.+?), (you may .+)$/.exec(l))) {
     const c = m[1]; l = m[2];
@@ -821,17 +833,23 @@ export function topPermission(l) {
     else { cond = parseCond(c); if (!cond) return null; }
   }
   if ((m = /^once (?:each turn|during each of your turns), (you may .+)$/.exec(l))) { once = true; l = m[1]; }
+  // "cast creature spells and play land cards" / "play land cards and cast …" (play = lands too; cast = spells only).
+  l = l.replace(/^you may cast (.+?) and play (?:lands|land cards) from the top of your library$/, 'you may play lands and cast $1 from the top of your library')
+    .replace(/^you may play (?:land cards|lands) and cast (.+?) from the top of your library$/, 'you may play lands and cast $1 from the top of your library');
+  if ((m = /^you may play (?:a )?([a-z]+) lands? (?:and|or) cast (?:a )?\1 spells? from the top of your library$/.exec(l))) l = `you may play ${m[1]} lands and cast ${m[1]} spells from the top of your library`;
   if (!(m = /^you may (play lands and cast|play|cast) (.+?) from the top of your library$/.exec(l))) return null;
   let lands = false; let what = m[2];
   if (m[1] === 'play lands and cast') lands = true;
   else if (m[1] === 'play') {
     if (/^(?:the top card|cards)$/.test(what)) { lands = true; what = 'spells'; }
     else if (/^lands$/.test(what)) { lands = true; what = null; }
-    else if ((m = /^(?:a )?(historic|snow) lands? (?:and|or) cast (?:a )?(historic|snow) spells?$/.exec(what))) { lands = m[1]; what = m[2] + ' spells'; }
+    else if ((m = /^(?:a )?([a-z]+) lands? (?:and|or) cast (?:a )?([a-z]+) spells?$/.exec(what))) { lands = m[1]; what = m[2] + ' spells'; }
+    // "play artifact cards", "play Elf cards": spells of that kind, and lands of that kind with your land drop.
+    else if ((m = /^(?:an? )?((?:[a-z]+(?:,| and| or)? )*?)(?:permanent )?cards?$/.exec(what))) { const q = m[1].trim(); lands = q || true; what = q ? `${q} spells` : 'spells'; }
     else return null;
   }
   if (what && !/spells?$|spells? with .+$/.test(what)) return null;
-  return { kind: 'castFromTop', what, lands, cond, condK, once, citadel, flash, haste, counter };
+  return { kind: 'castFromTop', what, lands, cond, condK, once, citadel, flash, haste, counter, equipAttach, onCast, extraCost };
 }
 
 export function parseCond(c) {
@@ -846,6 +864,8 @@ export function parseCond(c) {
   if (/^the gift wasn't promised$/.test(c)) return { k: 'not', c: { k: 'gift' } };
   if ((m = /^x is (\d+) or more$/.exec(c))) return { k: 'x', min: +m[1] };
   if ((m = /^you have (\d+) or more life$/.exec(c))) return { k: 'life', min: +m[1] };
+  // Mul Daya Channelers, Vampire Nocturnus: "the top card of your library is a creature card / is black" (v1.43).
+  if ((m = /^the top card of your library is (?:an? )?([a-z ]+?)(?: card)?$/.exec(c))) return { k: 'topIs', what: m[1] };
   if ((m = /^you have (\d+) or less life$/.exec(c))) return { k: 'life', max: +m[1] };
   if ((m = /^you have no cards in hand$/.exec(c))) return { k: 'hand', max: 0 };
   if ((m = /^you control no (.+)$/.exec(c))) return { k: 'count', what: m[1], max: 0 };
@@ -1179,7 +1199,7 @@ export function parseAbilities(def) {
     if (/^as ~ enters(?: the battlefield)?, choose a creature type\.?$/.test(lower)) { def.flags.choosesType = true; continue; }
     if (/^(?:[a-z' ]+ — )?you may look at the top (?:card )?of your library (?:any time|at any time)\.?$/.test(lower)) { def.flags.peekTop = true; continue; }
     // Radha: "You may look at the top card of your library any time, and you may play lands from the top of your library."
-    if ((m = /^you may look at the top (?:card )?of your library (?:any time|at any time),? and (you may .+ from the top of your library)\.?$/.exec(lower))) { const st2 = topPermission(m[1]); if (st2) { def.flags.peekTop = true; def.statics.push({ ...st2, text: raw }); continue; } }
+    if ((m = /^you may look at the top (?:card )?of your library (?:any time|at any time),? and ((?:once each turn, )?you may .+ from the top of your library)\.?$/.exec(lower))) { const st2 = topPermission(m[1]); if (st2) { def.flags.peekTop = true; def.statics.push({ ...st2, text: raw }); continue; } }
     if (/^~ enters (the battlefield )?tapped/.test(lower) || /^as ~ enters/.test(lower) || /^you may pay 2 life/.test(lower)) continue;
 
     // Cost changes and restrictions that apply to casting this card.
@@ -1430,6 +1450,8 @@ function parseStatic(l) {
   if ((m = /^(any player|you) may cast (\w+) spells as though they had flash$/.exec(l))) return { kind: 'flashFor', subtype: m[2].replace(/s$/, ''), any: m[1] === 'any player' };
   if (/^you may cast creature spells of the chosen type from the top of your library$/.test(l)) return { kind: 'castFromTop', chosen: true, types: ['creature'] };
   if (/^you may look at the top card of your library any time$/.test(l)) return { kind: 'lookTop' };
+  // Vizier of the Menagerie / Chromatic Orrery (v1.43).
+  if ((m = /^you may spend mana as though it were mana of any (type|colou?r)(?: to cast (creature|[a-z]+) spells)?$/.exec(l))) return { kind: 'spendAny', anyType: m[1] === 'type', spells: m[2] || null };
   if (/^slivers you control and nontoken creatures you control are the chosen type in addition to their other (?:creature )?types/.test(l)) return { kind: 'typeAdd', chosen: true };
   if (/^the same is true for (?:sliver spells you control and nontoken creature spells you control|creature spells you control and creature cards you own that aren't on the battlefield)$/.test(l)) return { kind: 'noteOnly' };
   if (/^~ is the chosen type in addition to its other types$/.test(l)) return { kind: 'selfChosenType' };

@@ -6,7 +6,7 @@ import { fuzzy, autocomplete, rulings } from '../scryfall.js';
 import { inbox, saveInbox, addToInbox, githubReports, reportText, sendReportToClaude, KINDS } from './report.js';
 import { localCards, upsertCard, deleteCard, saveLocalCards, cardOverride, setPreviewCard, sendCardToClaude, manualCardIssueUrl } from '../devfixes.js';
 import { explainEffect, describeFilter, explainStatic, explainTrigger, explainCond } from './explain.js';
-import { TEMPLATES, TRIGGERS, CONDITIONS, COUNTS, STATICS, COST_PARTS, buildCost, GRANT_WHO, GRANT_FLAGS, GRANT_KWS, GRANT_PROT, GRANT_COLORS, grantSentence, condDefaultText, toGameWords, scriptToRules, looksLikeScript, WORD_CHIPS, devUnlocked, lockDev, checkDevCode, wildcardFix, setPreviewFix, normRule, fixFor, localFixes, saveLocalFixes, upsertFix, listFound, saveFound, shippedFixes, exportBundle, APP_VERSION, devOn, setDev, REPO, ghToken, setGhToken, sendFixToClaude, sentStatus, manualIssueUrl, deckIssue, sendIssue } from '../devfixes.js';
+import { TEMPLATES, TRIGGERS, CONDITIONS, COUNTS, STATICS, COST_PARTS, buildCost, GRANT_WHO, GRANT_FLAGS, GRANT_KWS, GRANT_PROT, GRANT_COLORS, grantSentence, condDefaultText, toGameWords, scriptToRules, looksLikeScript, WORD_CHIPS, devUnlocked, lockDev, checkDevCode, wildcardFix, setPreviewFix, normRule, fixFor, localFixes, saveLocalFixes, upsertFix, listFound, saveFound, shippedFixes, exportBundle, APP_VERSION, devOn, setDev, REPO, ghToken, setGhToken, sendFixToClaude, sendAllFixesToClaude, sentStatus, manualIssueUrl, deckIssue, sendIssue } from '../devfixes.js';
 
 
 // Check replacement text sentence by sentence: returns { ok, html }.
@@ -111,6 +111,7 @@ const SYNTAX_TIPS = [
   ['Groups with abilities', 'Quote the ability: <code>Sliver creatures you control have "Whenever this creature attacks, draw a card."</code> Write it as if it were printed on each creature (this creature / ~).'],
   ['Copies', '<code>~ becomes a copy of target creature you control until end of turn</code> lasts until the cleanup step; it ends early if the card leaves the battlefield.'],
   ['Command zone', 'Start with <code>Eminence — As long as ~ is in the command zone or on the battlefield,</code> for abilities that work from the command zone (cost reductions).'],
+  ['Playing from the top of your library', 'Write it as one whole ability: <code>You may look at the top card of your library any time, and you may cast Dragon spells from the top of your library.</code> Any spell kind works: card types (<code>creature spells</code>, <code>instant and sorcery spells</code>), creature types (<code>Elf spells</code>), colors (<code>red spells</code>), <code>spells with mana value 3 or less</code>, and combinations (<code>artifact spells and colorless spells</code>). <b>cast</b> means spells only; <b>play lands and cast …</b> also lets you play lands (using your land drop). Add <code>once each turn, </code> before "you may" for once-a-turn cards. <code>Play with the top card of your library revealed.</code> shows it to everyone. In script mode, write the same sentence on its own line.'],
   ['Any numbers', 'Tick <b>any numbers</b> so one fix covers "Draw 2", "Draw 3" and so on. Scryfall’s "Find similar cards" link shows which cards share the wording.'],
 ];
 
@@ -492,8 +493,9 @@ export function devScreen(app, { screen, go, scanDecks, testCard, decks }) {
       const nums = fixes.map((f) => f.sent?.n).filter(Boolean);
       if (nums.length && !state.issueState && !state.loadingIssues) { state.loadingIssues = true; sentStatus(nums).then((st) => { state.issueState = st; state.loadingIssues = false; if (state.tab === 'fixes') render(); }); }
       body = `<p class="hint">Fixes saved on this device. They apply to your games right away. ${shipped.length} fix${shipped.length === 1 ? '' : 'es'} already ship with the app.</p>
-        ${fixes.length ? `<ul class="devlist">${fixes.map((f, i) => `<li data-fx="${i}" class="${f.enabled === false ? 'off' : ''}"><div class="dt">${h(f.match)}</div><div class="arrow">→ ${f.replace ? h(f.replace) : '<i>ignored</i>'}</div><small>${h(f.card || '')} · ${f.level === 'paragraph' ? 'whole ability' : 'sentence'}${f.notes ? ' · note' : ''}</small>${f.sent ? (f.sent.n ? `<span class="tag ${state.issueState?.[f.sent.n] === 'closed' ? 'ok' : 'mine'}">${state.issueState?.[f.sent.n] === 'closed' ? 'built in ✓' : `sent #${f.sent.n}`}</span>` : '<span class="tag mine">sent via GitHub</span>') : f.notes ? '<span class="tag todo">not sent</span>' : ''}
-          <span class="rowbtns"><button class="btn ghost small" data-tog="${i}">${f.enabled === false ? 'Turn on' : 'Turn off'}</button>${f.notes && !f.sent?.n ? `<button class="btn ghost small" data-resend="${i}">Send to Claude</button>` : ''}</span></li>`).join('')}</ul>` : '<p class="hint">No fixes yet.</p>'}
+        ${fixes.length ? `<ul class="devlist">${fixes.map((f, i) => `<li data-fx="${i}" class="${f.enabled === false ? 'off' : ''}"><div class="dt">${h(f.match)}</div><div class="arrow">→ ${f.replace ? h(f.replace) : '<i>ignored</i>'}</div><small>${h(f.card || '')} · ${f.level === 'paragraph' ? 'whole ability' : 'sentence'}${f.notes ? ' · note' : ''}</small>${f.sent ? (f.sent.n ? `<span class="tag ${state.issueState?.[f.sent.n] === 'closed' ? 'ok' : 'mine'}">${state.issueState?.[f.sent.n] === 'closed' ? 'built in ✓' : `sent #${f.sent.n}`}</span>` : '<span class="tag mine">sent via GitHub</span>') : '<span class="tag todo">not sent</span>'}
+          <span class="rowbtns"><button class="btn ghost small" data-tog="${i}">${f.enabled === false ? 'Turn on' : 'Turn off'}</button>${!f.sent?.n ? `<button class="btn ghost small" data-resend="${i}">${f.sent ? 'Send again' : 'Send to Claude'}</button>` : ''}</span></li>`).join('')}</ul>` : '<p class="hint">No fixes yet.</p>'}
+        ${fixes.filter((f) => !f.sent?.n).length > 1 ? `<div class="acts"><button class="btn" data-k="sendallfixes">Send all ${fixes.filter((f) => !f.sent?.n).length} unsent fixes to Claude</button></div><p class="hint">Sends every fix that hasn't gone to GitHub yet in one issue, so the morning run can build them all in.</p>` : ''}
         ${fixes.some((f) => shipped.some((x) => normRule(x.match) === normRule(f.match))) ? '<div class="acts"><button class="btn ghost" data-k="pruneshipped">Remove fixes that now ship with the app</button></div>' : ''}`;
     } else {
       const n = fixes.length;
@@ -509,7 +511,8 @@ export function devScreen(app, { screen, go, scanDecks, testCard, decks }) {
         <div class="acts"><button class="btn ghost" data-k="savetoken">Save token</button>${ghToken() ? '<button class="btn ghost" data-k="cleartoken">Remove token</button>' : ''}</div>
         <h4>Developer mode</h4><p class="hint">The Dev menu locks every time the app is reopened; enter the passcode again to come back.</p><div class="acts"><button class="btn ghost" data-k="relock">Lock now</button><button class="btn ghost" data-k="lock">Turn off Dev menu on this device</button></div>`;
     }
-    screen('Dev', `<div class="tabs">${[['found', `Found${todo ? ` (${todo})` : ''}`], ['decks', 'Decks'], ['reports', `Reports${inbox().filter((r) => r.status === 'new').length ? ` (${inbox().filter((r) => r.status === 'new').length})` : ''}`], ['cards', 'Cards'], ['fixes', `Fixes (${fixes.length})`], ['keywords', 'Keywords'], ['syntax', 'Syntax'], ['send', 'Send']].map(([k, l]) => `<button class="${state.tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>${body}`);
+    screen('Dev', `<div class="tabs devtabs">${[['found', `Found${todo ? ` (${todo})` : ''}`], ['decks', 'Decks'], ['reports', `Reports${inbox().filter((r) => r.status === 'new').length ? ` (${inbox().filter((r) => r.status === 'new').length})` : ''}`], ['cards', 'Cards'], ['fixes', `Fixes (${fixes.length})`], ['keywords', 'Keywords'], ['syntax', 'Syntax'], ['send', 'Send']].map(([k, l]) => `<button class="${state.tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>${body}`);
+    { const row = document.querySelector('.tabs.devtabs'); const on = row?.querySelector('.on'); if (row && on) row.scrollLeft = Math.max(0, on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2); }
     const ks = app.querySelector('.ksearch');
     if (ks) { ks.oninput = () => { state.kq = ks.value; const pos = ks.selectionStart; render(); const nb = app.querySelector('.ksearch'); nb.focus(); nb.setSelectionRange(pos, pos); }; }
     app.querySelectorAll('[data-ksel]').forEach((sl) => { sl.onchange = () => { state[sl.dataset.ksel] = sl.value; render(); }; });
@@ -560,6 +563,14 @@ export function devScreen(app, { screen, go, scanDecks, testCard, decks }) {
       if (e.target.closest('[data-k=donly]')) { state.donly = !state.donly; return render(); }
       const tab = e.target.closest('[data-tab]'); if (tab) { state.tab = tab.dataset.tab; return render(); }
       if (e.target.closest('a, select, input')) return;
+      if (e.target.closest('[data-k="sendallfixes"]')) {
+        const list = localFixes().filter((f) => !f.sent?.n);
+        const r = await sendAllFixesToClaude(list);
+        if (r.ok && !r.manual) { for (const f of list) upsertFix({ ...f, sent: { n: r.number, at: Date.now() } }); toast(`Sent ${list.length} fixes to Claude (#${r.number})`); }
+        else if (r.ok) { for (const f of list) upsertFix({ ...f, sent: { manual: true, at: Date.now() } }); window.open(r.url, '_blank'); }
+        else toast(r.error, 4000);
+        return render();
+      }
       const rs = e.target.closest('[data-resend]'); if (rs) { const f = localFixes()[+rs.dataset.resend]; if (!ghToken()) { window.open(manualIssueUrl(f), '_blank'); upsertFix({ ...f, sent: { manual: true, at: Date.now() } }); return render(); } const r = await sendFixToClaude(f); if (r.ok && !r.manual) { upsertFix({ ...f, sent: { n: r.number, at: Date.now() } }); toast(`Sent to Claude (#${r.number})`); } else if (r.ok) { upsertFix({ ...f, sent: { manual: true, at: Date.now() } }); window.open(r.url, '_blank'); } else toast(r.error, 4000); return render(); }
       const kf = e.target.closest('[data-kfix]'); if (kf) { const k = KEYWORDS.find((x) => x.n === kf.dataset.kfix); return fixEditor([k.p], { card: `${k.n} (sample line)`, typeLine: k.k === 'action' ? 'Sorcery' : 'Creature — Test', hint: k.a }, () => { kwCache.clear(); render(); }); }
       const kli = e.target.closest('[data-kw]'); if (kli) { state.kopen = state.kopen === kli.dataset.kw ? null : kli.dataset.kw; return render(); }
