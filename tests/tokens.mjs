@@ -2344,5 +2344,13 @@ await test('Ancient Cellarspawn: opponent loses the difference when a spell cost
   await g.runEffects(cs.triggers[0].effects, { source: src, controller: a, subject: sp, targets: [[{ kind: 'player', player: b }]] });
   assert.equal(b.life, life - 3, '5 - 2 spent = 3');
 });
+await test('every app file parses (a syntax error anywhere leaves the app stuck on "Loading…")', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const fs = await import('node:fs');
+  const root = new URL('../', import.meta.url).pathname;
+  const files = ['sw.js', ...fs.readdirSync(root + 'js').filter((f) => f.endsWith('.js')).map((f) => 'js/' + f), ...fs.readdirSync(root + 'js/ui').filter((f) => f.endsWith('.js')).map((f) => 'js/ui/' + f)];
+  for (const f of files) execFileSync(process.execPath, ['--check', root + f]);
+  await import('../js/starters.js');
+});
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

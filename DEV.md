@@ -434,3 +434,6 @@ to write a second `if`). The translated lines go through the same checks as type
   Zombie" → "you control no Zombies", life totals, "it's your turn", kicked, the city's blessing); otherwise a friendly
   error suggests a second `if`. The fix editor shows a 💡 tip for sentences that depend on the one before
   (`followUpTip`: "If it was …", "If you do, …", "Then …").
+
+## v1.44
+- Fix: the app was stuck on "Loading…" (an unescaped apostrophe in js/starters.js). tests/tokens.mjs now syntax-checks every app file.
