@@ -1,6 +1,6 @@
 // Offline support: the app shell is cached on install; card images are cached as you see them.
 // Bump VERSION when you change any app file so phones pick up the update.
-const VERSION = 'v1.44';
+const VERSION = 'v1.45';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png',
   'js/app.js', 'js/util.js', 'js/cards.js', 'js/mana.js', 'js/engine.js', 'js/ai.js', 'js/deckparse.js',
@@ -15,7 +15,8 @@ async function trim(c) {
 }
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open('shell-' + VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache: 'reload' skips the browser's HTTP cache so a new version never stores a stale file.
+  e.waitUntil(caches.open('shell-' + VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => !k.endsWith(VERSION) && k !== IMG).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
@@ -39,6 +40,6 @@ self.addEventListener('fetch', (e) => {
   }
   if (url.origin === location.origin) {
     // Network first so updates arrive quickly; fall back to the cache offline.
-    e.respondWith(fetch(e.request).then((r) => { const copy = r.clone(); caches.open('shell-' + VERSION).then((c) => c.put(e.request, copy)); return r; }).catch(() => caches.match(e.request, { ignoreSearch: true })));
+    e.respondWith(fetch(e.request, { cache: 'no-cache' }).then((r) => { const copy = r.clone(); caches.open('shell-' + VERSION).then((c) => c.put(e.request, copy)); return r; }).catch(() => caches.match(e.request, { ignoreSearch: true })));
   }
 });

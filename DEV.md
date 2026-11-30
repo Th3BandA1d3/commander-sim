@@ -437,3 +437,4 @@ to write a second `if`). The translated lines go through the same checks as type
 
 ## v1.44
 - Fix: the app was stuck on "Loading…" (an unescaped apostrophe in js/starters.js). tests/tokens.mjs now syntax-checks every app file.
+- v1.45: the service worker fetches with `cache: no-cache` (and installs with `cache: reload`) so a phone never keeps a stale file from the browser cache; index.html shows **Repair and reload** if the app hasn't started after 6 seconds (unregisters the service worker, clears the shell caches, reloads; decks and saves are kept).

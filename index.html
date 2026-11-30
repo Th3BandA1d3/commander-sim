@@ -26,5 +26,17 @@
   <main id="app"><p class="boot">Loading…</p></main>
   <noscript>Commander Sim needs JavaScript.</noscript>
   <script type="module" src="js/app.js"></script>
+  <script>/* If the app hasn't started after 6 seconds (a bad or stale cached file), offer a one-tap repair:
+     clear the offline cache and reload fresh copies of every file. */
+  setTimeout(function () {
+    var b = document.querySelector('#app .boot'); if (!b) return;
+    b.innerHTML = 'Still loading… <br><button id="bootfix" style="margin-top:12px;padding:10px 16px;font-size:16px;border-radius:10px">Repair and reload</button><br><small>Clears the saved app files (your decks and games are kept) and loads the latest version.</small>';
+    document.getElementById('bootfix').onclick = function () {
+      var jobs = [];
+      if (navigator.serviceWorker) jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); }));
+      if (window.caches) jobs.push(caches.keys().then(function (ks) { return Promise.all(ks.filter(function (k) { return k.indexOf('shell-') === 0; }).map(function (k) { return caches.delete(k); })); }));
+      Promise.all(jobs).catch(function () {}).then(function () { location.replace(location.pathname + '?fresh=' + Date.now()); });
+    };
+  }, 6000);</script>
 </body>
 </html>
