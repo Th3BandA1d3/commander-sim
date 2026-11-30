@@ -294,6 +294,10 @@ rule(/^double the power of (target creature|~) until end of turn$/, (m) => ({ ty
 rule(/^(?:you may )?discover x, where x is that creature's toughness$/, () => ({ type: 'discover', n: 'x', xCount: '@subjectToughness' }));
 // Suture Priest: "you may have that player lose 1 life."
 rule(/^(?:you may )?have that player lose (\d+) life$/, (m) => ({ type: 'loseLife', n: m[1], who: 'that' }));
+// Solidarity of Heroes: "Choose any number of target creatures. Double the number of +1/+1 counters on each of them."
+rule(/^choose any number of target creatures$/, () => ({ type: 'noop', target: { types: ['creature'], controller: null, count: 10, upTo: true } }));
+rule(/^double the number of \+1\/\+1 counters on each of them$/, () => ({ type: 'doubleCounters', fromPrev: true }));
+rule(/^double the number of \+1\/\+1 counters on (target creature|each creature you control)$/, (m) => (m[1] === 'target creature' ? { type: 'doubleCounters', target: parseTarget('target creature') } : { type: 'doubleCountersAll' }));
 rule(/^it gains sunburst$/, () => ({ type: 'giveSunburst' }));
 rule(/^put that many ([a-z]+) counters on ~$/, (m) => ({ type: 'addCounter', kind: m[1], n: 'x', xCount: '@amount', who: 'self' }));
 rule(/^counter target (.*?)spell(?: with mana value (\d+) or less)?$/, (m) => ({ type: 'counter', filter: m[1].trim(), maxCmc: m[2] ? +m[2] : undefined }));
@@ -1261,6 +1265,8 @@ export function parseAbilities(def) {
     // Sower of Discord (v1.43): choose two players; damage to one makes the other lose that much life.
     if (/^as ~ enters(?: the battlefield)?, choose two players\.?$/.test(lower)) { def.flags.choosesTwoPlayers = true; continue; }
     if (/^whenever damage is dealt to one of the chosen players, the other chosen player also loses that much life\.?$/.test(lower)) { def.statics.push({ kind: 'sowerLink', text: raw }); continue; }
+    // Strive (v1.43): "This spell costs {1}{G} more to cast for each target beyond the first."
+    if ((m = /^(?:strive — )?(?:~|this spell) costs ((?:\{[^}]+\})+) more to cast for each target beyond the first\.?$/.exec(lower))) { def.strive = m[1].toUpperCase(); continue; }
     // Leylines (v1.43): "If ~ is in your opening hand, you may begin the game with it on the battlefield."
     if (/^if ~ is in your opening hand, you may begin the game with it on the battlefield\.?$/.test(lower)) { def.flags.leyline = true; continue; }
     // Converge (Crystalline Crawler): a +1/+1 counter for each color of mana spent to cast it (v1.43).

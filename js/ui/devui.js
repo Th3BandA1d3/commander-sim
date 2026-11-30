@@ -101,6 +101,7 @@ const SCRIPT_HELP = `<p class="hint">Write the card like a tiny Python program. 
 <tr><td><code>when this enters:</code> / <code>whenever a creature you control dies:</code></td><td>a triggered ability ("When ~ enters, …")</td></tr>
 <tr><td><code>at your upkeep:</code> / <code>at each end step:</code></td><td>"At the beginning of your upkeep, …"</td></tr>
 <tr><td><code>if you control a Zombie:</code></td><td>"If you control a Zombie, …" (only then)</td></tr>
+<tr><td><code>else:</code> (right after an <code>if</code> block)</td><td>the opposite: "If you control no Zombies, …" — works for "you control a …", life totals, "it's your turn", "was kicked", the city's blessing</td></tr>
 <tr><td><code>while you control your commander:</code></td><td>"As long as …" — always on while it's true</td></tr>
 <tr><td><code>for each creature you control:</code></td><td>"… for each creature you control"</td></tr>
 <tr><td><code>activate {2}{G}, tap:</code></td><td>an activated ability "{2}{G}, {T}: …"</td></tr>
@@ -115,7 +116,7 @@ while you control your commander:
     this gets +2/+2</pre>
 <p class="hint">There's no <code>else</code> yet: write a second <code>if</code> with the opposite ("if you control no Zombies:"). Each line shows ✓ or ✗ below, with the exact problem line number.</p>`;
 const SYNTAX_TIPS = [
-  ['Script mode (Python-style)', 'In the fix editor\'s <b>Check it</b> box you can write blocks: <code>when this enters:</code>, <code>if …:</code>, <code>while …:</code> (always on), <code>for each …:</code>, <code>activate {2}, tap:</code>, then indented lines like <code>draw 2</code>. Open "Script mode" under the box for the full table.'],
+  ['Script mode (Python-style)', 'In the fix editor\'s <b>Check it</b> box you can write blocks: <code>when this enters:</code>, <code>if …:</code> (and <code>else:</code> right after it), <code>while …:</code> (always on), <code>for each …:</code>, <code>activate {2}, tap:</code>, then indented lines like <code>draw 2</code>. Open "Script mode" under the box for the full table.'],
   ['This card', 'Write <code>~</code> for the card’s own name. "this creature", "this artifact" and the card name all work too.'],
   ['One sentence, one effect', 'The game reads text a sentence at a time. Split long sentences: "Draw a card. You gain 2 life." Start a follow-up with <code>Then</code> if it needs the first part.'],
   ['Triggers', 'Begin with <b>When</b>, <b>Whenever</b> or <b>At the beginning of</b>, then a comma: <code>Whenever ~ attacks, draw a card.</code> Use <b>enters</b>, not "enters the battlefield" (both work).'],

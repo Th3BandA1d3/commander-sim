@@ -1530,7 +1530,7 @@ await test('Python-style script in the Check it box becomes card text the game u
   const d = card('Script Card', 'Creature — Zombie', r.lines.join('\n').replace(/~/g, 'Script Card'), { power: '2', toughness: '2' });
   assert.deepEqual(unh(d), []);
   const e = scriptToRules('if you control a Zombie:\n    draw 1\nelse:\n    gain 2 life\nwhen this dies:');
-  assert.match(e.errors[0], /^Line 3: "else" isn't supported/); assert.match(e.errors[1], /^Line 5: .*needs indented lines/);
+  assert.deepEqual(e.lines, ['If you control a Zombie, draw a card.', 'If you control no Zombies, gain 2 life.']); assert.match(e.errors[0], /^Line 5: .*needs indented lines/);
   assert.match(scriptToRules('when this attacks:\n    if you attacked:\n  draw 1').errors.join(' '), /needs indented lines/);
 });
 
@@ -2309,6 +2309,29 @@ await test('Double power/toughness, Pain Distributor, Y\'shtola, Surrak, Padeem,
   const pad = parseEffectText('If you control the artifact with the highest mana value or tied for the highest mana value, draw a card.').effects[0].cond;
   assert.equal(g.condMet(a, pad), true);
   await onField(g, b, card('Big Rock', 'Artifact', '', { mana_cost: '{5}', cmc: 5 })); assert.equal(g.condMet(a, pad), false);
+});
+await test('Script mode: else: after an if block becomes the opposite condition', async () => {
+  const { scriptToRules, negateCond } = await import('../js/devfixes.js');
+  const r = scriptToRules('when this enters:\n    if you control a Zombie:\n        draw a card\n    else:\n        you gain 3 life\n');
+  assert.deepEqual(r.errors, []);
+  const d = card('Else Test', 'Creature — Zombie', r.lines.join('\n').replace(/~/g, 'Else Test'), { power: '2', toughness: '2' });
+  assert.deepEqual(unh(d), []);
+  assert.equal(d.triggers[0].effects[1].cond.max, 0, 'else = you control no Zombies');
+  assert.equal(negateCond("it's your turn"), "it's not your turn");
+  assert.ok(scriptToRules('else:\n    draw a card\n').errors[0].includes('right after'));
+  assert.ok(scriptToRules('if a weird thing happens:\n    draw a card\nelse:\n    draw a card\n').errors[0].includes('second "if"'));
+});
+await test('Solidarity of Heroes: strive costs more per extra target; counters doubled', async () => {
+  const g = comboGame(2); const [a] = g.players; g.active = 0; g.phase = 'main1';
+  const sol = card('Solidarity of Heroes', 'Instant', 'Strive — This spell costs {1}{G} more to cast for each target beyond the first.\nChoose any number of target creatures. Double the number of +1/+1 counters on each of them.', { mana_cost: '{1}{G}', cmc: 2, colors: ['G'] });
+  assert.deepEqual(unh(sol), []); assert.equal(sol.strive, '{1}{G}');
+  const bs = [];
+  for (let i = 0; i < 3; i++) { const b = await onField(g, a, card(`Bear ${i}`, 'Creature — Bear', '', { power: '2', toughness: '2' })); g.addCounters(b, 'p1p1', 2, { quiet: true }); bs.push(b); }
+  await lands(g, a, 4);
+  const c = g.makeCard(sol, a); g.put(c, a, 'hand');
+  await g.perform(a, g.legalActions(a).find((x) => x.card === c && x.type === 'cast')); await g.resolveStack();
+  assert.equal(bs.filter((b) => b.counters.p1p1 === 4).length, 2, 'four lands pay for two targets');
+  assert.ok(g.logLines.some((l) => /strive/.test(l.msg)));
 });
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

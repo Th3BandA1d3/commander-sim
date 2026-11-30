@@ -1511,6 +1511,17 @@ export class Game {
     if (def.spell) {
       chosen = await this.chooseForEffects(pl, altMode === 'overload' && def.overloadSpell ? def.overloadSpell.effects : this.spellFor(def, altMode).effects, card, x);
       if (!chosen) { this.log(this.castHasTargets(pl, card, altMode) ? `${def.name} wasn't cast (no target chosen).` : `${def.name}: no legal targets.`); return false; }
+      // Strive: {cost} more for each target beyond the first; keep only as many targets as can be paid for (v1.43).
+      if (def.strive && !opts.free) {
+        const ti = chosen.targets.findIndex((z) => (z || []).length > 1);
+        if (ti >= 0) {
+          const sc = parseCost(def.strive); const opt = { convoke, artifact: def.types.includes('artifact'), subtypes: def.subtypes, creature: def.isCreature, types: def.types };
+          const withK = (k) => ({ ...cost, generic: cost.generic + sc.generic * k, W: cost.W + sc.W * k, U: cost.U + sc.U * k, B: cost.B + sc.B * k, R: cost.R + sc.R * k, G: cost.G + sc.G * k, C: cost.C + sc.C * k });
+          let k = chosen.targets[ti].length - 1; while (k > 0 && !planPayment(this, pl, withK(k), x, extra, opt)) k--;
+          if (k < chosen.targets[ti].length - 1) { chosen.targets[ti] = chosen.targets[ti].slice(0, k + 1); this.log(`${def.name}: only ${k + 1} target${k ? 's' : ''} can be paid for (strive).`); }
+          if (k) { Object.assign(cost, withK(k)); this.log(`${pl.name} pays the strive cost ${k} time${k > 1 ? 's' : ''}.`); }
+        }
+      }
     } else if (def.enchant && /player/.test(def.enchant)) {
       // Curses: "Enchant player".
       const cands = this.opponents(pl).map((o) => ({ kind: 'player', player: o }));
@@ -2001,7 +2012,8 @@ export class Game {
         const outer = this.curCause; this.curCause = node;
         try {
         await this.runEffects(chosen.effects, { source: src, controller: pl, targets: chosen.targets, victim: ctx.victim, that: ctx.that || ctx.player, subject: ctx.subject, amount: ctx.amount, dealers: ctx.dealers, x: ctx.x, trigOn: t.on, ctxPlayer: ctx.player });
-        if (t.unhandled.length) await this.assist(pl, src, t.unhandled, 'trigger');
+        // In a detected loop, the manual part is shown once, not on every repeat (v1.43).
+        if (t.unhandled.length && !(inLoop && (this.loop.assisted ||= new Set()).has(key))) { if (inLoop) this.loop.assisted.add(key); await this.assist(pl, src, t.unhandled, 'trigger'); }
         } finally { this.curCause = outer; }
       }
     } finally { this.triggerDepth--; if (!this.triggerDepth && !this._flushing) this.endLoop(); }
@@ -3195,6 +3207,8 @@ export class Game {
         if (list.length) this.log(`${list.length === 1 ? list[0].def.name + "'s" : 'Creatures\' '} power${e.both ? ' and toughness' : ''} ${list.length === 1 ? 'is' : 'are'} doubled until end of turn.`);
         return;
       }
+      case 'doubleCountersAll': for (const q of pl.battlefield) if (this.isCreature(q) && (q.counters.p1p1 || 0) > 0) this.addCounters(q, 'p1p1', q.counters.p1p1); return;
+      case 'doubleCounters': for (const q of e.fromPrev ? (ctx.memo?.prev || []).map((z) => z.perm) : perms) if (q.zone === 'battlefield' && (q.counters.p1p1 || 0) > 0) { const k = q.counters.p1p1; this.addCounters(q, 'p1p1', k); this.log(`${q.def.name}'s +1/+1 counters are doubled (${k * 2}).`); } return;
       case 'nextUncounterable': pl.uncounterNext = this.turn; this.log(`The next spell ${pl.name} casts this turn can't be countered.`); return;
       case 'rollDie': { const r = 1 + Math.floor(this.rng() * e.sides); ctx.memo.dieRoll = r; this.log(`${pl.name} rolls a d${e.sides}: ${r}.`); return; }
       case 'sacAnyLands': {

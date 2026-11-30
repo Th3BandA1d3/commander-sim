@@ -480,6 +480,23 @@ function shorthand(stmt) {
   if ((m = /^create (\d+) (.+?) tokens?$/i.exec(t)) && !/token/i.test(m[2])) return `create ${+m[1] === 1 ? 'a' : SNUM[+m[1]] || m[1]} ${m[2]} token${+m[1] === 1 ? '' : 's'}`;
   return t;
 }
+// The opposite of a condition, for script mode's "else:" (v1.43). Returns '' when it can't be turned around.
+export function negateCond(c) {
+  const t = String(c || '').trim(); let m;
+  if ((m = /^you control (?:a|an|one or more) (.+?)$/i.exec(t))) return `you control no ${m[1].replace(/s?$/, 's')}`;
+  if ((m = /^you control no (.+?)s?$/i.exec(t))) return `you control a ${m[1]}`;
+  if ((m = /^you have (\d+) or more life$/i.exec(t))) return `you have ${+m[1] - 1} or less life`;
+  if ((m = /^you have (\d+) or less life$/i.exec(t))) return `you have ${+m[1] + 1} or more life`;
+  if (/^it's your turn$/i.test(t)) return "it's not your turn";
+  if (/^it's not your turn$/i.test(t)) return "it's your turn";
+  if ((m = /^(.+?) was kicked$/i.exec(t))) return `${m[1]} wasn't kicked`;
+  if ((m = /^(.+?) wasn't kicked$/i.exec(t))) return `${m[1]} was kicked`;
+  if (/^you have no cards in hand$/i.test(t)) return 'you have one or more cards in hand';
+  if (/^you have the city's blessing$/i.test(t)) return "you don't have the city's blessing";
+  if (/^you don't have the city's blessing$/i.test(t)) return "you have the city's blessing";
+  return '';
+}
+
 export function scriptToRules(src) {
   const errors = []; const out = [];
   const rows = String(src || '').split('\n').map((raw, i) => ({ n: i + 1, raw: raw.replace(/\t/g, '    ').replace(/\s+#.*$|^\s*#.*$/, '') })).filter((r) => r.raw.trim());
@@ -497,24 +514,35 @@ export function scriptToRules(src) {
   const lower = (x) => x.charAt(0).toLowerCase() + x.slice(1);
   // Walk a block: returns sentences (each "If …, …" / "… for each …" already applied).
   const body = (nodes, wrap) => {
-    const sents = [];
+    const sents = []; let lastIf = null;
     for (const nd of nodes) {
       const h0 = head(nd.text); let m;
+      // v1.43: "else:" after an "if …:" block runs when that condition is false.
+      if (nd.block && /^(else|otherwise)$/i.test(h0)) {
+        const neg = lastIf && negateCond(lastIf);
+        if (!lastIf) errors.push(`Line ${nd.n}: "else:" has to come right after an "if …:" block.`);
+        else if (!neg) errors.push(`Line ${nd.n}: I can't turn "if ${lastIf}" around for "else". Write a second "if" with the opposite condition instead.`);
+        else sents.push(...body(nd.kids, (x) => wrap(`If ${neg}, ${lower(x)}`)));
+        lastIf = null; continue;
+      }
+      lastIf = nd.block && (m = /^if (.+)$/i.exec(h0)) ? m[1] : null; m = null;
       if (!nd.block) { const w = wrap(shorthand(nd.text)); if (w) sents.push(w); continue; }
       if (!nd.kids.length) { errors.push(`Line ${nd.n}: "${nd.text}" needs indented lines under it (like a Python block).`); continue; }
       if ((m = /^if (.+)$/i.exec(h0))) sents.push(...body(nd.kids, (x) => wrap(`If ${m[1]}, ${lower(x)}`)));
       else if ((m = /^for each (.+)$/i.exec(h0))) sents.push(...body(nd.kids, (x) => wrap(`${x} for each ${m[1]}`)));
       else if (/^until end of turn$/i.test(h0)) sents.push(...body(nd.kids, (x) => wrap(`${x} until end of turn`)));
       else if ((m = /^repeat (\d+)(?: times)?$/i.exec(h0))) { const inner = body(nd.kids, wrap); for (let i = 0; i < Math.min(+m[1], 10); i++) sents.push(...inner); }
-      else if (/^(else|otherwise)$/i.test(h0)) errors.push(`Line ${nd.n}: "else" isn't supported yet — write a second "if" with the opposite condition (e.g. "if you control no Zombies:").`);
       else if (/^(when|whenever|at|while|activate|cost)\b/i.test(h0)) errors.push(`Line ${nd.n}: "${h0.split(' ')[0]}" has to start at the left edge (it begins a whole ability).`);
       else errors.push(`Line ${nd.n}: I don't know the block "${nd.text}". Blocks are: when, whenever, at, if, while, for each, activate, until end of turn, repeat.`);
     }
     return sents;
   };
   const sentence = (x) => { const t = x.trim().replace(/\.$/, ''); return t ? t.charAt(0).toUpperCase() + t.slice(1) + '.' : ''; };
+  let rootIf = null;
   for (const nd of root.kids) {
     const h0 = head(nd.text); let m;
+    if (nd.block && /^(else|otherwise)$/i.test(h0) && rootIf) { const neg = negateCond(rootIf); if (!neg) errors.push(`Line ${nd.n}: I can't turn "if ${rootIf}" around for "else". Write a second "if" with the opposite condition instead.`); else out.push(...body(nd.kids, (x) => `If ${neg}, ${lower(x)}`).map(sentence)); rootIf = null; continue; }
+    rootIf = nd.block && (m = /^if (.+)$/i.exec(h0)) ? m[1] : null; m = null;
     if (!nd.block) { out.push(sentence(shorthand(nd.text))); continue; }
     if (!nd.kids.length) { errors.push(`Line ${nd.n}: "${nd.text}" needs indented lines under it.`); continue; }
     if ((m = /^(when|whenever) (.+)$/i.exec(h0))) out.push(`${m[1][0].toUpperCase() + m[1].slice(1).toLowerCase()} ${m[2]}, ${body(nd.kids, (x) => x).map(sentence).map((x, i) => (i ? x : lower(x))).join(' ')}`);

@@ -413,3 +413,24 @@ to write a second `if`). The translated lines go through the same checks as type
   Dev → Keywords: keywords the engine handles by name are listed in `KW_ENGINE` (devui.js) and show as automated;
   Cast / Play / Activate show a green **built in** badge; "core / skipped" is kept only for other formats and Un-sets;
   Teamwork, Solved and Meld now show as not automated.
+- Owner's decks (v1.43): Ramos (`tools/decks/ramos.txt`, from issue #22) — "counter … unless its controller pays {N}"
+  (`unlessPay`), distribute N +1/+1 counters, "tap all creatures target player controls", "It fights …" (uses the
+  previous effect's target via `memo.before`), "target player loses the game", "~ becomes an N/N … creature until end
+  of turn" (`animateSelf`), Dragonstorm Globe (`etbExtra`), converge, Progenitus (`shuffleInsteadOfGy`), Maelstrom Nexus
+  (`grantCascade` with `firstEachTurn`), Leylines (`flags.leyline`, put onto the battlefield after mulligans), Simic
+  Ascendancy ("one or more +1/+1 counters are put on a creature you control"), Call the Spirit Dragons
+  (`counterPerColor`/`winIfFive`), Solidarity of Heroes (strive: `def.strive`, targets trimmed to what can be paid; `doubleCounters`), Lux Artillery (`giveSunburst`, `countersAmong`), Forgotten Ancient, Maelstrom
+  Archangel, Moonveil Regent. K'rrik: Sower of Discord (`choosesTwoPlayers`, `sowerLink`), Valgavoth (`valgavoth`,
+  `valgaPlay`, `game.valgaExiled`), Takenuma ("costs {1} less for each … you control"). The Ur King / Land Fall:
+  cast triggers now honour the words after "spell" (`castMvMin/Max`, `fromHand`, `castFromGy`, `oppTurn`, `myTurn`,
+  `firstEachTurn`) — before, "whenever you cast a spell with mana value 5 or greater" fired for every spell; Up the
+  Beanstalk, Mistrise Village (`pl.uncounterNext`), Dracogenesis (`freeCastType`, cast mode `freeType`), Terror of the
+  Peaks (`@subjectPower`, `targetLifeTax`), Hellkite Courser (`commanderToBf`, `flags.atEnd = 'command'`), roll a dN
+  (`rollDie`, `@dieRoll`), Scapeshift, The Gitrog Monster (`landToGy`, one per batch), Thalia and The Gitrog Monster
+  (`oppEnterTapped`), Worldly Tutor, Monster Manual.
+- Daily fixes (v1.43): `doublePT`, "they / target player creates …", discover X = that creature's toughness, Suture
+  Priest, conditions `anyLostLife`, `totalPower`, `highestArtifact`.
+- Script mode `else:` (v1.43): after an `if …:` block, `negateCond` turns the condition around ("you control a
+  Zombie" → "you control no Zombies", life totals, "it's your turn", kicked, the city's blessing); otherwise a friendly
+  error suggests a second `if`. The fix editor shows a 💡 tip for sentences that depend on the one before
+  (`followUpTip`: "If it was …", "If you do, …", "Then …").
