@@ -2289,5 +2289,26 @@ await test('Terror of the Peaks, Worldly Tutor, Scapeshift, The Gitrog Monster, 
   await g2.resolveStack();
   assert.equal(cmd.zone, 'battlefield'); assert.equal(cmd.flags.atEnd, 'command');
 });
+
+console.log('Daily fixes (v1.43)');
+await test('Double power/toughness, Pain Distributor, Y\'shtola, Surrak, Padeem, Pantlaza discover X, Suture Priest, target player creates', async () => {
+  const g = comboGame(2); const [a, b] = g.players; g.active = 0; g.phase = 'main1';
+  const x = await onField(g, a, card('Bear X', 'Creature — Bear', '', { power: '2', toughness: '3' }));
+  await run(g, a, 'Double the power and toughness of each creature you control until end of turn.');
+  assert.equal(g.power(x), 4); assert.equal(g.toughness(x), 6);
+  const val = await onField(g, a, card('Devilish Valet', 'Creature — Devil', "Trample, haste\nAlliance — Whenever another creature you control enters, double Devilish Valet's power until end of turn.", { power: '1', toughness: '3' }));
+  assert.deepEqual(unh(val.def), []);
+  await onField(g, a, card('Bear Y', 'Creature — Bear', '', { power: '2', toughness: '2' })); await g.resolveStack();
+  assert.equal(g.power(val), 2);
+  const pd = card('Pain Distributor', 'Creature — Devil Citizen', 'Whenever a player casts their first spell each turn, they create a Treasure token.\nWhenever an opponent sacrifices an artifact, Pain Distributor deals 1 damage to that player.', { power: '2', toughness: '3' });
+  assert.deepEqual(unh(pd), []);
+  for (const t of ["If a player lost 4 or more life this turn, you draw a card.", 'If creatures you control have total power 8 or greater, target creature you control gains haste until end of turn.', 'If you control the artifact with the highest mana value or tied for the highest mana value, draw a card.', "You may discover X, where X is that creature's toughness.", 'You may have that player lose 1 life.', 'Target player creates a 2/1 white and black Inkling creature token with flying.']) assert.deepEqual(parseEffectText(t).unhandled, [], t);
+  const ys = parseEffectText('If a player lost 4 or more life this turn, you draw a card.').effects[0].cond;
+  assert.equal(g.condMet(a, ys), false); b.lifeLostTurn = 4; assert.equal(g.condMet(a, ys), true);
+  await onField(g, a, card('Mind Stone', 'Artifact', '{T}: Add {C}.', { mana_cost: '{2}', cmc: 2 }));
+  const pad = parseEffectText('If you control the artifact with the highest mana value or tied for the highest mana value, draw a card.').effects[0].cond;
+  assert.equal(g.condMet(a, pad), true);
+  await onField(g, b, card('Big Rock', 'Artifact', '', { mana_cost: '{5}', cmc: 5 })); assert.equal(g.condMet(a, pad), false);
+});
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

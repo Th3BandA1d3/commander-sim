@@ -67,6 +67,8 @@ export function countText(x) {
 export function explainCond(c) {
   if (!c) return '';
   const T = {
+    highestArtifact: 'you control the artifact with the highest mana value (or tied for it)',
+    anyLostLife: `${c.opp ? 'an opponent' : 'a player'} lost ${c.min} or more life this turn`, totalPower: `creatures you control have total power ${c.min} or greater`,
     countersAmong: `there are ${c.min} or more counters among artifacts and creatures you control`,
     topIs: `the top card of your library is ${/^[aeiou]/.test(c.what || '') ? 'an' : 'a'} ${c.what}${/^(white|blue|black|red|green|colorless|multicolored)$/.test(c.what || '') ? '' : ' card'}`,
     commander: 'you control your commander', myTurn: "it's your turn", notMyTurn: "it's not your turn", kicked: 'it was kicked', notKicked: "it wasn't kicked",
@@ -122,6 +124,7 @@ const E = {
   dig: (e) => `look at the top ${num(e.n)} cards, take ${e.take || 1}${e.filter ? ` ${e.filter}` : ''} (to ${e.dest || 'hand'}), the rest ${e.rest || 'to the bottom'}`,
   lookTop: (e) => `look at the top ${num(e.n)} cards of your library`,
   counterPerColor: (e) => `for each color, put a +1/+1 counter on a ${e.subtype} you control of that color`, winIfFive: () => 'if five different ones got counters this way, you win the game',
+  doublePT: (e) => `double the power${e.both ? ' and toughness' : ''} of ${e.who === 'yours' ? 'each creature you control' : e.who === 'self' ? 'this creature' : 'the target creature'} until end of turn`,
   nextUncounterable: () => "the next spell you cast this turn can't be countered", rollDie: (e) => `roll a d${e.sides}`,
   sacAnyLands: () => 'sacrifice any number of lands', searchLandsN: () => 'search your library for that many land cards and put them onto the battlefield tapped',
   commanderToBf: () => 'you may put your commander from the command zone onto the battlefield (it has haste and goes back at the next end step)',

@@ -301,6 +301,9 @@ export class Game {
       case 'myTurn': return this.activePlayer() === pl;
       case 'notMyTurn': return this.activePlayer() !== pl;
       case 'life': return (c.min == null || pl.life >= c.min) && (c.max == null || pl.life <= c.max);
+      case 'highestArtifact': { const arts = this.allPerms().filter((q) => this.isType(q, 'artifact')); if (!arts.length) return false; const top = Math.max(...arts.map((q) => q.def.cmc || 0)); return arts.some((q) => q.controller === pl && (q.def.cmc || 0) === top); }
+      case 'anyLostLife': return (c.opp ? this.opponents(pl) : this.players).some((q) => (q.lifeLostTurn || 0) >= c.min);
+      case 'totalPower': return pl.battlefield.filter((q) => this.isCreature(q)).reduce((n, q) => n + Math.max(0, this.power(q)), 0) >= c.min;
       case 'countersAmong': return pl.battlefield.filter((q) => this.isCreature(q) || this.isType(q, 'artifact')).reduce((n, q) => n + Object.values(q.counters || {}).reduce((a, v) => a + (v > 0 ? v : 0), 0), 0) >= c.min;
       case 'topIs': { const top = pl.library[pl.library.length - 1]; return !!top && this.topWhatOk(top.def, c.what.split(/ or /).map((w) => w.trim()).join(' or ') + ' spells'); }
       case 'hand': return pl.hand.length <= c.max;
@@ -2213,6 +2216,7 @@ export class Game {
     else if (e.xCount === '@amount') x = ctx.amount || 0;
     else if (e.xCount === '@subjectPower') x = ctx.subject ? (ctx.subject.zone === 'battlefield' ? this.power(ctx.subject) : parseInt(ctx.subject.def?.power, 10) || 0) : 0;
     else if (e.xCount === '@dieRoll') x = ctx.memo?.dieRoll || 0;
+    else if (e.xCount === '@subjectToughness') x = ctx.subject ? (ctx.subject.zone === 'battlefield' ? this.toughness(ctx.subject) : parseInt(ctx.subject.def?.toughness, 10) || 0) : 0;
     else if (e.xCount === '@selfP1P1') x = source?.zone === 'battlefield' ? source.counters.p1p1 || 0 : source?.lastCounters?.p1p1 || 0;
     else if (e.xCount === '@damagedCount') x = ctx.memo?.damagedCount || 0;
     else if (e.xCount === '@sacPower') x = ctx.memo?.sacPower ?? ctx.sacPower ?? 0;
@@ -3185,6 +3189,12 @@ export class Game {
         return;
       }
       case 'winIfFive': if ((ctx.memo?.colorDragons || 0) >= 5) await this.runEffects([{ type: 'winGame' }], { ...ctx, targets: [] }); return;
+      case 'doublePT': {
+        const list = e.who === 'yours' ? pl.battlefield.filter((q) => this.isCreature(q)) : e.who === 'self' ? [source].filter((q) => q?.zone === 'battlefield') : perms;
+        for (const q of list) if (this.isCreature(q)) q.temp.push({ p: Math.max(0, this.power(q)), t: e.both ? Math.max(0, this.toughness(q)) : 0 });
+        if (list.length) this.log(`${list.length === 1 ? list[0].def.name + "'s" : 'Creatures\' '} power${e.both ? ' and toughness' : ''} ${list.length === 1 ? 'is' : 'are'} doubled until end of turn.`);
+        return;
+      }
       case 'nextUncounterable': pl.uncounterNext = this.turn; this.log(`The next spell ${pl.name} casts this turn can't be countered.`); return;
       case 'rollDie': { const r = 1 + Math.floor(this.rng() * e.sides); ctx.memo.dieRoll = r; this.log(`${pl.name} rolls a d${e.sides}: ${r}.`); return; }
       case 'sacAnyLands': {

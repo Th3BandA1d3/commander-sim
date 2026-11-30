@@ -285,6 +285,15 @@ rule(/^roll a d(\d+)$/, (m) => ({ type: 'rollDie', sides: +m[1] }));
 rule(/^you create a number of (.+? tokens?(?: with [a-z, ]+)?) equal to the result$/, (m) => { const e = parseOne(`create a ${m[1].replace(/tokens$/, 'token')}`); return e?.length === 1 && e[0].type === 'token' ? { ...e[0], n: 'x', xCount: '@dieRoll' } : null; });
 rule(/^(?:you may )?put a commander you own from the command zone onto the battlefield$/, () => ({ type: 'commanderToBf' }));
 rule(/^return it to the command zone at the beginning of the next end step$/, () => ({ type: 'noop' })); // done by commanderToBf
+// ---- v1.43 daily fixes ----
+// Unnatural Growth, Devilish Valet: "Double the power (and toughness) of … until end of turn."
+rule(/^double the power and toughness of each creature you control until end of turn$/, () => ({ type: 'doublePT', who: 'yours', both: true }));
+rule(/^double (~|target creature)'s power(?: and toughness)? until end of turn$/, (m) => ({ type: 'doublePT', who: m[1] === '~' ? 'self' : 'target', both: /toughness/.test(m[0]), ...(m[1] === '~' ? {} : { target: parseTarget('target creature') }) }));
+rule(/^double the power of (target creature|~) until end of turn$/, (m) => ({ type: 'doublePT', who: m[1] === '~' ? 'self' : 'target', both: false, ...(m[1] === '~' ? {} : { target: parseTarget('target creature') }) }));
+// Pantlaza: "You may discover X, where X is that creature's toughness."
+rule(/^(?:you may )?discover x, where x is that creature's toughness$/, () => ({ type: 'discover', n: 'x', xCount: '@subjectToughness' }));
+// Suture Priest: "you may have that player lose 1 life."
+rule(/^(?:you may )?have that player lose (\d+) life$/, (m) => ({ type: 'loseLife', n: m[1], who: 'that' }));
 rule(/^it gains sunburst$/, () => ({ type: 'giveSunburst' }));
 rule(/^put that many ([a-z]+) counters on ~$/, (m) => ({ type: 'addCounter', kind: m[1], n: 'x', xCount: '@amount', who: 'self' }));
 rule(/^counter target (.*?)spell(?: with mana value (\d+) or less)?$/, (m) => ({ type: 'counter', filter: m[1].trim(), maxCmc: m[2] ? +m[2] : undefined }));
@@ -785,7 +794,7 @@ rule(/^target player takes an extra turn after this one$/, () => ({ type: 'extra
 rule(/^choose an opponent at random$/, () => ({ type: 'randomOpp' }));
 rule(/^that player loses half their life, rounded (down|up)$/, (m) => ({ type: 'loseHalf', who: 'that', down: m[1] === 'down' }));
 // Hungry Lynx: "Target opponent creates a 1/1 black Rat creature token with deathtouch."
-rule(/^(target opponent|each opponent|that player) creates (.+? tokens?(?: with .+)?)$/, (m) => { const e = parseOne(`create ${m[2]}`); if (!e || e.length !== 1 || e[0].type !== 'token') return null; return { ...e[0], forWho: m[1] === 'target opponent' ? 'target' : m[1] === 'each opponent' ? 'eachOpponent' : 'that', ...(m[1] === 'target opponent' ? { target: { playersOnly: true, opponentOnly: true, count: 1 } } : {}) }; });
+rule(/^(target opponent|target player|each opponent|that player|they) creates? (.+? tokens?(?: with .+)?)$/, (m) => { const e = parseOne(`create ${m[2]}`); if (!e || e.length !== 1 || e[0].type !== 'token') return null; const tg = m[1].startsWith('target'); return { ...e[0], forWho: tg ? 'target' : m[1] === 'each opponent' ? 'eachOpponent' : 'that', ...(tg ? { target: { playersOnly: true, opponentOnly: m[1] === 'target opponent', count: 1 } } : {}) }; });
 // Commodore Guff: "Put a loyalty counter on another target planeswalker you control." (also "+1/+1 counter"-style counters of any kind)
 rule(/^put (a|an|one|two|three|\d+) (loyalty|time|charge|oil|quest|lore|shield|stun|page|storage|level|verse|ki|study) counters? on (target .+|another target .+)$/, (m) => { const t = parseTarget(m[3]); return t ? { type: 'addCounter', kind: m[2], n: wordToNum(m[1], 1), target: t } : null; });
 // Gerrard Capashen: "You gain 1 life for each card in target opponent's hand."
@@ -913,6 +922,11 @@ export function parseCond(c) {
   if ((m = /^you control no (.+)$/.exec(c))) return { k: 'count', what: m[1], max: 0 };
   if ((m = /^you control (a|an|another|one|two|three|four|five|six|seven|eight|nine|ten|\d+)(?: or more)? (.+)$/.exec(c))) return { k: 'count', what: m[2], min: m[1] === 'another' ? 2 : wordToNum(m[1], 1), other: m[1] === 'another' };
   if ((m = /^there are (one|two|three|four|five|six|seven|\d+) or more (.+) in your graveyard$/.exec(c))) return { k: 'gy', what: m[2], min: wordToNum(m[1], 1) };
+  // Padeem: "you control the artifact with the highest mana value or tied for the highest mana value"
+  if (/^you control the artifact with the highest mana value or tied for the highest mana value$/.test(c)) return { k: 'highestArtifact' };
+  // Y'shtola: "a player lost 4 or more life this turn"; Surrak: "creatures you control have total power 8 or greater".
+  if ((m = /^(?:a player|an opponent) lost (\w+) or more life this turn$/.exec(c))) return { k: 'anyLostLife', min: wordToNum(m[1], 1), opp: /opponent/.test(c) };
+  if ((m = /^creatures you control have total power (\d+) or greater$/.exec(c))) return { k: 'totalPower', min: +m[1] };
   // Lux Artillery: "there are thirty or more counters among artifacts and creatures you control"
   if ((m = /^there are (\w+) or more counters among artifacts and creatures you control$/.exec(c))) return { k: 'countersAmong', min: wordToNum(m[1], 30) };
   // Oversold Cemetery, Pit Keeper: "if you have four or more creature cards in your graveyard" (v1.43).
