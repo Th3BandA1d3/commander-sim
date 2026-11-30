@@ -3207,6 +3207,7 @@ export class Game {
         if (list.length) this.log(`${list.length === 1 ? list[0].def.name + "'s" : 'Creatures\' '} power${e.both ? ' and toughness' : ''} ${list.length === 1 ? 'is' : 'are'} doubled until end of turn.`);
         return;
       }
+      case 'manaShortDrain': { const it = this.stack.find((si) => si.card === ctx.subject); const spent = it?.spent?.length ?? 0; const d = (ctx.subject?.def?.cmc || 0) - spent; if (it && d > 0) for (const o of players) { this.loseLife(o, d, source); this.log(`${o.name} loses ${d} life (${source?.def?.name}).`); } return; }
       case 'doubleCountersAll': for (const q of pl.battlefield) if (this.isCreature(q) && (q.counters.p1p1 || 0) > 0) this.addCounters(q, 'p1p1', q.counters.p1p1); return;
       case 'doubleCounters': for (const q of e.fromPrev ? (ctx.memo?.prev || []).map((z) => z.perm) : perms) if (q.zone === 'battlefield' && (q.counters.p1p1 || 0) > 0) { const k = q.counters.p1p1; this.addCounters(q, 'p1p1', k); this.log(`${q.def.name}'s +1/+1 counters are doubled (${k * 2}).`); } return;
       case 'nextUncounterable': pl.uncounterNext = this.turn; this.log(`The next spell ${pl.name} casts this turn can't be countered.`); return;

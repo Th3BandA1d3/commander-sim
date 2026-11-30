@@ -298,6 +298,8 @@ rule(/^(?:you may )?have that player lose (\d+) life$/, (m) => ({ type: 'loseLif
 rule(/^choose any number of target creatures$/, () => ({ type: 'noop', target: { types: ['creature'], controller: null, count: 10, upTo: true } }));
 rule(/^double the number of \+1\/\+1 counters on each of them$/, () => ({ type: 'doubleCounters', fromPrev: true }));
 rule(/^double the number of \+1\/\+1 counters on (target creature|each creature you control)$/, (m) => (m[1] === 'target creature' ? { type: 'doubleCounters', target: parseTarget('target creature') } : { type: 'doubleCountersAll' }));
+// Ancient Cellarspawn: "if the amount of mana spent to cast it was less than its mana value, target opponent loses life equal to the difference"
+rule(/^if the amount of mana spent to cast it was less than its mana value, target opponent loses life equal to the difference$/, () => ({ type: 'manaShortDrain', target: { playersOnly: true, opponentOnly: true, count: 1, types: [] } }));
 rule(/^it gains sunburst$/, () => ({ type: 'giveSunburst' }));
 rule(/^put that many ([a-z]+) counters on ~$/, (m) => ({ type: 'addCounter', kind: m[1], n: 'x', xCount: '@amount', who: 'self' }));
 rule(/^counter target (.*?)spell(?: with mana value (\d+) or less)?$/, (m) => ({ type: 'counter', filter: m[1].trim(), maxCmc: m[2] ? +m[2] : undefined }));

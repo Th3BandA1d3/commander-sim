@@ -2333,5 +2333,16 @@ await test('Solidarity of Heroes: strive costs more per extra target; counters d
   assert.equal(bs.filter((b) => b.counters.p1p1 === 4).length, 2, 'four lands pay for two targets');
   assert.ok(g.logLines.some((l) => /strive/.test(l.msg)));
 });
+await test('Ancient Cellarspawn: opponent loses the difference when a spell cost less than its mana value', async () => {
+  const g = comboGame(2); const [a, b] = g.players; g.active = 0; g.phase = 'main1';
+  const cs = card('Ancient Cellarspawn', 'Creature — Horror', 'Whenever you cast a spell, if the amount of mana spent to cast it was less than its mana value, target opponent loses life equal to the difference.', { power: '4', toughness: '4' });
+  assert.deepEqual(unh(cs), []);
+  const src = await onField(g, a, cs);
+  const sp = g.makeCard(card('Big Spell', 'Sorcery', 'Draw a card.', { mana_cost: '{4}{B}', cmc: 5 }), a);
+  g.stack.push({ id: 'sx', kind: 'spell', card: sp, controller: a, spent: ['B', 'B'], chosen: { effects: [], targets: [] } });
+  const life = b.life;
+  await g.runEffects(cs.triggers[0].effects, { source: src, controller: a, subject: sp, targets: [[{ kind: 'player', player: b }]] });
+  assert.equal(b.life, life - 3, '5 - 2 spent = 3');
+});
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
