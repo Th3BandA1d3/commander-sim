@@ -150,6 +150,12 @@ const SIMPLIFY = [
   ['"each creature you control" → "creatures you control"', (s) => s.replace(/\beach (other )?creature you control( with [^,.]+?)?(?= gets| gains)/i, '$1creatures you control').replace(/\bgets\b/i, 'get').replace(/\bgains\b/i, 'gain')],
   ['drops "with power …"', (s) => s.replace(/ with power \d+ or (?:greater|less)/gi, '')],
 ];
+// v1.43: sentences that lean on the one before them ("If it was an artifact, …", "If you do, …", "Then …").
+export function followUpTip(t) {
+  const l = String(t || '').trim().toLowerCase();
+  if (!/^(if (it|that card|that creature|they|you do|you don't|you can't|it was|it's|a card)\b|then\b|otherwise\b|when you do\b|that (player|creature|card)\b)/.test(l)) return '';
+  return '💡 This sentence depends on the one before it (what was returned, paid or revealed). Tap <b>Whole ability</b> so both parts are fixed together, or use the builder\'s <b>Follow-up: if it was a type…</b>. Example: <code>Return up to one other target artifact you control to its owner\'s hand. If it was an artifact, put a +1/+1 counter on ~.</code>';
+}
 function suggestions(text, level) {
   const t0 = text.trim().replace(/\.$/, '');
   const trig = level === 'paragraph' ? /^((?:when|whenever|at the beginning)[^,]*,)\s*(.*)$/i.exec(t0) : null;
@@ -195,7 +201,7 @@ export function fixEditor(texts, info = {}, onSaved) {
     ${info.card ? `<p class="hint"><b>${h(info.card)}</b>${info.typeLine ? ` · ${h(info.typeLine)}` : ''}${info.oracle ? `<br><small class="oracle">${h(info.oracle)}</small>` : ''}</p>` : ''}
     ${info.hint ? `<p class="hint">Simple version: ${h(info.hint)}</p>` : ''}
     ${texts.length > 1 ? `<label class="field">Which text<select name="which">${texts.map((t, i) => `<option value="${i}">${h(t.slice(0, 90))}</option>`).join('')}</select></label>` : ''}
-    <div class="devorig"><small>Not automated</small><p class="orig"></p><a class="simlink" target="_blank" rel="noopener">Find similar cards on Scryfall ↗</a></div>
+    <div class="devorig"><small>Not automated</small><p class="orig"></p><p class="hint followhint" hidden></p><a class="simlink" target="_blank" rel="noopener">Find similar cards on Scryfall ↗</a></div>
     <div class="sugg"></div>
     <div class="field">Fix<div class="seg"><button data-lv="sentence">This sentence</button><button data-lv="paragraph">Whole ability</button></div></div>
     <p class="hint lvhint"></p>
@@ -316,6 +322,7 @@ export function fixEditor(texts, info = {}, onSaved) {
   const load = () => {
     const t = texts[idx];
     el.querySelector('.orig').textContent = t;
+    { const fh = el.querySelector('.followhint'); const tip = followUpTip(t); fh.hidden = !tip; fh.innerHTML = tip || ''; }
     el.querySelector('.simlink').href = similarUrl(t);
     const f = existing(t);
     rep.value = f ? f.replace : ''; notes.value = f?.notes || ''; wild.checked = false;

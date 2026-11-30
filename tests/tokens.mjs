@@ -2101,5 +2101,12 @@ await test('Umbra armor, Decayed, For Mirrodin!, Job select, Unleash, Champion, 
   for (const n of ['Storm', 'Ravenous', 'Split second', 'Umbra armor', 'Decayed', 'For Mirrodin!', 'Job select', 'Unleash', 'Champion', 'Improvise', 'Flanking', 'Myriad', 'Demonstrate']) assert.equal(st(n), 'auto', n);
   assert.equal(st('Cast'), 'builtin'); assert.equal(st('Teamwork'), 'manual');
 });
+await test('Fix editor: follow-up sentences get a "depends on the sentence before" tip', async () => {
+  globalThis.localStorage ??= { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+  const { followUpTip } = await import('../js/ui/devui.js');
+  assert.ok(/Whole ability/.test(followUpTip('If it was an artifact, put a +1/+1 counter on ~.')));
+  assert.ok(followUpTip('If you do, draw a card.'));
+  assert.equal(followUpTip('Draw a card.'), '');
+});
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
