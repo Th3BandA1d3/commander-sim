@@ -24,6 +24,7 @@ import { LADDER, currentRun, startRun, abandonRun, recordResult, bestScores, pas
 import { TUTORIALS, hasTutorial, learnProgress } from './tutorials.js';
 import { Tutorial, TutorialPartner, partnerDeck, stackedSettings } from './tutorial.js';
 import { TUTORIAL_CARDS } from './data/tutorial-cards.js';
+import { backupData, backupSummary, parseBackup, restoreBackup, backupToken, setBackupToken, backupMeta, connectGitHub, pushBackup, fetchBackup, startAutoBackup, noteFileBackup, needsBackupNudge, BACKUP_FILE } from './backup.js';
 
 const app = $('#app');
 let settings = getSettings();
@@ -100,6 +101,7 @@ function home() {
       <button class="btn ghost big" data-go="watch">Watch <small>two AIs play each other</small></button>
       <button class="btn ghost big" data-go="decks">My decks <small>${ds.length}</small></button>
       <button class="btn ghost big" data-go="scan">Scan cards</button>
+      ${needsBackupNudge(ds.length) ? '<button class="btn ghost big warnbtn" data-k="backup">⚠ Back up your decks <small>deleting the app deletes them</small></button>' : ''}
       <button class="btn ghost big" data-go="settings">Settings</button>
       <button class="btn ghost big" data-k="report">🚩 Report an issue <small>${(() => { const n = flags().filter((f) => !f.sent).length; return n ? `${n} flagged, not sent yet` : 'a card or bug'; })()}</small></button>
       ${devUnlocked() ? '<button class="btn ghost big devbtn" data-go="dev">🛠 Dev <small>until you close the app</small></button>' : ''}
@@ -111,6 +113,7 @@ function home() {
   bindNav();
   app.querySelector('[data-k=resume]')?.addEventListener('click', () => resumeGame(sv));
   app.querySelector('[data-k=report]')?.addEventListener('click', () => (flags().some((f) => !f.sent) ? go('settings', 'reports') : reportIssue({ onDone: () => go('home') })));
+  app.querySelector('[data-k=backup]')?.addEventListener('click', () => go('settings', 'backup'));
 }
 
 function resumeGame(snap) {
@@ -1218,6 +1221,7 @@ function settingsView(arg) {
       <label class="field">EDHREC proxy (only if EDHREC won't load)<input name="edhrecProxy" placeholder="https://your-worker.workers.dev/?url=" value="${h(s.edhrecProxy)}"></label>
       <button class="btn go">Save</button>
     </form>
+    <section class="backupsec" id="backup">${backupHtml()}</section>
     <div class="reportsec">${reportSettingsHtml()}</div>
     <div class="acts"><button class="btn ghost" id="clearcache">Clear card cache</button></div>
     <p class="hint">Keyboard: press <kbd>?</kbd> during a game for shortcuts.</p>
@@ -1235,6 +1239,83 @@ function settingsView(arg) {
   $('#clearcache').onclick = () => { indexedDB.deleteDatabase('edh-sim-cards'); toast('Card cache cleared'); };
   const rs = $('.reportsec'); bindReportSettings(rs, () => { rs.innerHTML = reportSettingsHtml(); });
   if (arg === 'reports') rs.scrollIntoView({ block: 'start' });
+  const bs = $('.backupsec'); bindBackup(bs, () => { bs.innerHTML = backupHtml(); });
+  if (arg === 'backup') bs.scrollIntoView({ block: 'start' });
+}
+
+// ---------- backup (js/backup.js) ----------
+const TOKEN_URL = 'https://github.com/settings/tokens/new?scopes=gist&description=Commander%20Realms%20backup';
+function backupHtml() {
+  const m = backupMeta(); const tok = backupToken();
+  const when = (t) => (t ? new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'never');
+  const gh = tok
+    ? `<p>Connected to GitHub as <b>${h(m.login || '?')}</b>. ${m.needsChoice ? '<b>A backup is already in your GitHub.</b> Restore it, or replace it with this phone\'s data.' : `Tap <b>Back up now</b> after you change your decks. Last backup: <b>${when(m.at)}</b>.`}</p>
+       ${m.lastError ? `<p class="hint warn">Last try failed: ${h(m.lastError)}</p>` : ''}
+       <div class="acts"><button class="btn ${m.needsChoice ? 'ghost' : 'go'}" data-b="push">${m.needsChoice ? 'Replace it with this phone\'s data' : 'Back up now'}</button><button class="btn ${m.needsChoice ? 'go' : 'ghost'}" data-b="pull">Restore from GitHub</button><button class="btn ghost" data-b="disconnect">Disconnect</button></div>
+       ${m.gistId && m.login ? `<p class="hint">Your backup file: <a href="https://gist.github.com/${h(m.login)}/${h(m.gistId)}" target="_blank" rel="noopener">${BACKUP_FILE}</a> (a secret gist in your account: only people with the link can see it).</p>` : ''}`
+    : `<ol class="tips">
+        <li>Sign in to GitHub and <a href="${TOKEN_URL}" target="_blank" rel="noopener"><b>make a backup token</b></a>. The link fills it in: only <b>gist</b> is ticked. Set <b>Expiration</b> to <b>No expiration</b>, then tap <b>Generate token</b> and copy it.</li>
+        <li>Paste it here and tap Connect. Then tap <b>Back up now</b> whenever you've changed your decks; the backup file lives in <b>your own</b> GitHub.</li>
+        <li>Lost the app? Install it again, make a new token the same way, paste it here and tap Restore.</li></ol>
+       <label class="field">GitHub token <small>(kept on this phone only; never put in a backup)</small><input name="bktoken" type="password" autocomplete="off" placeholder="ghp_… or github_pat_…"></label>
+       <div class="acts"><button class="btn go" data-b="connect">Connect</button></div>`;
+  return `<h3>Backup</h3>
+    <p class="hint">Your decks, settings and fixes live only in this app. <b>Deleting the Home Screen app deletes them too</b>, so keep a backup.</p>
+    <h4>Your GitHub</h4>${gh}
+    <h4>A backup file</h4>
+    <p class="hint">Last saved file: ${when(m.fileAt)}. On iPhone it goes to the Files app (Downloads).</p>
+    <div class="acts"><button class="btn ghost" data-b="file">Save a backup file</button><label class="btn ghost">Restore from a file<input type="file" accept=".json,application/json" data-b="restorefile" hidden></label></div>`;
+}
+function confirmRestore(b, from) {
+  const sm = backupSummary(b);
+  const s = sheet(`<h3>Restore this backup?</h3><p>From ${h(from)}, made <b>${sm.at ? sm.at.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'unknown date'}</b>: <b>${sm.decks}</b> deck${sm.decks === 1 ? '' : 's'}${sm.fixes ? `, ${sm.fixes} Dev fixes` : ''}, plus settings, history and achievements.</p>
+    <p class="hint">Decks already on this phone are kept (a deck in both keeps the newer copy). Settings are replaced by the backup's. The app reloads afterwards.</p>
+    <div class="acts"><button class="btn go" data-k="yes">Restore</button><button class="btn ghost" data-k="no">Cancel</button></div>`);
+  s.el.addEventListener('click', (e) => {
+    const k = e.target.closest('[data-k]')?.dataset.k; if (!k) return;
+    s.close();
+    if (k === 'yes') { try { const r = restoreBackup(b); toast(`Restored ${r.decks} deck${r.decks === 1 ? '' : 's'}`); setTimeout(() => location.reload(), 900); } catch (err) { toast(err.message, 5000); } }
+  });
+}
+function bindBackup(el, rerender) {
+  el.addEventListener('change', async (e) => {
+    const inp = e.target.closest('[data-b=restorefile]'); if (!inp || !inp.files?.[0]) return;
+    try { const b = parseBackup(await inp.files[0].text()); confirmRestore(b, 'a backup file'); } catch (err) { toast(err.message, 5000); }
+    inp.value = '';
+  });
+  el.addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-b]'); if (!b) return;
+    const k = b.dataset.b;
+    if (k === 'file') {
+      const data = backupData();
+      download(`commander-aide-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(data, null, 1), 'application/json');
+      noteFileBackup(); toast(`Backup file saved (${backupSummary(data).decks} decks)`); return rerender();
+    }
+    if (k === 'connect') {
+      const tok = el.querySelector('[name=bktoken]').value.trim();
+      if (!tok) return toast('Paste your GitHub token first.');
+      const w = busy('Checking your GitHub…');
+      try {
+        const r = await connectGitHub(tok); w.close(); rerender();
+        if (r.found) {
+          toast(`Connected as ${r.login}. Found a backup from ${r.found.updated.toLocaleDateString()}.`, 4000);
+          const bk = await fetchBackup(); if (bk) confirmRestore(bk, `your GitHub (${r.login})`);
+        } else { const p = await pushBackup({ force: true }); toast(`Connected as ${r.login}. First backup made (${p.decks} decks).`, 4000); rerender(); }
+      } catch (err) { w.close(); toast(err.message, 6000); }
+      return;
+    }
+    if (k === 'push') {
+      const w = busy('Backing up to GitHub…');
+      try { const p = await pushBackup({ force: true }); w.close(); toast(`Backed up ${p.decks} deck${p.decks === 1 ? '' : 's'} to GitHub`); } catch (err) { w.close(); toast(err.message, 6000); }
+      return rerender();
+    }
+    if (k === 'pull') {
+      const w = busy('Getting your backup…');
+      try { const bk = await fetchBackup(); w.close(); if (!bk) return toast('No backup found in your GitHub yet.', 4000); confirmRestore(bk, `your GitHub (${backupMeta().login})`); } catch (err) { w.close(); toast(err.message, 6000); }
+      return;
+    }
+    if (k === 'disconnect') { setBackupToken(''); toast('Disconnected. Your backup stays in your GitHub.'); return rerender(); }
+  });
 }
 
 // ---------- theme: dark / light / custom (changes apply and save straight away) ----------
@@ -1265,6 +1346,7 @@ function bindThemePicker(el) {
 }
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+startAutoBackup();
 go('home');
 // A playtester's report link ("…#report=…"): save the reports for review in Dev → Reports.
 const openReview = () => { (devScreen.state ||= { tab: 'found' }).tab = 'reports'; go('dev'); };

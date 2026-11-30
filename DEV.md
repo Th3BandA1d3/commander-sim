@@ -492,3 +492,9 @@ to write a second `if`). The translated lines go through the same checks as type
 - Once the owner's decks are fully automated, the weekly run works through Magic sets in release order, starting with Limited Edition Alpha (LEA): easy cards first, then harder rulings, 20 card fixes a week in total (decks first).
 - `node tools/setcoverage.mjs` lists sets oldest first with automated/total and how many look easy; `node tools/setcoverage.mjs LEA` lists one set's cards that aren't automated (easy first); add `--automated` for the ones already done; `--next` names the first set with work left. Set lists come from Forge's `forge-gui/res/editions` (now part of `tools/get-realdata.sh`). Un-sets, promos and online-only sets are skipped.
 - Starting point (Dec 1, 2026): Alpha 152/285 automated, 133 left (about 50 look easy).
+
+## Backups (v1.60)
+- `js/backup.js`: every `edhsim.*` localStorage key except tokens (`edhsim.backup.token`, `edhsim.dev.ghtoken`), Dev registration/unlock, the in-progress game (`edhsim.save.v1`), the scan cache and tips. Restore merges decks by id (newer `updated` wins) and replaces everything else, then reloads.
+- GitHub: each person's own token (classic, `gist` scope) → a secret gist with `commander-aide-backup.json`, found again by file name after a reinstall. Backups run only when the person taps "Back up now" (owner decision Dec 1 — no automatic backups for now; the auto code path is behind `AUTO_BACKUP = false`). Safety: after connecting to an account that already has a backup, nothing is uploaded until the person restores or taps "Replace it"; an empty phone never overwrites a backup that has decks automatically.
+- UI: Settings → Backup (`backupHtml`/`bindBackup` in app.js); a home-screen reminder when there are decks but no GitHub backup and no backup file in 14 days.
+- Tests: `node tests/backup.mjs` (fake localStorage and a fake gist API).

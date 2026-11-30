@@ -897,3 +897,10 @@ ul.devlist .dt { margin-right: 0; }
 .peek .peek-act { pointer-events: auto; position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--safe-b) + 56px); z-index: 2; min-width: 220px; box-shadow: 0 4px 18px #0008; }
 .peek:has(.peek-act) .peek-body { margin-bottom: 70px; }
 .peek:has(.peek-act) img { max-height: 70dvh; }
+/* Backup (Settings) and the home-screen reminder. */
+.backupsec { margin: 18px 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); }
+.backupsec h3 { margin-top: 0; }
+.backupsec h4 { margin: 14px 0 4px; }
+.backupsec .hint.warn { color: #f0a070; }
+.backupsec a { color: #9fd8ff; word-break: break-all; }
+.btn.warnbtn { border-color: #c98a2c; color: #f2cf78; }
