@@ -445,3 +445,9 @@ to write a second `if`). The translated lines go through the same checks as type
 - Engine hook: `settings.stacked = { first, players: [{ top: [names] }] }` in `Game.start()`. The UI (`board.js`): guide box `tutHtml()`, glows `tutGlow()`, ⋯ menu, intro and recap; tutorials are never autosaved. `HumanController.respond` now also offers abilities: always in a tutorial, and in normal games when the ability sacrifices something as a cost (Gisa saving a creature).
 - Progress: localStorage `edhsim.learn.v1`.
 - Tests: `node tests/tutorials.mjs` (follow every hint → win on the planned turn with the planned life totals; three off-script players × 3 seeds end cleanly; the partner never deals damage).
+
+## Backups (v1.48)
+- `js/backup.js`: every `edhsim.*` localStorage key except tokens (`edhsim.backup.token`, `edhsim.dev.ghtoken`), Dev registration/unlock, the in-progress game (`edhsim.save.v1`), the scan cache and tips. Restore merges decks by id (newer `updated` wins) and replaces everything else, then reloads.
+- GitHub: each person's own token (classic, `gist` scope) → a secret gist with `commander-aide-backup.json`, found again by file name after a reinstall. Auto-backup 5 s after opening, every 3 min and when the app goes to the background, only when the data changed. Safety: after connecting to an account that already has a backup, nothing is uploaded until the person restores or taps "Replace it"; an empty phone never overwrites a backup that has decks automatically.
+- UI: Settings → Backup (`backupHtml`/`bindBackup` in app.js); a home-screen reminder when there are decks but no GitHub backup and no backup file in 14 days.
+- Tests: `node tests/backup.mjs` (fake localStorage and a fake gist API).

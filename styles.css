@@ -845,3 +845,10 @@ details.styles p { margin: 6px 0; }
 .tabs.devtabs button { flex: none; white-space: nowrap; padding: 8px 12px; }
 ul.devlist .tag { position: static; display: table; margin-top: 5px; }
 ul.devlist .dt { margin-right: 0; }
+/* Backup (Settings) and the home-screen reminder. */
+.backupsec { margin: 18px 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); }
+.backupsec h3 { margin-top: 0; }
+.backupsec h4 { margin: 14px 0 4px; }
+.backupsec .hint.warn { color: #f0a070; }
+.backupsec a { color: #9fd8ff; word-break: break-all; }
+.btn.warnbtn { border-color: #c98a2c; color: #f2cf78; }
