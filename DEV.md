@@ -370,3 +370,8 @@ to write a second `if`). The translated lines go through the same checks as type
 - Boast (`ab.boast`): `canBoast` — only if the creature attacked this turn (`flags.attackedTurn`), once each turn
   (`flags.boasted`), twice during your turn with Birgi (`boastTwice`). Activating queues a `boast` event
   ("Whenever you activate a boast ability" / "Whenever you boast"). 12 of 19 Forge boast cards fully automated.
+- Infinite colorless mana (v1.42): `isInfiniteEngine` in `mana.js` — a permanent whose tap-for-{C} output (with
+  Forsaken Monument extras) is more than the generic cost of its own "{N}: Untap ~" ability (Basalt Monolith +
+  Forsaken Monument: 4 > 3). `manaSources` gives it `INF_MANA` (99) {C} units marked `infinite`; paying with it
+  doesn't tap it and nothing floats, so it can pay for colorless/generic costs again and again. Coloured costs still
+  need other sources. Logged once per turn. The AI's 60-actions-per-main-phase cap stops runaway loops.

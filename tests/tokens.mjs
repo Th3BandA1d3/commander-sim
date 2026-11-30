@@ -1857,5 +1857,29 @@ await test('Boast: only after this creature attacked, once each turn; Birgi allo
   await g.perform(a, boast()); await g.resolveStack();
   assert.ok(!boast(), 'not a third time'); assert.equal(raider.counters.p1p1, 2);
 });
+
+await test('Basalt Monolith + Forsaken Monument: infinite colorless mana for colorless spells, not for colored ones', async () => {
+  const { planPayment, manaSources, INF_MANA, executePayment } = await import('../js/mana.js');
+  const g = comboGame(2); const [a] = g.players; g.active = 0; g.phase = 'main1';
+  const basalt = card('Basalt Monolith', 'Artifact', "This artifact doesn't untap during your untap step.\n{T}: Add {C}{C}{C}.\n{3}: Untap this artifact.", { mana_cost: '{3}', cmc: 3 });
+  const mono = await onField(g, a, basalt);
+  const cost = (gen, extra = {}) => ({ generic: gen, W: 0, U: 0, B: 0, R: 0, G: 0, C: 0, X: 0, hybrid: [], phyrexian: [], ...extra });
+  assert.equal(planPayment(g, a, cost(4)), null, 'alone it only makes 3');
+  await onField(g, a, card('Forsaken Monument', 'Legendary Artifact', 'Colorless creatures you control get +2/+2.\nWhenever you tap a permanent for {C}, add an additional {C}.\nWhenever you cast a colorless spell, you gain 2 life.', { mana_cost: '{5}', cmc: 5 }));
+  const src = manaSources(g, a).find((x) => x.perm === mono);
+  assert.ok(src.infinite && src.units.length === INF_MANA);
+  assert.ok(g.logLines.some((l) => /infinite colorless mana/.test(l.msg)));
+  const plan = planPayment(g, a, cost(15));
+  assert.ok(plan, 'a 15-mana colorless spell is payable');
+  await executePayment(g, a, plan);
+  assert.ok(!mono.tapped, 'still untapped for the next spell'); assert.deepEqual(a.pool, [], 'no 99 mana left floating');
+  assert.ok(planPayment(g, a, cost(10)), 'and again');
+  assert.equal(planPayment(g, a, cost(0, { G: 1 })), null, 'no green mana from it');
+  // Two Monuments make Grim Monolith-style loops ({4}: untap, taps for 3) infinite too; one isn't enough.
+  const g2 = comboGame(2); const [b] = g2.players;
+  const grim = await onField(g2, b, card('Grim Monolith', 'Artifact', "This artifact doesn't untap during your untap step.\n{T}: Add {C}{C}{C}.\n{4}: Untap this artifact.", { mana_cost: '{2}', cmc: 2 }));
+  await onField(g2, b, card('Forsaken Monument', 'Legendary Artifact', 'Whenever you tap a permanent for {C}, add an additional {C}.', { mana_cost: '{5}', cmc: 5 }));
+  assert.ok(!manaSources(g2, b).find((x) => x.perm === grim).infinite, '3+1 = 4 is not more than 4');
+});
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

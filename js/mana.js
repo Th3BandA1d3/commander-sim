@@ -12,6 +12,22 @@ function commanderColors(player) {
   return ci.size ? [...ci] : ['C'];
 }
 
+// "As much as you like": the payment planner treats an infinite mana loop as this many {C}.
+export const INF_MANA = 99;
+// A tap-for-{C} ability whose output (with Forsaken Monument-style extras) is more than the generic cost of the
+// permanent's own "{N}: Untap ~" ability is an infinite loop.
+function isInfiniteEngine(p, best) {
+  if (!best?.a.cost.tap || best.a.cost.mana || best.a.cost.sacSelf || best.a.cost.life) return false;
+  if (!best.units.length || !best.units.every((u) => u.length === 1 && u[0] === 'C')) return false;
+  for (const ab of p.def.activated || []) {
+    if (ab.cost?.unhandled || ab.cost?.tap || ab.cost?.sacSelf || ab.cost?.life || ab.cost?.discard || !ab.cost?.mana) continue;
+    const m = ab.cost.mana; if (m.X || m.hybrid?.length || m.phyrexian?.length || ['W', 'U', 'B', 'R', 'G'].some((k) => m[k])) continue;
+    if (!(ab.effects || []).length || !ab.effects.every((e) => e.type === 'untap' && e.who === 'self')) continue;
+    if (best.units.length > (m.generic || 0) + (m.C || 0)) return true;
+  }
+  return false;
+}
+
 export function manaSources(game, player, opts = {}) {
   const out = [];
   const ci = commanderColors(player);
@@ -52,6 +68,13 @@ export function manaSources(game, player, opts = {}) {
     if (allType.length && game.isLand(p) && best.a.cost.tap && best.units.length === 1) { const add = allType.map((t) => ({ swamp: 'B', forest: 'G', island: 'U', mountain: 'R', plains: 'W' })[t.sub]); best = { ...best, units: [[...new Set([...best.units[0], ...add])]] }; }
     if (extraLand.length && best.a.cost.tap && game.isLand(p)) for (const x of extraLand) if (game.hasSubtype(p, x.sub)) best = { ...best, units: [...best.units, [x.color]] };
     if (best.a.cost.tap && game.isLand(p)) for (const a of auras) if (a.attachedTo === p) for (const s of a.def.statics) if (s.kind === 'attachedMana') best = { ...best, units: [...best.units, ...Array.from({ length: s.n }, () => (s.color ? [s.color] : COLORS))] };
+    // Infinite colorless mana: a permanent that taps for more {C} than it costs to untap itself
+    // (Basalt Monolith + Forsaken Monument: tap for 4, untap for 3). Its owner can loop it as often as they like.
+    if (isInfiniteEngine(p, best)) {
+      out.push({ perm: p, ability: best.a, units: Array.from({ length: INF_MANA }, () => ['C']), pref: 9, flex: 1, infinite: true });
+      if (game.infiniteNoted !== `${p.id}:${game.turn}`) { game.infiniteNoted = `${p.id}:${game.turn}`; game.log?.(`${p.def.name} makes more {C} than it costs to untap: ${player.name} has infinite colorless mana.`, 'big'); }
+      continue;
+    }
     const flex = new Set(best.units.flat()).size;
     let pref = 0;
     if (game.isLand(p)) pref = flex === 1 ? 0 : 1;
@@ -164,7 +187,7 @@ function planPayment1(game, player, cost, x = 0, extraGeneric = 0, opts = {}) {
   const poolUsed = [...used].filter((i) => units[i].src === null).map((i) => units[i].poolIdx);
   // Units of tapped sources that were not needed float in the mana pool.
   const floating = [];
-  for (const si of srcIdx) sources[si].units.forEach((u, k) => {
+  for (const si of srcIdx) if (!sources[si].infinite) sources[si].units.forEach((u, k) => {
     const idx = units.findIndex((x, j) => x.src === si && !used.has(j) && x.opts === u);
     if (idx >= 0) { floating.push(u[0]); used.add(idx); }
   });
@@ -176,6 +199,7 @@ export async function executePayment(game, player, plan) {
   player.pool = player.pool.filter((_, i) => !plan.poolUsed.includes(i));
   for (const s of plan.sources) {
     const c = s.ability.cost;
+    if (s.infinite) continue; // looped as often as needed and left untapped
     if (c.tap) { s.perm.tapped = true; game.queueEvent?.('tapped', { subject: s.perm, player }); }
     if (c.life) game.loseLife(player, c.life, null, true);
     afterMana(game, s.perm, s.ability);
