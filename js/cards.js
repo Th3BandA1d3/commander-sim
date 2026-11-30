@@ -248,6 +248,32 @@ rule(/^exile (target .+|up to .+?)(?: until .+)?$/, (m) => { const t = parseTarg
 rule(/^exile all (.+)$/, (m) => ({ type: 'exileAll', filter: filterAll(m[1]) }));
 rule(/^return (target .+|up to .+) to (?:its|their) owner'?s'? hands?$/, (m) => { const t = parseTarget(m[1]); return t && { type: 'bounce', target: t }; });
 rule(/^return all (.+?) to their owners'? hands$/, (m) => ({ type: 'bounceAll', filter: filterAll(m[1]) }));
+// ---- v1.43 (Ramos deck) ----
+// Izzet / Temur Charm, Mana Leak: "Counter target noncreature spell unless its controller pays {2}."
+rule(/^counter target (.*?)spell unless its controller pays \{(\d+)\}$/, (m) => ({ type: 'counter', filter: m[1].trim(), unlessPay: +m[2] }));
+// Abzan Charm, Armament Dragon: "Distribute two +1/+1 counters among one or two target creatures (you control)."
+rule(/^distribute (two|three|four|five|\d+) \+1\/\+1 counters among (one or two|one, two, or three|one, two, three, or four|any number of) target creatures?( you control)?$/, (m) => { const n = wordToNum(m[1]); const k = /four/.test(m[2]) ? 4 : /three/.test(m[2]) ? 3 : /two/.test(m[2]) ? 2 : n; return { type: 'distribute', n, target: { types: ['creature'], controller: m[3] ? 'you' : null, count: k, upTo: true, min: 1 } }; });
+// Naya Charm: "Tap all creatures target player controls."
+rule(/^tap all creatures target player controls$/, () => ({ type: 'tapAllOf', target: { playersOnly: true, count: 1, types: [] } }));
+// Temur Charm: "Target creature you control gets +1/+1 until end of turn. It fights target creature you don't control."
+rule(/^it fights (target creature(?: you don't control| an opponent controls)?)$/, (m) => ({ type: 'fight', prevMine: true, target: parseTarget(m[1]) }));
+// Door to Nothingness: "Target player loses the game."
+rule(/^target (player|opponent) loses the game$/, (m) => ({ type: 'loseGame', target: { playersOnly: true, opponentOnly: m[1] === 'opponent', count: 1, types: [] } }));
+// Firdoch Core: "~ becomes a 4/4 artifact creature until end of turn."
+rule(/^~ becomes an? (\d+)\/(\d+) ([a-z ]*?)creature(?: with ([a-z, ]+?))? until end of turn$/, (m) => ({ type: 'animateSelf', p: +m[1], t: +m[2], subtypes: m[3].trim().split(/\s+/).filter((w) => w && !['artifact', 'legendary', 'colorless', 'white', 'blue', 'black', 'red', 'green'].includes(w)), keywords: m[4] ? m[4].split(/,? and |, /).map((x) => x.trim()) : [] }));
+// Maelstrom Archangel: "you may cast a spell from your hand without paying its mana cost."
+rule(/^(?:you may )?cast a spell from your hand without paying its mana cost$/, () => ({ type: 'freeCast', filter: '', max: '99' }));
+// Forgotten Ancient: "you may move any number of +1/+1 counters from ~ onto other creatures."
+rule(/^(?:you may )?move any number of \+1\/\+1 counters from ~ onto other creatures$/, () => ({ type: 'moveCountersFromSelf' }));
+// Moonveil Regent: "you may discard your hand. If you do, draw a card for each of that spell's colors."
+rule(/^(?:you may )?discard your hand$/, () => ({ type: 'discardHandOpt' }));
+rule(/^(?:if you do, )?draw a card for each of that spell's colou?rs$/, () => ({ type: 'drawSpellColors' }));
+// Call the Spirit Dragons: one counter per color on a Dragon of that color; five different Dragons wins.
+rule(/^for each colou?r, put a \+1\/\+1 counter on an? ([a-z]+) you control of that colou?r$/, (m) => ({ type: 'counterPerColor', subtype: m[1] }));
+rule(/^if you put \+1\/\+1 counters on five ([a-z]+?)s? this way, you win the game$/, () => ({ type: 'winIfFive' }));
+// Lux Artillery: "Whenever you cast an artifact creature spell, it gains sunburst."
+rule(/^it gains sunburst$/, () => ({ type: 'giveSunburst' }));
+rule(/^put that many ([a-z]+) counters on ~$/, (m) => ({ type: 'addCounter', kind: m[1], n: 'x', xCount: '@amount', who: 'self' }));
 rule(/^counter target (.*?)spell(?: with mana value (\d+) or less)?$/, (m) => ({ type: 'counter', filter: m[1].trim(), maxCmc: m[2] ? +m[2] : undefined }));
 rule(/^counter target (?:activated or triggered )?ability.*$/, () => ({ type: 'noop' }));
 rule(new RegExp(`^(?:you )?gain ${NUM} life$`), (m) => ({ type: 'gainLife', n: m[1] }));
@@ -798,6 +824,8 @@ rule(/^(?:you may )?cast target (.*?)card from your graveyard this turn$/, (m) =
 rule(/^(target opponent|each opponent) sacrifices a creature with the greatest power among creatures they control$/, (m) => ({ type: 'edict', who: m[1] === 'each opponent' ? 'opponents' : 'target', filter: { types: ['creature'] }, greatest: true, ...(m[1] === 'target opponent' ? { target: { playersOnly: true, opponentOnly: true, count: 1 } } : {}) }));
 // Razorlash Transmogrant: "Return ~ from the graveyard to the battlefield with a +1/+1 counter on it."
 rule(/^return ~ from (?:the|your) graveyard to the battlefield(?: tapped)? with a \+1\/\+1 counter on it$/, () => ({ type: 'returnSelfGy', dest: 'battlefield', p1p1: 1 }));
+// Takenuma, Abandoned Mire (v1.43): "This ability costs {1} less to activate for each legendary creature you control."
+rule(/^this ability costs \{1\} less to activate for each (.+? you control)$/, (m) => ({ type: 'abilityCostLess', forEach: m[1] }));
 rule(/^this ability costs \{1\} less to activate for each ([a-z]+) counter on ~$/, (m) => ({ type: 'abilityCostLess', counter: m[1] }));
 // "You may play lands and cast spells from the top of your library", "Once each turn, you may cast an instant or sorcery
 // spell from the top of your library", "As long as an opponent controls more lands than you, you may play lands from …",
@@ -872,6 +900,8 @@ export function parseCond(c) {
   if ((m = /^you control no (.+)$/.exec(c))) return { k: 'count', what: m[1], max: 0 };
   if ((m = /^you control (a|an|another|one|two|three|four|five|six|seven|eight|nine|ten|\d+)(?: or more)? (.+)$/.exec(c))) return { k: 'count', what: m[2], min: m[1] === 'another' ? 2 : wordToNum(m[1], 1), other: m[1] === 'another' };
   if ((m = /^there are (one|two|three|four|five|six|seven|\d+) or more (.+) in your graveyard$/.exec(c))) return { k: 'gy', what: m[2], min: wordToNum(m[1], 1) };
+  // Lux Artillery: "there are thirty or more counters among artifacts and creatures you control"
+  if ((m = /^there are (\w+) or more counters among artifacts and creatures you control$/.exec(c))) return { k: 'countersAmong', min: wordToNum(m[1], 30) };
   // Oversold Cemetery, Pit Keeper: "if you have four or more creature cards in your graveyard" (v1.43).
   if ((m = /^you have (one|two|three|four|five|six|seven|\d+) or more (.+) in your graveyard$/.exec(c))) return { k: 'gy', what: m[2], min: wordToNum(m[1], 1) };
   if (/^you(?:'ve)? created (?:a|one or more) tokens? this turn$/.test(c)) return { k: 'createdToken' };
@@ -1201,6 +1231,13 @@ export function parseAbilities(def) {
     if ((m = /^~ enters (?:the battlefield )?with (\w+) \+1\/\+1 counters? on it\.?$/.exec(lower))) { def.etbCounters = wordToNum(m[1]); continue; }
     if (/^~ enters (?:the battlefield )?with your choice of a \+1\/\+1 counter or haste\.?$/.test(lower)) { def.flags.riot = true; continue; }
     if (/^~ enters with a \+1\/\+1 counter or charge counter for each colou?r of mana spent to cast it\.?$/.test(lower)) { def.flags.sunburst = true; continue; }
+    // Sower of Discord (v1.43): choose two players; damage to one makes the other lose that much life.
+    if (/^as ~ enters(?: the battlefield)?, choose two players\.?$/.test(lower)) { def.flags.choosesTwoPlayers = true; continue; }
+    if (/^whenever damage is dealt to one of the chosen players, the other chosen player also loses that much life\.?$/.test(lower)) { def.statics.push({ kind: 'sowerLink', text: raw }); continue; }
+    // Leylines (v1.43): "If ~ is in your opening hand, you may begin the game with it on the battlefield."
+    if (/^if ~ is in your opening hand, you may begin the game with it on the battlefield\.?$/.test(lower)) { def.flags.leyline = true; continue; }
+    // Converge (Crystalline Crawler): a +1/+1 counter for each color of mana spent to cast it (v1.43).
+    if (/^(?:converge — )?~ enters with a \+1\/\+1 counter on it for each colou?r of mana spent to cast it\.?$/.test(lower)) { def.flags.sunburst = true; continue; }
     // Suspend N—{cost}: exile it from hand with N time counters; remove one each upkeep; cast it free when the last is removed.
     if ((m = /^suspend (\d+|x)\s*[—-]\s*((?:\{[^}]+\})+)/.exec(lower))) { def.kw.suspend = { n: m[1] === 'x' ? 'x' : +m[1], cost: m[2] }; continue; }
     if (/^as ~ enters(?: the battlefield)?, choose a creature type\.?$/.test(lower)) { def.flags.choosesType = true; continue; }
@@ -1390,6 +1427,8 @@ function parseTrigger(p) {
   if ((m = /^whenever ~ deals combat damage to a creature, (.+)$/.exec(l))) return trig({ event: 'combatDamageCreature', self: true }, m[1]);
   if ((m = /^whenever an opponent sacrifices (?:a|an) (nontoken )?(permanent|creature|artifact|land|enchantment), (.+)$/.exec(l))) return trig({ event: 'sacrificed', scope: 'opponent', nontoken: !!m[1], ...(m[2] === 'permanent' ? {} : { types: [m[2]] }) }, m[3]);
   if ((m = /^when ~ becomes the target of a spell, (.+)$/.exec(l))) return trig({ event: 'becameTargetSpell', self: true }, m[1]);
+  // Simic Ascendancy (v1.43): "Whenever one or more +1/+1 counters are put on a creature you control, …"
+  if ((m = /^whenever one or more \+1\/\+1 counters are put on (a|another) creature you control, (.+)$/.exec(l))) return trig({ event: 'countersPut', scope: 'you', types: ['creature'], other: m[1] === 'another' }, m[2]);
   if ((m = /^whenever you put one or more \+1\/\+1 counters on another colorless creature, (.+)$/.exec(l))) return trig({ event: 'countersPut', scope: 'you', types: ['creature'], other: true, colorless: true }, m[1]);
   if ((m = /^whenever you attack with creatures with total power (\d+) or greater, (.+)$/.exec(l))) { const t = trig({ event: 'youAttack', scope: 'you' }, m[2]); t.effects.forEach((e) => { e.cond = { k: 'attackPower', min: +m[1] }; }); return t; }
   if ((m = /^when ~ dies or is put into exile from the battlefield, (.+)$/.exec(l))) return trig([{ event: 'dies', self: true }, { event: 'leaves', self: true, toZone: 'exile' }], m[1]);
@@ -1457,6 +1496,15 @@ function parseStatic(l) {
   if ((m = /^(any player|you) may cast (\w+) spells as though they had flash$/.exec(l))) return { kind: 'flashFor', subtype: m[2].replace(/s$/, ''), any: m[1] === 'any player' };
   if (/^you may cast creature spells of the chosen type from the top of your library$/.test(l)) return { kind: 'castFromTop', chosen: true, types: ['creature'] };
   if (/^you may look at the top card of your library any time$/.test(l)) return { kind: 'lookTop' };
+  // Valgavoth, Terror Eater (v1.43).
+  if (/^if a card you didn't control would be put into an opponent's graveyard from anywhere, exile it instead$/.test(l)) return { kind: 'valgavoth' };
+  if (/^during your turn, you may play cards exiled with ~\. if you cast a spell this way, pay life equal to its mana value rather than pay its mana cost$/.test(l)) return { kind: 'valgaPlay' };
+  // Dragonstorm Globe (v1.43): "Each Dragon you control enters with an additional +1/+1 counter on it."
+  if ((m = /^each (?:other )?([a-z]+?) you control enters(?: the battlefield)? with an additional \+1\/\+1 counter on it$/.exec(l))) return { kind: 'etbExtra', subtype: m[1] };
+  // Maelstrom Nexus: "The first spell you cast each turn has cascade."
+  if (/^the first spell you cast each turn has cascade$/.test(l)) return { kind: 'grantCascade', filter: '@first', firstEachTurn: true };
+  // Progenitus: "If ~ would be put into a graveyard from anywhere, reveal ~ and shuffle it into its owner's library instead."
+  if (/^if ~ would be put into a graveyard from anywhere, (?:reveal ~ and )?shuffle it into its owner's library instead$/.test(l)) return { kind: 'shuffleInsteadOfGy' };
   // Vizier of the Menagerie / Chromatic Orrery (v1.43).
   if ((m = /^you may spend mana as though it were mana of any (type|colou?r)(?: to cast (creature|[a-z]+) spells)?$/.exec(l))) return { kind: 'spendAny', anyType: m[1] === 'type', spells: m[2] || null };
   if (/^slivers you control and nontoken creatures you control are the chosen type in addition to their other (?:creature )?types/.test(l)) return { kind: 'typeAdd', chosen: true };

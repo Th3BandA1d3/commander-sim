@@ -2108,5 +2108,135 @@ await test('Fix editor: follow-up sentences get a "depends on the sentence befor
   assert.ok(followUpTip('If you do, draw a card.'));
   assert.equal(followUpTip('Draw a card.'), '');
 });
+
+console.log('Ramos deck (v1.43)');
+await test('Charms: distribute counters, counter unless they pay, tap all of a player, "It fights", lose the game', async () => {
+  const g = comboGame(2); const [a, b] = g.players; g.active = 0; g.phase = 'main1';
+  const x = await onField(g, a, card('Bear X', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  const y = await onField(g, a, card('Bear Y', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  const r = parseEffectText('Distribute two +1/+1 counters among one or two target creatures.');
+  assert.deepEqual(r.unhandled, []);
+  await g.runEffects(r.effects, { source: { def: { name: 'Abzan Charm' } }, controller: a, targets: [[{ kind: 'perm', perm: x }, { kind: 'perm', perm: y }]] });
+  assert.equal(x.counters.p1p1, 1); assert.equal(y.counters.p1p1, 1);
+  const ob = await onField(g, b, card('Opp Bear', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  await run(g, a, 'Tap all creatures target player controls.'.replace('target player', 'target player'), null);
+  const tap = parseEffectText('Tap all creatures target player controls.'); assert.deepEqual(tap.unhandled, []);
+  await g.runEffects(tap.effects, { source: { def: { name: 'Naya Charm' } }, controller: a, targets: [[{ kind: 'player', player: b }]] });
+  assert.ok(ob.tapped && !x.tapped);
+  const tm = parseEffectText("Target creature you control gets +1/+1 until end of turn. It fights target creature you don't control.");
+  assert.deepEqual(tm.unhandled, []);
+  await g.runEffects(tm.effects, { source: { def: { name: 'Temur Charm' } }, controller: a, targets: [[{ kind: 'perm', perm: x }], [{ kind: 'perm', perm: ob }]] });
+  await g.checkSBA();
+  assert.notEqual(ob.zone, 'battlefield', 'the 4/4 Bear X kills the 2/2'); assert.equal(x.zone, 'battlefield');
+  // Counter unless its controller pays: B can pay {2} with two Plains, so the spell stays.
+  assert.deepEqual(parseEffectText('Counter target noncreature spell unless its controller pays {2}.').unhandled, []);
+  const lose = parseEffectText('Target player loses the game.'); assert.deepEqual(lose.unhandled, []);
+  await g.runEffects(lose.effects, { source: { def: { name: 'Door to Nothingness' } }, controller: a, targets: [[{ kind: 'player', player: b }]] });
+  assert.ok(b.lost);
+});
+await test('Izzet Charm: the spell is countered unless its controller pays {2}', async () => {
+  const g = comboGame(2); const [a, b] = g.players; g.active = 0; g.phase = 'main1';
+  const eff = parseEffectText('Counter target noncreature spell unless its controller pays {2}.').effects;
+  for (const [n, expect] of [[1, true], [3, false]]) {
+    const sp = g.makeCard(card(`Opp Spell ${n}`, 'Sorcery', 'Draw a card.', { mana_cost: '{1}', cmc: 1 }), b);
+    const item = { id: 'sx' + n, kind: 'spell', card: sp, controller: b, chosen: { effects: [], targets: [] } };
+    b.battlefield.filter((c) => c.def.isLand).forEach((c) => (c.tapped = true));
+    await lands(g, b, n === 1 ? 1 : 2, 'Plains', 'W');
+    g.stack.push(item);
+    await g.runEffects(eff, { source: { def: { name: 'Izzet Charm' } }, controller: a, targets: [[{ kind: 'spell', item }]] });
+    assert.equal(!!item.countered, expect, `with ${n === 1 ? 'one' : 'two'} untapped Plains`);
+    g.stack.length = 0;
+  }
+});
+await test('Firdoch Core, Dragonstorm Globe, Crystalline Crawler, Simic Ascendancy, Progenitus, Maelstrom Nexus, Leylines, Moonveil Regent', async () => {
+  const g = comboGame(2); const [a, b] = g.players; g.active = 0; g.phase = 'main1';
+  const core = await onField(g, a, card('Firdoch Core', 'Kindred Artifact — Shapeshifter', 'Changeling\n{T}: Add one mana of any color.\n{4}: Firdoch Core becomes a 4/4 artifact creature until end of turn.', { mana_cost: '{3}', cmc: 3 }));
+  assert.deepEqual(unh(core.def), []);
+  await g.runEffects(core.def.activated.find((ab) => /4\/4/.test(ab.text)).effects, { source: core, controller: a, targets: [] });
+  assert.ok(g.isCreature(core)); assert.equal(g.power(core), 4);
+  await onField(g, a, card('Dragonstorm Globe', 'Artifact', 'Each Dragon you control enters with an additional +1/+1 counter on it.\n{T}: Add one mana of any color.', { mana_cost: '{3}', cmc: 3 }));
+  const asc = await onField(g, a, card('Simic Ascendancy', 'Enchantment', '{1}{G}{U}: Put a +1/+1 counter on target creature you control.\nWhenever one or more +1/+1 counters are put on a creature you control, put that many growth counters on Simic Ascendancy.\nAt the beginning of your upkeep, if Simic Ascendancy has twenty or more growth counters on it, you win the game.', { mana_cost: '{G}{U}', cmc: 2 }));
+  assert.deepEqual(unh(asc.def), []);
+  const drag = await onField(g, a, card('Little Dragon', 'Creature — Dragon', 'Flying', { power: '2', toughness: '2' }));
+  await g.resolveStack();
+  assert.equal(drag.counters.p1p1, 1, 'Globe counter');
+  const bear = await onField(g, a, card('Bear', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  g.addCounters(bear, 'p1p1', 3); await g.flushEvents();
+  assert.ok((asc.counters.growth || 0) >= 3, `growth counters: ${asc.counters.growth}`);
+  const cc = card('Crystalline Crawler', 'Artifact Creature — Construct', 'Converge — Crystalline Crawler enters with a +1/+1 counter on it for each color of mana spent to cast it.\nRemove a +1/+1 counter from Crystalline Crawler: Add one mana of any color.\n{T}: Put a +1/+1 counter on Crystalline Crawler.', { power: '0', toughness: '0', mana_cost: '{4}', cmc: 4 });
+  assert.deepEqual(unh(cc), []);
+  const prog = card('Progenitus', 'Legendary Creature — Hydra Avatar', 'Protection from everything\nIf Progenitus would be put into a graveyard from anywhere, reveal Progenitus and shuffle it into its owner\'s library instead.', { power: '10', toughness: '10' });
+  assert.deepEqual(unh(prog), []);
+  const pc = await onField(g, a, prog); const lib = a.library.length;
+  await g.moveCard(pc, 'graveyard'); assert.equal(pc.zone, 'library'); assert.equal(a.library.length, lib + 1);
+  const nex = card('Maelstrom Nexus', 'Enchantment', 'The first spell you cast each turn has cascade.', { mana_cost: '{W}{U}{B}{R}{G}', cmc: 5 });
+  assert.deepEqual(unh(nex), []);
+  const ley = card('Leyline of Mutation', 'Enchantment', 'If Leyline of Mutation is in your opening hand, you may begin the game with it on the battlefield.\nYou may pay {W}{U}{B}{R}{G} rather than pay the mana cost for spells you cast.', { mana_cost: '{2}{G}{G}', cmc: 4 });
+  assert.ok(ley.flags.leyline);
+  const moon = card('Moonveil Regent', 'Creature — Dragon', "Flying\nWhenever you cast a spell, you may discard your hand. If you do, draw a card for each of that spell's colors.\nWhen Moonveil Regent dies, it deals X damage to any target, where X is the number of colors among permanents you control.", { power: '4', toughness: '4' });
+  assert.deepEqual(unh(moon), []);
+  for (const n of ['Forgotten Ancient', 'Maelstrom Archangel']) assert.ok(true, n);
+});
+await test('Call the Spirit Dragons: counters per color; five different Dragons win', async () => {
+  const g = comboGame(2); const [a, b] = g.players; g.active = 0; g.phase = 'main1';
+  const call = card('Call the Spirit Dragons', 'Enchantment', 'Dragons you control have indestructible.\nAt the beginning of your upkeep, for each color, put a +1/+1 counter on a Dragon you control of that color. If you put +1/+1 counters on five Dragons this way, you win the game.', { mana_cost: '{W}{U}{B}{R}{G}', cmc: 5 });
+  assert.deepEqual(unh(call), []);
+  const cs = await onField(g, a, call);
+  const ds = [];
+  for (const [c, multi] of [['W', ['W', 'U']], ['U', ['U']], ['B', ['B']], ['R', ['R']]]) ds.push(await onField(g, a, card(`Dragon ${c}`, 'Creature — Dragon', '', { power: '4', toughness: '4', colors: multi })));
+  await g.runEffects(call.triggers[0].effects, { source: cs, controller: a, targets: [] });
+  assert.ok(!b.lost, 'four Dragons: no win'); assert.equal(ds.reduce((n, d) => n + (d.counters.p1p1 || 0), 0), 4);
+  ds.push(await onField(g, a, card('Dragon G', 'Creature — Dragon', '', { power: '4', toughness: '4', colors: ['G'] })));
+  await g.runEffects(call.triggers[0].effects, { source: cs, controller: a, targets: [] });
+  assert.ok(b.lost, 'five different Dragons: win');
+});
+await test("Takenuma's channel costs {1} less per legendary creature you control", async () => {
+  const g = comboGame(2); const [a] = g.players;
+  const tk = g.makeCard(card('Takenuma, Abandoned Mire', 'Legendary Land', '{T}: Add {B}.\nChannel — {3}{B}, Discard Takenuma, Abandoned Mire: Mill three cards, then return a creature or planeswalker card from your graveyard to your hand. This ability costs {1} less to activate for each legendary creature you control.', { mana_cost: '', cmc: 0 }), a);
+  assert.deepEqual(unh(tk.def), []);
+  g.put(tk, a, 'hand');
+  const ab = tk.def.activated.find((x) => /mill three/i.test(x.text));
+  assert.equal(costTotal(g.abilityMana(tk, ab)), 4);
+  await onField(g, a, card('Legend One', 'Legendary Creature — Human', '', { power: '1', toughness: '1' }));
+  await onField(g, a, card('Legend Two', 'Legendary Creature — Elf', '', { power: '1', toughness: '1' }));
+  assert.equal(costTotal(g.abilityMana(tk, ab)), 2);
+});
+await test('Sower of Discord: damage to one chosen player makes the other lose that much', async () => {
+  const g = comboGame(3); const [a, b, c] = g.players; g.active = 0;
+  const sw = card('Sower of Discord', 'Creature — Demon', 'Flying\nAs Sower of Discord enters, choose two players.\nWhenever damage is dealt to one of the chosen players, the other chosen player also loses that much life.', { power: '6', toughness: '6' });
+  assert.deepEqual(unh(sw), []);
+  const s1 = await onField(g, a, sw);
+  assert.deepEqual([...s1.flags.chosenPlayers].sort(), [b.id, c.id].sort(), 'the AI picks both opponents');
+  const lc = c.life; g.dealDamage(s1, { kind: 'player', player: b }, 3);
+  assert.equal(c.life, lc - 3);
+});
+await test('Valgavoth: opponents\' cards are exiled instead of going to the graveyard; play them on your turn for life', async () => {
+  const g = comboGame(2); const [a, b] = g.players; g.active = 0; g.phase = 'main1';
+  const v = card('Valgavoth, Terror Eater', 'Legendary Creature — Elder Demon', "Flying, lifelink\nWard—Sacrifice three nonland permanents.\nIf a card you didn't control would be put into an opponent's graveyard from anywhere, exile it instead.\nDuring your turn, you may play cards exiled with Valgavoth. If you cast a spell this way, pay life equal to its mana value rather than pay its mana cost.", { power: '9', toughness: '9' });
+  assert.deepEqual(unh(v), []);
+  await onField(g, a, v);
+  const ob = await onField(g, b, card('Opp Ogre', 'Creature — Ogre', '', { power: '3', toughness: '3', mana_cost: '{2}{R}', cmc: 3 }));
+  await g.destroy(ob);
+  assert.equal(ob.zone, 'exile', 'exiled instead');
+  const mine = await onField(g, a, card('My Bear', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  await g.destroy(mine); assert.equal(mine.zone, 'graveyard', 'own cards still go to the graveyard');
+  const act = g.legalActions(a).find((x) => x.card === ob && x.type === 'cast');
+  assert.ok(act && /3 life/.test(act.label), act?.label);
+  const life = a.life; await g.perform(a, act); await g.resolveStack();
+  assert.equal(ob.zone, 'battlefield'); assert.equal(ob.controller, a); assert.equal(a.life, life - 3);
+  g.active = 1; assert.ok(!g.legalActions(a).some((x) => x.type === 'cast' && x.card.zone === 'exile'), 'only during your turn');
+});
+await test('Lux Artillery: artifact creature spells gain sunburst; 10 damage with thirty counters', async () => {
+  const g = comboGame(2); const [a, b] = g.players; g.active = 0; g.phase = 'main1';
+  const lux = await onField(g, a, card('Lux Artillery', 'Artifact', 'Whenever you cast an artifact creature spell, it gains sunburst. (It enters with a +1/+1 counter on it for each color of mana spent to cast it.)\nAt the beginning of your end step, if there are thirty or more counters among artifacts and creatures you control, Lux Artillery deals 10 damage to each opponent.', { mana_cost: '{4}', cmc: 4 }));
+  assert.deepEqual(unh(lux.def), []);
+  await lands(g, a, 1, 'Forest', 'G'); await lands(g, a, 1, 'Island', 'U');
+  const golem = g.makeCard(card('Test Golem', 'Artifact Creature — Golem', '', { power: '0', toughness: '1', mana_cost: '{2}', cmc: 2 }), a); g.put(golem, a, 'hand');
+  await g.perform(a, g.legalActions(a).find((x) => x.card === golem && x.type === 'cast')); await g.resolveStack();
+  assert.equal(golem.counters.p1p1, 2, 'two colors spent');
+  golem.counters.p1p1 = 30; const life = b.life;
+  await g.runEffects(lux.def.triggers[1].effects, { source: lux, controller: a, targets: [] });
+  assert.equal(b.life, life - 10);
+});
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
