@@ -117,6 +117,7 @@ const rule = (re, fn) => R.push([re, fn]);
 rule(/^exile (?:up to (one|two|three) )?target (.*?)cards? from (?:a|any|an opponent's|your) graveyards?$/, (m) => ({ type: 'exileGy', n: m[1] ? wordToNum(m[1]) : 1, upTo: !!m[1], filter: m[2].trim(), opp: /opponent/.test(m[0]) }));
 rule(/^if it was (?:an? )?([a-z ]+?)(?: card)?, (.+)$/, (m) => { const r = parseEffectText(m[2][0].toUpperCase() + m[2].slice(1) + '.', 2); if (r.unhandled.length || !r.effects.length) return null; return r.effects.map((e) => ({ ...e, cond: { k: 'lastExiledType', what: m[1] } })); });
 rule(/^sacrifice it$/, () => ({ type: 'sacIt' }));
+rule(/^sacrifice (?:it|~) unless you exile another (.+?) you control$/, (m) => ({ type: 'champion', filter: m[1] }));
 rule(/^return (?:a|an) ([a-z ]+?) you control to its owner's hand$/, (m) => ({ type: 'bounceOwn', filter: m[1] }));
 rule(/^you gain life equal to (?:that creature's|its) (toughness|power)$/, (m) => ({ type: 'gainLife', n: m[1] === 'toughness' ? '@subjectToughness' : '@subjectPower' }));
 rule(/^(?:then )?discard (\w+) cards? unless you discard (?:a|an) ([a-z ]+?) card$/, (m) => ({ type: 'discardUnless', n: wordToNum(m[1]), filter: m[2] }));
@@ -871,6 +872,8 @@ export function parseCond(c) {
   if ((m = /^you control no (.+)$/.exec(c))) return { k: 'count', what: m[1], max: 0 };
   if ((m = /^you control (a|an|another|one|two|three|four|five|six|seven|eight|nine|ten|\d+)(?: or more)? (.+)$/.exec(c))) return { k: 'count', what: m[2], min: m[1] === 'another' ? 2 : wordToNum(m[1], 1), other: m[1] === 'another' };
   if ((m = /^there are (one|two|three|four|five|six|seven|\d+) or more (.+) in your graveyard$/.exec(c))) return { k: 'gy', what: m[2], min: wordToNum(m[1], 1) };
+  // Oversold Cemetery, Pit Keeper: "if you have four or more creature cards in your graveyard" (v1.43).
+  if ((m = /^you have (one|two|three|four|five|six|seven|\d+) or more (.+) in your graveyard$/.exec(c))) return { k: 'gy', what: m[2], min: wordToNum(m[1], 1) };
   if (/^you(?:'ve)? created (?:a|one or more) tokens? this turn$/.test(c)) return { k: 'createdToken' };
   if (/^you cast (?:~|this spell) during your main phase$/.test(c)) return { k: 'castMain' };
   if (/^you(?:'ve)? cast a noncreature spell this turn$/.test(c)) return { k: 'castNoncreature' };
@@ -1074,6 +1077,8 @@ export function classText(oracle, level) {
 // Keywords written out as the rules text they stand for, so the normal parser handles them.
 // Approximations are noted; the Dev menu's Keywords tab lists these.
 export const KW_EXPAND = [
+  // Champion a/an <type> (702.72, v1.43): exile another one you control or sacrifice it; it comes back when this leaves.
+  [/^champion an? (.+?)$/, (m) => `When ~ enters, sacrifice it unless you exile another ${m[1]} you control.\nWhen ~ leaves the battlefield, return the exiled card to the battlefield under its owner's control.`],
   [/^afterlife (\d+)$/, (m) => `When ~ dies, create ${m[1]} 1/1 white and black Spirit creature tokens with flying.`],
   [/^renown (\d+)$/, (m) => `Whenever ~ deals combat damage to a player, put ${m[1]} +1/+1 counters on ~.`, 'ignores the "only once" part'],
   [/^exploit$/, () => 'When ~ enters, you may sacrifice a creature.'],
@@ -1191,6 +1196,8 @@ export function parseAbilities(def) {
       def.entersTapped = true;
       if (/^~ enters (the battlefield )?tapped\.?$/.test(lower)) continue;
     }
+    // Hydras: "~ enters with X +1/+1 counters on it" uses the X paid to cast it (v1.43).
+    if (/^~ enters (?:the battlefield )?with x \+1\/\+1 counters on it\.?$/.test(lower)) { def.etbX = true; continue; }
     if ((m = /^~ enters (?:the battlefield )?with (\w+) \+1\/\+1 counters? on it\.?$/.exec(lower))) { def.etbCounters = wordToNum(m[1]); continue; }
     if (/^~ enters (?:the battlefield )?with your choice of a \+1\/\+1 counter or haste\.?$/.test(lower)) { def.flags.riot = true; continue; }
     if (/^~ enters with a \+1\/\+1 counter or charge counter for each colou?r of mana spent to cast it\.?$/.test(lower)) { def.flags.sunburst = true; continue; }

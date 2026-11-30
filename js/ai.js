@@ -232,6 +232,14 @@ export class AIController {
         return 1 + this.threat(g, pl, c.player) * 0.1;
       }
       const p = c.perm;
+      // Returning your own permanent (Rescue, Pepper Potts): worth it to replay an enters trigger, or for a bonus
+      // that depends on what came back ("If it was an artifact, …"). Never a token (it would just vanish).
+      if (effect?.type === 'bounce' && spec.controller === 'you' && p.controller === pl) {
+        if (p.isToken) return -99;
+        const etb = (p.def.triggers || []).some((t) => t.on?.some((o) => o.event === 'etb' && o.self));
+        const bonus = (source?.def?.triggers || []).some((t) => t.effects?.some((e) => e.cond?.k === 'lastExiledType' && g.cardMatchesText(p.def, e.cond.what)));
+        return etb || bonus ? (etb ? 8 : 0) + (bonus ? 5 : 0) - (p.def.cmc || 0) * 0.6 : -45;
+      }
       if (neg) {
         if (p.controller === pl) return -50 - this.permValue(g, p);
         if (effect?.type === 'damage') { const n = parseInt(effect.n, 10) || 1; if (g.isCreature(p) && g.toughness(p) - p.damage > n) return -1; }
@@ -240,8 +248,10 @@ export class AIController {
       if (effect?.type === 'equip' || effect?.type === 'fightMine') return p.controller === pl ? g.power(p) + this.permValue(g, p) * 0.3 + (g.hasKw(p, 'flying') ? 2 : 0) : -50;
       return p.controller === pl ? this.permValue(g, p) : -50;
     };
-    const sorted = [...cands].sort((a, b) => score(b) - score(a));
-    const out = sorted.filter((c) => score(c) > -40).slice(0, count);
+    const avoid = g.avoidTargets;
+    const sc = (c) => score(c) - (neg && avoid?.has(c.perm || c.player) && (c.perm || c.player)?.controller !== pl && c.player !== pl ? 30 : 0);
+    const sorted = [...cands].sort((a, b) => sc(b) - sc(a));
+    const out = sorted.filter((c) => sc(c) > -40).slice(0, count);
     if (!out.length && !spec.upTo) return sorted.slice(0, count);
     return out;
   }

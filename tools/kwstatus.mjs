@@ -16,9 +16,9 @@ try {
 } catch { /* no corpus: lists stay in rules order */ }
 globalThis.localStorage ??= { getItem: () => null, setItem: () => {}, removeItem: () => {} };
 const { kwStatus } = await import('../js/ui/devui.js');
-const by = { auto: [], approx: [], label: [], manual: [], core: [] };
+const by = { auto: [], builtin: [], approx: [], label: [], manual: [], core: [] };
 for (const k of KEYWORDS) { const st = kwStatus(k); by[st.s].push({ k, st }); }
-console.log(`Keywords: ${KEYWORDS.length} · automated ${by.auto.length} · approximated ${by.approx.length} · not automated ${by.manual.length} · label only ${by.label.length} · core/skipped ${by.core.length}`);
+console.log(`Keywords: ${KEYWORDS.length} · automated ${by.auto.length} · approximated ${by.approx.length} · not automated ${by.manual.length} · label only ${by.label.length} · built in ${by.builtin.length} · core/skipped ${by.core.length}`);
 for (const [s, title] of [['manual', 'NOT AUTOMATED'], ['approx', 'APPROXIMATED'], ['label', 'LABEL ONLY (recognised, no effect)']]) {
   console.log(`\n## ${title} (${by[s].length})`);
   for (const { k, st } of [...by[s]].sort((a, b) => (uses.get(b.k.n) || 0) - (uses.get(a.k.n) || 0))) console.log(`- ${k.n} [${k.k}, ${k.r}] ${uses.size ? `${uses.get(k.n) || 0} precon copies · ` : ''}sample: ${JSON.stringify(k.p)}${s === 'approx' ? ` — ${st.why}` : ''}`);

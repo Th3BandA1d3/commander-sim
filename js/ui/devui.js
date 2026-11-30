@@ -46,16 +46,36 @@ export const similarUrl = (text) => scry(similarQuery(text));
 
 // Is a keyword understood by the parser? Tests its sample line.
 const kwCache = new Map();
+const KW_ENGINE = {
+  Protection: "can't be blocked, targeted, dealt damage, enchanted or equipped by what it has protection from",
+  Rebound: 'cast from your hand, it is exiled and you may cast it again for free at your next upkeep',
+  'Living weapon': 'a 0/0 Germ token is created and the Equipment is attached to it',
+  Storm: 'it is copied once for each other spell cast before it this turn (v1.43)',
+  Myriad: 'a token copy attacks each other opponent and is exiled at end of combat (v1.43)',
+  Improvise: 'your untapped artifacts can each pay for one generic mana (v1.43)',
+  Ravenous: 'enters with X +1/+1 counters; draws a card if X is 5 or more (v1.43)',
+  'Split second': "while it's on the stack, nobody can cast spells or activate non-mana abilities (v1.43)",
+  'Umbra armor': 'if the enchanted creature would be destroyed, the Aura is destroyed instead and damage is removed (v1.43)',
+  Decayed: "can't block; sacrificed at end of combat when it attacks (v1.43)",
+  'For Mirrodin!': 'a 2/2 red Rebel token is created and the Equipment is attached to it (v1.43)',
+  'Job select': 'a 1/1 Hero token is created and the Equipment is attached to it (v1.43)',
+  Unleash: "you may have it enter with a +1/+1 counter; it can't block while it has one (v1.43)",
+  Flanking: 'blockers without flanking get -1/-1 until end of turn (v1.43)',
+  Demonstrate: 'you may copy it; if you do, an opponent you choose copies it too (v1.43)',
+};
 export function kwStatus(k) {
   if (kwCache.has(k.n)) return kwCache.get(k.n);
   let st;
   if (k.k === 'abilityWord') st = { s: 'label', why: 'An ability word is only a name. The text after the dash is what the game reads.' };
   else if (['Enchant', 'Partner', 'Devoid', 'Changeling', 'Equip'].includes(k.n)) st = { s: 'auto', why: 'Handled by the deck and attachment rules.' };
-  else if (['Cast', 'Play', 'Activate'].includes(k.n)) st = { s: 'core', why: 'A basic game action (casting spells, playing lands, activating abilities): the game does it for every card.' };
+  else if (['Cast', 'Play', 'Activate'].includes(k.n)) st = { s: 'builtin', why: 'Built in: a basic game action (casting spells, playing lands, activating abilities) that the game does for every card.' };
+  // Keywords the engine handles directly by name (v1.43).
+  else if (KW_ENGINE[k.n]) st = { s: 'auto', why: `Automated: ${KW_ENGINE[k.n]}.` };
   else if (k.n === 'Ascend') st = { s: 'auto', why: "Automated (v1.38): with ten or more permanents while you control an ascend card (or cast an ascend spell) you get the city's blessing for the rest of the game." };
   else if (k.n === 'Boast') st = { s: 'auto', why: 'Automated (v1.42): a boast ability can be activated only if the creature attacked this turn, and only once each turn (twice during your turn with Birgi). "Whenever you activate a boast ability" triggers.' };
   else if (k.n === 'Fuse') st = { s: 'auto', why: 'Automated: split cards with fuse offer both halves together from your hand (v35).' };
-  else if (!k.p) st = { s: 'core', why: 'A basic game action, or something a simple simulator skips.' };
+  else if (!k.p && ['Planeswalk', 'Set in motion', 'Abandon', 'Assemble', 'Open an Attraction', 'Roll to visit your Attractions', 'Visit'].includes(k.n)) st = { s: 'core', why: 'Skipped: it only exists in other formats (Planechase, Archenemy) or Un-sets.' };
+  else if (!k.p) st = { s: 'manual', why: 'Not automated yet: it shows up as a manual step.' };
   else {
     let un = []; let what = [];
     try {
@@ -74,7 +94,7 @@ export function kwStatus(k) {
   }
   kwCache.set(k.n, st); return st;
 }
-const KW_TAG = { auto: ['ok', 'automated'], approx: ['mine', 'approximated'], label: ['', 'label only'], manual: ['todo', 'not automated'], core: ['', 'core / skipped'] };
+const KW_TAG = { auto: ['ok', 'automated'], builtin: ['ok', 'built in'], approx: ['mine', 'approximated'], label: ['', 'label only'], manual: ['todo', 'not automated'], core: ['', 'core / skipped'] };
 
 const SCRIPT_HELP = `<p class="hint">Write the card like a tiny Python program. A line ending in <code>:</code> starts a block; indent the lines inside it (4 spaces, or press Tab). Lines starting with <code>#</code> are notes and are ignored. "this" means the card itself.</p>
 <table class="scripttab"><tr><th>You write</th><th>The app reads</th></tr>
@@ -475,7 +495,7 @@ export function devScreen(app, { screen, go, scanDecks, testCard, decks }) {
       body = `<p class="hint">Every keyword, keyword action and ability word, and whether the game understands it. ${counts.auto || 0} automated · ${counts.approx || 0} approximated · ${counts.manual || 0} not automated · ${counts.label || 0} label only.</p>
         <div class="devfilter"><input class="search ksearch" placeholder="Search keywords" value="${h(state.kq || '')}">
           ${sel('kk', state.kk || '', [['', 'All kinds'], ['ability', 'Keyword abilities'], ['action', 'Keyword actions'], ['abilityWord', 'Ability words']])}
-          ${sel('ks', state.ks || '', [['', 'Any status'], ['manual', 'Not automated'], ['approx', 'Approximated'], ['label', 'Label only'], ['auto', 'Automated'], ['core', 'Core / skipped']])}</div>
+          ${sel('ks', state.ks || '', [['', 'Any status'], ['manual', 'Not automated'], ['approx', 'Approximated'], ['label', 'Label only'], ['auto', 'Automated'], ['builtin', 'Built in'], ['core', 'Core / skipped']])}</div>
         <ul class="devlist kwlist">${list.slice(0, 200).map(({ k, st }, i) => `<li data-kw="${h(k.n)}"><div class="dt"><b>${h(k.n)}</b> <small>${k.k === 'abilityWord' ? 'ability word' : k.k === 'action' ? 'action' : 'keyword'} · ${h(k.c)}${k.r ? ` · ${h(k.r)}` : ''}</small></div><small>${h(k.s)}</small><span class="tag ${KW_TAG[st.s][0]}">${KW_TAG[st.s][1]}</span>
           ${state.kopen === k.n ? `<div class="kwmore"><p><b>Status:</b> ${h(st.why)}</p>${k.a ? `<p><b>Simple version:</b> ${h(k.a)}</p>` : ''}${k.p ? `<p><b>Test line:</b> <code>${h(k.p)}</code></p>` : ''}
             <div class="acts"><a class="btn ghost small" target="_blank" rel="noopener" href="${scry(k.k === 'ability' ? `keyword:"${k.n}"` : `o:"${k.n.toLowerCase()}"`)}">Cards with it ↗</a>${k.p && st.s !== 'auto' ? `<button class="btn ghost small" data-kfix="${h(k.n)}">Fix this keyword</button>` : ''}</div></div>` : ''}</li>`).join('')}</ul>

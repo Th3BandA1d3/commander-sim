@@ -120,6 +120,7 @@ const E = {
   role: (e) => `create a ${cap(e.role)} Role token attached to ${whoText(e)}`, goad: (e) => (e.all ? "goad all creatures you don't control" : `goad ${whoText(e)}`),
   dig: (e) => `look at the top ${num(e.n)} cards, take ${e.take || 1}${e.filter ? ` ${e.filter}` : ''} (to ${e.dest || 'hand'}), the rest ${e.rest || 'to the bottom'}`,
   lookTop: (e) => `look at the top ${num(e.n)} cards of your library`,
+  champion: (e) => `exile another ${e.filter} you control, or sacrifice this card if you can't (it comes back when this card leaves)`,
   tempTop: () => 'until end of turn, you may look at the top card of your library any time and play cards from it', tempTopCitadel: () => 'spells cast this way cost life equal to their mana value instead of mana', takeLooked: () => 'put any number of the looked-at cards of the chosen type into your hand',
   revealUntil: (e) => `reveal until a ${e.filter} card, put it ${e.dest === 'battlefield' ? 'onto the battlefield' : 'into your hand'}, the rest ${e.rest === 'graveyard' ? 'into your graveyard' : 'on the bottom'}`,
   revealPut: (e) => `reveal cards and put the ${e.filter || 'matching'} ones ${e.dest === 'battlefield' ? 'onto the battlefield' : 'into your hand'}`,

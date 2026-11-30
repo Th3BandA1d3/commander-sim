@@ -399,3 +399,17 @@ to write a second `if`). The translated lines go through the same checks as type
   view); the sticky header and tabs have an opaque background; list badges sit on their own line. Every saved fix
   has "Send to Claude" (also without a note), and "Send all N unsent fixes to Claude" sends them in one issue
   (`allFixesIssue` / `sendAllFixesToClaude`). Builder (always-on): "May cast <what> from top of library".
+- Dev → Fixes built in (v1.43): Rescue, Pepper Potts ("If it was an artifact, …" after returning your own
+  permanent; the AI now returns its own permanent when that replays an enters trigger or earns the bonus), Shark
+  Typhoon (cycling {X}: X is chosen and passed to "When you cycle ~" triggers as `ctx.x`), Super Combo (replicate:
+  the AI spreads copies over different targets via `game.avoidTargets`), Oversold Cemetery / Pit Keeper ("if you
+  have four or more creature cards in your graveyard").
+- Keywords (v1.43): "~ enters with X +1/+1 counters" (`def.etbX`, X from `card.flags.xPaid`) and Ravenous; Storm
+  (copies per spell cast this turn, `stats.cast[].turn`); Split second (`legalActions` returns nothing while one is on
+  the stack); Umbra/totem armor (`umbraSave` in `destroy` and lethal-damage SBA); Decayed (can't block, sacrificed at
+  end of combat); Myriad (token copies attacking the other opponents, `flags.exileEndCombat`); Improvise
+  (`convoke: 'improvise'` in mana.js); For Mirrodin! and Job select (token + attach); Unleash; Flanking; Demonstrate;
+  Champion (`KW_EXPAND` → effect `champion`, `game.championed` remembers the exiled card).
+  Dev → Keywords: keywords the engine handles by name are listed in `KW_ENGINE` (devui.js) and show as automated;
+  Cast / Play / Activate show a green **built in** badge; "core / skipped" is kept only for other formats and Un-sets;
+  Teamwork, Solved and Meld now show as not automated.

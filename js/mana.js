@@ -85,7 +85,14 @@ export function manaSources(game, player, opts = {}) {
     out.push({ perm: p, ability: best.a, units: best.units, pref, flex });
   }
   // Convoke: each untapped creature can pay for one mana of its colour or one generic mana.
-  if (opts.convoke) {
+  // Improvise (v1.43): each untapped artifact can pay for one generic mana.
+  if (opts.convoke === 'improvise') {
+    const used = new Set(out.map((o) => o.perm));
+    for (const p of player.battlefield) {
+      if (!p.def.types.includes('artifact') || p.tapped || used.has(p)) continue;
+      out.push({ perm: p, ability: { cost: { tap: true } }, units: [['C']], pref: 4, flex: 1, convoke: true });
+    }
+  } else if (opts.convoke) {
     const used = new Set(out.map((o) => o.perm));
     for (const p of player.battlefield) {
       if (!game.isCreature(p) || p.tapped || used.has(p)) continue;

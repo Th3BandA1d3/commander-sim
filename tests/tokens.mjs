@@ -1991,5 +1991,115 @@ await test('Top card conditions (Mul Daya), the Fixes builder template and scrip
   const iss = allFixesIssue([{ match: 'cycling {x}', replace: '', card: 'Shark Typhoon' }, { match: 'a', replace: 'b', card: 'C', notes: 'n' }]);
   assert.ok(/2 saved fixes/.test(iss.title) && /Shark Typhoon/.test(iss.body) && iss.labels.includes('rule-fix'));
 });
+
+console.log('Dev → Fixes tab built in (v1.43)');
+await test('Rescue, Pepper Potts: returns up to one other artifact or creature; +1/+1 counter only if it was an artifact', async () => {
+  const pepper = card('Rescue, Pepper Potts', 'Legendary Artifact Creature — Human Hero', "Flash\nFlying\nWhen Rescue enters, return up to one other target artifact or creature you control to its owner's hand. If it was an artifact, put a +1/+1 counter on Rescue.", { power: '2', toughness: '2' });
+  assert.deepEqual(unh(pepper), []);
+  for (const [what, art] of [['Artifact', true], ['Creature', false]]) {
+    const g = comboGame(2); const [a] = g.players; g.active = 0; g.phase = 'main1';
+    const other = await onField(g, a, card(`Thing ${what}`, what === 'Artifact' ? 'Artifact' : 'Creature — Bear', what === 'Artifact' ? '' : `When Thing ${what} enters, you gain 1 life.`, { power: '2', toughness: '2' }));
+    const p = g.makeCard(pepper, a); g.put(p, a, 'battlefield'); await g.enterBattlefield(p, {}); await g.resolveStack();
+    assert.equal(other.zone, 'hand', `${what} returned`);
+    assert.equal(p.counters.p1p1 || 0, art ? 1 : 0, `${what}: counter ${art}`);
+  }
+});
+await test('Shark Typhoon: cycling {X}{1}{U} makes an X/X flying Shark', async () => {
+  const g = comboGame(2); const [a] = g.players; g.active = 0; g.phase = 'main1';
+  await lands(g, a, 5, 'Island', 'U');
+  const st = g.makeCard(card('Shark Typhoon', 'Enchantment', "Whenever you cast a noncreature spell, create an X/X blue Shark creature token with flying, where X is that spell's mana value.\nCycling {X}{1}{U} ({X}{1}{U}, Discard this card: Draw a card.)\nWhen you cycle Shark Typhoon, create an X/X blue Shark creature token with flying.", { mana_cost: '{5}{U}', cmc: 6 }), a);
+  assert.deepEqual(unh(st.def), []);
+  g.put(st, a, 'hand');
+  const act = g.legalActions(a).find((x) => x.type === 'cycle' && x.card === st); assert.ok(act, 'can cycle');
+  await g.perform(a, act); await g.resolveStack();
+  const shark = named(a, 'Shark Token')[0]; assert.ok(shark, 'a Shark');
+  assert.equal(g.power(shark), 3, 'X = 3 with five Islands'); assert.ok(g.hasKw(shark, 'flying'));
+});
+await test('Super Combo: replicate {2} copies it once per payment', async () => {
+  const g = comboGame(2); const [a, b] = g.players; g.active = 0; g.phase = 'main1';
+  await lands(g, a, 6, 'Mountain', 'R');
+  const sc = card('Super Combo', 'Instant', 'Replicate {2} (When you cast this spell, copy it for each time you paid its replicate cost. You may choose new targets for the copies.)\nTarget creature you control deals damage equal to its power to target creature an opponent controls.', { mana_cost: '{R}', cmc: 1, colors: ['R'] });
+  assert.deepEqual(unh(sc), []);
+  await onField(g, a, card('Big Hitter', 'Creature — Giant', '', { power: '3', toughness: '3' }));
+  const v1 = await onField(g, b, card('Victim One', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  const v2 = await onField(g, b, card('Victim Two', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  const c = g.makeCard(sc, a); g.put(c, a, 'hand');
+  await g.perform(a, g.legalActions(a).find((x) => x.type === 'cast' && x.card === c)); await g.resolveStack();
+  assert.ok(g.logLines.some((l) => /replicate cost/.test(l.msg)), 'replicate paid');
+  assert.ok(v1.zone !== 'battlefield' && v2.zone !== 'battlefield', 'both victims dealt with');
+});
+await test('Oversold Cemetery / Pit Keeper: "if you have four or more creature cards in your graveyard"', async () => {
+  const g = comboGame(2); const [a] = g.players; g.active = 0; g.phase = 'main1';
+  const pk = card('Pit Keeper', 'Creature — Human Wizard', 'When Pit Keeper enters, if you have four or more creature cards in your graveyard, you may return target creature card from your graveyard to your hand.', { power: '2', toughness: '1' });
+  assert.deepEqual(unh(pk), []);
+  const gy = (n) => { for (let i = 0; i < n; i++) { const c = g.makeCard(card(`Dead ${i}`, 'Creature — Bear', '', { power: '2', toughness: '2' }), a); g.put(c, a, 'graveyard'); } };
+  gy(3); const h0 = a.hand.length;
+  await onField(g, a, pk); await g.resolveStack(); assert.equal(a.hand.length, h0, 'only three: nothing');
+  gy(1); await onField(g, a, pk); await g.resolveStack(); assert.equal(a.hand.length, h0 + 1, 'four: one returns');
+});
+
+console.log('Keywords (v1.43)');
+await test('X +1/+1 counters and Ravenous; Storm copies; Split second stops responses', async () => {
+  const g = comboGame(3); const [a, b] = g.players; g.active = 0; g.phase = 'main1';
+  await lands(g, a, 8);
+  const hyd = g.makeCard(card('Test Hydra', 'Creature — Hydra', 'Ravenous (This creature enters with X +1/+1 counters on it. If X is 5 or more, draw a card when it enters.)', { power: '0', toughness: '0', mana_cost: '{X}{G}', cmc: 1, colors: ['G'], keywords: ['Ravenous'] }), a);
+  g.put(hyd, a, 'hand'); const h0 = a.hand.length;
+  await g.perform(a, g.legalActions(a).find((x) => x.card === hyd && x.type === 'cast')); await g.resolveStack();
+  assert.equal(hyd.zone, 'battlefield'); assert.equal(hyd.counters.p1p1, 7, 'X = 7'); assert.equal(a.hand.length, h0, 'drew a card (hand: -1 cast +1 draw)');
+  const plain = card('Plain Hydra', 'Creature — Hydra', 'Plain Hydra enters with X +1/+1 counters on it.', { power: '0', toughness: '0', mana_cost: '{X}{G}', cmc: 1 });
+  assert.ok(plain.etbX && !unh(plain).length);
+  // Storm: two spells already cast this turn → two copies.
+  const g2 = comboGame(2); const [c, d] = g2.players; g2.active = 0; g2.phase = 'main1';
+  await lands(g2, c, 6, 'Mountain', 'R');
+  g2.stats.cast.push({ p: 0, name: 'x', round: 0, turn: g2.turn }, { p: 0, name: 'y', round: 0, turn: g2.turn });
+  const life = d.life;
+  const st = g2.makeCard(card('Grapeshot Test', 'Sorcery', 'Grapeshot Test deals 1 damage to any target.\nStorm (When you cast this spell, copy it for each spell cast before it this turn. You may choose new targets for the copies.)', { mana_cost: '{1}{R}', cmc: 2, colors: ['R'], keywords: ['Storm'] }), c);
+  g2.put(st, c, 'hand'); await g2.perform(c, g2.legalActions(c).find((x) => x.card === st && x.type === 'cast')); await g2.resolveStack();
+  assert.equal(d.life, life - 3, 'original + 2 storm copies');
+  // Split second: nothing can be cast while it's on the stack.
+  const g3 = comboGame(2); const [e, f] = g3.players; g3.active = 0; g3.phase = 'main1';
+  await lands(g3, f, 2, 'Island', 'U');
+  const resp = g3.makeCard(card('Quick Response', 'Instant', 'Draw a card.', { mana_cost: '{U}', cmc: 1 }), f); g3.put(resp, f, 'hand');
+  assert.ok(g3.legalActions(f).some((x) => x.card === resp), 'can respond normally');
+  g3.stack.push({ id: 's1', kind: 'spell', card: g3.makeCard(card('Sudden Test', 'Instant', 'Split second\nDraw a card.', { mana_cost: '{B}', cmc: 1, keywords: ['Split second'] }), e), controller: e, chosen: { effects: [], targets: [] } });
+  assert.deepEqual(g3.legalActions(f), [], 'split second: no responses');
+});
+await test('Umbra armor, Decayed, For Mirrodin!, Job select, Unleash, Champion, Improvise, Flanking', async () => {
+  const g = comboGame(2); const [a, b] = g.players; g.active = 0; g.phase = 'main1';
+  const bear = await onField(g, a, card('Armored Bear', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  const um = g.makeCard(card('Hyena Umbra Test', 'Enchantment — Aura', 'Enchant creature\nUmbra armor', { keywords: ['Umbra armor'] }), a); g.put(um, a, 'battlefield'); um.attachedTo = bear;
+  await g.destroy(bear);
+  assert.equal(bear.zone, 'battlefield', 'saved'); assert.equal(um.zone, 'graveyard', 'aura destroyed instead');
+  const dec = await onField(g, b, card('Decayed Zombie', 'Creature — Zombie', 'Decayed', { power: '2', toughness: '2', keywords: ['Decayed'] }));
+  const atk = await onField(g, a, card('Attacker', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  assert.equal(g.canBlock(dec, atk), false, "decayed can't block");
+  const eq = await onField(g, a, card('Rebel Blade Test', 'Artifact — Equipment', 'For Mirrodin! (When this Equipment enters, create a 2/2 red Rebel creature token, then attach this to it.)\nEquipped creature gets +1/+0.\nEquip {2}', { keywords: ['For Mirrodin!'] }));
+  assert.ok(eq.attachedTo && /Rebel/.test(eq.attachedTo.def.name), 'attached to a Rebel');
+  const job = await onField(g, a, card('Job Test', 'Artifact — Equipment', 'Job select (When this Equipment enters, create a 1/1 colorless Hero creature token, then attach this to it.)\nEquip {3}', { keywords: ['Job select'] }));
+  assert.ok(job.attachedTo && /Hero/.test(job.attachedTo.def.name), 'attached to a Hero');
+  const un = await onField(g, a, card('Unleash Test', 'Creature — Ogre', 'Unleash', { power: '3', toughness: '3', keywords: ['Unleash'] }));
+  assert.equal(un.counters.p1p1, 1, 'AI unleashes'); assert.equal(g.canBlock(un, dec), false, "can't block with the counter");
+  // Champion
+  const fae = await onField(g, a, card('Small Faerie', 'Creature — Faerie', 'Flying', { power: '1', toughness: '1' }));
+  const champ = await onField(g, a, card('Mistbind Test', 'Creature — Faerie Wizard', 'Flash\nFlying\nChampion a Faerie (When this enters, sacrifice it unless you exile another Faerie you control. When this leaves the battlefield, that card returns to the battlefield.)', { power: '4', toughness: '4' }));
+  await g.resolveStack();
+  assert.equal(fae.zone, 'exile', 'championed'); assert.equal(champ.zone, 'battlefield');
+  await g.destroy(champ); await g.resolveStack();
+  assert.equal(fae.zone, 'battlefield', 'comes back');
+  const lonely = await onField(g, b, card('Lonely Faerie Test', 'Creature — Faerie', 'Champion a Faerie', { power: '3', toughness: '3' })); await g.resolveStack();
+  assert.notEqual(lonely.zone, 'battlefield', 'nothing to champion: sacrificed');
+  // Improvise: artifacts pay generic.
+  const g2 = comboGame(2); const [c] = g2.players; g2.active = 0; g2.phase = 'main1';
+  for (let i = 0; i < 3; i++) await onField(g2, c, card(`Widget ${i}`, 'Artifact', '', { cmc: 1 }));
+  await lands(g2, c, 1, 'Island', 'U');
+  const imp = g2.makeCard(card('Improvise Test', 'Sorcery', 'Improvise\nDraw two cards.', { mana_cost: '{3}{U}', cmc: 4, keywords: ['Improvise'] }), c); g2.put(imp, c, 'hand');
+  assert.ok(g2.legalActions(c).some((x) => x.card === imp && x.type === 'cast'), 'three artifacts + an Island pay {3}{U}');
+  // Flanking in the kwStatus list and the Dev → Keywords "built in" badge.
+  globalThis.localStorage ??= { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+  const { kwStatus } = await import('../js/ui/devui.js'); const { KEYWORDS } = await import('../js/data/keywords.js');
+  const st = (n) => kwStatus(KEYWORDS.find((k) => k.n === n)).s;
+  for (const n of ['Storm', 'Ravenous', 'Split second', 'Umbra armor', 'Decayed', 'For Mirrodin!', 'Job select', 'Unleash', 'Champion', 'Improvise', 'Flanking', 'Myriad', 'Demonstrate']) assert.equal(st(n), 'auto', n);
+  assert.equal(st('Cast'), 'builtin'); assert.equal(st('Teamwork'), 'manual');
+});
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
