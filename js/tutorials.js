@@ -1,0 +1,146 @@
+// Guided Learn tutorials: data only. The plan for all five starters is docs/learn-tutorials.md.
+// Built so far: black (Wretched Ranks) and red (Reign of Dragons).
+//
+// A tutorial is a real 1v1 game against a scripted "Practice partner". Both libraries are stacked (top card first;
+// the first 7 are the opening hand) and you go first. "round" is your turn number (your turnsTaken); the partner's
+// turn N comes right after your turn N.
+//
+// Your steps: { round, ph, act, hint, why, hl, done }
+//   ph:   'main1' | 'main2' (your main phases) | 'attack' | 'respond' (an opponent's spell is on the stack)
+//   act:  what the step suggests, used for highlights, targets and the test autopilot:
+//         { land }, { cast, targets: [name | 'partner'] }, { activate, sac, targets }, { attack: [names] | 'all', not: [names] },
+//         { respond: { activate, sac }, to: spellName }, { pass: true }
+//   hl:   highlights — 'hand:Name', 'cz:Name', 'bf:Name', 'opp:Name', 'player:partner', 'btn:pass|attack|attackall'
+//   done: (s) => true when the step is met (main-phase steps only; checked against the game state, not your clicks)
+// Partner script: partner[round] = [{ land | cast, target, say }], plus instants: [{ round, when: 'combat', cast, target, say }]
+// keyed by YOUR round (they happen on your turn).
+
+const n = (s, name, who = s.me) => who.battlefield.filter((c) => c.def.name === name).length;
+const lands = (s, who = s.me) => who.battlefield.filter((c) => s.g.isLand(c)).length;
+const inHand = (s, name) => s.me.hand.some((c) => c.def.name === name);
+
+export const TUTORIALS = {
+  black: {
+    key: 'black', title: 'The horde rises', winRound: 7,
+    player: {
+      hand: ['Swamp', 'Swamp', 'Swamp', 'Sol Ring', 'Cemetery Reaper', 'Headless Rider', 'Go for the Throat'],
+      top: ['Swamp', 'Swamp', 'Champion of the Perished', 'Swamp', 'Gray Merchant of Asphodel', 'Swamp', 'Swamp'],
+    },
+    partner: {
+      name: 'Practice partner', deckName: 'Sunlit Patrol', commander: 'Isamaru, Hound of Konda', basic: 'Plains',
+      hand: ['Plains', 'Plains', 'Plains', 'Plains', 'Savannah Lions', 'Elite Vanguard', 'Divine Verdict'],
+      script: {
+        1: [{ land: 'Plains' }, { cast: 'Isamaru, Hound of Konda', say: 'Your partner cast its commander, Isamaru, a 2/2, from its command zone.' }],
+        2: [{ land: 'Plains' }, { cast: 'Savannah Lions', say: 'Your partner cast Savannah Lions, a 2/1.' }],
+        3: [{ land: 'Plains' }, { cast: 'Elite Vanguard', say: 'Your partner cast Elite Vanguard, another 2/1.' }],
+        4: [{ land: 'Plains', say: 'Your partner played a land and left all four Plains untapped. That often means a trick is coming…' }],
+        5: [{ land: 'Plains' }, { cast: 'Isamaru, Hound of Konda', say: 'Your partner recast Isamaru, but it cost {2}{W} this time: that\'s commander tax.' }],
+      },
+      instants: [{ round: 5, when: 'combat', cast: 'Divine Verdict', target: 'Headless Rider', say: 'Your partner cast Divine Verdict on Headless Rider!' }],
+    },
+    intro: {
+      plan: 'You play Zombies and make more Zombies. Cemetery Reaper makes all your other Zombies stronger. Your commander, Ghoulcaller Gisa, can sacrifice one creature to make a pile of 2/2 Zombies, and she can do it at any time, even in response to your partner\'s removal. Gray Merchant of Asphodel finishes the game by draining life.',
+      learn: ['Removal, and commander tax from the other side', 'Abilities with costs: tap, mana and sacrifice', 'Responding to a spell with an ability', '"Dies" and "enters" triggers', 'Lords, devotion and draining life'],
+    },
+    steps: [
+      { round: 1, ph: 'main1', act: { land: 'Swamp' }, hint: 'Play a Swamp — tap it in your hand. You can play one land each turn.', why: 'Lands make mana, and mana pays for spells. Most turns you\'ll want to play a land first.', hl: ['hand:Swamp'], done: (s) => lands(s) >= 1 },
+      { round: 1, ph: 'main1', act: { cast: 'Sol Ring' }, hint: 'Cast Sol Ring with your Swamp.', why: 'Sol Ring costs {1}: any one mana. From now on it adds two extra colourless mana every turn. Artifacts can tap for mana the turn they arrive.', hl: ['hand:Sol Ring'], done: (s) => n(s, 'Sol Ring') >= 1 },
+      { round: 2, ph: 'main1', act: { land: 'Swamp' }, hint: 'Play your Swamp.', why: 'One land a turn, every turn you can.', hl: ['hand:Swamp'], done: (s) => lands(s) >= 2 },
+      { round: 2, ph: 'main1', act: { cast: 'Cemetery Reaper' }, hint: 'Cast Cemetery Reaper: {B}{B} from your Swamps and {1} from Sol Ring.', why: 'Coloured symbols ({B}) need that colour. The {1} can be any mana, so Sol Ring\'s colourless mana pays it. Reaper is a "lord": your other Zombies get +1/+1.', hl: ['hand:Cemetery Reaper'], done: (s) => n(s, 'Cemetery Reaper') >= 1 },
+      { round: 3, ph: 'main1', act: { land: 'Swamp' }, hint: 'Play a Swamp.', why: 'Three lands plus Sol Ring makes five mana: exactly what your commander costs.', hl: ['hand:Swamp'], done: (s) => lands(s) >= 3 },
+      { round: 3, ph: 'main1', act: { cast: 'Ghoulcaller Gisa' }, hint: 'Cast Ghoulcaller Gisa from the Commander slot (next to your library).', why: 'Your commander starts in the command zone, so you can always cast it. Gisa is your engine; she needs a turn before she can use her {T} ability.', hl: ['cz:Ghoulcaller Gisa'], done: (s) => n(s, 'Ghoulcaller Gisa') >= 1 },
+      { round: 3, ph: 'attack', act: { attack: [] }, hint: 'Don\'t attack this turn — tap No attack.', why: 'Your partner has two 2-power creatures that could block Reaper and trade with it. Reaper is worth more alive: it makes every Zombie bigger.', hl: ['btn:noattack'] },
+      { round: 4, ph: 'main1', act: { land: 'Swamp' }, hint: 'Play a Swamp.', why: 'More mana: you want to cast two spells this turn.', hl: ['hand:Swamp'], done: (s) => lands(s) >= 4 },
+      { round: 4, ph: 'main1', act: { cast: 'Go for the Throat', targets: ['Isamaru, Hound of Konda'] }, hint: 'Cast Go for the Throat on Isamaru, your partner\'s commander.', why: 'Removal deals with a threat. When a commander would die, its owner may put it back in the command zone instead, but it then costs {2} more for each time it was cast before. Watch the tax on Isamaru.', hl: ['hand:Go for the Throat', 'opp:Isamaru, Hound of Konda'], done: (s) => !n(s, 'Isamaru, Hound of Konda', s.opp) || !inHand(s, 'Go for the Throat') },
+      { round: 4, ph: 'main1', act: { cast: 'Headless Rider' }, hint: 'Cast Headless Rider. With Reaper out it\'s a 4/2.', why: 'Reaper\'s +1/+1 applies to every other Zombie you control. Headless Rider also makes a 2/2 Zombie whenever it or another nontoken Zombie of yours dies.', hl: ['hand:Headless Rider'], done: (s) => n(s, 'Headless Rider') >= 1 || !inHand(s, 'Headless Rider') },
+      { round: 4, ph: 'attack', act: { attack: [] }, hint: 'Hold back again — tap No attack.', why: 'Headless Rider just arrived (it can\'t attack yet). Next turn you attack with more.', hl: ['btn:noattack'] },
+      { round: 5, ph: 'main1', act: { land: 'Swamp' }, hint: 'Play a Swamp.', why: 'You want mana for Champion and one Swamp left over for Gisa.', hl: ['hand:Swamp'], done: (s) => lands(s) >= 5 },
+      { round: 5, ph: 'main1', act: { cast: 'Champion of the Perished' }, hint: 'Cast Champion of the Perished, but keep at least one Swamp untapped for Gisa.', why: 'Gisa\'s ability costs {B}, tapping her and sacrificing a creature. Mana you spend now doesn\'t come back until your next turn. Champion gets a +1/+1 counter whenever another Zombie of yours enters.', hl: ['hand:Champion of the Perished'], done: (s) => n(s, 'Champion of the Perished') >= 1 || !inHand(s, 'Champion of the Perished') },
+      { round: 5, ph: 'attack', act: { attack: ['Headless Rider', 'Cemetery Reaper'] }, hint: 'Attack with Headless Rider and Cemetery Reaper. Leave Gisa at home.', why: 'Gisa needs to stay untapped to use her ability. Four untapped Plains on your partner\'s side means a trick may be coming — Gisa is ready for it.', hl: ['bf:Headless Rider', 'bf:Cemetery Reaper', 'btn:attack'] },
+      { round: 5, ph: 'respond', to: 'Divine Verdict', act: { respond: { activate: 'Ghoulcaller Gisa', sac: 'Headless Rider' } }, hint: 'Divine Verdict will destroy Headless Rider. Respond: tap Gisa, use her ability and sacrifice the Rider first!', why: 'You can respond to a spell with an activated ability. Sacrificing is part of Gisa\'s cost, so it happens right away. The Rider\'s power is 4, so you get four 2/2 Zombies, plus one more from the Rider\'s own death trigger. Divine Verdict\'s target is gone, so it does nothing.', hl: ['bf:Ghoulcaller Gisa'] },
+      { round: 6, ph: 'main1', act: { land: 'Swamp' }, hint: 'Play a Swamp.', why: 'Gray Merchant costs five.', hl: ['hand:Swamp'], done: (s) => lands(s) >= 6 },
+      { round: 6, ph: 'main1', act: { cast: 'Gray Merchant of Asphodel' }, hint: 'Cast Gray Merchant of Asphodel. Count the black symbols on your permanents.', why: 'Devotion to black is the number of {B} symbols in the mana costs of your permanents: Gisa 2, Reaper 2, Champion 1, Gray Merchant 2 = 7. Your partner loses 7 and you gain 7. Tokens have no mana cost, so they don\'t count.', hl: ['hand:Gray Merchant of Asphodel'], done: (s) => n(s, 'Gray Merchant of Asphodel') >= 1 || !inHand(s, 'Gray Merchant of Asphodel') },
+      { round: 6, ph: 'attack', act: { attack: 'all', not: ['Ghoulcaller Gisa', 'Gray Merchant of Asphodel'] }, hint: 'Attack with your Zombie tokens, Champion and Reaper (tap All).', why: 'The tokens are 3/3 with Reaper, and they arrived last turn, so they can attack. Gisa and Gray Merchant can\'t: Gisa is tapped and Merchant just arrived.', hl: ['btn:attackall', 'btn:attack'] },
+      { round: 7, ph: 'attack', act: { attack: 'all' }, hint: 'Attack with everything — this wins.', why: 'Your Zombie army against 6 life.', hl: ['btn:attackall', 'btn:attack'] },
+    ],
+    recap: {
+      title: 'You won! The horde rises.',
+      points: [
+        'Removal answered your partner\'s commander. It went back to the command zone and cost {2} more to recast.',
+        'Gisa\'s ability has three costs: {B}, tapping her, and sacrificing a creature. You can use it any time you could cast an instant, even on your partner\'s turn.',
+        'You responded to Divine Verdict. The Rider was gone before it resolved, so the spell did nothing, and you got five Zombies.',
+        '"Whenever … dies" and "whenever … enters" triggers turned one creature into an army.',
+        'Gray Merchant drains for every {B} on your permanents (devotion).',
+      ],
+      plan: 'Cast Zombies and a lord or two, use Gisa on creatures that are about to die anyway or on your biggest one, and finish with Gray Merchant or a big attack.',
+    },
+  },
+
+  red: {
+    key: 'red', title: 'Dragon storm', winRound: 5,
+    player: {
+      hand: ['Mountain', 'Mountain', 'Mountain', 'Sol Ring', 'Dragonspeaker Shaman', 'Rapacious Dragon', 'Lightning Bolt'],
+      top: ['Mountain', 'Dragon Tempest', 'Mountain', 'Mountain', 'Mountain', 'Mountain'],
+    },
+    partner: {
+      name: 'Practice partner', deckName: 'Tide Callers', commander: null, basic: 'Island',
+      hand: ['Island', 'Island', 'Island', 'Island', 'Wind Drake', 'Unsummon', 'Horned Turtle'],
+      script: {
+        1: [{ land: 'Island' }],
+        2: [{ land: 'Island' }],
+        3: [{ land: 'Island' }, { cast: 'Wind Drake', say: 'Your partner cast Wind Drake, a 2/2 flyer. Flyers can block your Dragons.' }],
+        4: [{ land: 'Island' }, { cast: 'Unsummon', target: 'Rapacious Dragon', say: 'Your partner cast Unsummon: Rapacious Dragon goes back to your hand. Good news — you can cast it again!' }, { cast: 'Horned Turtle', say: 'Your partner cast Horned Turtle, a 1/4. It can\'t block flyers.' }],
+      },
+      instants: [],
+    },
+    intro: {
+      plan: 'Dragons are big but expensive, so you start by making extra mana. Dragonspeaker Shaman makes every Dragon cost {2} less, and your commander Lathliss gives you a free 5/5 Dragon whenever another Dragon of yours enters. With Dragon Tempest out, your Dragons attack right away and burn your partner as they arrive.',
+      learn: ['Ramp and cost reduction', 'Removal with Lightning Bolt', 'Several triggers at once, and haste', 'Treasure and a pump ability', 'Commander damage, and bounce'],
+    },
+    steps: [
+      { round: 1, ph: 'main1', act: { land: 'Mountain' }, hint: 'Play a Mountain — tap it in your hand. You can play one land each turn.', why: 'Lands make mana, and mana pays for spells.', hl: ['hand:Mountain'], done: (s) => lands(s) >= 1 },
+      { round: 1, ph: 'main1', act: { cast: 'Sol Ring' }, hint: 'Cast Sol Ring.', why: 'Dragons cost 5–7 mana. Extra mana early ("ramp") is how this deck casts them on time. Sol Ring adds two mana every turn.', hl: ['hand:Sol Ring'], done: (s) => n(s, 'Sol Ring') >= 1 },
+      { round: 2, ph: 'main1', act: { land: 'Mountain' }, hint: 'Play your Mountain.', why: 'One land a turn, every turn you can.', hl: ['hand:Mountain'], done: (s) => lands(s) >= 2 },
+      { round: 2, ph: 'main1', act: { cast: 'Dragonspeaker Shaman' }, hint: 'Cast Dragonspeaker Shaman: {R}{R} from your Mountains and {1} from Sol Ring.', why: 'From now on your Dragon spells cost {2} less. A reduction only removes generic mana (the number), never the coloured symbols.', hl: ['hand:Dragonspeaker Shaman'], done: (s) => n(s, 'Dragonspeaker Shaman') >= 1 },
+      { round: 3, ph: 'main1', act: { land: 'Mountain' }, hint: 'Play a Mountain.', why: 'Three Mountains and Sol Ring: five mana.', hl: ['hand:Mountain'], done: (s) => lands(s) >= 3 },
+      { round: 3, ph: 'main1', act: { cast: 'Lathliss, Dragon Queen' }, hint: 'Your commander only costs {2}{R}{R} now. Cast Lathliss from the Commander slot!', why: 'Lathliss costs {4}{R}{R}; the Shaman takes off {2}. Sol Ring pays the {2}, your Mountains the {R}{R}. From now on, every other Dragon you cast brings a free 5/5 flyer.', hl: ['cz:Lathliss, Dragon Queen'], done: (s) => n(s, 'Lathliss, Dragon Queen') >= 1 },
+      { round: 3, ph: 'attack', act: { attack: [] }, hint: 'Lathliss just arrived, so nothing worth attacking with yet. Tap No attack.', why: 'A new creature can\'t attack the turn it arrives (summoning sickness). The Shaman is only a 2/2.', hl: ['btn:noattack'] },
+      { round: 4, ph: 'main1', act: { land: 'Mountain' }, hint: 'Play a Mountain.', why: 'Four Mountains and Sol Ring: six mana for three spells this turn.', hl: ['hand:Mountain'], done: (s) => lands(s) >= 4 },
+      { round: 4, ph: 'main1', act: { cast: 'Lightning Bolt', targets: ['Wind Drake'] }, hint: 'Wind Drake can block your flyers. Lightning Bolt it.', why: 'Bolt deals 3 damage: enough for a 2/2. With the only flying blocker gone, all your Dragons get through.', hl: ['hand:Lightning Bolt', 'opp:Wind Drake'], done: (s) => !n(s, 'Wind Drake', s.opp) || !inHand(s, 'Lightning Bolt') },
+      { round: 4, ph: 'main1', act: { cast: 'Dragon Tempest' }, hint: 'Cast Dragon Tempest.', why: 'From now on your flyers get haste (they can attack the turn they arrive), and every Dragon that enters deals damage equal to the number of Dragons you have.', hl: ['hand:Dragon Tempest'], done: (s) => n(s, 'Dragon Tempest') >= 1 || !inHand(s, 'Dragon Tempest') },
+      { round: 4, ph: 'main1', act: { cast: 'Rapacious Dragon', targets: ['partner', 'partner'] }, hint: 'Cast Rapacious Dragon. Several abilities trigger — send Dragon Tempest\'s damage at your partner.', why: 'Rapacious Dragon entering triggers Lathliss (a free 5/5 Dragon), Dragon Tempest (haste and damage) and its own Treasure ability. The token entering triggers Tempest again. Each Tempest trigger counts your Dragons as it resolves.', hl: ['hand:Rapacious Dragon', 'player:partner'], done: (s) => n(s, 'Rapacious Dragon') >= 1 || !inHand(s, 'Rapacious Dragon') },
+      { round: 4, ph: 'main1', act: { activate: 'Lathliss, Dragon Queen' }, hint: 'Tap Lathliss and use her {1}{R} ability: your Treasures pay for it, and all your Dragons get +1/+0.', why: 'A Treasure is an artifact token: tap and sacrifice it for one mana of any colour. Lathliss\'s pump is an activated ability you can use as often as you can pay.', hl: ['bf:Lathliss, Dragon Queen'], done: (s) => { const L = s.me.battlefield.find((c) => c.def.name === 'Lathliss, Dragon Queen'); return !L || s.g.power(L) > 6 || !s.canActivate('Lathliss, Dragon Queen'); } },
+      { round: 4, ph: 'attack', act: { attack: 'all', not: ['Dragonspeaker Shaman'] }, hint: 'Attack with your three Dragons — tap them, or All and then untap the Shaman.', why: 'Dragon Tempest gave the new Dragons haste. Lathliss\'s damage also counts as commander damage (the ⚔ number): 21 from one commander knocks a player out, whatever their life.', hl: ['bf:Lathliss, Dragon Queen', 'bf:Rapacious Dragon', 'bf:Dragon', 'btn:attack'] },
+      { round: 5, ph: 'main1', act: { land: 'Mountain' }, hint: 'Play a Mountain.', why: 'More mana is never wasted: Lathliss can pump with it.', hl: ['hand:Mountain'], done: (s) => lands(s) >= 5 },
+      { round: 5, ph: 'main1', act: { cast: 'Rapacious Dragon', targets: ['partner', 'partner'] }, hint: 'Cast Rapacious Dragon again: another free 5/5, two more Treasures and two more Tempest hits.', why: 'Bounce isn\'t destruction: the card came back to your hand. Recasting it triggers everything again. Four Dragons now, so each Tempest trigger deals 4.', hl: ['hand:Rapacious Dragon', 'player:partner'], done: (s) => n(s, 'Rapacious Dragon') >= 1 || !inHand(s, 'Rapacious Dragon') },
+      { round: 5, ph: 'attack', act: { attack: 'all', not: ['Dragonspeaker Shaman'] }, hint: 'Attack with every Dragon — the Turtle can\'t block flyers. This wins!', why: 'Your partner has no flyers left, so nothing can block your Dragons.', hl: ['btn:attackall', 'btn:attack'] },
+    ],
+    recap: {
+      title: 'You won! Dragon storm.',
+      points: [
+        'Sol Ring and Dragonspeaker Shaman let you cast a 6-mana commander on turn 3.',
+        'Cost reductions only lower the generic part of a cost.',
+        'One Dragon entering set off several triggers: a free 5/5, haste, damage and Treasure.',
+        'Treasures are one-shot mana. You spent them on Lathliss\'s pump.',
+        'Commander damage adds up separately: 21 from one commander knocks a player out.',
+        'Bounce returns a creature to your hand. For a Dragon with an enters ability, that\'s a second helping.',
+      ],
+      plan: 'Ramp in turns 1–3, cast Lathliss as soon as you can, then each Dragon brings a friend. Save Blasphemous Act and Chain Reaction for when you\'re behind: they hit your Dragons too.',
+    },
+  },
+};
+
+export const hasTutorial = (key) => !!TUTORIALS[key];
+
+// Every card name a tutorial needs (bundled for offline play in js/data/tutorial-cards.js).
+export function tutorialCardNames(t) {
+  const p = t.partner;
+  return [...new Set([...t.player.hand, ...t.player.top, ...p.hand, ...(p.commander ? [p.commander] : []), p.basic])];
+}
+
+// ---------- progress (completed badge per starter) ----------
+const KEY = 'edhsim.learn.v1';
+export function learnProgress() { try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch { return {}; } }
+export function markTutorialDone(key, info = {}) {
+  try { const p = learnProgress(); p[key] = { done: true, at: Date.now(), ...info }; localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* storage unavailable */ }
+}

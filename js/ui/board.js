@@ -20,6 +20,7 @@ import { tokenById, rulings } from '../scryfall.js';
 import * as fx from './fx.js';
 import { buildRecap } from '../recap.js';
 import { PREDEFINED, ROLES, COMMON_CREATURES } from '../tokens.js';
+import { markTutorialDone } from '../tutorials.js';
 
 export const SLEEVES = { gold: '#c9a23c', crimson: '#9b2f35', azure: '#2f6ea8', emerald: '#2f7a4f', onyx: '#2a2d33', violet: '#6a4a9c', pearl: '#d9d4c7' };
 export const MATS = { felt: 'Felt', midnight: 'Midnight', ocean: 'Ocean', ember: 'Ember', arcane: 'Arcane', slate: 'Slate' };
@@ -31,7 +32,8 @@ const SCROLL_CLASSES = ['hand', 'opps', 'seat', 'mid', 'row', 'nonland', 'lands'
 const scrollKey = (el) => [...el.classList].filter((c) => SCROLL_CLASSES.includes(c)).join('.');
 
 export class GameView {
-  constructor(root, { players, snapshot: snap, settings, deckId, onExit, onRematch, guide, watch, onWatchAgain, online, gauntlet }) {
+  constructor(root, { players, snapshot: snap, settings, deckId, onExit, onRematch, guide, watch, onWatchAgain, online, gauntlet, tutorial }) {
+    this.tutorial = tutorial || null; this.tutWhy = false; // guided Learn tutorial (js/tutorial.js)
     this.gauntlet = gauntlet || null;
     this.online = online || null; // { role: 'host' | 'guest', link, ... } for a game between two phones
     this.guide = guide || null;
@@ -70,7 +72,7 @@ export class GameView {
       const sleeves = Object.values(SLEEVES).filter((c) => c !== SLEEVES[settings.sleeve]);
       players.forEach((p, i) => { if (!p.isAI) { if (!p.ctrl?.remote) p.ctrl = this.human; p.sleeve = SLEEVES[settings.sleeve] || SLEEVES.gold; } else p.sleeve = p.color || sleeves[(i - 1) % sleeves.length]; });
       if (this.watch) players.forEach((p) => { p.ctrl = watchProxy(p.ctrl, this); });
-      this.game = new Game({ players, settings: { autoCommandZone: settings.autoCommandZone, mulligan: settings.mulligan || 'commander', ...(settings.testSetup ? { testSetup: settings.testSetup } : {}) }, io });
+      this.game = new Game({ players, settings: { autoCommandZone: settings.autoCommandZone, mulligan: settings.mulligan || 'commander', ...(settings.testSetup ? { testSetup: settings.testSetup } : {}), ...(settings.stacked ? { stacked: settings.stacked } : {}) }, io });
       this.game.players.forEach((pl, i) => { pl.sleeve = players[i].sleeve; });
     }
     this.me = this.watch ? this.game.players[0] : online?.role === 'guest' ? this.game.players[online.seat] : this.game.players.find((p) => !p.isAI && !p.ctrl?.remote);
@@ -161,7 +163,7 @@ export class GameView {
     return { meta: { deckId: this.deckId, round: Math.max(...g.players.map((p) => p.turnsTaken || 0)), players: g.players.map((p) => ({ name: p.name, deck: p.deckName, life: p.life, lost: p.lost })) } };
   }
   autosave(g) {
-    if (this.dead || this.watch || this.online || this.gauntlet) return; // Gauntlet games aren't resumable (Resume would lose the Gauntlet)
+    if (this.dead || this.watch || this.online || this.gauntlet || this.tutorial) return; // Gauntlet games and tutorials aren't resumable (Resume would lose them)
     // A save problem must never stop the game: skip this checkpoint and keep playing.
     try { this.saveSnap = snapshot(g, this.meta()); } catch (e) { this.saveFailed(e); return; }
     clearTimeout(this.saveTimer);
@@ -171,7 +173,7 @@ export class GameView {
   // otherwise keep the last automatic checkpoint.
   saveNow() {
     const g = this.game;
-    if (g.over || this.watch || this.online || this.gauntlet) return;
+    if (g.over || this.watch || this.online || this.gauntlet || this.tutorial) return;
     if (this.mode?.kind === 'main' && !g.stack.length) {
       const rp = g.resumePoint; g.resumePoint = { phase: g.phase, started: true };
       try { this.saveSnap = snapshot(g, this.meta()); } catch (e) { this.saveFailed(e); } finally { g.resumePoint = rp; }
@@ -206,7 +208,7 @@ export class GameView {
 
   queueRender() { if (this.ptr) { this.renderDeferred = true; return; } if (this.pending || this.dead) return; this.pending = true; requestAnimationFrame(() => { this.pending = false; this.render(); }); }
 
-  setMode(m) { if (this.dead) return; this.coachCard = null; this.mode = m; this.modeAt = performance.now(); this.render(); if (m?.kind === 'main' && !this.tipsShown) { this.tipsShown = true; this.firstGameTips(); } }
+  setMode(m) { if (this.dead) return; this.coachCard = null; this.mode = m; this.modeAt = performance.now(); this.render(); if (m?.kind === 'main' && !this.tipsShown) { this.tipsShown = true; if (this.tutorial) this.tutorialIntro(); else this.firstGameTips(); } }
 
   findCard(id) {
     for (const p of this.game.players) for (const z of ['battlefield', 'hand', 'graveyard', 'exile', 'command', 'library']) { const c = p[z].find((x) => x.id === id); if (c) return c; }
@@ -423,6 +425,7 @@ export class GameView {
         ${this.tableHtml(me)}
         <div class="mid">
           ${stack}
+          ${this.tutHtml()}
           ${this.promptHtml()}
           <div class="ticker" data-ui="log">${lastLog}</div>
         </div>
@@ -450,6 +453,7 @@ export class GameView {
       hint(); el.addEventListener('scroll', hint, { passive: true });
     });
     const lines = $('.logpanel .lines', this.root); if (lines) lines.scrollTop = lines.scrollHeight;
+    this.tutGlow();
     after();
   }
 
@@ -642,6 +646,8 @@ export class GameView {
       case 'pass': if (m) done({ type: 'pass' }); return;
       case 'endturn': this.human.skipToEnd = g.turn; if (m) done({ type: 'pass' }); return;
       case 'hint': return this.coachHint();
+      case 'tutwhy': this.tutWhy = !this.tutWhy; return this.render();
+      case 'tutmenu': return this.tutMenu();
       case 'devfix': if (m?.kind === 'assist') { const open = () => fixEditor(m.texts, { card: m.source.def.name, oracle: m.source.def.oracle, typeLine: m.source.def.typeLine }, () => this.reparseAll()); if (devUnlocked()) open(); else devUnlock(checkDevCode, open); } return;
       case 'attack': if (m) done([...m.sel].map(([attacker, t]) => ({ attacker, defender: t.player, pw: t.pw && t.pw.zone === 'battlefield' ? t.pw : undefined }))); return;
       case 'attackall': if (m) { for (const c of this.me.battlefield) if (g.canAttack(c)) m.sel.set(c, { player: m.defender, pw: m.pw || null }); this.render(); } return;
@@ -957,6 +963,97 @@ export class GameView {
 
   coachOn() { return this.settings.coach !== false; }
 
+  // ---------- guided Learn tutorial ----------
+  // The guide box above the prompt: what to do now, a Why? with the rule behind it, and ⋯ (plan, restart, skip).
+  tutHtml() {
+    const tu = this.tutorial; this._tut = null;
+    if (!tu || tu.skipped || this.watch || this.game.over) return '';
+    let cur;
+    try {
+      const g = this.game; const m = this.mode;
+      const kind = ['main', 'attack', 'block', 'instant', 'target'].includes(m?.kind) ? m.kind : null;
+      const acts = m?.kind === 'main' ? this._acts : m?.kind === 'instant' ? g.legalActions(this.me, { instantOnly: true }) : null;
+      cur = tu.current(g, this.me, kind, { top: g.stack[g.stack.length - 1] || null, acts });
+    } catch (e) { return this.tutSnag(e); }
+    if (!cur) return '';
+    this._tut = cur;
+    if (cur.hint !== this.tutLastHint) { this.tutLastHint = cur.hint; this.tutWhy = false; this.tutScroll = true; }
+    const r = this.me.turnsTaken || 0;
+    return `<div class="tut${cur.off ? ' off' : ''}${cur.partner ? ' partner' : ''}" role="status">
+      <div class="tut-h"><b>🎓 ${cur.partner ? 'Your partner' : `Tutorial · turn ${r}`}</b>${cur.why ? `<button class="chip" data-ui="tutwhy" aria-expanded="${this.tutWhy}">${this.tutWhy ? 'Hide' : 'Why?'}</button>` : ''}<button class="chip" data-ui="tutmenu" aria-label="Tutorial options">⋯</button></div>
+      <p>${manaSymbols(h(cur.hint))}</p>${this.tutWhy && cur.why ? `<p class="why">${manaSymbols(h(cur.why))}</p>` : ''}</div>`;
+  }
+  tutSnag(e) {
+    console.error(e);
+    if (this.tutorial) this.tutorial.skipped = true;
+    toast('The guide hit a snag — keep playing!', 4000);
+    return '';
+  }
+  // Glow on what the guide suggests: cards (hand, commander slot, your board, your partner's board), buttons, your partner.
+  tutGlow() {
+    const cur = this._tut; if (!cur?.hl?.length) return;
+    try {
+      const g = this.game; const me = this.me; const opp = g.players.find((p) => p !== me);
+      for (const x of cur.hl) {
+        const i = x.indexOf(':'); const k = x.slice(0, i); const name = x.slice(i + 1);
+        const zone = { hand: me.hand, cz: me.command, bf: me.battlefield, opp: opp?.battlefield }[k];
+        if (zone) { for (const c of zone.filter((y) => y.def.name === name)) this.root.querySelectorAll(`[data-card="${c.id}"]`).forEach((el) => el.classList.add('tut-glow')); continue; }
+        if (k === 'btn') this.root.querySelectorAll(`[data-ui="${name}"]`).forEach((el) => el.classList.add('tut-glow'));
+        if (k === 'player' && opp) this.root.querySelectorAll(`[data-seat="${opp.id}"] > header, [data-def="${opp.id}"], [data-zoomto="${opp.id}"]`).forEach((el) => el.classList.add('tut-glow'));
+      }
+      if (this.tutScroll) {
+        this.tutScroll = false;
+        const el = this.root.querySelector('.hand .tut-glow, .zones .tut-glow');
+        if (el?.scrollIntoView) el.scrollIntoView({ inline: 'center', block: 'nearest' });
+      }
+    } catch (e) { console.error(e); }
+  }
+  tutorialIntro() {
+    const tu = this.tutorial; if (!tu?.t) return;
+    const t = tu.t; const st = this.guide;
+    const s = sheet(`<h3>🎓 ${h(st?.deckName || 'Tutorial')}</h3><p class="hint">${h(st?.commander || '')} · guided tutorial</p>
+      <p>${manaSymbols(h(t.intro.plan))}</p>
+      <h4>You'll learn</h4><ul class="tips">${t.intro.learn.map((x) => `<li>${h(x)}</li>`).join('')}</ul>
+      <p class="hint">The guide box above the buttons says what to do and glows on the card to tap. Tap <b>Why?</b> for the rule behind it. You can always play something else: the guide adapts, and your practice partner stays easy to beat.</p>
+      <div class="acts"><button class="btn go" data-k="ok">Start</button></div>`, { tall: true });
+    s.el.addEventListener('click', (e) => { if (e.target.closest('[data-k=ok]')) s.close(); });
+  }
+  tutMenu() {
+    const tu = this.tutorial; if (!tu) return;
+    const s = sheet(`<h3>Tutorial</h3><div class="acts col">
+      <button class="btn ghost" data-k="plan">Show the game plan</button>
+      <button class="btn ghost" data-k="restart">Restart the tutorial</button>
+      ${tu.skipped ? '' : '<button class="btn ghost" data-k="skip">Skip tutorial (turn the guide off)</button>'}</div>`);
+    s.el.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-k]'); if (!b) return;
+      s.close();
+      if (b.dataset.k === 'plan') this.tutorialIntro();
+      if (b.dataset.k === 'restart') { this.destroy(); this.onRematch?.(); }
+      if (b.dataset.k === 'skip') { tu.skipped = true; this.render(); toast('Guide off. Your partner keeps playing its easy script.'); }
+    });
+  }
+  // End of a tutorial: what you learned, then the usual summary.
+  tutorialRecap(w) {
+    this.render();
+    const tu = this.tutorial; const t = tu.t; const me = this.me; const won = w === me;
+    if (won) markTutorialDone(tu.key, { rounds: me.turnsTaken || 0, onScript: !tu.offScript && !tu.skipped });
+    const conceded = won && this.game.players.some((p) => p !== me && p.lostReason === 'conceded');
+    const s = sheet(`<h3>${won ? h(t.recap.title) : 'Tutorial over'}</h3>
+      ${conceded ? '<p class="hint">Your practice partner conceded. Try the suggested plays next time to see the whole lesson.</p>' : ''}
+      ${won ? `<h4>What you learned</h4><ul class="tips">${t.recap.points.map((x) => `<li>${manaSymbols(h(x))}</li>`).join('')}</ul>` : '<p>Tap Replay tutorial to try again.</p>'}
+      <h4>How this deck plays</h4><p>${manaSymbols(h(t.recap.plan))}</p>
+      <div class="acts col">${tu.onPlayReal ? '<button class="btn go" data-k="real">Play this deck for real <small>vs 1 Easy AI</small></button>' : ''}
+        <button class="btn ghost" data-k="again">Replay tutorial</button><button class="btn ghost" data-k="sum">Game summary</button><button class="btn ghost" data-k="learn">Back to Learn</button></div>`, { dismissable: false, tall: true });
+    s.el.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-k]'); if (!b) return;
+      s.close();
+      if (b.dataset.k === 'real') { this.destroy(); tu.onPlayReal(); }
+      if (b.dataset.k === 'again') { this.destroy(); this.onRematch?.(); }
+      if (b.dataset.k === 'sum') this.gameOver(w);
+      if (b.dataset.k === 'learn') this.onExit();
+    });
+  }
+
   // Light table talk from the AI seats, reacting to big moments.
   chatter(msg) {
     if (this.settings.chatter === false || !this.game) return;
@@ -1001,6 +1098,8 @@ export class GameView {
   // Coach: ask a strong AI what it would do in your seat, then explain it in plain words.
   async coachHint() {
     const g = this.game; const me = this.me; const m = this.mode; if (!m) return;
+    const tc = this.tutorial && !this.tutorial.skipped ? this._tut : null;
+    if (tc && !tc.off && tc.hint) { this.tutWhy = true; this.render(); toast('Guide: ' + tc.hint, 5000); return; }
     const ai = new AIController('hard'); ai.profile = { ...ai.profile, randomness: 0 };
     if (m.kind === 'main') {
       const a = await ai.mainAction(g, me, this._acts || g.legalActions(me));
@@ -1421,6 +1520,7 @@ export class GameView {
   }
 
   gameOver(w) {
+    if (this.tutorial && !this.tutRecapShown && !this.watch) { this.tutRecapShown = true; return this.tutorialRecap(w); }
     this.render();
     if (this.watch) { this.watch.pending = null; this.render(); setTimeout(() => this.watchSummary(true), 700); return; }
     const g = this.game; const me = this.me; const st = g.stats;
@@ -1548,6 +1648,10 @@ export class HumanController {
       const s = sheet(`<h3>${h(title)}</h3><p class="hint">${min === max ? `Choose ${min}` : `Choose ${min ? min + '–' : 'up to '}${max}`}. Tap to select, tap again to remove. Press and hold to read a card.</p>
         <div class="cardgrid pick">${groups.map((gr, i) => `<div class="pickwrap" data-g="${i}">${this.view.cardHtml(gr.cards[0])}${gr.cards.length > 1 ? `<span class="gcount">×${gr.cards.length}</span>` : ''}<span class="gsel"></span></div>`).join('')}</div>
         <div class="acts pinned"><button class="btn go" data-k="ok">Confirm</button></div>`, { dismissable: false, tall: true });
+      // Guided tutorial: glow on the card the guide suggests (e.g. the creature to sacrifice to Gisa).
+      { const tu = this.view.tutorial; const la = !tu?.skipped && tu?.lastStep?.act; const want = la && (la.sac || la.respond?.sac);
+        const gi = want ? groups.findIndex((gr) => gr.key === want) : -1;
+        if (gi >= 0) { s.el.querySelector(`[data-g="${gi}"] .card`)?.classList.add('tut-glow'); s.el.querySelector('.hint')?.insertAdjacentHTML('beforeend', ` <b>Guide: choose ${h(want)}.</b>`); } }
       const upd = () => {
         s.el.querySelectorAll('[data-g]').forEach((el) => {
           const gr = groups[+el.dataset.g]; const n = gr.cards.filter((c) => picked.includes(c)).length;
@@ -1607,8 +1711,11 @@ export class HumanController {
     if (pl.lost) return { type: 'pass' };
     if (this.view.dead) return new Promise(() => {});
     if (!this.view.settings.stopForInstants) return { type: 'pass' };
-    if (!acts.some((a) => a.type === 'cast')) return { type: 'pass' };
-    const names = [...new Set(acts.filter((a) => a.type === 'cast').map((a) => a.card.def.name))];
+    // Responding with an ability: in a tutorial, or one that sacrifices something as a cost (Ghoulcaller Gisa saving a
+    // creature that's about to be destroyed). Other abilities (pumps) don't stop the game for every spell.
+    const useful = acts.filter((a) => a.type === 'cast' || (a.type === 'activate' && (this.view.tutorial || g.activatedOf(a.perm)[a.index]?.cost?.sac)));
+    if (!useful.length) return { type: 'pass' };
+    const names = [...new Set(useful.map((a) => (a.card || a.perm).def.name))];
     return this.ask({ kind: 'instant', msg: `${top.controller.name} is casting ${top.card.def.name}${g.describeTargets(top.chosen?.targets)}. You could respond with ${names.slice(0, 2).join(' or ')}${names.length > 2 ? ' or more' : ''} — or Continue.` });
   }
 

@@ -183,6 +183,20 @@ input.title { margin-bottom: 8px; }
 .prompt.assist p { flex: none; }
 .prompt .ot { font-style: italic; color: #e9dcc0; }
 .prompt .btns { display: flex; gap: 6px; margin-left: auto; }
+/* Guided Learn tutorial: the guide box and the glow on what it suggests. */
+.tut { background: #13283a; border: 1px solid #5ec8ff; border-radius: var(--r); padding: 6px 10px; font-size: 14px; line-height: 1.35; max-height: 34dvh; overflow-y: auto; }
+.tut.off { border-color: var(--line); background: var(--panel); }
+.tut.partner { border-color: #8a8f96; background: #1f2329; }
+.tut p { margin: 2px 0 0; }
+.tut .why { color: #cfe8f7; border-top: 1px solid #2c4a61; margin-top: 6px; padding-top: 6px; font-size: 13px; }
+.tut-h { display: flex; align-items: center; gap: 6px; }
+.tut-h b { flex: 1; font-size: 12px; color: #9fd8ff; letter-spacing: .02em; }
+.tut-h .chip { min-height: 32px; padding: 2px 12px; }
+.tut-glow { outline: 3px solid #5ec8ff; outline-offset: 2px; animation: tutpulse 1.1s ease-in-out infinite; position: relative; z-index: 3; }
+.btn.tut-glow { box-shadow: 0 0 0 3px #5ec8ff; outline: none; }
+@keyframes tutpulse { 50% { outline-color: rgba(94, 200, 255, .25); box-shadow: 0 0 14px 2px rgba(94, 200, 255, .55); } }
+@media (prefers-reduced-motion: reduce) { .tut-glow { animation: none; } }
+.starter .done, .tutbadge { font-size: 11px; font-weight: 700; color: #7fe0a0; }
 .prompt .btn { min-height: 40px; padding: 8px 14px; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; flex-basis: 100%; }
 .chip { min-height: 36px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel2); cursor: pointer; }

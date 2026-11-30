@@ -1,6 +1,8 @@
 # Learn tutorials — build plan
 
-Guided, scripted tutorials, one per starter deck, built into the **Learn** tab. This is the plan only; nothing in the app changes yet.
+Guided, scripted tutorials, one per starter deck, built into the **Learn** tab.
+
+**Status (v1.47, Nov 30):** black (Wretched Ranks) and red (Reign of Dragons) are built and live, with the shared tutorial engine. White, blue and green are still to build from this plan (blue needs engine gaps 1 and 4 below fixed first).
 
 Each tutorial is a real 1v1 game against a scripted **Practice partner**. You go first, the cards are stacked so the lesson happens on the right turn, and a guide box tells you what to do and why. You can always play something else. The guide adjusts, and the partner stays weak.
 

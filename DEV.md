@@ -438,3 +438,10 @@ to write a second `if`). The translated lines go through the same checks as type
 ## v1.44
 - Fix: the app was stuck on "Loading…" (an unescaped apostrophe in js/starters.js). tests/tokens.mjs now syntax-checks every app file.
 - v1.45: the service worker fetches with `cache: no-cache` (and installs with `cache: reload`) so a phone never keeps a stale file from the browser cache; index.html shows **Repair and reload** if the app hasn't started after 6 seconds (unregisters the service worker, clears the shell caches, reloads; decks and saves are kept).
+
+## Guided Learn tutorials (v1.47)
+- Plan for all five starters: `docs/learn-tutorials.md`. Built: **black** (Wretched Ranks) and **red** (Reign of Dragons). Still to build: white, blue, green.
+- Data: `js/tutorials.js` (stacked hand/library, the partner's script, your steps with hint / why / highlights / `done`, the recap). Engine: `js/tutorial.js` (`Tutorial.current()` picks the guide text from the game state; `TutorialPartner` plays only its script, never attacks, blocks, counters or targets your commander, and concedes at `winRound + 4`). Offline card data: `js/data/tutorial-cards.js` (regenerate from the Forge corpus when adding a tutorial).
+- Engine hook: `settings.stacked = { first, players: [{ top: [names] }] }` in `Game.start()`. The UI (`board.js`): guide box `tutHtml()`, glows `tutGlow()`, ⋯ menu, intro and recap; tutorials are never autosaved. `HumanController.respond` now also offers abilities: always in a tutorial, and in normal games when the ability sacrifices something as a cost (Gisa saving a creature).
+- Progress: localStorage `edhsim.learn.v1`.
+- Tests: `node tests/tutorials.mjs` (follow every hint → win on the planned turn with the planned life totals; three off-script players × 3 seeds end cleanly; the partner never deals damage).

@@ -20,6 +20,9 @@ import { readSave, clearSave } from './save.js';
 import { Scanner } from './ui/scanner.js';
 import { applyTheme, CUSTOM_DEFAULT, CUSTOM_PRESETS } from './theme.js';
 import { LADDER, currentRun, startRun, abandonRun, recordResult, bestScores, pastRuns } from './gauntlet.js';
+import { TUTORIALS, hasTutorial, learnProgress } from './tutorials.js';
+import { Tutorial, TutorialPartner, partnerDeck, stackedSettings } from './tutorial.js';
+import { TUTORIAL_CARDS } from './data/tutorial-cards.js';
 
 const app = $('#app');
 let settings = getSettings();
@@ -506,11 +509,12 @@ function learnView(key) {
     screen('Learn', `
       <p class="lead">New to Commander? Pick a <b>starter deck</b>. Each is a single colour with one clear plan, so you can learn the rules without a complicated deck.</p>
       <div class="starters">${STARTERS.map((s2) => `<button class="starter" data-starter="${s2.key}" style="--sc:var(--ms-${s2.color.toLowerCase()})">
-        ${pips([s2.color])}<span class="sn"><b>${h(s2.deckName)}</b><small>${COLOR_NAME[s2.color]} · ${h(s2.commander)}</small><em>${h(s2.tagline)}</em></span>
+        ${pips([s2.color])}<span class="sn"><b>${h(s2.deckName)}</b><small>${COLOR_NAME[s2.color]} · ${h(s2.commander)}</small><em>${h(s2.tagline)}</em>${hasTutorial(s2.key) ? (learnProgress()[s2.key]?.done ? '<span class="done">✓ Tutorial done</span>' : '<span class="tutbadge">🎓 Guided tutorial</span>') : ''}</span>
         <span class="diff ${s2.difficulty === 1 ? 'd1' : 'd2'}" title="How easy it is to learn">${s2.difficulty === 1 ? 'Easiest' : 'Easy'}</span></button>`).join('')}</div>
       <p class="hint">These are the five Foundations Commander decks (October 2026), made by Wizards of the Coast for new Commander players. Not sure? <b>Tramplesaurus Rex</b> (green) is the most straightforward.</p>
       <h3>How a learning game works</h3>
       <ul class="tips">
+        <li>Decks marked <b>🎓 Guided tutorial</b> have a step-by-step lesson: you play the cards yourself, a guide box says what to do and why, and your practice partner is easy to beat.</li>
         <li>You play the starter deck against one <b>Easy</b> AI playing another starter deck.</li>
         <li>The <b>💡 Hint</b> coach is on, the quick tips come back, and your deck's game plan is one tap away in the ☰ menu.</li>
         <li>New words are explained in <b>How to play</b> and the <b>?</b> button during a game.</li>
@@ -521,11 +525,12 @@ function learnView(key) {
   const gd = st.guide;
   screen(st.deckName, `
     <div class="guidehead" style="--sc:var(--ms-${st.color.toLowerCase()})">${pips([st.color])}<div><b>${h(st.commander)}</b><small>${COLOR_NAME[st.color]} · ${h(st.style)}</small></div></div>
-    <div class="acts col"><button class="btn go big" data-play="ai">Play a learning game <small>vs 1 Easy AI</small></button>
+    <div class="acts col">${hasTutorial(st.key) ? `<button class="btn go big" data-tut="1">${learnProgress()[st.key]?.done ? '✓ Replay the guided tutorial' : '🎓 Guided tutorial'} <small>learn the deck step by step</small></button>` : ''}<button class="btn ${hasTutorial(st.key) ? 'ghost' : 'go'} big" data-play="ai">Play a learning game <small>vs 1 Easy AI</small></button>
       <div class="acts"><button class="btn ghost" data-play="spar">Practise vs Sparring partner</button><button class="btn ghost" data-play="fish">Goldfish (no opponent)</button></div></div>
     ${guideHtml(st)}
     <div class="acts"><button class="btn ghost" id="savestarter">Save this deck to My decks</button></div>`, { back: 'learn' });
   app.querySelectorAll('[data-play]').forEach((b) => (b.onclick = () => startLearnGame(st.key, b.dataset.play)));
+  app.querySelectorAll('[data-tut]').forEach((b) => (b.onclick = () => startTutorial(st.key)));
   $('#savestarter').onclick = async () => {
     const b = busy('Loading deck…');
     try { const d = await loadStarterDeck(st, edhrec); saveDeck({ title: d.title, commanders: d.commanders, cards: d.cards, source: 'starter' }); b.close(); toast('Saved — find it in My decks'); }
@@ -570,6 +575,38 @@ async function startLearnGame(key, mode) {
     const prev = active; active = null; prev?.destroy?.();
     const learnSettings = { ...settings, coach: true, myAssist: 'notice', stopForInstants: true };
     const view = new GameView(app, { players: build(), settings: learnSettings, deckId: null, guide: st, onExit: () => go('learn', key), onRematch: () => startLearnGame(key, mode) });
+    setActive(view);
+    view.start();
+  } catch (e) { b.close(); toast(e.message, 6000); console.error(e); }
+}
+
+// Guided tutorial (js/tutorial.js): the starter's built-in list (no EDHREC, so it's the same every time) against the
+// scripted Practice partner. Card data comes from Scryfall when online, else from the bundled tutorial cards.
+async function startTutorial(key) {
+  const st = starterByKey(key); const t = TUTORIALS[key];
+  if (!st || !t) return;
+  const b = busy('Setting up the tutorial…');
+  try {
+    const p = t.partner;
+    const names = [...new Set([st.commander, ...st.fallback.cards.map((e) => e.name), ...p.hand, ...(p.commander ? [p.commander] : []), p.basic])];
+    let found = new Map();
+    try { ({ found } = await fetchCards(names.map((name) => ({ name, qty: 1 })), (d, n) => b.set(`Loading cards… ${d}/${n}`, d / n))); } catch (e) { console.warn('Tutorial: using bundled cards', e); }
+    for (const c of TUTORIAL_CARDS) if (!found.has(c.name)) found.set(c.name, c);
+    const defOf = (n) => (found.get(n) ? makeDef(found.get(n)) : null);
+    const myDefs = { commanders: [defOf(st.commander)].filter(Boolean), cards: st.fallback.cards.flatMap((e) => Array.from({ length: e.qty }, () => defOf(e.name))).filter(Boolean) };
+    if (!myDefs.commanders.length) throw new Error('Could not load the commander — check your connection.');
+    const tut = new Tutorial(key);
+    tut.onPlayReal = () => startLearnGame(key, 'ai');
+    const players = [
+      { name: settings.name || 'You', isAI: false, deck: myDefs, deckName: st.deckName, color: SEAT_COLORS[0] },
+      { name: p.name, isAI: true, ctrl: new TutorialPartner(tut), deck: partnerDeck(t, defOf), deckName: p.deckName, color: SEAT_COLORS[1] },
+    ];
+    b.close();
+    clearSave();
+    app.innerHTML = '';
+    const prev = active; active = null; prev?.destroy?.();
+    const tutSettings = { ...settings, coach: true, myAssist: 'notice', stopForInstants: true, aiSpeed: Math.max(settings.aiSpeed || 0, 900), mulligan: 'none', stacked: stackedSettings(t) };
+    const view = new GameView(app, { players, settings: tutSettings, deckId: null, guide: st, tutorial: tut, onExit: () => go('learn', key), onRematch: () => startTutorial(key) });
     setActive(view);
     view.start();
   } catch (e) { b.close(); toast(e.message, 6000); console.error(e); }

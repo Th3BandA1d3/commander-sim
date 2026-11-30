@@ -1,0 +1,153 @@
+// Guided Learn tutorials. Run with: node tests/tutorials.mjs
+// Follows every hint and checks the planned win; deviates and checks the game still ends cleanly; checks the
+// Practice partner never threatens lethal.
+import assert from 'node:assert/strict';
+import { makeDef } from '../js/cards.js';
+import { Game } from '../js/engine.js';
+import { AIController, GoldfishController } from '../js/ai.js';
+import { TUTORIALS, tutorialCardNames } from '../js/tutorials.js';
+import { Tutorial, TutorialPartner, partnerDeck, stackedSettings } from '../js/tutorial.js';
+import { TUTORIAL_CARDS } from '../js/data/tutorial-cards.js';
+import { STARTERS } from '../js/starters.js';
+
+let pass = 0; let fail = 0;
+const test = async (name, fn) => { try { await fn(); pass++; console.log('  ✓', name); } catch (e) { fail++; console.log('  ✗', name, '\n    ', e.stack.split('\n').slice(0, 5).join('\n     ')); } };
+
+const BY = new Map(TUTORIAL_CARDS.map((c) => [c.name, c]));
+const defOf = (n) => { const c = BY.get(n); if (!c) throw new Error('no card data: ' + n); return makeDef(c); };
+const BASIC = { black: 'Swamp', red: 'Mountain' };
+const GOLDEN = { black: { 4: 40, 5: 38, 6: 6 }, red: { 3: 40, 4: 17 } };
+
+function myDeck(key) {
+  const t = TUTORIALS[key]; const st = STARTERS.find((s) => s.key === key);
+  const names = [...t.player.hand, ...t.player.top];
+  while (names.length < 99) names.push(BASIC[key]);
+  return { commanders: [defOf(st.commander)], cards: names.map(defOf) };
+}
+
+// Plays exactly what the guide suggests.
+class Autopilot extends AIController {
+  constructor(tut) { super('normal'); this.tut = tut; this.targets = []; this.sac = null; this.misses = []; this.partnerLife = {}; }
+  async keepHand() { return true; }
+  async yesNo() { return true; }
+  async commanderToCommandZone() { return true; }
+  async mainAction(g, pl, acts) {
+    const opp = g.players.find((p) => p !== pl);
+    this.partnerLife[(pl.turnsTaken || 1) - 1] ??= opp.life;
+    const cur = this.tut.current(g, pl, 'main', { acts });
+    if (cur?.off) this.misses.push(`round ${pl.turnsTaken} ${g.phase}: ${cur.hint}`);
+    if (!cur?.step) return { type: 'pass' };
+    const a = this.tut.legalFor(cur.step, acts);
+    this.targets = [...(cur.step.act.targets || [])]; this.sac = cur.step.act.sac || null;
+    return a;
+  }
+  async instantAction() { return { type: 'pass' }; }
+  async respond(g, pl, acts, top) {
+    const cur = this.tut.current(g, pl, 'instant', { top, acts });
+    if (!cur?.step) return { type: 'pass' };
+    this.sac = cur.step.act.respond.sac || null; this.targets = [];
+    return this.tut.legalFor(cur.step, acts) || { type: 'pass' };
+  }
+  async declareAttackers(g, pl) {
+    const cur = this.tut.current(g, pl, 'attack');
+    const opp = g.players.find((p) => p !== pl);
+    const a = cur?.step?.act?.attack;
+    if (!a) return [];
+    const can = pl.battlefield.filter((c) => g.canAttack(c));
+    const pick = a === 'all' ? can.filter((c) => !(cur.step.act.not || []).includes(c.def.name)) : can.filter((c) => a.includes(c.def.name));
+    return pick.map((c) => ({ attacker: c, defender: opp }));
+  }
+  async declareBlockers() { return []; }
+  async chooseTargets(g, pl, spec, cands, effect, source) {
+    const want = this.targets.shift();
+    const opp = g.players.find((p) => p !== pl);
+    if (want === 'partner') { const c = cands.find((x) => x.kind === 'player' && x.player === opp); if (c) return [c]; }
+    if (want) { const c = cands.find((x) => x.kind === 'perm' && x.perm.def.name === want); if (c) return [c]; }
+    if (effect?.type === 'damage') { const c = cands.find((x) => x.kind === 'player' && x.player === opp); if (c) return [c]; }
+    return super.chooseTargets(g, pl, spec, cands, effect, source);
+  }
+  async chooseCards(g, pl, opts) {
+    if (opts.purpose === 'sacrifice' && this.sac) { const c = opts.cards.find((x) => x.def.name === this.sac); this.sac = null; if (c) return [c]; }
+    return super.chooseCards(g, pl, opts);
+  }
+}
+
+function tutorialGame(key, me, seed = 7) {
+  const t = TUTORIALS[key]; const tut = new Tutorial(key);
+  const ctrl = typeof me === 'function' ? me(tut) : me;
+  const partner = new TutorialPartner(tut);
+  const g = new Game({
+    seed,
+    players: [{ name: 'You', isAI: true, ctrl, deck: myDeck(key) }, { name: 'Practice partner', isAI: true, ctrl: partner, deck: partnerDeck(t, defOf) }],
+    io: { assist: async () => {} },
+    settings: { mulligan: 'none', stacked: stackedSettings(t), maxTurns: 25 },
+  });
+  return { g, tut, ctrl, partner };
+}
+
+// Wrap the partner so every action it takes is checked: legal, never at the player's commander.
+function watchPartner(partner, g, bad) {
+  const ma = partner.mainAction.bind(partner); const ia = partner.instantAction.bind(partner); const ct = partner.chooseTargets.bind(partner);
+  partner.mainAction = async (gg, pl, acts) => { const a = await ma(gg, pl, acts); if (a && a.type !== 'pass' && !acts.includes(a)) bad.push('illegal main action'); return a; };
+  partner.instantAction = async (gg, pl, acts, w) => { const a = await ia(gg, pl, acts, w); if (a && a.type !== 'pass' && !acts.includes(a)) bad.push('illegal instant'); return a; };
+  partner.chooseTargets = async (...args) => { const r = await ct(...args); for (const x of r || []) if ((x.kind === 'perm' && x.perm.isCommander && x.perm.controller !== args[1]) || (x.kind === 'player' && x.player !== args[1])) bad.push('targeted your commander or you'); return r; };
+}
+
+console.log('Learn tutorials');
+for (const key of Object.keys(TUTORIALS)) {
+  const t = TUTORIALS[key];
+  await test(`${key}: every card the tutorial needs has bundled card data`, async () => {
+    for (const n of tutorialCardNames(t)) assert.ok(BY.has(n), n);
+  });
+  await test(`${key}: stacked start — the opening hand is the script and you go first`, async () => {
+    const { g } = tutorialGame(key, new GoldfishController());
+    await g.start();
+    assert.equal(g.active, 0);
+    assert.deepEqual(g.players[0].hand.map((c) => c.def.name).sort(), [...t.player.hand].sort());
+    assert.deepEqual(g.players[1].hand.map((c) => c.def.name).sort(), [...t.partner.hand].sort());
+    const top = t.player.top.slice(0, 3);
+    assert.deepEqual(g.players[0].library.slice(-3).reverse().map((c) => c.def.name), top);
+  });
+  await test(`${key}: following every hint wins on your turn ${t.winRound}`, async () => {
+    const { g, ctrl, partner } = tutorialGame(key, (tut) => new Autopilot(tut));
+    const bad = []; watchPartner(partner, g, bad);
+    const w = await g.run();
+    assert.equal(w?.name, 'You', `winner ${w?.name}; log: ${g.logLines.slice(-12).map((l) => l.msg).join(' | ')}`);
+    assert.equal(g.players[0].turnsTaken, t.winRound, 'won on the planned turn');
+    assert.deepEqual(ctrl.misses, [], 'every step was met');
+    assert.deepEqual(bad, []);
+    // Partner life after each of your turns (docs/learn-tutorials.md life tables).
+    for (const [r, life] of Object.entries(GOLDEN[key])) assert.equal(ctrl.partnerLife[r], life, `partner life after your turn ${r}`);
+  });
+  for (const [label, mk] of [
+    ['an easy AI with randomness', () => new AIController('easy')],
+    ['a player who never attacks', () => { const a = new AIController('normal'); a.declareAttackers = async () => []; return a; }],
+    ['a player who passes after turn 2', () => { const a = new AIController('normal'); const m = a.mainAction.bind(a); a.mainAction = async (g, pl, acts) => ((pl.turnsTaken || 0) > 2 ? { type: 'pass' } : m(g, pl, acts)); return a; }],
+  ]) {
+    await test(`${key}: off script (${label}) the game still ends cleanly and the guide always has something to say`, async () => {
+      for (const seed of [1, 2, 3]) {
+        const { g, tut, partner } = tutorialGame(key, mk(), seed);
+        const bad = []; watchPartner(partner, g, bad);
+        const me = g.players[0];
+        const ma = me.ctrl.mainAction.bind(me.ctrl);
+        me.ctrl.mainAction = async (gg, pl, acts) => { const cur = tut.current(gg, pl, 'main', { acts }); assert.ok(cur && cur.hint, 'guide has a hint'); return ma(gg, pl, acts); };
+        const w = await g.run();
+        assert.ok(g.over, 'game over');
+        assert.equal(w?.name, 'You', `seed ${seed}: ${w?.name} won (${g.players[1].lostReason})`);
+        assert.ok(me.turnsTaken <= t.winRound + 4, `ended by round ${t.winRound + 4} (fail-safe); took ${me.turnsTaken}`);
+        assert.ok(me.life >= 25, 'the partner never got close to lethal');
+        assert.deepEqual(bad, []);
+      }
+    });
+  }
+  await test(`${key}: the partner never deals damage to a player who does nothing`, async () => {
+    const { g } = tutorialGame(key, new GoldfishController());
+    const w = await g.run();
+    assert.equal(g.players[0].life, 40);
+    assert.equal(w?.name, 'You', 'the partner concedes at the fail-safe');
+    assert.equal(g.players[1].lostReason, 'conceded');
+  });
+}
+
+console.log(`\n${pass} passed, ${fail} failed`);
+if (fail) process.exit(1);

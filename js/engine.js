@@ -760,8 +760,20 @@ export class Game {
 
   // ---------- game flow ----------
   async start() {
-    for (const pl of this.players) { this.shuffleLibrary(pl); pl.startDeckSize = pl.library.length + pl.command.length; pl.startLife = pl.life; }
-    this.active = Math.floor(this.rng() * this.players.length);
+    // Tutorials: settings.stacked = { first, players: [{ top: [names, top card first] }, …] } puts those cards on top
+    // of the library in that order (the first 7 become the opening hand with mulligan 'none') and fixes who goes first.
+    const stacked = this.settings.stacked;
+    for (const pl of this.players) {
+      this.shuffleLibrary(pl);
+      const top = stacked?.players?.[pl.index]?.top;
+      if (top?.length) {
+        const picked = [];
+        for (const name of top) { const i = pl.library.findIndex((c) => c.def.name === name); if (i >= 0) picked.push(pl.library.splice(i, 1)[0]); }
+        pl.library.push(...picked.reverse()); // the end of the array is the top
+      }
+      pl.startDeckSize = pl.library.length + pl.command.length; pl.startLife = pl.life;
+    }
+    this.active = stacked ? (stacked.first || 0) % this.players.length : Math.floor(this.rng() * this.players.length);
     this.log(`${this.players[this.active].name} goes first.`);
     for (const pl of this.players) await this.mulligan(pl);
     // Leylines: begin the game with them on the battlefield.
