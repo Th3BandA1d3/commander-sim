@@ -1389,7 +1389,7 @@ function parseTrigger(p) {
   }
   if ((m = /^whenever you (?:draw a card|draw your second card each turn), (.+)$/.exec(l))) return trig({ event: 'draw', scope: 'you' }, m[1]);
   if ((m = /^whenever you gain life, (.+)$/.exec(l))) return trig({ event: 'gainLife', scope: 'you' }, m[1]);
-  if ((m = /^whenever you activate a boast ability, (.+)$/.exec(l))) return trig({ event: 'boast', scope: 'you' }, m[1]);
+  if ((m = /^whenever you (?:activate a boast ability|boast), (.+)$/.exec(l))) return trig({ event: 'boast', scope: 'you' }, m[1]);
   // Kothophed: "Whenever a permanent owned by another player is put into a graveyard from the battlefield, …"
   if ((m = /^whenever a permanent owned by another player is put into a graveyard from the battlefield, (.+)$/.exec(l))) return trig({ event: 'toGy', ownerOther: true }, m[1]);
   // Exquisite Blood: "Whenever an opponent loses life, you gain that much life."
