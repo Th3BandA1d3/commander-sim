@@ -2076,6 +2076,7 @@ export class Game {
     if (ev === 'cast' && on.castMvMin != null && (subj?.def?.cmc || 0) < on.castMvMin) return false;
     if (ev === 'cast' && on.castMvMax != null && (subj?.def?.cmc || 0) > on.castMvMax) return false;
     if (ev === 'cast' && on.castFromGy && !ctx.fromGy) return false;
+    if (ev === 'cast' && on.castChosen && !(src.flags.chosenType && this.defHasSubtype(subj.def, src.flags.chosenType))) return false;
     if (ev === 'cast' && on.oppTurn && this.activePlayer() === src.controller) return false;
     if (ev === 'cast' && on.myTurn && this.activePlayer() !== src.controller) return false;
     if (ev === 'cast' && on.firstEachTurn && this.stats.cast.filter((c2) => c2.p === ctx.player?.index && c2.turn === this.turn).length !== 1) return false;
@@ -2729,13 +2730,11 @@ export class Game {
         const max = Math.min(e.max, cands.length);
         if (max) {
           if (e.distinct) {
-            // Different names: pick one at a time.
-            for (let i = 0; i < max; i++) {
-              const left = cands.filter((c) => !got.some((g) => g.def.name === c.def.name));
-              if (!left.length) break;
-              const [c] = await pl.ctrl.chooseCards(this, pl, { title: `Search your library (${got.length + 1} of up to ${e.max}, different names)`, cards: left, min: 0, max: 1, purpose: 'tutor' });
-              if (!c) break; got.push(c);
-            }
+            // Different names (Tiamat): one choice of up to N, one card per name.
+            const seen = new Set(); const uniq = cands.filter((c) => !seen.has(c.def.name) && seen.add(c.def.name));
+            const k = Math.min(e.max, uniq.length);
+            const picks = await pl.ctrl.chooseCards(this, pl, { title: `Search your library for up to ${e.max} ${ws} cards with different names`, cards: uniq, min: pl.isAI ? k : 0, max: k, purpose: 'tutor' });
+            for (const c of picks) if (!got.some((g) => g.def.name === c.def.name)) got.push(c);
           } else got.push(...(await pl.ctrl.chooseCards(this, pl, { title: `Search your library for ${e.max >= 99 ? 'any number of' : 'up to ' + e.max} ${ws} cards`, cards: cands, min: pl.isAI ? max : 0, max, purpose: 'tutor' })));
         }
         for (const c of got) { if (e.dest === 'battlefield') await this.moveCard(c, 'battlefield', { controller: pl, tapped: e.tapped }); else { this.remove(c); this.put(c, pl, 'hand'); } }
@@ -3109,7 +3108,7 @@ export class Game {
         this.shuffleLibrary(pl);
         if (!c) return;
         this.log(`${pl.name} searches their library${e.dest === 'hand' ? ' for a card' : ''}.`);
-        if (e.dest === 'battlefield') await this.moveCard(c, 'battlefield', { controller: pl });
+        if (e.dest === 'battlefield') await this.moveCard(c, 'battlefield', { controller: pl, tapped: !!e.tapped });
         else if (e.dest === 'top') { this.remove(c); this.put(c, pl, 'library'); }
         else { this.remove(c); this.put(c, pl, 'hand'); }
         return;
@@ -3505,6 +3504,13 @@ export class Game {
       case 'loot': case 'wheelSelf': {
         const nd = e.type === 'wheelSelf' ? pl.hand.length : this.num(e.discard, x);
         const nDraw = e.type === 'wheelSelf' ? (e.n === 'that many' ? pl.hand.length : this.num(e.n, x)) : this.num(e.draw, x);
+        if (e.may) {
+          const cards = pl.hand.length ? await pl.ctrl.chooseCards(this, pl, { title: 'You may discard a card. If you do, draw a card.', cards: pl.hand, min: pl.isAI ? 1 : 0, max: 1, purpose: 'discard' }) : [];
+          for (const c of cards) await this.moveCard(c, 'graveyard');
+          if (cards.length) await this.draw(pl, nDraw);
+          this.log(cards.length ? `${pl.name} discards a card and draws a card.` : `${pl.name} doesn't discard.`);
+          return;
+        }
         const discard = async (k) => { const cards = await pl.ctrl.chooseCards(this, pl, { title: `Discard ${k} card(s)`, cards: pl.hand, min: Math.min(k, pl.hand.length), max: Math.min(k, pl.hand.length), purpose: 'discard' }); if (ctx.memo) ctx.memo.discardedMv = cards.reduce((s3, c3) => s3 + (c3.def.cmc || 0), 0); for (const c of cards) await this.moveCard(c, 'graveyard'); };
         if (e.discardFirst || e.type === 'wheelSelf') { await discard(nd); await this.draw(pl, nDraw); } else { await this.draw(pl, nDraw); await discard(nd); }
         this.log(`${pl.name} draws ${nDraw} and discards ${nd}.`);
@@ -3573,8 +3579,18 @@ export class Game {
       case 'dig': {
         const k = Math.min(this.num(e.n, x), pl.library.length);
         const top = pl.library.slice(-k).reverse();
-        const ok = top.filter((c) => !e.filter || this.cardMatchesText(c.def, e.filter) || (/permanent/.test(e.filter) && (c.def.isPermanentCard || c.def.isLand)));
-        const picked = ok.length ? await pl.ctrl.chooseCards(this, pl, { title: `Look at the top ${k}: choose ${e.take >= 99 ? 'any number' : 'up to ' + e.take}${e.filter ? ' (' + e.filter + ')' : ''}`, cards: ok, min: 0, max: Math.min(e.take, ok.length), purpose: e.dest === 'battlefield' ? 'reanimate' : 'tutor', seen: top }) : [];
+        const permOk = (c) => (c.def.isPermanentCard || c.def.isLand) && !(/nonland/.test(e.filter) && c.def.isLand);
+        let ok = top.filter((c) => !e.filter || (/permanent/.test(e.filter) ? permOk(c) && (() => { const w = e.filter.replace(/\b(nonland|permanent)\b/g, '').trim(); return !w || this.cardMatchesText(c.def, w); })() : this.cardMatchesText(c.def, e.filter)));
+        if (e.maxTotalMv != null) ok = ok.filter((c) => (c.def.cmc || 0) <= e.maxTotalMv);
+        let picked;
+        if (e.maxTotalMv != null && pl.isAI) {
+          // Fit as much mana value as possible under the cap, biggest first.
+          picked = []; let left = e.maxTotalMv;
+          for (const c of [...ok].sort((a, b) => (b.def.cmc || 0) - (a.def.cmc || 0))) if ((c.def.cmc || 0) <= left && picked.length < e.take) { picked.push(c); left -= c.def.cmc || 0; }
+        } else {
+          picked = ok.length ? await pl.ctrl.chooseCards(this, pl, { title: `Look at the top ${k}: choose ${e.take >= 99 ? 'any number' : 'up to ' + e.take}${e.filter ? ' (' + e.filter + ')' : ''}${e.maxTotalMv != null ? ` with total mana value ${e.maxTotalMv} or less` : ''}`, cards: ok, min: 0, max: Math.min(e.take, ok.length), purpose: e.dest === 'battlefield' ? 'reanimate' : 'tutor', seen: top }) : [];
+          if (e.maxTotalMv != null) { let tot = 0; picked = picked.filter((c) => { const mv = c.def.cmc || 0; if (tot + mv > e.maxTotalMv) return false; tot += mv; return true; }); }
+        }
         for (const c of picked) { if (e.dest === 'battlefield') await this.moveCard(c, 'battlefield', { controller: pl }); else { this.remove(c); this.put(c, pl, 'hand'); } }
         for (const c of top) if (!picked.includes(c) && c.zone === 'library') { this.remove(c); if (e.rest === 'graveyard') this.put(c, pl, 'graveyard'); else this.put(c, pl, 'library', false); }
         this.log(`${pl.name} looks at the top ${k} and takes ${picked.length}.`);

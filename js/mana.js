@@ -44,6 +44,16 @@ export function manaSources(game, player, opts = {}) {
     if (opts.only && !opts.only.has(p)) continue;
     let abilities = p.def.mana || [];
     { const gg = game.grantsFor ? game.grantsFor(p) : []; if (gg.length) abilities = abilities.concat(gg.flatMap((x) => x.mana)); }
+    // Ramos, Dragon Engine: "Remove five +1/+1 counters from Ramos: Add {W}{W}{U}{U}{B}{B}{R}{R}{G}{G}. Activate only once each turn."
+    // A counter-cost mana ability is a mana source like any other, so the planner (and the AI) can pay with it.
+    (p.def.activated || []).forEach((ab, idx) => {
+      const c = ab.cost || {}; const ef = ab.effects || [];
+      if (!c.removeCounter || c.tap || c.mana || c.sacSelf || c.life || c.discard || c.unhandled) return;
+      if (ef.length !== 1 || ef[0].type !== 'addMana' || !ef[0].symbols?.length) return;
+      if (ab.oncePerTurn && p.flags?.usedTurn?.[idx] === game.turn) return;
+      if ((p.counters?.[c.removeCounter.kind] || 0) < Math.max(1, c.removeCounter.n)) return;
+      abilities = [...abilities, { cost: { removeCounter: c.removeCounter }, produce: ef[0].symbols.map((k) => [k]), actIdx: idx, oncePerTurn: ab.oncePerTurn }];
+    });
     if (grant.length && game.isCreature(p) && Object.values(p.counters).some((v) => v > 0)) abilities = [...abilities, ...grant.map((g) => ({ cost: { tap: true }, produce: [g.color ? [g.color] : COLORS] }))];
     if (!abilities.length && allType.length && game.isLand(p)) abilities = [{ cost: { tap: true }, produce: [[]] }];
     if (!abilities.length) continue;
@@ -87,6 +97,7 @@ export function manaSources(game, player, opts = {}) {
     else if (game.isCreature(p)) pref = 3;
     else pref = 2;
     if (best.a.cost.sacSelf) pref = 5;
+    if (best.a.cost.removeCounter) pref = 6; // spend Ramos's counters last
     if (best.a.cost.life) pref += 1;
     out.push({ perm: p, ability: best.a, units: best.units, pref, flex });
   }
@@ -249,6 +260,7 @@ export async function executePayment(game, player, plan) {
     if (s.infinite) continue; // looped as often as needed and left untapped
     if (c.tap) { s.perm.tapped = true; game.queueEvent?.('tapped', { subject: s.perm, player }); }
     if (c.life) game.loseLife(player, c.life, null, true);
+    payCounterCost(game, s.perm, s.ability);
     afterMana(game, s.perm, s.ability);
     if (c.sacSelf) await game.sacrifice(s.perm);
   }
@@ -281,6 +293,7 @@ export async function tapForMana(game, player, perm, color) {
   const c = src.ability.cost;
   if (c.tap) { perm.tapped = true; game.queueEvent?.('tapped', { subject: perm, player }); }
   if (c.life) game.loseLife(player, c.life, null, true);
+  payCounterCost(game, perm, src.ability);
   // Mana from artifacts sits at the front of the pool count so Coin of Mastery can see it.
   if (perm.def.types.includes('artifact')) player.poolArtifact = (player.poolArtifact || 0) + src.units.length;
   for (const u of src.units) player.pool.push(color && u.includes(color) ? color : u[0]);
@@ -288,6 +301,13 @@ export async function tapForMana(game, player, perm, color) {
   if (c.sacSelf) await game.sacrifice(perm);
   await game.flushEvents?.();
   return true;
+}
+
+// Remove the counters a counter-cost mana ability needs, and mark a once-each-turn ability used (Ramos).
+function payCounterCost(game, perm, ability) {
+  const rc = ability?.cost?.removeCounter; if (!rc) return;
+  perm.counters[rc.kind] = Math.max(0, (perm.counters[rc.kind] || 0) - Math.max(1, rc.n));
+  if (ability.oncePerTurn && ability.actIdx != null) perm.flags.usedTurn = { ...(perm.flags.usedTurn || {}), [ability.actIdx]: game.turn };
 }
 
 // "{T}: Add one mana of any color. Put a pressure counter on this artifact." (Exploding Barrel)

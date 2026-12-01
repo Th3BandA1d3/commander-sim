@@ -2735,5 +2735,59 @@ await test("an opponent's \"All Slivers have\" reaches your Slivers; your \"you 
   assert.deepEqual(names, ['Cleaving Sliver', 'Gemhide Sliver', 'Muscle Sliver', 'Venom Sliver']);
   assert.deepEqual(g.effectSourcesFor(gem).map((x) => x.src.def.name), ['Muscle Sliver']);
 });
+console.log('Spirit Dragons fixes (v1.57)');
+await test('Ramos: "Remove five +1/+1 counters" is a once-per-turn mana source the planner can pay with', async () => {
+  const { manaSources, planPayment } = await import('../js/mana.js');
+  const g = game(); const [a] = g.players; g.phase = 'main1'; g.active = 0;
+  const ramos = await onField(g, a, card('Ramos, Dragon Engine', 'Legendary Artifact Creature — Dragon', 'Flying\nWhenever you cast a spell, put a +1/+1 counter on Ramos, Dragon Engine for each of that spell\'s colors.\nRemove five +1/+1 counters from Ramos: Add {W}{W}{U}{U}{B}{B}{R}{R}{G}{G}. Activate only once each turn.', { power: '4', toughness: '4', mana_cost: '{6}', cmc: 6 }));
+  assert.equal(ramos.def.activated[0].cost.removeCounter.n, 5);
+  ramos.counters.p1p1 = 4; assert.ok(!manaSources(g, a).some((s) => s.perm === ramos), 'not enough counters');
+  ramos.counters.p1p1 = 6;
+  const big = g.makeCard(card('Big', 'Creature — Dragon', '', { mana_cost: '{2}{W}{U}{B}{R}{G}', cmc: 7, power: '7', toughness: '7', colors: ['W', 'U', 'B', 'R', 'G'] }), a); g.put(big, a, 'hand');
+  assert.ok(planPayment(g, a, big.def.cost), 'castable off Ramos');
+  await g.castSpell(a, big, {});
+  assert.equal(big.zone, 'battlefield');
+  assert.equal(ramos.counters.p1p1, 6, '6 − 5 + 5 colours');
+  assert.ok(!manaSources(g, a).some((s) => s.perm === ramos), 'once each turn');
+});
+await test('Reflections of Littjara copies only spells of the chosen type', async () => {
+  const g = game(); const [a] = g.players; g.phase = 'main1'; g.active = 0;
+  for (let i = 0; i < 6; i++) await onField(g, a, card('Wastes', 'Basic Land', '{T}: Add {C}.'));
+  const ref = await onField(g, a, card('Reflections of Littjara', 'Kindred Enchantment — Shapeshifter', 'As Reflections of Littjara enters, choose a creature type.\nWhenever you cast a spell of the chosen type, copy that spell.'));
+  ref.flags.chosenType = 'dragon';
+  const bear = g.makeCard(card('Bear', 'Creature — Bear', '', { power: '2', toughness: '2' }), a); g.put(bear, a, 'hand');
+  await g.castSpell(a, bear, {}); assert.equal(named(a, 'Bear').length, 1, 'not copied');
+  const wyrm = g.makeCard(card('Wyrm', 'Creature — Dragon', '', { power: '2', toughness: '2' }), a); g.put(wyrm, a, 'hand');
+  await g.castSpell(a, wyrm, {}); assert.equal(named(a, 'Wyrm').length, 2, 'copied');
+});
+await test('Ao, the Dawn Sky: nonland permanents with total mana value 4 or less', async () => {
+  const g = game(); const [a] = g.players; a.library.length = 0;
+  const lib = [['Forest', 'Basic Land — Forest', 0], ['Signet', 'Artifact', 2], ['Tender', 'Creature — Elf', 2], ['Keiga', 'Creature — Dragon', 6], ['Swords', 'Instant', 1], ['Ring', 'Artifact', 1]];
+  for (const [n, tl, mv] of lib) { const c = g.makeCard(card(n, tl, '', { cmc: mv, mana_cost: mv ? `{${mv}}` : '', power: '1', toughness: '1' }), a); g.put(c, a, 'library'); }
+  const ao = card('Ao, the Dawn Sky', 'Legendary Creature — Dragon Spirit', 'Flying, vigilance\nWhen Ao, the Dawn Sky dies, choose one —\n• Look at the top seven cards of your library. Put any number of nonland permanent cards with total mana value 4 or less from among them onto the battlefield. Put the rest on the bottom of your library in a random order.\n• Put two +1/+1 counters on each permanent you control that\'s a creature or a Vehicle.', { power: '5', toughness: '4' });
+  const dig = ao.triggers[0].effects[0].modes[0].effects[0];
+  assert.equal(dig.filter, 'nonland permanent'); assert.equal(dig.maxTotalMv, 4);
+  await g.runEffects([dig], { source: { def: ao }, controller: a, targets: [] });
+  const put = a.battlefield.map((c) => c.def.name);
+  assert.ok(!put.includes('Forest') && !put.includes('Swords') && !put.includes('Keiga'));
+  assert.ok(a.battlefield.reduce((n, c) => n + c.def.cmc, 0) <= 4 && put.length >= 2);
+});
+await test('Sarkhan, Fireblood +1 draws only if a card was discarded; Farseek\'s land enters tapped', async () => {
+  const g = game(); const [a] = g.players; a.hand.length = 0;
+  await run(g, a, 'You may discard a card. If you do, draw a card.');
+  assert.equal(a.hand.length, 0, 'empty hand: no draw');
+  const lib = g.makeCard(card('Watery Grave', 'Land — Island Swamp', '{T}: Add {U} or {B}.'), a); g.put(lib, a, 'library');
+  await run(g, a, 'Search your library for a Plains, Island, Swamp, or Mountain card, put it onto the battlefield tapped, then shuffle.');
+  assert.equal(lib.zone, 'battlefield'); assert.ok(lib.tapped);
+});
+await test('Tiamat: one search for up to five Dragons with different names', async () => {
+  const g = game(); const [a] = g.players; a.library.length = 0;
+  for (const n of ['Keiga', 'Keiga', 'Ryusei', 'Yosei', 'Kokusho', 'Jugan', 'Ao', 'Tiamat']) { const c = g.makeCard(card(n, 'Creature — Dragon', '', { power: '5', toughness: '5' }), a); g.put(c, a, 'library'); }
+  let calls = 0; const orig = a.ctrl.chooseCards.bind(a.ctrl);
+  a.ctrl.chooseCards = async (...args) => { calls++; return orig(...args); };
+  await g.runEffects([{ type: 'tutorMany', max: 5, filter: 'dragon', notSelf: true, distinct: true, dest: 'hand' }], { source: { def: { name: 'Tiamat' } }, controller: a, targets: [] });
+  assert.equal(calls, 1); assert.equal(a.hand.length, 5);
+  assert.equal(new Set(a.hand.map((c) => c.def.name)).size, 5); assert.ok(!a.hand.some((c) => c.def.name === 'Tiamat'));
+});
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

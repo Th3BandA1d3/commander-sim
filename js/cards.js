@@ -315,7 +315,7 @@ rule(new RegExp(`^target (player|opponent) loses ${NUM} life(?: and you gain ${N
 rule(new RegExp(`^(?:you )?lose ${NUM} life$`), (m) => ({ type: 'loseLife', n: m[1], who: 'you' }));
 rule(new RegExp(`^search your library for (?:up to ${NUM} |a |an )?(basic land|basic lands|land|lands|basic forest|forest|plains|island|swamp|mountain|basic plains, island, swamp, mountain, or forest)(?: cards?)?(?: that share a land type)?(?: and/or [a-z ]+ cards?)?(?:, reveal (?:it|them|those cards))?, (?:and )?put (?:it|them|one of them|one|that card|those cards) (onto the battlefield|into your hand)( tapped)?(?:(?:,| and) (?:the other|put the other) into your hand)?.*$`), (m) => ({ type: 'ramp', n: m[1] ? m[1] : 1, filter: m[2], dest: m[3].includes('battlefield') ? 'battlefield' : 'hand', tapped: !!m[4], splitHand: /the other into your hand/.test(m[0]) }));
 rule(/^search your library for an? (forest|plains|island|swamp|mountain) card and an? (forest|plains|island|swamp|mountain) card, put them onto the battlefield( tapped)?.*$/, (m) => ({ type: 'ramp', n: 2, filter: m[1] + '|' + m[2], dest: 'battlefield', tapped: !!m[3] }));
-rule(/^search your library for (?:a|an) (.*?)card(?: with [^,]+)?, (?:reveal it, )?put (?:it|that card) (into your hand|onto the battlefield|on top of your library)(?: tapped)?.*$/, (m) => ({ type: 'tutor', filter: m[1].trim(), dest: m[2].includes('hand') ? 'hand' : m[2].includes('battlefield') ? 'battlefield' : 'top' }));
+rule(/^search your library for (?:a|an) (.*?)card(?: with [^,]+)?, (?:reveal it, )?put (?:it|that card) (into your hand|onto the battlefield|on top of your library)( tapped)?.*$/, (m) => ({ type: 'tutor', filter: m[1].trim(), dest: m[2].includes('hand') ? 'hand' : m[2].includes('battlefield') ? 'battlefield' : 'top', ...(m[3] ? { tapped: true } : {}) }));
 rule(/^(?:then )?shuffle(?: your library)?$/, () => ({ type: 'noop' }));
 rule(new RegExp(`^create ${NUM} (tapped )?(\\d+|x)/(\\d+|x) ([a-z ,-]+?) creature tokens?(?: with ([a-z ,]+?))?(?:,? (?:and )?(?:with )?"([^"]+)")?( that(?:'s| are)? (?:tapped and )?attacking| tapped and attacking)?(?: named ([^.,]+?))?(?: for each (.+?)(?: you control)?)?$`), (m) => {
   const desc = m[5].trim().split(' ');
@@ -519,10 +519,12 @@ function parseDig(t) {
   const rest = m[2];
   if (!/into your hand|onto the battlefield/.test(rest) || /pile|opponent|separate/.test(rest)) return null;
   const take = /put all |all [a-z ]+cards revealed/.test(rest) ? 99 : (() => { const q = new RegExp(`(?:put|reveal) (up to ${NUM}|${NUM}|any number) `).exec(rest); if (!q) return 1; return /any number/.test(q[1]) ? 99 : wordToNum(q[1].replace('up to ', '')); })();
-  const fm = /(?:reveal|put) (?:up to \w+ |an? |any number of )?([a-z ,/]*?)(?:cards? )?(?:with mana value [^,]+ )?(?:from among them|of them)/.exec(rest);
+  const fm = /(?:reveal|put) (?:up to \w+ |an? |any number of )?([a-z ,/]*?)(?:cards? )?(?:with (?:total )?mana value [^,]+ )?(?:from among them|of them)/.exec(rest);
   let filter = fm ? fm[1].replace(/^(one|two|three)\s*/, '').trim() : '';
   if (/^(of|them)$/.test(filter)) filter = '';
-  return { type: 'dig', n: m[1], take, filter, dest: /onto the battlefield/.test(rest) && !/into your hand/.test(rest) ? 'battlefield' : 'hand', rest: /into your graveyard/.test(rest.split('rest')[1] || '') ? 'graveyard' : 'bottom' };
+  // Ao, the Dawn Sky: "…nonland permanent cards with total mana value 4 or less from among them onto the battlefield."
+  const tm = /with total mana value (\d+) or less/.exec(rest);
+  return { type: 'dig', n: m[1], take, filter, ...(tm ? { maxTotalMv: +tm[1] } : {}), dest: /onto the battlefield/.test(rest) && !/into your hand/.test(rest) ? 'battlefield' : 'hand', rest: /into your graveyard/.test(rest.split('rest')[1] || '') ? 'graveyard' : 'bottom' };
 }
 
 function splitSentences(text) {
@@ -551,6 +553,8 @@ export function parseEffectText(text, depth = 0) {
   // Malakir Rebirth: "Choose target creature. You lose 2 life. Until end of turn, that creature gains 'When this creature dies, return it to the battlefield tapped under its owner's control.'"
   if ((fm = /^choose target creature\. you lose (\d+) life\. until end of turn, that creature gains "when (?:this creature|~) dies, return it to the battlefield tapped under its owner's control\.?"\.?$/i.exec(t))) return { effects: [{ type: 'rebirth', target: parseTarget('target creature') }, { type: 'loseLife', n: +fm[1], who: 'you' }], unhandled: [] };
   // Burning-Rune Demon: two different cards, an opponent picks which one goes to your hand (the other to the graveyard).
+  // Sarkhan, Fireblood +1: the draw only happens if a card was discarded.
+  if (/^you may discard a card\. if you do, draw a card\.?$/i.test(t)) return { effects: [{ type: 'loot', draw: 1, discard: 1, discardFirst: true, may: true }], unhandled: [] };
   if (/^you may search your library for exactly two cards not named ~ that have different names\. if you do, reveal those cards\. an opponent chooses one of them\. put the chosen card into your hand and the other into your graveyard, then shuffle\.?$/i.test(t)) return { effects: [{ type: 'gifted2' }], unhandled: [] };
   // Torment of Hailfire
   if (/^repeat the following process x times\. each opponent loses 3 life unless that player sacrifices a nonland permanent or discards a card\.?$/i.test(t)) return { effects: [{ type: 'hailfire', n: 'x' }], unhandled: [] };
@@ -1095,7 +1099,7 @@ function parseActivatedCost(costStr) {
     else if (/^pay (\d+) life$/i.test(part)) c.life = +/\d+/.exec(part)[0];
     else if (/^discard (a|one) card$/i.test(part)) c.discard = 1;
     else if (/^discard a card with mana value x$/i.test(part)) c.discardMvX = true;
-    else if ((m2 = /^remove (a|an|one|two|three|x|\d+|any number of) ([a-z+\/1-]+) counters? from ~$/i.exec(part))) c.removeCounter = { n: /any number/i.test(m2[1]) ? 0 : wordToNum(m2[1].toLowerCase(), 1), kind: m2[2].toLowerCase() === '+1/+1' ? 'p1p1' : m2[2].toLowerCase() };
+    else if ((m2 = /^remove (a|an|one|two|three|four|five|six|seven|eight|nine|ten|x|\d+|any number of) ([a-z+\/1-]+) counters? from ~$/i.exec(part))) c.removeCounter = { n: /any number/i.test(m2[1]) ? 0 : wordToNum(m2[1].toLowerCase(), 1), kind: m2[2].toLowerCase() === '+1/+1' ? 'p1p1' : m2[2].toLowerCase() };
     else if (/^remove .* counters? from ~$/i.test(part)) c.unhandled = true;
     else if ((m2 = /^put (?:a|an) ([a-z]+) counter on ~$/i.exec(part))) c.addCounter = m2[1].toLowerCase();
     else if ((m2 = /^sacrifice (a|an|another|two|three) ([a-z ]+?)$/i.exec(part))) c.sac = { n: wordToNum(m2[1] === 'another' ? 'a' : m2[1]), another: m2[1] === 'another', filter: m2[2].toLowerCase().replace(/s$/, '') };
@@ -1577,6 +1581,8 @@ function parseTrigger(p) {
     let mm;
     if ((mm = /with mana value (\d+) or (greater|less)/.exec(tail))) extra[mm[2] === 'greater' ? 'castMvMin' : 'castMvMax'] = +mm[1];
     if (/from your hand/.test(tail)) extra.fromHand = true;
+    // Reflections of Littjara: "Whenever you cast a spell of the chosen type" — only that type, not every spell.
+    if (/of the chosen type/.test(tail)) extra.castChosen = true;
     if (/^from (?:your |a )?graveyard/.test(tail)) extra.castFromGy = true;
     if (/during each opponent's turn|during an opponent's turn/.test(tail)) extra.oppTurn = true;
     if (/during (?:each of )?your turns?$/.test(tail)) extra.myTurn = true;
