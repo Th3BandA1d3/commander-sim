@@ -15,8 +15,8 @@ const test = async (name, fn) => { try { await fn(); pass++; console.log('  ✓'
 
 const BY = new Map(TUTORIAL_CARDS.map((c) => [c.name, c]));
 const defOf = (n) => { const c = BY.get(n); if (!c) throw new Error('no card data: ' + n); return makeDef(c); };
-const BASIC = { black: 'Swamp', red: 'Mountain' };
-const GOLDEN = { black: { 4: 40, 5: 38, 6: 6 }, red: { 3: 40, 4: 17 } };
+const BASIC = { black: 'Swamp', red: 'Mountain', green: 'Forest' };
+const GOLDEN = { black: { 4: 40, 5: 38, 6: 6 }, red: { 3: 40, 4: 17 }, green: { 3: 40, 4: 35, 5: 19 } };
 
 function myDeck(key) {
   const t = TUTORIALS[key]; const st = STARTERS.find((s) => s.key === key);
@@ -148,6 +148,16 @@ for (const key of Object.keys(TUTORIALS)) {
     assert.equal(g.players[1].lostReason, 'conceded');
   });
 }
+
+await test('green: the partner chump-blocks Ghalta (trample) and Ghalta deals 21+ commander damage', async () => {
+  const { g, ctrl } = tutorialGame('green', (tut) => new Autopilot(tut));
+  await g.run();
+  const opp = g.players[1];
+  assert.ok(opp.graveyard.some((c) => c.def.name === 'Walking Corpse'), 'Walking Corpse died chump-blocking');
+  assert.ok(g.logLines.some((l) => /Typhoid Rats/.test(l.msg) && /block/i.test(l.msg)), 'Typhoid Rats blocked on the last turn');
+  assert.ok(Math.max(0, ...Object.values(opp.commanderDamage)) >= 21, 'Ghalta dealt 21+ commander damage');
+  assert.equal(ctrl.partnerLife[5], 19);
+});
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

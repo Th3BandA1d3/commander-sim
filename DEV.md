@@ -451,8 +451,18 @@ to write a second `if`). The translated lines go through the same checks as type
 - v1.45: the service worker fetches with `cache: no-cache` (and installs with `cache: reload`) so a phone never keeps a stale file from the browser cache; index.html shows **Repair and reload** if the app hasn't started after 6 seconds (unregisters the service worker, clears the shell caches, reloads; decks and saves are kept).
 
 ## Guided Learn tutorials (v1.47)
-- Plan for all five starters: `docs/learn-tutorials.md`. Built: **black** (Wretched Ranks) and **red** (Reign of Dragons). Still to build: white, blue, green.
+- Plan for all five starters: `docs/learn-tutorials.md`. Built: **black** (Wretched Ranks), **red** (Reign of Dragons) and **green** (Tramplesaurus Rex, v1.53). Still to build: white, blue.
+- Scripted partner blocks (v1.53, green): `partner.blocks: [{ round, blocker, attacker, say }]` keyed by YOUR round. `TutorialPartner.declareBlockers` makes only these, and only when legal (blocker untapped, `canBlock`). Green uses them for the Walking Corpse chump block on Ghalta (trample) and Typhoid Rats on Regal Imperiosaur (deathtouch).
 - Data: `js/tutorials.js` (stacked hand/library, the partner's script, your steps with hint / why / highlights / `done`, the recap). Engine: `js/tutorial.js` (`Tutorial.current()` picks the guide text from the game state; `TutorialPartner` plays only its script, never attacks, blocks, counters or targets your commander, and concedes at `winRound + 4`). Offline card data: `js/data/tutorial-cards.js` (regenerate from the Forge corpus when adding a tutorial).
 - Engine hook: `settings.stacked = { first, players: [{ top: [names] }] }` in `Game.start()`. The UI (`board.js`): guide box `tutHtml()`, glows `tutGlow()`, ⋯ menu, intro and recap; tutorials are never autosaved. `HumanController.respond` now also offers abilities: always in a tutorial, and in normal games when the ability sacrifices something as a cost (Gisa saving a creature).
 - Progress: localStorage `edhsim.learn.v1`.
 - Tests: `node tests/tutorials.mjs` (follow every hint → win on the planned turn with the planned life totals; three off-script players × 3 seeds end cleanly; the partner never deals damage).
+
+## v1.53
+- Learn: guided tutorial for **Tramplesaurus Rex** (green, Ghalta): mana creatures, evasion, deathtouch, cost reduction by power, trample against a chump block, 21 commander damage. Wins on your turn 6 (partner 40 → 35 → 19 → out; Ghalta deals 37 commander damage).
+- Poisonous N (rule 702.70) is automated: "Whenever this creature deals combat damage to a player, that player gets N poison counters." Group grants ("All Sliver creatures have poisonous 1", Virulent Sliver) work. New effect `{ type: 'poison', n, who: 'that' | 'eachOpponent' | 'target' }`.
+- "When a <thing> you control enters, …" (non-self "When" triggers, e.g. the Dragonstorms) now trigger like "Whenever" (rule 603.1). "When that creature …" delayed triggers are left alone.
+- `returnSelf` ("return ~ to its owner's hand") now also works when the card is on the battlefield (it used to work only from the graveyard).
+- Miirym: "except the token isn't legendary if that Dragon is legendary" is a non-legendary token copy.
+- Sarkhan, Soul Aflame: `tempCopy` with `who: 'subject', keepName, legendary` (becomes a copy of the Dragon until end of turn, keeps his name, stays legendary).
+- Leyline of the Guildpact: static `allColors`; `Game.colorsOf(perm)` is now the one place permanent colours are read (filters, protection, "nonblack" targets, colour counts).

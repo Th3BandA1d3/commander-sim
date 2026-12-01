@@ -100,7 +100,7 @@ const E = {
   counters: (e) => `put ${many(e)} +1/+1 counter(s) on ${whoText(e)}`,
   token: (e) => `create ${many(e)} ${e.p ? `${e.p}/${e.t} ` : ''}${e.name || e.kind || ''} token(s)${(e.keywords || []).length ? ` with ${e.keywords.join(', ')}` : ''}${e.tapped ? ', tapped' : ''}${e.attacking ? ' and attacking' : ''}`,
   gainLife: (e) => `${whoText(e) || 'you'} gain ${/^@subject/.test(e.n) ? "life equal to that creature's " + (e.n === '@subjectToughness' ? 'toughness' : 'power') : many(e) + ' life'}`,
-  loseLife: (e) => `${whoText(e) || 'you'} lose ${many(e)} life`, loseHalf: (e) => `${whoText(e)} loses half their life, rounded up`,
+  loseLife: (e) => `${whoText(e) || 'you'} lose ${many(e)} life`, poison: (e) => `${whoText(e) || 'that player'} gets ${many(e)} poison counter${e.n === 1 || e.n === '1' ? '' : 's'} (10 poison counters and a player loses)`, loseHalf: (e) => `${whoText(e)} loses half their life, rounded up`,
   scry: (e) => `${e.surveil ? 'surveil' : 'scry'} ${num(e.n)}`, mill: (e) => `${whoText(e) || 'you'} mill${e.who === 'you' || !e.who ? '' : 's'} ${many(e)} card(s)`,
   pump: (e) => {
     const bits = [];
@@ -173,7 +173,7 @@ const E = {
   extraLand: () => 'you may play an additional land this turn', putLand: () => 'you may put a land card from your hand onto the battlefield', putFromHand: () => 'you may put a permanent card from your hand onto the battlefield',
   fight: (e) => `${e.self ? 'this creature' : describeTarget(e.mine)} fights ${whoText(e)}`, bite: (e) => (e.eachOpp ? 'this creature deals damage equal to its power to each opponent' : `${e.self ? 'this creature' : describeTarget(e.mine)} deals damage equal to its power to ${whoText(e)}`),
   copyToken: (e) => `create a token copy of ${whoText(e)}${e.nonLegendary ? ' (not legendary)' : ''}`, copyForOthers: () => "each other player creates a token copy of it", shredderCopies: () => 'a tapped and attacking token copy of this card for each other opponent (sacrificed at end of combat)',
-  tempCopy: (e) => `this card becomes a copy of ${e.fromFound ? 'the card found' : whoText(e)} until end of turn${e.addType ? ` (also an ${e.addType})` : ''}`, irmaCopy: (e) => `this card becomes a copy of ${whoText(e)} (keeping its name and this ability) and gets a +1/+1 counter`,
+  tempCopy: (e) => `this card becomes a copy of ${e.fromFound ? 'the card found' : whoText(e)} until end of turn${e.addType ? ` (also an ${e.addType})` : ''}${e.keepName ? ', keeping its own name' : ''}${e.legendary ? ' and legendary' : ''}`, irmaCopy: (e) => `this card becomes a copy of ${whoText(e)} (keeping its name and this ability) and gets a +1/+1 counter`,
   tokenChoice: (e) => `create a ${(e.kinds || []).map(cap).join(' or ')} token (your choice)`, tokenPerOpp: (e) => `for each opponent, create a ${e.p}/${e.t} ${e.name} token${e.tapped ? ' tapped and attacking that player' : ''}`,
   atEnd: (e) => `${e.act === 'exile' ? 'exile' : 'sacrifice'} it at the next end step`, attachSelfToCreated: () => 'attach this card to the token just created', transformSelf: () => 'transform this card',
   regen: (e) => `regenerate ${whoText(e)}`, chooseType: () => 'choose a creature type', eachChooseType: () => 'each player chooses a creature type', descFury: () => 'you may sacrifice one of them and reveal until a creature that shares a type, onto the battlefield',
@@ -264,6 +264,7 @@ export function explainStatic(st) {
     landsAnyColor: () => 'your lands tap for any colour', landsFromTop: () => 'you may play lands from the top of your library', landsFromGy: () => 'you may play lands from your graveyard', extraLand: () => 'you may play an extra land each turn',
     noUntap: () => "this card doesn't untap during your untap step", fogBank: () => 'prevent all combat damage dealt to and by this card', pacifism: () => "the enchanted creature can't attack or block", revealTop: () => 'play with your top card revealed',
     evadeLess: () => "creatures with less power can't block it", evadePower: () => `creatures with power ${st.n} or less can't block it`, lifePlus: () => `gain ${st.n} more life whenever you gain life`,
+    allColors: () => 'each nonland permanent you control is all five colors (white, blue, black, red and green)',
     groupGrant: () => `${st.selfOnly ? 'this card' : who} ${st.selfOnly ? 'has' : 'have'}: ${[...(st.grant?.triggers || []).map((t) => `when ${explainTrigger(t)} → ${t.effects.map(explainEffect).join(', ')}`), ...(st.grant?.activated || []).map((a) => `ability: ${(a.effects || []).map(explainEffect).join(', ')}`), (st.grant?.mana || []).length ? 'a mana ability' : '', (st.grant?.keywords || []).join(', ')].filter(Boolean).join('; ')}`,
     noLegendRule: () => `the legend rule doesn't apply to your ${typeName(st.subtype)}s`, grantEncore: () => `${typeName(st.subtype)} creature cards in your graveyard have encore {X} (X = mana value)`,
     grantReplicate: () => `your ${typeName(st.subtype)} spells have replicate (cost = mana cost; copies of permanents become tokens)`, flashFor: () => `${st.any ? 'any player' : 'you'} may cast ${typeName(st.subtype)} spells at instant speed`,

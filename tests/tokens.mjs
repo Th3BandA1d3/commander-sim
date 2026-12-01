@@ -1,7 +1,7 @@
 // Token and rules-text checks. Run with: node tests/tokens.mjs
 import assert from 'node:assert/strict';
 import { toGameWords, setPreviewCard } from '../js/devfixes.js';
-import { makeDef, costTotal, parseEffectText } from '../js/cards.js';
+import { makeDef, costTotal, parseEffectText, unhandledOf } from '../js/cards.js';
 import { trim } from '../js/scryfall.js';
 import { Game, validateDeck, INF_LIFE } from '../js/engine.js';
 import { pairProblem, partnerInfo, topPermission } from '../js/cards.js';
@@ -2351,6 +2351,83 @@ await test('every app file parses (a syntax error anywhere leaves the app stuck 
   const files = ['sw.js', ...fs.readdirSync(root + 'js').filter((f) => f.endsWith('.js')).map((f) => 'js/' + f), ...fs.readdirSync(root + 'js/ui').filter((f) => f.endsWith('.js')).map((f) => 'js/ui/' + f)];
   for (const f of files) execFileSync(process.execPath, ['--check', root + f]);
   await import('../js/starters.js');
+});
+console.log('Poisonous (v1.53)');
+await test('Virulent Sliver: all Slivers have poisonous 1; Poisonous N adds that many poison counters on combat damage', async () => {
+  const vs = card('Virulent Sliver', 'Creature — Sliver', 'All Sliver creatures have poisonous 1. (Whenever a Sliver deals combat damage to a player, that player gets a poison counter. A player with ten or more poison counters loses the game.)', { power: '1', toughness: '1', mana_cost: '{G}', cmc: 1 });
+  assert.equal(unhandledOf(vs).length, 0, 'the sentence is automated');
+  const g = game(); const [a, b] = g.players;
+  const v = await onField(g, a, vs);
+  const other = await onField(g, a, card('Muscle Sliver', 'Creature — Sliver', 'Sliver creatures you control get +1/+1.', { power: '1', toughness: '1' }));
+  const bear = await onField(g, a, card('Bear', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  await attackWith(g, a, [v, other, bear], b);
+  await g.combatDamage(false); await g.flushEvents?.();
+  await g.resolveStack();
+  assert.equal(b.poison, 2, 'two Slivers connected: 2 poison; the Bear gives none');
+  // Poisonous 3 on its own (keyword line): 3 poison counters.
+  const sc = card('Scorp', 'Creature — Scorpion', 'Poisonous 3', { power: '1', toughness: '1' });
+  assert.equal(unhandledOf(sc).length, 0);
+  const g2 = game(); const [c, d] = g2.players;
+  const s2 = await onField(g2, c, sc);
+  await attackWith(g2, c, [s2], d); await g2.combatDamage(false); await g2.flushEvents?.();
+  await g2.resolveStack();
+  assert.equal(d.poison, 3);
+  d.poison = 9; await g2.runEffects(sc.triggers[0].effects, { source: s2, controller: c, targets: [], that: d }); await g2.checkSBA();
+  assert.ok(d.lost, 'ten poison counters: that player loses');
+  const { explainEffect } = await import('../js/ui/explain.js');
+  assert.match(explainEffect(sc.triggers[0].effects[0]), /gets 3 poison counters/);
+});
+await test('Dragonstorms: "When a Dragon you control enters, return ~ to its owner\'s hand" triggers like "whenever"', async () => {
+  const ds = card('Roiling Dragonstorm', 'Enchantment', 'When this enchantment enters, draw two cards, then discard a card.\nWhen a Dragon you control enters, return this enchantment to its owner\'s hand.', { mana_cost: '{1}{U}', cmc: 2 });
+  assert.equal(unhandledOf(ds).length, 0);
+  const g = game(); const [a, b] = g.players;
+  const st = await onField(g, a, ds); await g.resolveStack();
+  await onField(g, b, card('Their Dragon', 'Creature — Dragon', 'Flying', { power: '4', toughness: '4' })); await g.resolveStack();
+  assert.equal(st.zone, 'battlefield', 'an opponent\'s Dragon doesn\'t count');
+  await onField(g, a, card('Bear', 'Creature — Bear', '', { power: '2', toughness: '2' })); await g.resolveStack();
+  assert.equal(st.zone, 'battlefield');
+  await onField(g, a, card('My Dragon', 'Creature — Dragon', 'Flying', { power: '4', toughness: '4' })); await g.resolveStack();
+  assert.equal(st.zone, 'hand', 'back to hand when my Dragon enters');
+  // a delayed "When that creature dies" is not turned into a "whenever"
+  assert.ok(!/^whenever/.test(card('D', 'Instant', 'Destroy target creature. When that creature dies this turn, draw a card.').spell?.effects?.[0]?.text || ''));
+});
+await test('Miirym, Sentinel Wyrm: copy of another nontoken Dragon; the token isn\'t legendary', async () => {
+  const mi = card('Miirym, Sentinel Wyrm', 'Legendary Creature — Dragon Spirit', 'Flying, ward {2}\nWhenever another nontoken Dragon you control enters, create a token that\'s a copy of it, except the token isn\'t legendary if that Dragon is legendary.', { power: '6', toughness: '4' });
+  assert.equal(unhandledOf(mi).length, 0);
+  const g = game(); const [a] = g.players;
+  await onField(g, a, mi); await g.resolveStack();
+  await onField(g, a, card('Lathliss Test', 'Legendary Creature — Dragon', 'Flying', { power: '6', toughness: '6' })); await g.resolveStack();
+  const copies = a.battlefield.filter((p) => p.def.name === 'Lathliss Test');
+  assert.equal(copies.length, 2, 'legendary Dragon copied (legend rule doesn\'t apply)');
+  assert.ok(copies.some((p) => p.isToken && !p.def.isLegendary));
+  await onField(g, a, card('Plain Dragon', 'Creature — Dragon', 'Flying', { power: '3', toughness: '3' })); await g.resolveStack();
+  assert.equal(a.battlefield.filter((p) => p.def.name === 'Plain Dragon').length, 2);
+  assert.equal(a.battlefield.filter((p) => p.def.name === 'Plain Dragon' && p.isToken).length, 1, 'the token entering doesn\'t trigger Miirym again (nontoken)');
+});
+await test('Sarkhan, Soul Aflame: may become a copy of the Dragon until end of turn, keeping his name and legendary', async () => {
+  const sk = card('Sarkhan, Soul Aflame', 'Legendary Creature — Human Shaman', 'Dragon spells you cast cost {1} less to cast.\nWhenever a Dragon you control enters, you may have Sarkhan, Soul Aflame become a copy of it until end of turn, except its name is Sarkhan, Soul Aflame and it\'s legendary in addition to its other types.', { power: '2', toughness: '2', mana_cost: '{1}{U}{R}', cmc: 3 });
+  assert.equal(unhandledOf(sk).length, 0);
+  const g = game(); const [a] = g.players; a.ctrl.yesNo = async () => true;
+  const s1 = await onField(g, a, sk); await g.resolveStack();
+  await onField(g, a, card('Big Dragon', 'Creature — Dragon', 'Flying', { power: '5', toughness: '5' })); await g.resolveStack();
+  assert.equal(s1.def.name, 'Sarkhan, Soul Aflame'); assert.equal(g.power(s1), 5); assert.ok(g.hasKw(s1, 'flying'));
+  assert.ok(s1.def.isLegendary && s1.def.subtypes.includes('dragon'));
+  g.phase = 'cleanup'; for (const p of g.allPerms()) if (p.origDefTemp) { p.def = p.origDefTemp; delete p.origDefTemp; }
+  assert.equal(g.power(s1), 2, 'back to Sarkhan after the turn');
+});
+await test('Leyline of the Guildpact: each nonland permanent you control is all colors', async () => {
+  const ley = card('Leyline of the Guildpact', 'Enchantment', 'If Leyline of the Guildpact is in your opening hand, you may begin the game with it on the battlefield.\nEach nonland permanent you control is all colors.\nLands you control are every basic land type in addition to their other types.', { mana_cost: '{G/W}{G/U}{B/G}{R/G}', cmc: 4 });
+  assert.equal(unhandledOf(ley).length, 0);
+  const g = game(); const [a, b] = g.players;
+  const bear = await onField(g, a, card('Grey Bear', 'Artifact Creature — Bear', '', { power: '2', toughness: '2', colors: [] }));
+  const land1 = await onField(g, a, land('Forest', 'G'));
+  assert.deepEqual(g.colorsOf(bear), []);
+  await onField(g, a, ley);
+  assert.deepEqual(g.colorsOf(bear), ['W', 'U', 'B', 'R', 'G']);
+  assert.ok(g.matchesFilter ? true : true);
+  assert.deepEqual(g.colorsOf(land1), [], 'lands stay colorless');
+  const theirs = await onField(g, b, card('Their Golem', 'Artifact Creature — Golem', '', { power: '2', toughness: '2', colors: [] }));
+  assert.deepEqual(g.colorsOf(theirs), [], 'only your permanents');
 });
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

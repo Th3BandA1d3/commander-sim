@@ -639,6 +639,12 @@ export class Game {
   async sacrifice(p) { if (p.zone !== 'battlefield') return; const ctl = p.controller; await this.moveCard(p, 'graveyard'); await this.fireTriggers('sacrificed', { subject: p, player: ctl }); }
 
   // ---------- state-based actions ----------
+  // A permanent's colors. Leyline of the Guildpact: "Each nonland permanent you control is all colors."
+  colorsOf(p) {
+    if (!p?.def) return [];
+    if (p.zone === 'battlefield' && !p.def.isLand && p.controller?.battlefield?.some((q) => q.def.statics?.some((st) => st.kind === 'allColors'))) return ['W', 'U', 'B', 'R', 'G'];
+    return p.def.colors || [];
+  }
   async checkSBA() {
     for (let guard = 0; guard < 20; guard++) {
       let changed = false;
@@ -1344,7 +1350,7 @@ export class Game {
       if (spec.legendary && !p.def.isLegendary) continue;
       if (spec.attacking && !(this.combat && this.combat.attackers.some((a) => a.attacker === p))) continue;
       if (spec.inCombat && !(this.combat && this.combat.attackers.some((a) => a.attacker === p || (a.blockers || []).includes(p)))) continue;
-      if (spec.notColor && p.def.colors.includes(spec.notColor)) continue;
+      if (spec.notColor && this.colorsOf(p).includes(spec.notColor)) continue;
       if (!this.matchesExtra(p, { ...spec, tapped: false, notColor: null, legendary: false, nontoken: false }, source)) continue;
       if (this.protFrom(p, source)) continue;
       if (spec.maxCmc != null && p.def.cmc > spec.maxCmc) continue;
@@ -1952,7 +1958,7 @@ export class Game {
       if (on.other && subj === src && !on.includeSelf) return false;
       if (on.types?.length && !on.types.some((t) => (t === 'nonland' ? !subj.def.isLand : t === 'creature' ? subj.def.isCreature || this.isCreature(subj) : subj.def.types.includes(t)))) return false;
       if (on.subtype && !this.hasSubtype(subj, on.subtype)) return false;
-      if (on.colorless && (subj.def.colors || []).length) return false;
+      if (on.colorless && this.colorsOf(subj).length) return false;
       if (on.nontoken && subj.isToken) return false;
       if (on.token && !subj.isToken) return false;
       if (on.minPower != null && (subj.zone === 'battlefield' ? this.power(subj) : subj.lastPower ?? (parseInt(subj.def.power, 10) || 0)) < on.minPower) return false;
@@ -2176,12 +2182,13 @@ export class Game {
     if (f.notSubtype && this.hasSubtype(p, f.notSubtype)) return false;
     if (f.subtype && !this.hasSubtype(p, f.subtype)) return false;
     if (f.subtypeAny && !f.subtypeAny.some((t) => this.hasSubtype(p, t))) return false;
-    if (f.color && !p.def.colors.includes(f.color)) return false;
-    if (f.notColor && p.def.colors.includes(f.notColor)) return false;
-    if (f.colorless && p.def.colors.length) return false;
-    if (f.colored && !p.def.colors.length) return false;
+    const pc = this.colorsOf(p);
+    if (f.color && !pc.includes(f.color)) return false;
+    if (f.notColor && pc.includes(f.notColor)) return false;
+    if (f.colorless && pc.length) return false;
+    if (f.colored && !pc.length) return false;
     if (f.enteredThisTurn && p.flags.enteredTurn !== this.turn) return false;
-    if (f.multicolored && p.def.colors.length < 2) return false;
+    if (f.multicolored && pc.length < 2) return false;
     const st = this._staticEval > 0;
     const pow = () => (st ? +p.def.power || 0 : this.power(p)); const kwh = (k) => (st ? p.def.keywords.has(k) : this.hasKw(p, k));
     if (f.maxPower != null && pow() > f.maxPower) return false;
@@ -2192,7 +2199,7 @@ export class Game {
     return true;
   }
   protColorFor(pl) {
-    const n = {}; for (const o of this.opponents(pl)) for (const p of o.battlefield) for (const c of p.def.colors) n[c] = (n[c] || 0) + 1;
+    const n = {}; for (const o of this.opponents(pl)) for (const p of o.battlefield) for (const c of this.colorsOf(p)) n[c] = (n[c] || 0) + 1;
     return Object.keys(n).sort((a, b) => n[b] - n[a])[0];
   }
   // Modified: has counters, or is equipped, or is enchanted by an Aura its controller controls.
@@ -2206,7 +2213,7 @@ export class Game {
     const kw = this.keywords(p); if (!kw.size) return false;
     if (kw.has('prot:all')) return true;
     if (kw.has('prot:creatures') && src.def.isCreature) return true;
-    return (src.def.colors || []).some((c) => kw.has('prot:' + c));
+    return this.colorsOf(src).some((c) => kw.has('prot:' + c));
   }
   matchesFilter(p, f, controller, source) {
     if (f.other && p === source) return false;
@@ -2481,7 +2488,7 @@ export class Game {
         for (const c of list) if (c.zone === 'graveyard') await this.moveCard(c, 'battlefield', { controller: pl, tapped: e.tapped });
         return;
       }
-      case 'sacAllColored': for (const q of this.alive) for (const c of [...q.battlefield]) if (c.def.colors?.length) await this.sacrifice(c); this.log('Each player sacrifices their colored permanents.'); return;
+      case 'sacAllColored': for (const q of this.alive) for (const c of [...q.battlefield]) if (this.colorsOf(c).length) await this.sacrifice(c); this.log('Each player sacrifices their colored permanents.'); return;
       case 'copyEachToken': for (const tk of pl.battlefield.filter((q) => q.isToken && this.isCreature(q))) { const sf = tk.def.sf || { name: tk.def.name, type_line: tk.def.typeLine, oracle_text: tk.def.oracle, power: tk.def.power, toughness: tk.def.toughness }; await this.createTokenFromSf(pl, sf, tk.def); } return;
       case 'copySelfToken': { if (!source?.def) return; await this.createTokenFromSf(pl, source.def.sf || null, source.def); return; }
       case 'castCommanderFree': {
@@ -2592,6 +2599,11 @@ export class Game {
         return;
       }
       case 'monarch': if (this.monarch !== pl) { this.monarch = pl; this.log(`${pl.name} becomes the monarch.`, 'big'); } return;
+      case 'poison': {
+        const who = e.who === 'that' ? [ctx.that].filter(Boolean) : e.who === 'eachOpponent' ? this.opponents(pl) : players;
+        for (const p of who) if (p && !p.lost) { p.poison = (p.poison || 0) + n; this.log(`${p.name} gets ${n} poison (${p.poison}).`); }
+        return;
+      }
       case 'loseHalf': { const v = e.who === 'that' ? ctx.that : pl; if (v && !v.lost) this.loseLife(v, e.down ? Math.floor(v.life / 2) : Math.ceil(v.life / 2), source); return; }
       case 'attachSelfToCreated': { const tk = (ctx.memo?.created || []).filter((c) => c.zone === 'battlefield').pop(); if (tk && source.zone === 'battlefield') { source.attachedTo = tk; this.log(`${source.def.name} is attached to ${tk.def.name}.`); } return; }
       case 'kwCounter': for (const p of perms) { this.addCounters(p, 'kw:' + e.kw, 1); this.log(`${p.def.name} gets a ${e.kw} counter.`); } return;
@@ -2743,12 +2755,15 @@ export class Game {
       }
       case 'tempCopy': {
         if (!source || source.zone !== 'battlefield') return;
-        const tg = e.fromFound ? this.lastFound : perms[0];
-        if (!tg) return;
+        const tg = e.fromFound ? this.lastFound : e.who === 'subject' ? ctx.subject : perms[0];
+        if (!tg || tg === source || (e.who === 'subject' && tg.zone !== 'battlefield')) return;
         const d = tg.origDefTemp || tg.origDef || tg.def;
         const keep = source.origDefTemp || source.def;
         const types = e.addType ? [...new Set([...d.types, e.addType])] : d.types;
         source.def = { ...d, types, isCreature: types.includes('creature'), isPermanentCard: true, typeLine: e.addType && !d.types.includes(e.addType) ? `${d.typeLine} (and ${e.addType})` : d.typeLine };
+        // Sarkhan, Soul Aflame: keeps its own name and is legendary in addition to the copied types.
+        if (e.keepName) Object.assign(source.def, { name: keep.name, frontName: keep.name });
+        if (e.legendary && !source.def.isLegendary) Object.assign(source.def, { isLegendary: true, supertypes: [...new Set([...(d.supertypes || []), 'legendary'])], typeLine: `Legendary ${source.def.typeLine}` });
         source.origDefTemp = keep;
         this.log(`${keep.name} becomes a copy of ${d.name} until end of turn.`);
         return;
@@ -3218,7 +3233,7 @@ export class Game {
       case 'counterPerColor': {
         // Pick a Dragon for each color, spreading over as many different Dragons as possible (fewest choices first).
         const pool = pl.battlefield.filter((p) => this.isCreature(p) && this.hasSubtype(p, e.subtype));
-        const cols = ['W', 'U', 'B', 'R', 'G'].map((c) => [c, pool.filter((p) => (p.def.colors || []).includes(c))]).filter(([, l]) => l.length).sort((a, b) => a[1].length - b[1].length);
+        const cols = ['W', 'U', 'B', 'R', 'G'].map((c) => [c, pool.filter((p) => this.colorsOf(p).includes(c))]).filter(([, l]) => l.length).sort((a, b) => a[1].length - b[1].length);
         const used = new Set(); const got = [];
         for (const [c, l] of cols) { const p = l.find((q) => !used.has(q)) || l[0]; used.add(p); got.push([c, p]); this.addCounters(p, 'p1p1', 1); }
         ctx.memo.colorDragons = used.size;
@@ -3363,7 +3378,8 @@ export class Game {
       case 'untapAll': for (const p of pl.battlefield) if (e.types === 'permanents' || (e.types === 'lands' ? this.isLand(p) : this.isCreature(p))) p.tapped = false; return;
       case 'tapAllOpp': for (const o of this.opponents(pl)) for (const p of o.battlefield) if (this.isCreature(p)) p.tapped = true; return;
       case 'pumpAll': for (const p of this.allPerms()) if (this.isCreature(p) && !(e.other && p === source)) p.temp.push({ p: this.signed(e.p, x), t: this.signed(e.t, x) }); return;
-      case 'returnSelf': if (source.zone === 'graveyard') { this.remove(source); this.put(source, source.owner, 'hand'); this.log(`${source.def.name} returns to ${source.owner.name}'s hand.`); } return;
+      case 'returnSelf': if (source.zone === 'battlefield') { this.log(`${source.def.name} returns to ${source.owner.name}'s hand.`); await this.moveCard(source, 'hand'); return; }
+        if (source.zone === 'graveyard') { this.remove(source); this.put(source, source.owner, 'hand'); this.log(`${source.def.name} returns to ${source.owner.name}'s hand.`); } return;
       case 'addMana': {
         if (e.combo) { for (let i = 0; i < n; i++) pl.pool.push(e.combo.length === 1 ? e.combo[0] : await pl.ctrl.chooseColor(this, pl, e.combo)); return; }
         if (e.perSacMv) { const k = (ctx.memo?.sacMv ?? ctx.sacMv ?? 0); for (let i = 0; i < k; i++) pl.pool.push(e.perSacMv); return; }

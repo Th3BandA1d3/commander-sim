@@ -1,5 +1,5 @@
 // Guided Learn tutorials: data only. The plan for all five starters is docs/learn-tutorials.md.
-// Built so far: black (Wretched Ranks) and red (Reign of Dragons).
+// Built so far: black (Wretched Ranks), red (Reign of Dragons) and green (Tramplesaurus Rex).
 //
 // A tutorial is a real 1v1 game against a scripted "Practice partner". Both libraries are stacked (top card first;
 // the first 7 are the opening hand) and you go first. "round" is your turn number (your turnsTaken); the partner's
@@ -13,7 +13,7 @@
 //   hl:   highlights — 'hand:Name', 'cz:Name', 'bf:Name', 'opp:Name', 'player:partner', 'btn:pass|attack|attackall'
 //   done: (s) => true when the step is met (main-phase steps only; checked against the game state, not your clicks)
 // Partner script: partner[round] = [{ land | cast, target, say }], plus instants: [{ round, when: 'combat', cast, target, say }]
-// keyed by YOUR round (they happen on your turn).
+// keyed by YOUR round (they happen on your turn), and blocks: [{ round, blocker, attacker, say }] keyed by YOUR round.
 
 const n = (s, name, who = s.me) => who.battlefield.filter((c) => c.def.name === name).length;
 const lands = (s, who = s.me) => who.battlefield.filter((c) => s.g.isLand(c)).length;
@@ -126,6 +126,64 @@ export const TUTORIALS = {
         'Bounce returns a creature to your hand. For a Dragon with an enters ability, that\'s a second helping.',
       ],
       plan: 'Ramp in turns 1–3, cast Lathliss as soon as you can, then each Dragon brings a friend. Save Blasphemous Act and Chain Reaction for when you\'re behind: they hit your Dragons too.',
+    },
+  },
+  green: {
+    key: 'green', title: 'Stomp', winRound: 6,
+    player: {
+      hand: ['Forest', 'Forest', 'Forest', 'Llanowar Elves', 'Regal Imperiosaur', 'Steel Leaf Champion', 'Garruk\'s Packleader'],
+      top: ['Forest', 'Forest', 'Forest', 'Overwhelming Stampede', 'Forest', 'Forest'],
+    },
+    partner: {
+      name: 'Practice partner', deckName: 'Night Crawlers', commander: null, basic: 'Swamp',
+      hand: ['Swamp', 'Swamp', 'Swamp', 'Swamp', 'Typhoid Rats', 'Walking Corpse', 'Murder'],
+      script: {
+        1: [{ land: 'Swamp' }, { cast: 'Typhoid Rats', say: 'Your partner cast Typhoid Rats. It has deathtouch: any damage it deals to a creature destroys it.' }],
+        2: [{ land: 'Swamp' }, { cast: 'Walking Corpse', say: 'Your partner cast Walking Corpse, a 2/2.' }],
+        3: [{ land: 'Swamp' }, { cast: 'Murder', target: 'Llanowar Elves', say: 'Your partner used Murder on your Elves. That\'s removal, and it\'s OK: they spent their best spell on your smallest creature.' }],
+        4: [{ land: 'Swamp' }],
+        5: [{ land: 'Swamp' }],
+      },
+      instants: [],
+      // Scripted blocks, keyed by YOUR round. Only these blocks ever happen, and only if they're legal.
+      blocks: [
+        { round: 5, blocker: 'Walking Corpse', attacker: 'Ghalta, Primal Hunger', say: 'Your partner blocked Ghalta with Walking Corpse. Trample: 2 damage kills it, the rest hits your partner.' },
+        { round: 6, blocker: 'Typhoid Rats', attacker: 'Regal Imperiosaur', say: 'Typhoid Rats blocked Regal Imperiosaur. Deathtouch destroys it, but trample still pushes the extra damage through.' },
+      ],
+    },
+    intro: {
+      plan: 'Green plays the biggest creatures. Mana creatures like Llanowar Elves get you there faster, and every big creature makes your commander Ghalta cheaper: it costs {X} less, where X is the total power of your creatures. Ghalta is a 12/12 with trample, so even when it\'s blocked, most of the damage gets through.',
+      learn: ['Mana creatures and summoning sickness', 'Evasion and deathtouch', 'Cost reduction by power', 'Trample against a chump block', '21 commander damage'],
+    },
+    steps: [
+      { round: 1, ph: 'main1', act: { land: 'Forest' }, hint: 'Play a Forest — tap it in your hand. You can play one land each turn.', why: 'Lands make mana, and mana pays for spells.', hl: ['hand:Forest'], done: (s) => lands(s) >= 1 },
+      { round: 1, ph: 'main1', act: { cast: 'Llanowar Elves' }, hint: 'Cast Llanowar Elves.', why: 'Elves are a mana creature: from next turn they tap for {G}, like an extra land. This turn they\'re summoning sick, so they can\'t tap yet.', hl: ['hand:Llanowar Elves'], done: (s) => n(s, 'Llanowar Elves') >= 1 || !inHand(s, 'Llanowar Elves') },
+      { round: 2, ph: 'main1', act: { land: 'Forest' }, hint: 'Play your Forest.', why: 'One land a turn, every turn you can.', hl: ['hand:Forest'], done: (s) => lands(s) >= 2 },
+      { round: 2, ph: 'main1', act: { cast: 'Regal Imperiosaur' }, hint: 'Tap two Forests and your Elves to cast Regal Imperiosaur, a 5/4 on turn 2!', why: 'That\'s ramp: the Elves gave you 3 mana on turn 2. Imperiosaur also makes your other Dinosaurs (like Ghalta) +1/+1.', hl: ['hand:Regal Imperiosaur'], done: (s) => n(s, 'Regal Imperiosaur') >= 1 || !inHand(s, 'Regal Imperiosaur') },
+      { round: 2, ph: 'attack', act: { attack: [] }, hint: 'Nothing can attack yet — tap No attack.', why: 'Imperiosaur just arrived (summoning sickness), and the Elves are tapped for mana.', hl: ['btn:noattack'] },
+      { round: 3, ph: 'main1', act: { land: 'Forest' }, hint: 'Play a Forest.', why: 'Three Forests and the Elves: four mana.', hl: ['hand:Forest'], done: (s) => lands(s) >= 3 },
+      { round: 3, ph: 'main1', act: { cast: 'Steel Leaf Champion' }, hint: 'Cast Steel Leaf Champion ({G}{G}{G}).', why: 'Another 5-power creature. It can\'t be blocked by creatures with power 2 or less, so your partner\'s creatures can\'t stop it.', hl: ['hand:Steel Leaf Champion'], done: (s) => n(s, 'Steel Leaf Champion') >= 1 || !inHand(s, 'Steel Leaf Champion') },
+      { round: 3, ph: 'attack', act: { attack: [] }, hint: 'Don\'t attack this turn — tap No attack.', why: 'Typhoid Rats would block Imperiosaur and destroy it with deathtouch, trading a 1-mana card for your 3-mana one. Next turn Champion can attack safely.', hl: ['btn:noattack'] },
+      { round: 4, ph: 'main1', act: { land: 'Forest' }, hint: 'Play a Forest.', why: 'You lost the Elves, but four Forests are plenty for what comes next.', hl: ['hand:Forest'], done: (s) => lands(s) >= 4 },
+      { round: 4, ph: 'main1', act: { cast: 'Ghalta, Primal Hunger' }, hint: 'Look at Ghalta in the Commander slot: it only costs {G}{G} now. Cast it!', why: 'Ghalta costs {X} less, where X is your creatures\' total power: Imperiosaur 5 + Champion 5 = 10, so the {10} is gone. With Imperiosaur\'s bonus it\'s a 13/13 (Ghalta is a Dinosaur).', hl: ['cz:Ghalta, Primal Hunger'], done: (s) => n(s, 'Ghalta, Primal Hunger') >= 1 },
+      { round: 4, ph: 'attack', act: { attack: ['Steel Leaf Champion'] }, hint: 'Attack with Steel Leaf Champion only. Your partner\'s creatures are too small to block it.', why: 'Rats and Corpse both have power 2 or less. Imperiosaur stays home (deathtouch Rats), and Ghalta just arrived.', hl: ['bf:Steel Leaf Champion', 'btn:attack'] },
+      { round: 5, ph: 'main1', act: { land: 'Forest' }, hint: 'Play a Forest.', why: 'Five Forests: exactly what Garruk\'s Packleader costs.', hl: ['hand:Forest'], done: (s) => lands(s) >= 5 },
+      { round: 5, ph: 'main1', act: { cast: 'Garruk\'s Packleader' }, hint: 'Cast Garruk\'s Packleader. From now on, your big creatures draw you cards.', why: 'Packleader draws a card whenever another creature of yours with power 3 or more enters. It doesn\'t count itself.', hl: ['hand:Garruk\'s Packleader'], done: (s) => n(s, 'Garruk\'s Packleader') >= 1 || !inHand(s, 'Garruk\'s Packleader') },
+      { round: 5, ph: 'attack', act: { attack: ['Ghalta, Primal Hunger', 'Steel Leaf Champion'] }, hint: 'Attack with Ghalta and Steel Leaf Champion.', why: 'Trample: if Ghalta is blocked, the damage beyond what kills the blocker goes to the player. Blocking with a creature that\'s sure to die is a "chump block", and trample beats it. Ghalta\'s damage also counts as commander damage (the ⚔ number).', hl: ['bf:Ghalta, Primal Hunger', 'bf:Steel Leaf Champion', 'btn:attack'] },
+      { round: 6, ph: 'main1', act: { land: 'Forest' }, hint: 'Play a Forest.', why: 'Six Forests: five for Overwhelming Stampede.', hl: ['hand:Forest'], done: (s) => lands(s) >= 6 },
+      { round: 6, ph: 'main1', act: { cast: 'Overwhelming Stampede' }, hint: 'Cast Overwhelming Stampede: every creature gets +13/+13 and trample.', why: 'X is your greatest power: Ghalta\'s 13. Ghalta becomes 26/26 and the others 17–18 power, all with trample.', hl: ['hand:Overwhelming Stampede'], done: (s) => !inHand(s, 'Overwhelming Stampede') },
+      { round: 6, ph: 'attack', act: { attack: 'all' }, hint: 'Attack with everything!', why: 'Even if the Rats block (deathtouch kills that creature), trample pushes the extra damage through. Ghalta alone deals 26: more than your partner\'s 19 life, and past 21 commander damage.', hl: ['btn:attackall', 'btn:attack'] },
+    ],
+    recap: {
+      title: 'You won! Stomp.',
+      points: [
+        'Mana creatures ramp you, but like any creature they can\'t tap the turn they arrive.',
+        'Ghalta got cheaper as your board\'s power grew. A {10}{G}{G} card cost {G}{G}.',
+        'Deathtouch means any damage destroys a creature, so you didn\'t attack into the Rats with your important creatures.',
+        'Trample pushed damage past chump blocks.',
+        '21 combat damage from one commander knocks a player out, whatever their life total.',
+      ],
+      plan: 'Mana creatures on turns 1–2, big creatures on turns 2–4, then Ghalta for almost nothing. Green has little removal, so save Beast Within and Bite Down for real threats.',
     },
   },
 };

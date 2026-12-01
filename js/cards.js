@@ -293,6 +293,8 @@ rule(/^double the power of (target creature|~) until end of turn$/, (m) => ({ ty
 // Pantlaza: "You may discover X, where X is that creature's toughness."
 rule(/^(?:you may )?discover x, where x is that creature's toughness$/, () => ({ type: 'discover', n: 'x', xCount: '@subjectToughness' }));
 // Suture Priest: "you may have that player lose 1 life."
+// Poisonous N / "that player gets N poison counters" (a player with 10 or more poison counters loses the game).
+rule(new RegExp(`^(that player|each opponent|target (?:player|opponent)) gets? ${NUM} poison counters?$`), (m) => ({ type: 'poison', n: m[2], who: m[1] === 'that player' ? 'that' : m[1] === 'each opponent' ? 'eachOpponent' : 'target', ...(/^target/.test(m[1]) ? { target: { playersOnly: true, opponentOnly: /opponent/.test(m[1]), count: 1 } } : {}) }));
 rule(/^(?:you may )?have that player lose (\d+) life$/, (m) => ({ type: 'loseLife', n: m[1], who: 'that' }));
 // Solidarity of Heroes: "Choose any number of target creatures. Double the number of +1/+1 counters on each of them."
 rule(/^choose any number of target creatures$/, () => ({ type: 'noop', target: { types: ['creature'], controller: null, count: 10, upTo: true } }));
@@ -395,7 +397,7 @@ rule(/^put (?:it|that card) into your hand if it's an? ([a-z ]+?) card$/, (m) =>
 rule(new RegExp(`^(destroy|exile) (five|six|seven|x) target (.+)$`), (m) => { const t = parseTarget(`${m[2] === 'x' ? 'two' : m[2]} target ${m[3]}`); if (t && m[2] === 'x') t.countX = true; return t && { type: m[1], target: t }; });
 rule(/^([a-z]+?)s you control get ([+-]\d+|[+-]x)\/([+-]\d+|[+-]x)(?: and gain ([a-z ,]+?))? until end of turn$/, (m) => (['creature', 'other creature'].includes(m[1]) ? null : { type: 'pump', p: m[2], t: m[3], keywords: kwList(m[4]), who: 'allYours', subtype: m[1] }));
 rule(/^creatures (?:you control )?of the chosen type get ([+-]\d+)\/([+-]\d+)(?: and gain ([a-z ,]+?))? until end of turn$/, (m) => ({ type: 'pumpChosen', p: m[1], t: m[2], keywords: kwList(m[3]) }));
-rule(/^(?:you )?create a token that's a copy of (it|that creature|that permanent|~|target .+?)(?:,? except (?:it isn't legendary|the copy isn't legendary|it's an artifact[^,]*|it has haste)[^.]*)?(?:\. (?:that token|it) gains haste[^.]*)?$/, (m) => ({ type: 'copyToken', ...(m[1] === '~' ? { who: 'self' } : /^(it|that)/.test(m[1]) ? { who: 'subject' } : { target: parseTarget(m[1]) }), nonLegendary: /legendary/.test(m[0]), haste: /haste/.test(m[0]) }));
+rule(/^(?:you )?create a token that's a copy of (it|that creature|that permanent|~|target .+?)(?:,? except (?:it isn't legendary|the (?:copy|token) isn't legendary(?: if that [a-z]+ is legendary)?|it's an artifact[^,]*|it has haste)[^.]*)?(?:\. (?:that token|it) gains haste[^.]*)?$/, (m) => ({ type: 'copyToken', ...(m[1] === '~' ? { who: 'self' } : /^(it|that)/.test(m[1]) ? { who: 'subject' } : { target: parseTarget(m[1]) }), nonLegendary: /legendary/.test(m[0]), haste: /haste/.test(m[0]) }));
 rule(/^(?:you )?create (?:a|an|one|two|three|\d+) .+ tokens?.*$/, () => null);
 rule(/^you create (.+)$/, (m) => parseOne('create ' + m[1]));
 rule(/^(?:that creature|target creature you control|it) explores$/, (m) => ({ type: 'explore', ...(/target/.test(m[0]) ? { target: parseTarget('target creature you control') } : { who: 'subject' }) }));
@@ -830,6 +832,8 @@ rule(/^until end of turn, it has base power and toughness (\d+)\/(\d+),? and gai
 rule(/^each player sacrifices all permanents they control that are one or more colou?rs$/, () => ({ type: 'sacAllColored' }));
 // Eerie Ultimatum: "Return any number of permanent cards with different names from your graveyard to the battlefield."
 rule(/^return any number of permanent cards with different names from your graveyard to the battlefield$/, () => ({ type: 'returnAllGy', filter: 'permanent', distinct: true }));
+// Sarkhan, Soul Aflame: "you may have ~ become a copy of it until end of turn, except its name is ~ and it's legendary in addition to its other types."
+rule(/^(?:you may )?(?:have )?~ become a copy of (?:it|that creature) until end of turn, except its name is ~(?: and it's legendary in addition to its other types)?$/, (m) => ({ type: 'tempCopy', who: 'subject', keepName: true, legendary: /legendary/.test(m[0]) }));
 // Mirage Mirror: "~ becomes a copy of target artifact, creature, enchantment, or land until end of turn."
 rule(/^~ becomes a copy of (target [a-z, ]+?) until end of turn$/, (m) => { const t = parseTarget(m[1]); return t ? { type: 'tempCopy', target: t } : null; });
 // Rhys the Redeemed: "For each creature token you control, create a token that's a copy of that creature."
@@ -1160,7 +1164,7 @@ export const KW_EXPAND = [
   [/^melee$/, () => 'Whenever ~ attacks, ~ gets +1/+1 until end of turn for each opponent you attacked this combat.'],
   [/^dethrone$/, () => 'Whenever ~ attacks the player with the most life or tied for most life, put a +1/+1 counter on ~.'],
   [/^riot$/, () => '~ enters with your choice of a +1/+1 counter or haste.'],
-  [/^poisonous (\d+)$/, () => '', 'poison counters are not tracked'],
+  [/^poisonous (\d+)$/, (m) => `Whenever ~ deals combat damage to a player, that player gets ${m[1]} poison counter${m[1] === '1' ? '' : 's'}.`],
   [/^phasing$/, () => '', 'phasing is ignored'],
   [/^provoke$/, () => '', 'provoke is ignored'],
   [/^sunburst$/, () => '~ enters with a +1/+1 counter or charge counter for each color of mana spent to cast it.'],
@@ -1412,8 +1416,10 @@ function trig(on, body, extra = {}) {
 }
 
 function parseTrigger(p) {
-  const l = p.toLowerCase().replace(/\.$/, '');
+  let l = p.toLowerCase().replace(/\.$/, '');
   let m;
+  // "When a Dragon you control enters, …" (the Dragonstorms): "when" and "whenever" trigger the same way (rule 603.1).
+  if (/^when (?:a|an|another|one or more) /.test(l) && !/^when (?:a|an|another|one or more) [^,]*\b(?:~|this (?:creature|permanent|enchantment|artifact|spell))\b/.test(l)) l = l.replace(/^when /, 'whenever ');
   // ---- this permanent ----
   if ((m = new RegExp(`^when ${SELF} is put into a graveyard from anywhere, (.+)$`).exec(l))) return trig({ event: 'dies', self: true }, m[1]);
   if ((m = new RegExp(`^when(?:ever)? ${SELF} enters(?: the battlefield)?(?: under your control)?(?: or (attacks|dies))?, (.+)$`).exec(l))) {
@@ -1536,6 +1542,9 @@ function parseStatic(l) {
   l = l.replace(/\.$/, '');
   let m;
   // ---- Sliver Swarm / Turtle Power! review (v35) ----
+  if (/^each nonland permanent you control is all colors$/.test(l)) return { kind: 'allColors' };
+  // "All Sliver creatures have poisonous 1" (Virulent Sliver): each one gets the poisonous trigger.
+  if ((m = /^(?:all )?(.+?) have poisonous (\d+)(?: \(.*)?$/.exec(l))) { const f = parseGroup(m[1]); const gr = f && grantedAbilities(`Whenever ~ deals combat damage to a player, that player gets ${m[2]} poison counter${m[2] === '1' ? '' : 's'}.`); if (gr) return { kind: 'groupGrant', filter: f, grant: gr }; }
   if ((m = /^(?:all )?(.+?) have afflict (\d+)$/.exec(l))) { const f = parseGroup(m[1]); const gr = f && grantedAbilities(`Whenever ~ becomes blocked, defending player loses ${m[2]} life.`); if (gr) return { kind: 'groupGrant', filter: f, grant: gr }; }
   if ((m = /^whenever (?:a |an )?(.+?) becomes the target of a spell or ability an opponent controls, counter that spell or ability unless its controller pays \{(\d+)\}$/.exec(l))) { const f = parseGroup(m[1]); if (f) return { kind: 'targetTax', filter: f, n: +m[2] }; }
   if ((m = /^the "legend rule" doesn't apply to (.+?) you control$/.exec(l))) return { kind: 'noLegendRule', subtype: m[1].replace(/s$/, '') };

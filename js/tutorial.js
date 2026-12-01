@@ -94,7 +94,7 @@ export class Tutorial {
 }
 
 // The Practice partner: plays only its script for its turn number (skipping anything illegal), then lands only.
-// It never attacks, never blocks, never counters, and never targets your commander.
+// It never attacks, never counters, never targets your commander, and only makes the blocks its script names.
 export class TutorialPartner extends AIController {
   constructor(tut) {
     super('easy');
@@ -108,7 +108,19 @@ export class TutorialPartner extends AIController {
   async commanderToCommandZone() { return true; }
   async respond() { return { type: 'pass' }; }
   async declareAttackers() { return []; }
-  async declareBlockers() { return []; }
+  // Only the scripted blocks (keyed by YOUR round), and only when they're legal.
+  async declareBlockers(g, pl, attackers) {
+    const me = this.opp(g, pl); const r = me?.turnsTaken || 0; const out = []; const used = new Set();
+    for (const x of this.script.blocks || []) {
+      if (x.round !== r) continue;
+      const a = attackers.find((y) => y.attacker.def.name === x.attacker && !y.pw);
+      const b = pl.battlefield.find((c) => c.def.name === x.blocker && !used.has(c) && g.isCreature(c) && !c.tapped);
+      if (!a || !b || !g.canBlock(b, a.attacker)) continue;
+      used.add(b); out.push({ blocker: b, attacker: a.attacker });
+      if (x.say) this.tut.say = x.say;
+    }
+    return out;
+  }
 
   async mainAction(g, pl, acts) {
     const me = this.opp(g, pl);
