@@ -333,7 +333,7 @@ async function deckView(id) {
       const have = new Set(defs.cards.map((d) => d.name));
       const ideas = top.filter((t) => !have.has(t.name)).slice(0, 25);
       b.close();
-      sheet(`<h3>Popular with ${h(defs.commanders[0].name)}</h3><p class="hint">Cards EDHREC players often run that aren't in your list.</p><p class="hint">Press and hold a card for 3 seconds to see it.</p><ul class="cardlines">${ideas.map((t) => `<li data-hold data-hold-name="${h(t.name)}"><span>${h(t.name)}</span><small>${t.inclusion ? `${t.inclusion} decks` : ''}${t.synergy ? ` · ${Math.round(t.synergy * 100)}% synergy` : ''}</small></li>`).join('')}</ul>`, { tall: true });
+      sheet(`<h3>Popular with ${h(defs.commanders[0].name)}</h3><p class="hint">Cards EDHREC players often run that aren't in your list.</p><p class="hint">Press and hold a card for 1 second to see it.</p><ul class="cardlines">${ideas.map((t) => `<li data-hold data-hold-name="${h(t.name)}"><span>${h(t.name)}</span><small>${t.inclusion ? `${t.inclusion} decks` : ''}${t.synergy ? ` · ${Math.round(t.synergy * 100)}% synergy` : ''}</small></li>`).join('')}</ul>`, { tall: true });
     } catch (e) { b.close(); toast(e.message, 5000); }
   };
   app.querySelectorAll('.cardlines li[data-img]').forEach((li) => li.addEventListener('click', () => { if (li.dataset.img) sheet(`<img class="big" src="${h(li.dataset.img)}" alt="">`); }));
@@ -354,7 +354,7 @@ function deckEdit(id) {
       <div class="seg two"><button class="btn ${mode === 'list' ? 'go' : 'ghost'}" data-m="list">Cards</button><button class="btn ${mode === 'text' ? 'go' : 'ghost'}" data-m="text">Edit as text</button></div>
       ${mode === 'list' ? `
       <form class="addcard"><input name="q" list="ac-list" placeholder="Add a card — type its name" autocomplete="off"><datalist id="ac-list"></datalist><button class="btn go">Add</button></form>
-      <p class="hint">Press and hold a card's name for 3 seconds to see it.</p>
+      <p class="hint">Press and hold a card's name for 1 second to see it.</p>
       <h4 class="grp">Commander${work.commanders.length > 1 ? 's' : ''} <small>${work.commanders.length}</small></h4>
       <ul class="editlines">${work.commanders.map((c) => `<li data-hold data-hold-name="${h(c.name)}"><span>${h(c.name)}</span><small>change with Set commander</small></li>`).join('') || '<li><span>None yet</span></li>'}</ul>
       <h4 class="grp">Deck <small>${n - work.commanders.reduce((s2, c) => s2 + c.qty, 0)}</small></h4>
@@ -1107,7 +1107,7 @@ function helpView() {
     <h3>Playing</h3>
     <ul>
       <li><b>Play a card:</b> drag a glowing card up from your hand onto your board, or tap it and choose an action. Mana is paid automatically.</li>
-      <li><b>Look closer:</b> press and hold any card for 3 seconds to see it large (✕ closes it). Tap it for its menu: abilities, tapping for mana, counters, tokens, attaching, moving zones and rulings.</li>
+      <li><b>Look closer:</b> press and hold any card for 1 second to see it large (✕ closes it). Tap it for its menu: abilities, tapping for mana, counters, tokens, attaching, moving zones and rulings.</li>
       <li><b>Combat:</b> tap creatures to attack, and choose which opponent (or planeswalker) at the top. When attacked, tap your creature, then the attacker it blocks.</li>
       <li><b>Undo:</b> during your main phase, ↶ Undo steps back through what you did.</li>
       <li><b>Saving:</b> games save automatically. Resume from the home screen.</li>

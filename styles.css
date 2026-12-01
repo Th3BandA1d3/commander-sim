@@ -280,9 +280,9 @@ button, .seat header, .chip, .zbtn { touch-action: manipulation; }
 .peek * { pointer-events: none; }
 .peek .peek-x { pointer-events: auto; z-index: 1; cursor: pointer; }
 .peek-body { display: grid; place-items: center; }
-/* A row or card being held: a bar fills over the 3 s hold. */
+/* A row or card being held: a bar fills over the 1 s hold. */
 [data-hold] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; position: relative; }
-[data-hold].holding::after { content: ''; position: absolute; left: 0; bottom: 0; height: 3px; width: 0; background: var(--gold); border-radius: 2px; animation: holdfill 3s linear forwards; pointer-events: none; }
+[data-hold].holding::after { content: ''; position: absolute; left: 0; bottom: 0; height: 3px; width: 0; background: var(--gold); border-radius: 2px; animation: holdfill 1s linear forwards; pointer-events: none; }
 .card.holding { outline: 2px solid var(--gold); outline-offset: 2px; }
 @keyframes holdfill { to { width: 100%; } }
 .peek img { width: min(78vw, 360px); max-height: 82dvh; object-fit: contain; border-radius: 16px; box-shadow: 0 20px 50px #000; }

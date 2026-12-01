@@ -1183,7 +1183,7 @@ export class GameView {
     const s = sheet(`<h3>Quick tips</h3><ul class="tips">
       <li><b>Gold glow = playable.</b> Tap a glowing card, or drag it up from your hand onto the table.</li>
       <li><b>The gold button</b> in the bar above your hand moves the game along (to combat, end of turn…).</li>
-      <li><b>Press and hold</b> any card for 3 seconds to read it (✕ closes it). Tap it for its menu.</li>
+      <li><b>Press and hold</b> any card for 1 second to read it (✕ closes it). Tap it for its menu.</li>
       <li><b>Sideways</b> means used this turn; <b>z</b> means it just arrived and can't attack yet.</li>
       <li>Stuck? Tap <b>💡 Hint</b> and the coach suggests a play and explains why.</li>
       <li>Tap <b>?</b> at the top any time to see what the symbols mean.</li></ul>
@@ -1193,7 +1193,7 @@ export class GameView {
 
   keysSheet() {
     const rows = [['Space / Enter', 'Main button (pass, attack, confirm, done)'], ['Esc', 'Close a menu or cancel targeting'], ['Z', 'Undo (your main phase)'], ['E', 'End turn'], ['A', 'Attack with everything'], ['N', 'No attack'], ['1–9', 'Open a card in your hand'], ['G / X', 'Your graveyard / exile'], ['T', 'Tools'], ['L', 'Game log'], ['M', 'Menu'], ['Right-click', 'Card menu'], ['?', 'This list']];
-    sheet(`<h3>Keyboard shortcuts</h3><table class="keys">${rows.map(([a, b]) => `<tr><td><kbd>${a}</kbd></td><td>${b}</td></tr>`).join('')}</table><p class="hint">On a phone: drag a card up from your hand to play it, drag a permanent onto Graveyard, Exile or Library, and press and hold any card for 3 seconds to see it large.</p>`);
+    sheet(`<h3>Keyboard shortcuts</h3><table class="keys">${rows.map(([a, b]) => `<tr><td><kbd>${a}</kbd></td><td>${b}</td></tr>`).join('')}</table><p class="hint">On a phone: drag a card up from your hand to play it, drag a permanent onto Graveyard, Exile or Library, and press and hold any card for 1 second to see it large.</p>`);
   }
 
   moveControl(c, to) {
@@ -1636,7 +1636,7 @@ export class HumanController {
         if (gr) gr.cards.push(c); else groups.push({ key: c.def.name, cards: [c] });
       }
       const picked = [];
-      const s = sheet(`<h3>${h(title)}</h3><p class="hint">${min === max ? `Choose ${min}` : `Choose ${min ? min + '–' : 'up to '}${max}`}. Tap to select, tap again to remove. Press and hold a card for 3 seconds to read it.</p>
+      const s = sheet(`<h3>${h(title)}</h3><p class="hint">${min === max ? `Choose ${min}` : `Choose ${min ? min + '–' : 'up to '}${max}`}. Tap to select, tap again to remove. Press and hold a card for 1 second to read it.</p>
         <div class="cardgrid pick">${groups.map((gr, i) => `<div class="pickwrap" data-g="${i}" data-hold>${this.view.cardHtml(gr.cards[0])}${gr.cards.length > 1 ? `<span class="gcount">×${gr.cards.length}</span>` : ''}<span class="gsel"></span></div>`).join('')}</div>
         <div class="acts pinned"><button class="btn go" data-k="ok">Confirm</button></div>`, { dismissable: false, tall: true });
       // Guided tutorial: glow on the card the guide suggests (e.g. the creature to sacrifice to Gisa).

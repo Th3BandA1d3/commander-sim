@@ -10,7 +10,7 @@
 import { h, manaCost, manaSymbols } from './dom.js';
 import { getCached, fuzzy } from '../scryfall.js';
 
-export const HOLD_MS = 3000;
+export const HOLD_MS = 1000;
 const MOVE_PX = 10;
 
 // Eat the click that a finger lift produces right after a hold or a close, so it doesn't also tap whatever is underneath.

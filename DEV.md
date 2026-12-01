@@ -233,7 +233,7 @@ abilities (that found Special Move's named modes in Turtle Power!). New pieces:
 
 
 ## Hold to read a card (v1.49)
-- `js/ui/hold.js`: a 3 second still hold (`HOLD_MS`) opens the card full size; it stays open after the finger lifts
+- `js/ui/hold.js`: a 1 second still hold (`HOLD_MS`) opens the card full size; it stays open after the finger lifts
   and closes with its ✕ (or any new tap on it). The lift and the closing tap never reach what's underneath.
 - Any element with `data-hold` gets it app-wide (`installHold` in app.js): `data-hold-img` shows that image,
   `data-hold-name` looks the card up; otherwise a bubbling `cardhold` event fires (choose-cards sheet).
