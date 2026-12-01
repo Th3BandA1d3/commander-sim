@@ -36,6 +36,7 @@ export function describeTarget(t) {
   if (!t) return '?';
   if (t.any) return 'any target';
   if (t.playersOnly) return t.opponentOnly ? 'target opponent' : 'target player';
+  if (t.maxTotalMv != null) return `any number of target ${describeFilter({ ...t, types: t.types })}s with total mana value ${t.maxTotalMv} or less`;
   const n = t.upTo ? `up to ${t.count} target` : t.count > 1 ? `${t.count} target` : 'target';
   const d = describeFilter({ ...t, types: t.types }).replace(/s( |$)/, (m, sp) => (t.count > 1 ? 's' + sp : sp));
   return `${n} ${d}`;
@@ -181,7 +182,7 @@ const E = {
   windfall: () => 'each player discards their hand, then draws as many as the most anyone discarded', windfallish: () => 'each player may shuffle their hand and graveyard into their library, then draws seven',
   brainstorm: (e) => `draw ${num(e.draw)}, then put ${num(e.put)} cards from your hand on top of your library`,
   counter: (e) => `counter target ${e.filter || ''} spell`.replace('  ', ' '), copySpell: (e) => `copy target ${e.filter || ''} spell (new targets allowed)`.replace('  ', ' '),
-  payOrStop: (e) => `you may pay ${e.cost}; the rest happens only if you do`, addMana: (e) => `add ${(e.symbols || []).map((s) => `{${s}}`).join('') || (e.xFrom === 'attackingPower' ? 'X mana in any colors (X = total power of attacking creatures)' : e.only || e.any ? `${e.n} mana in any colors` : 'mana')}${e.only === 'spell' ? ', only for spells' : e.only ? `, only for ${e.only} spells` : ''}${e.keep ? ', kept until end of turn' : ''}`,
+  payOrStop: (e) => `you may pay ${e.cost}; the rest happens only if you do`, addMana: (e) => e.colorsAmong ? 'add one mana of each color among permanents you control' : `add ${(e.symbols || []).map((s) => `{${s}}`).join('') || (e.xFrom === 'attackingPower' ? 'X mana in any colors (X = total power of attacking creatures)' : e.only || e.any ? `${e.n} mana in any colors` : 'mana')}${e.only === 'spell' ? ', only for spells' : e.only ? `, only for ${e.only} spells` : ''}${e.keep ? ', kept until end of turn' : ''}`,
   extraLand: () => 'you may play an additional land this turn', putLand: () => 'you may put a land card from your hand onto the battlefield', putFromHand: () => 'you may put a permanent card from your hand onto the battlefield',
   fight: (e) => `${e.self ? 'this creature' : describeTarget(e.mine)} fights ${whoText(e)}`, bite: (e) => (e.eachOpp ? 'this creature deals damage equal to its power to each opponent' : `${e.self ? 'this creature' : describeTarget(e.mine)} deals damage equal to its power to ${whoText(e)}`),
   copyToken: (e) => `create a token copy of ${whoText(e)}${e.nonLegendary ? ' (not legendary)' : ''}`, copyForOthers: () => "each other player creates a token copy of it", shredderCopies: () => 'a tapped and attacking token copy of this card for each other opponent (sacrificed at end of combat)',

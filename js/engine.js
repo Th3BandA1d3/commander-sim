@@ -98,7 +98,7 @@ export class Game {
     } finally { this._mutagen = false; }
   }
   // Diffusion Sliver: targeting a protected creature costs {N} more, or the spell or ability is countered.
-  async payTargetTax(pl, chosen, source) {
+  async payTargetTax(pl, chosen, source, opts = {}) {
     if (!chosen) return true;
     // Kira, Great Glass-Spinner: the first time each turn one of its controller's creatures becomes a target, the spell or ability is countered.
     let kira = false;
@@ -108,7 +108,8 @@ export class Game {
       if (z.perm.flags.kiraTurn === this.turn) continue;
       z.perm.flags.kiraTurn = this.turn; kira = true;
     }
-    if (kira) { this.log(`${source?.def?.name || 'The spell or ability'} is countered (Kira, Great Glass-Spinner).`); return false; }
+    if (kira && opts.deferKira) chosen.kira = true; // a spell: Kira's trigger goes on the stack above it (castSpell)
+    else if (kira) { this.log(`Kira, Great Glass-Spinner's ability triggers and counters ${source?.def?.name || 'the ability'}.`, 'big'); return false; }
     let tax = 0;
     for (const z of (chosen.targets || []).flat()) {
       if (z?.kind !== 'perm' || z.perm.controller === pl || z.perm.zone !== 'battlefield') continue;
@@ -1446,7 +1447,14 @@ export class Game {
       if (!e.target) { targets.push(null); continue; }
       const cands = this.legalTargets(e.target, pl, source, that);
       if (!cands.length) { if (e.target.upTo) { targets.push([]); continue; } return null; }
-      const t = await pl.ctrl.chooseTargets(this, pl, e.target, cands, e, source);
+      let t = await pl.ctrl.chooseTargets(this, pl, e.target, cands, e, source);
+      // Kairi: "any number of target nonland permanents with total mana value 6 or less" (a token's mana value is 0).
+      if (e.target.maxTotalMv != null && t?.length) {
+        let tot = 0; const keep = [];
+        for (const z of t) { const mv = z.perm?.isToken ? 0 : z.perm?.def?.cmc || 0; if (tot + mv <= e.target.maxTotalMv) { keep.push(z); tot += mv; } }
+        if (keep.length < t.length) this.log(`Only targets with total mana value ${e.target.maxTotalMv} or less: ${keep.map((z) => z.perm.def.name).join(', ') || 'none'}.`);
+        t = keep;
+      }
       if ((!t || !t.length) && !e.target.upTo) return null;
       targets.push(t || []);
     }
@@ -1682,7 +1690,7 @@ export class Game {
     if (opts.suspended) item.suspended = true;
     this.stack.push(item);
     // Diffusion Sliver: targeting a protected creature costs extra or the spell is countered.
-    if (!(await this.payTargetTax(pl, chosen, card))) {
+    if (!(await this.payTargetTax(pl, chosen, card, { deferKira: true }))) {
       this.stack.splice(this.stack.indexOf(item), 1); item.countered = true;
       card.zone = null; this.put(card, card.owner, 'graveyard');
       if (card.isCommander) await this.moveCard(card, 'command');
@@ -1707,6 +1715,18 @@ export class Game {
     await this.io.fx?.('cast', { card, player: pl });
     if (!(def.types || []).includes('creature')) pl.noncreatureCastTurn = (pl.noncreatureCastTurn || 0) + 1;
     await this.fireTriggers('cast', { player: pl, subject: card, fromHand, fromGy: fromGyCast });
+    // Kira, Great Glass-Spinner: its trigger resolves before the spell and counters it (unless it can't be countered).
+    if (chosen?.kira && this.stack.includes(item)) {
+      if (this.uncounterable(item)) this.log(`Kira, Great Glass-Spinner's ability triggers, but ${def.name} can't be countered.`);
+      else {
+        this.stack.splice(this.stack.indexOf(item), 1); item.countered = true;
+        this.log(`Kira, Great Glass-Spinner's ability triggers and counters ${def.name}.`, 'big');
+        card.zone = null; this.put(card, card.owner, 'graveyard');
+        if (card.isCommander) await this.moveCard(card, 'command');
+        await this.resolveStack(); this.io.update();
+        return true;
+      }
+    }
     if (!this.uncounterable(item) && this.sparringCounters(pl, card) && this.stack.includes(item)) {
       this.stack.splice(this.stack.indexOf(item), 1); item.countered = true;
       this.log(`Sparring partner counters ${def.name}!`, 'big');
@@ -2185,16 +2205,30 @@ export class Game {
 
   castFilterMatches(f, card) {
     if (!f) return true;
-    const d = card.def; f = f.toLowerCase();
-    if (/\bcolorless\b/.test(f)) { if ((d.colors || []).length) return false; f = f.replace(/\bcolorless\b/, '').trim(); if (!f) return true; }
-    if (f.includes('noncreature')) return !d.isCreature;
-    if (f.includes('instant or sorcery')) return d.types.includes('instant') || d.types.includes('sorcery');
-    if (f.includes('creature')) return d.isCreature;
-    if (f.includes('legendary')) return d.isLegendary;
-    if (f.includes('artifact')) return d.types.includes('artifact');
-    if (f.includes('enchantment')) return d.types.includes('enchantment');
-    if (f.includes('multicolored')) return d.colors.length > 1;
-    return d.subtypes.some((s) => f.includes(s));
+    const d = card.def; f = f.toLowerCase().trim();
+    // "an Adventure or Dragon spell", "instant or sorcery", "artifact, creature, or enchantment": any one of them.
+    const parts = f.split(/,? or |, | and /).map((x) => x.trim()).filter(Boolean);
+    if (parts.length > 1) return parts.some((x) => this.castFilterMatches(x, card));
+    // Every word has to fit: "Dragon creature" = a Dragon AND a creature; "multicolored instant".
+    const COL = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
+    const TYPES = ['creature', 'artifact', 'enchantment', 'instant', 'sorcery', 'planeswalker', 'land', 'battle', 'kindred', 'tribal'];
+    const one = (w) => {
+      if (w === 'spell' || w === 'spells' || w === 'a' || w === 'an' || w === 'other') return true;
+      if (w === 'outlaw') return ['assassin', 'mercenary', 'pirate', 'rogue', 'warlock'].some((x) => this.defHasSubtype(d, x));
+      if (w.startsWith('non') && w.length > 3) return !one(w.slice(3));
+      if (w === 'creature') return !!d.isCreature;
+      if (TYPES.includes(w)) return d.types.includes(w);
+      if (w === 'legendary') return !!d.isLegendary;
+      if (w === 'historic') return !!d.isLegendary || d.types.includes('artifact') || d.subtypes.includes('saga');
+      if (w === 'permanent') return !!d.isPermanentCard;
+      if (w === 'colorless') return !(d.colors || []).length;
+      if (w === 'colored') return !!(d.colors || []).length;
+      if (w === 'multicolored') return (d.colors || []).length > 1;
+      if (w === 'monocolored') return (d.colors || []).length === 1;
+      if (COL[w]) return (d.colors || []).includes(COL[w]);
+      return this.defHasSubtype(d, w.replace(/s$/, '')) || d.subtypes.includes(w);
+    };
+    return f.split(/\s+/).every(one);
   }
 
   // ---------- effects ----------
@@ -3542,6 +3576,7 @@ export class Game {
       case 'returnSelf': if (source.zone === 'battlefield') { this.log(`${source.def.name} returns to ${source.owner.name}'s hand.`); await this.moveCard(source, 'hand'); return; }
         if (source.zone === 'graveyard') { this.remove(source); this.put(source, source.owner, 'hand'); this.log(`${source.def.name} returns to ${source.owner.name}'s hand.`); } return;
       case 'addMana': {
+        if (e.colorsAmong) { const cols = ['W', 'U', 'B', 'R', 'G'].filter((k) => pl.battlefield.some((q) => this.colorsOf(q).includes(k))); pl.pool.push(...cols); return; }
         if (e.only || e.keep) {
           const k = this.num(e.n, x);
           for (let i = 0; i < k; i++) { const c = await pl.ctrl.chooseColor(this, pl, ['W', 'U', 'B', 'R', 'G']); (pl.poolR ||= []).push({ c, only: e.only || null, keep: e.keep ? this.turn : null }); }

@@ -2495,9 +2495,15 @@ await test('Kairi (bounce total mana value 6, regrow instants/sorceries), Yosei 
   for (const d of [kairi, yosei, curio]) assert.equal(unhandledOf(d).length, 0, d.name);
   const g = game(); const [a, b] = g.players;
   const o4 = await onField(g, b, card('Four', 'Enchantment', '', { cmc: 4 })); const o2 = await onField(g, b, card('Two', 'Artifact', '', { cmc: 2 })); const o3 = await onField(g, b, card('Three', 'Artifact', '', { cmc: 3 }));
-  await g.runEffects(kairi.triggers[0].effects[0].modes[0].effects, { source: null, controller: a, targets: [] });
-  const back = [o4, o2, o3].filter((p) => p.zone === 'hand');
-  assert.ok(back.reduce((n, p) => n + p.def.cmc, 0) <= 6 && back.length === 2, 'total mana value 6 or less');
+  // Kairi's targets are chosen when it triggers; the total mana value is capped at 6.
+  const mode = kairi.triggers[0].effects[0].modes[0].effects;
+  assert.equal(mode[0].target.maxTotalMv, 6);
+  a.ctrl.chooseTargets = async (gg, pl, spec, cands) => cands.filter((z) => z.kind === 'perm' && [o4, o2, o3].includes(z.perm));
+  const ch = await g.chooseForEffects(a, mode, null);
+  assert.deepEqual(ch.targets[0].map((z) => z.perm.def.name), ['Four', 'Two'], 'Four + Two = 6; Three would go over');
+  await g.runEffects(ch.effects, { source: null, controller: a, targets: ch.targets });
+  assert.equal(o4.zone, 'hand'); assert.equal(o2.zone, 'hand'); assert.equal(o3.zone, 'battlefield');
+  delete a.ctrl.chooseTargets;
   libOf(g, a, [card('I1', 'Instant', ''), card('S1', 'Sorcery', ''), card('I2', 'Instant', ''), card('L', 'Land', ''), card('Z', 'Creature — Bear', ''), card('Q', 'Artifact', '')]);
   await g.runEffects(kairi.triggers[0].effects[0].modes[1].effects, { source: null, controller: a, targets: [] });
   assert.equal(a.hand.filter((c) => ['Instant', 'Sorcery'].includes(c.def.typeLine)).length, 2);
@@ -2653,6 +2659,58 @@ await test('Unite the Coalition: choose five, the same mode more than once; phas
   for (let i = 0; i < 3; i++) g.put(g.makeCard(card('G' + i, 'Sorcery', ''), b), b, 'graveyard');
   await g.runEffects(u.spell.effects[0].modes[2].effects, { source: null, controller: a, targets: [[{ kind: 'player', player: b }]] });
   assert.equal(b.graveyard.length, 0);
+});
+await test('Scryfall wordings: "When Ao dies", "a creature or Vehicle", loyalty "+1:", Fist of Suns "spells you cast", Bloom Tender', async () => {
+  const ao = card('Ao, the Dawn Sky', 'Legendary Creature — Dragon Spirit', 'Flying, vigilance\nWhen Ao dies, choose one —\n• Look at the top seven cards of your library. Put any number of nonland permanent cards with total mana value 4 or less from among them onto the battlefield. Put the rest on the bottom of your library in a random order.\n• Put two +1/+1 counters on each permanent you control that\'s a creature or Vehicle.', { power: '5', toughness: '4' });
+  assert.equal(unhandledOf(ao).length, 0, JSON.stringify(unhandledOf(ao)));
+  assert.equal(ao.triggers[0].on[0].event, 'dies');
+  const su = card('Sarkhan Unbroken', 'Legendary Planeswalker — Sarkhan', '+1: Draw a card, then add one mana of any color.\n−2: Create a 4/4 red Dragon creature token with flying.\n−8: Search your library for any number of Dragon creature cards, put them onto the battlefield, then shuffle.', { loyalty: '4' });
+  const sf = card('Sarkhan, Fireblood', 'Legendary Planeswalker — Sarkhan', '+1: You may discard a card. If you do, draw a card.\n+1: Add two mana in any combination of colors. Spend this mana only to cast Dragon spells.\n−7: Create four 5/5 red Dragon creature tokens with flying.', { loyalty: '3' });
+  for (const d of [su, sf]) { assert.equal(unhandledOf(d).length, 0, d.name); assert.deepEqual(d.loyaltyAbilities.map((x) => x.cost), d === su ? [1, -2, -8] : [1, 1, -7]); }
+  const fist = card('Fist of Suns', 'Artifact', 'You may pay {W}{U}{B}{R}{G} rather than pay the mana cost for spells you cast.', { mana_cost: '{3}', cmc: 3 });
+  assert.equal(unhandledOf(fist).length, 0); assert.equal(fist.statics[0].kind, 'altCostAll');
+  const bt = card('Bloom Tender', 'Creature — Elf Druid', '{T}: For each color among permanents you control, add one mana of that color.', { power: '1', toughness: '1', colors: ['G'] });
+  assert.equal(unhandledOf(bt).length, 0);
+  const g = game(); const [a] = g.players;
+  await g.runEffects([{ type: 'addMana', colorsAmong: true }], { source: null, controller: a, targets: [] });
+  assert.equal(a.pool.length, 0, 'no coloured permanents');
+  await onField(g, a, card('Duo', 'Creature — Elf', '', { colors: ['G', 'U'], power: '1', toughness: '1' }));
+  await g.runEffects([{ type: 'addMana', colorsAmong: true }], { source: null, controller: a, targets: [] });
+  assert.deepEqual(a.pool.sort(), ['G', 'U']);
+});
+await test('Kira counters a spell with a trigger after it is cast (cast triggers still happen), but not an uncounterable one', async () => {
+  const kira = card('Kira, Great Glass-Spinner', 'Legendary Creature — Spirit', 'Flying\nCreatures you control have "Whenever this creature becomes the target of a spell or ability for the first time each turn, counter that spell or ability."', { power: '2', toughness: '2' });
+  const g = game(); const [a, b] = g.players; g.active = 1; g.phase = 'main1';
+  await onField(g, a, kira); const bear = await onField(g, a, card('Bear', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  for (let i = 0; i < 4; i++) await onField(g, b, land('Mountain', 'R'));
+  let castSeen = 0; await onField(g, b, card('Watcher', 'Creature — Human', 'Whenever you cast an instant spell, you gain 1 life.', { power: '1', toughness: '1' }));
+  const bolt = g.makeCard(card('Bolt Test', 'Instant', 'Bolt Test deals 3 damage to target creature.', { mana_cost: '{R}', cmc: 1 }), b); g.put(bolt, b, 'hand');
+  b.ctrl.chooseTargets = async (gg, pl, spec, cands) => cands.filter((z) => z.perm === bear);
+  const life = b.life; await g.castSpell(b, bolt); await g.resolveStack();
+  assert.equal(bear.zone, 'battlefield', 'countered by Kira'); assert.equal(bolt.zone, 'graveyard'); assert.equal(b.life, life + 1, 'the cast trigger still happened: ' + g.logLines.slice(-6).map((l) => l.msg).join(' | ')); assert.ok(castSeen === 0);
+  const bolt2 = g.makeCard(card('Bolt Two', 'Instant', 'Bolt Two deals 3 damage to target creature.', { mana_cost: '{R}', cmc: 1 }), b); g.put(bolt2, b, 'hand');
+  await g.castSpell(b, bolt2); await g.resolveStack();
+  assert.notEqual(bear.zone, 'battlefield', 'second time this turn: not countered');
+  g.turn++; const bear2 = await onField(g, a, card('Bear 2', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  for (const m of b.battlefield) m.tapped = false;
+  const unc = g.makeCard(card('Sure Shot', 'Instant', 'This spell can\'t be countered.\nSure Shot deals 3 damage to target creature.', { mana_cost: '{R}', cmc: 1 }), b); g.put(unc, b, 'hand');
+  b.ctrl.chooseTargets = async (gg, pl, spec, cands) => cands.filter((z) => z.perm === bear2);
+  await g.castSpell(b, unc); await g.resolveStack();
+  assert.notEqual(bear2.zone, 'battlefield', "can't be countered: Kira's trigger does nothing");
+});
+await test('Klauth mana can\'t pay for abilities; Plaza\'s legendary-only mana; The Kami War II can\'t return the Saga itself', async () => {
+  const { manaSources, planPayment } = await import('../js/mana.js');
+  const plaza = card('Plaza of Heroes', 'Land', '{T}: Add {C}.\n{T}: Add one mana of any color. Spend this mana only to cast a legendary spell.\n{T}: Add one mana of any color among legendary permanents you control.', { cmc: 0, mana_cost: '' });
+  const g = game(); const [a] = g.players;
+  await onField(g, a, plaza);
+  const one = { generic: 0, W: 0, U: 0, B: 1, R: 0, G: 0, C: 0, X: 0, hybrid: [], phyrexian: [] };
+  assert.ok(!planPayment(g, a, one, 0, 0, { types: ['creature'], subtypes: [], supertypes: [] }), 'not for a nonlegendary spell');
+  assert.ok(planPayment(g, a, one, 0, 0, { types: ['creature'], subtypes: [], supertypes: ['legendary'] }), 'for a legendary spell');
+  assert.ok(manaSources(g, a).length);
+  const kw = card('Saga Test', 'Enchantment — Saga', '(As this Saga enters and after your draw step, add a lore counter.)\nI — Draw a card.\nII — Return up to one other target nonland permanent to its owner\'s hand.\nIII — Draw a card.');
+  const sg = await onField(g, a, kw);
+  const cands = g.legalTargets(kw.triggers[1].effects[0].target, a, sg);
+  assert.ok(!cands.some((z) => z.perm === sg), '"other": not the Saga itself');
 });
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

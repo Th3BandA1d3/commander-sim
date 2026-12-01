@@ -51,7 +51,7 @@ for (let g = 0; g < N; g++) {
   try {
     const w = await Promise.race([game.run(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout (60s)')), 60000))]);
     stats.games++; stats.rounds.push(Math.max(...game.players.map((p) => p.turnsTaken || 0)));
-    if (game.logLines.some((l) => /Turn limit/.test(l.msg))) stats.turnLimit++;
+    if (game.logLines.some((l) => /Turn limit/.test(l.msg))) { stats.turnLimit++; console.log(`\nTurn limit: seed ${seed} (${pick.map((d) => d.title).join(', ')}) · last: ${game.logLines.slice(-3).map((l) => l.msg).join(' | ')}`); }
     if (w) stats.wins[diffs[game.players.indexOf(w)]]++;
     for (const p of game.players) if (p.lostReason) stats.reasons.set(p.lostReason, (stats.reasons.get(p.lostReason) || 0) + 1);
     // Zone invariants

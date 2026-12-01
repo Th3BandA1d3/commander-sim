@@ -12,6 +12,8 @@ const DIR = new URL('./decks/', import.meta.url).pathname;
 const cards = JSON.parse(fs.readFileSync(path.join(DATA, 'cards.json'), 'utf8'));
 const by = new Map(cards.map((c) => [c.name.toLowerCase(), c]));
 for (const c of cards) if (c.card_faces) by.set(c.card_faces[0].name.toLowerCase(), c);
+// Cards outside the precons: fall back to the full Forge corpus.
+if (fs.existsSync(path.join(DATA, 'allcards.json'))) for (const c of JSON.parse(fs.readFileSync(path.join(DATA, 'allcards.json'), 'utf8'))) { const k = c.name.toLowerCase(); if (!by.has(k)) by.set(k, c); if (c.card_faces && !by.has(c.card_faces[0].name.toLowerCase())) by.set(c.card_faces[0].name.toLowerCase(), c); }
 
 export function readList(txt) {
   const ent = (l) => { const m = /^(\d+)x? (.+?)(?: \(|$)/.exec(l.trim()); return m && { qty: +m[1], name: m[2].trim() }; };

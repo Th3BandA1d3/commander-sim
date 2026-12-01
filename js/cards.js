@@ -36,6 +36,9 @@ export function selfRefText(text, name) {
   const short = /^([A-Z][A-Za-z'-]{3,}) (?:of|the|and) /.exec(name || '')?.[1]; // "Ureni of the Unwritten" → "Ureni", "Shang-Chi and the Ten Rings" → "Shang-Chi"
   const names = [name, name.split(',')[0], name.split(' // ')[0], short].filter((n) => n && n.length > 2);
   for (const n of [...new Set(names)].sort((a, b) => b.length - a.length)) t = t.split(n).join('~');
+  // Two-letter short names ("Ao, the Dawn Sky" → "When Ao dies"): whole words only.
+  const tiny = (name || '').split(',')[0];
+  if (/,/.test(name || '') && /^[A-Z][a-z]$/.test(tiny)) t = t.replace(new RegExp(`\\b${tiny}\\b`, 'g'), '~');
   return t.replace(/\bthis (creature|artifact|enchantment|permanent|land|planeswalker|equipment|vehicle|aura|card|spell|token|role|class|saga|battle)\b/gi, '~');
 }
 
@@ -850,14 +853,16 @@ rule(/^search your library for (up to (\w+)|any number of) ([a-z ]+?) cards?( no
 // Defense of the Heart: "sacrifice ~, search your library for …"
 rule(/^sacrifice ~, (search your library .+)$/, (m) => { const r = parseOne(m[1]); return r ? [{ type: 'sacSelfNow' }, ...r] : null; });
 // Ao, the Dawn Sky
-rule(new RegExp(`^put ${NUM} \\+1/\\+1 counters? on each permanent you control that's a creature or a vehicle$`), (m) => ({ type: 'counters', n: m[1], who: 'creatureOrVehicle' }));
+rule(new RegExp(`^put ${NUM} \\+1/\\+1 counters? on each permanent you control that's a creature or (?:a )?vehicle$`), (m) => ({ type: 'counters', n: m[1], who: 'creatureOrVehicle' }));
 // Junji, the Midnight Sky
 rule(new RegExp(`^each opponent discards ${NUM} cards? and loses ${NUM} life$`), (m) => [{ type: 'discard', n: m[1], who: 'eachOpponent' }, { type: 'loseLife', n: m[2], who: 'eachOpponent' }]);
 // Betor: "each opponent loses half their life, rounded up"
 rule(/^each opponent loses half their life, rounded (up|down)$/, (m) => ({ type: 'loseHalf', who: 'eachOpponent', down: m[1] === 'down' }));
+// Bloom Tender (effect form)
+rule(/^for each colou?r among permanents you control, add one mana of that colou?r$/, () => ({ type: 'addMana', colorsAmong: true }));
 // Kairi, the Swirling Sky
 rule(/^return up to (\w+) instant and\/or sorcery cards from your graveyard to your hand$/, (m) => ({ type: 'regrowMany', max: wordToNum(m[1], 1), filter: 'instant|sorcery' }));
-rule(/^return any number of target nonland permanents with total mana value (\d+) or less to their owners' hands$/, (m) => ({ type: 'bounceTotalMv', max: +m[1] }));
+rule(/^return any number of target nonland permanents with total mana value (\d+) or less to their owners' hands$/, (m) => ({ type: 'bounce', target: { types: ['permanent'], controller: null, count: 99, upTo: true, nonland: true, maxTotalMv: +m[1] } }));
 // Yosei, the Morning Star
 rule(/^target player skips their next untap step$/, () => ({ type: 'skipUntapPlayer', target: { playersOnly: true, count: 1 } }));
 // Unite the Coalition: "Target permanent phases out." (it's treated as though it doesn't exist until its controller's next untap step)
@@ -1306,7 +1311,7 @@ export function parseAbilities(def) {
     // Mana abilities (also works inside reminder text of basic/dual lands).
     let m;
     // Bloom Tender: "{T}: For each color among permanents you control, add one mana of that color."
-    if (/^\{t\}: for each colou?r among permanents you control, add one mana of that colou?r\.?$/.test(lower)) { def.mana.push({ cost: parseActivatedCost('{T}'), produce: [['W']], dynamic: '@colorsAmong', text: raw }); continue; }
+    if (/^\{t\}: for each colou?r among permanents you control, add one mana of that colou?r\.?\s*$/.test(lower.trim())) { def.mana.push({ cost: parseActivatedCost('{T}'), produce: [['W']], dynamic: '@colorsAmong', text: raw }); continue; }
     const manaRe = /(Sacrifice (?:this [a-z]+|~)|\{T\}(?:, [^:]+)?|\{[^}]+\}(?:\{[^}]+\})*, \{T\}(?:, [^:]+)?|\{[0-9WUBRGC]\}(?:\{[^}]+\})*): Add ((?:X mana of any one colou?r, where X is [^.]+?'s power)|[^.]+)\.?/i;
     if ((m = manaRe.exec(raw)) && !/^\[/.test(raw) && raw.slice(0, m.index).split('"').length % 2 === 1) {
       const produce = parseManaProduce(m[2], def.ci);
@@ -1365,7 +1370,7 @@ export function parseAbilities(def) {
     if (/^partner(?:—| - |\s—\s)[a-z' ]+$/.test(lower.replace(/\.$/, ''))) { kws.add('partner'); continue; }
     if ((m = /^creature spells you cast with power (\d+) or greater cost \{(\d+)\} less to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costReduce', filter: '@power' + m[1], n: +m[2], text: raw }); continue; }
     if ((m = /^(?:eminence — )?as long as ~ is in the command zone or on the battlefield, other ([a-z]+?)s? spells you cast cost \{(\d+)\} less to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costReduce', filter: m[1], n: +m[2], eminence: true, other: true, text: raw }); continue; }
-    if (/^you may pay \{w\}\{u\}\{b\}\{r\}\{g\} rather than pay the mana cost for spells that you cast\.?$/.test(lower)) { def.statics.push({ kind: 'altCostAll', cost: '{W}{U}{B}{R}{G}', text: raw }); continue; }
+    if (/^you may pay \{w\}\{u\}\{b\}\{r\}\{g\} rather than pay the mana cost for spells (?:that )?you cast\.?$/.test(lower)) { def.statics.push({ kind: 'altCostAll', cost: '{W}{U}{B}{R}{G}', text: raw }); continue; }
     if (/^as an additional cost to cast (?:this spell|~), you may reveal an? [a-z]+ card from your hand\.?$/.test(lower)) continue; // Orator of Ojutai: checked when it enters (kindredAtCast)
     if ((m = /^instant, sorcery, and ([a-z]+?)s? spells you control can't be countered\.?$/.exec(lower))) { def.statics.push({ kind: 'uncounterable', filter: ['instant', 'sorcery', m[1]], text: raw }); continue; }
     if ((m = /^(?:lieutenant — )?as long as you control your commander, ~ gets \+(\d+)\/\+(\d+) and has "(.+?)\.?"\.?$/.exec(lower))) {
@@ -1378,7 +1383,7 @@ export function parseAbilities(def) {
     if (/^(this spell|~) can't be copied|^~ can block only creatures with flying/.test(lower)) continue;
 
     // Planeswalker loyalty abilities: "[+1]: ...", "[−2]: ...", "[0]: ..."
-    if ((m = /^\[([+−\-]?\d+|[+−\-]?X)\]:\s*(.+)$/.exec(para))) {
+    if ((m = /^\[([+−\-]?\d+|[+−\-]?X)\]:\s*(.+)$/.exec(para)) || (def.types.includes('planeswalker') && (m = /^([+−\-]\d+|0|[+−\-]X):\s*(.+)$/.exec(para)))) {
       const n = m[1].replace('−', '-');
       def.loyaltyAbilities.push({ cost: n === 'X' || n === '-X' ? 'X' : parseInt(n, 10), text: m[2], ...parseEffectText(m[2]) });
       continue;

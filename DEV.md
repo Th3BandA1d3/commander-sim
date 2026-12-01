@@ -480,3 +480,10 @@ to write a second `if`). The translated lines go through the same checks as type
 - Triggers: "an Adventure spell or Dragon spell" → castFilter `adventure or dragon`; "nontoken creature … of the chosen type"; "nonartifact permanent you control enters"; trigger `types: ['permanent']` now matches any permanent.
 - Modal "Choose five. You may choose the same mode more than once." → `{ type: 'modal', pick, repeat: true }` (one pick at a time).
 - `tools/realsim.mjs` falls back to `allcards.json` for cards outside the precons, so any deck list can be played.
+
+## v1.55: Spirit Dragons deck list, Scryfall wordings, Kairi and Kira
+- `tools/decks/spirit-dragons.txt` (Tiamat) from #33. `tools/mydecks.mjs` and `tools/realsim.mjs` fall back to `allcards.json` for cards outside the precons; realsim prints the seed of any game that hits the turn limit.
+- Scryfall wordings the Forge corpus doesn't use: loyalty abilities written `+1: …` / `−2: …` (no brackets), two-letter short names ("When Ao dies" — `selfRefText` replaces them as whole words), "a creature or Vehicle", Fist of Suns "spells you cast", Bloom Tender as an activated effect (`addMana` with `colorsAmong`).
+- Kairi: real targets — `target.maxTotalMv` (any number of targets, total mana value capped; a token counts 0), checked in `chooseForEffects`.
+- Kira: for spells, `payTargetTax(..., { deferKira: true })` marks `chosen.kira`; after the spell's cast triggers, Kira's trigger counters it (not if it can't be countered). Abilities are still countered at once.
+- `castFilterMatches` rewritten: "X or Y" / "X, Y, or Z" / "X and Y" are alternatives; within one, every word must fit (types, `non…`, legendary, historic, colours, multicolored, outlaw, subtypes). "Whenever you cast an instant spell" and "a Dragon creature spell" now work.
