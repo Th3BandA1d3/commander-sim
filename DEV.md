@@ -232,6 +232,14 @@ abilities (that found Special Move's named modes in Turtle Power!). New pieces:
   from its cards.
 
 
+## Hold to read a card (v1.49)
+- `js/ui/hold.js`: a 3 second still hold (`HOLD_MS`) opens the card full size; it stays open after the finger lifts
+  and closes with its ✕ (or any new tap on it). The lift and the closing tap never reach what's underneath.
+- Any element with `data-hold` gets it app-wide (`installHold` in app.js): `data-hold-img` shows that image,
+  `data-hold-name` looks the card up; otherwise a bubbling `cardhold` event fires (choose-cards sheet).
+- Used on Edit cards, the deck's card list, EDHREC ideas, the game board (its own pointer code, same timing and preview)
+  and the in-game choose-cards sheet, which said "press and hold" but didn't before.
+
 ## Versions
 Releases are numbered **v1.38**, v1.39, … (`VERSION` in sw.js and `APP_VERSION` in js/devfixes.js, kept equal).
 

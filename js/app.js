@@ -18,6 +18,7 @@ import { $, h, sheet, toast, pips, download, manaCost } from './ui/dom.js';
 import { GameView, SLEEVES, MATS } from './ui/board.js';
 import { readSave, clearSave } from './save.js';
 import { Scanner } from './ui/scanner.js';
+import { installHold } from './ui/hold.js';
 import { applyTheme, CUSTOM_DEFAULT, CUSTOM_PRESETS } from './theme.js';
 import { LADDER, currentRun, startRun, abandonRun, recordResult, bestScores, pastRuns } from './gauntlet.js';
 import { TUTORIALS, hasTutorial, learnProgress } from './tutorials.js';
@@ -257,7 +258,7 @@ async function deckView(id) {
       <p class="warnline"><b>Couldn't load the card data.</b> ${h(e.message)}.${e.network ? ' This is a connection problem, not a problem with the deck — try again on Wi-Fi or in a moment.' : ''}</p>
       <p class="hint">${deckCount(deck)} cards saved${deck.commanders.length ? '' : ' · no commander set yet'}. Cards you've opened before load without a connection; this deck has some the app hasn't downloaded yet.</p>
       <div class="acts"><button class="btn go" id="retry">Try again</button><button class="btn ghost" id="edit">✎ Edit cards</button><button class="btn ghost danger" id="del">Delete</button></div>
-      <ul class="cardlines">${lines.map((c) => `<li><span>${c.qty > 1 ? c.qty + '× ' : ''}${h(c.name)}</span><small>${c.cmd ? 'commander' : ''}</small></li>`).join('')}</ul>`, { back: 'decks' });
+      <ul class="cardlines">${lines.map((c) => `<li data-hold data-hold-name="${h(c.name)}"><span>${c.qty > 1 ? c.qty + '× ' : ''}${h(c.name)}</span><small>${c.cmd ? 'commander' : ''}</small></li>`).join('')}</ul>`, { back: 'decks' });
     $('#retry').onclick = () => deckView(id);
     $('#edit').onclick = () => go('deckedit', id);
     $('#del').onclick = () => confirmDeleteDeck(deck, () => go('decks'));
@@ -282,7 +283,7 @@ async function deckView(id) {
     ${size.ok ? '' : `<p class="warnline"><b>Can't be played yet.</b> ${h(size.msg)}</p>`}
     ${warns.length ? `<ul class="warns">${warns.map((w) => `<li>${h(w)}</li>`).join('')}</ul>` : '<p class="ok">✓ Looks like a legal Commander deck.</p>'}
     <div class="acts"><button class="btn go" id="play" ${size.ok ? '' : 'disabled'}>Play this deck</button><button class="btn ${size.ok ? 'ghost' : 'go'}" id="edit">✎ Edit cards</button><button class="btn go" id="lab">Deck Lab</button><button class="btn ghost" id="cmdr">Set commander</button><button class="btn ghost" id="rename">Rename</button><button class="btn ghost" id="export">Export .txt</button><button class="btn ghost" id="copy">Copy list</button><button class="btn ghost" id="sugg">EDHREC ideas</button><button class="btn ghost danger" id="del">Delete</button></div>
-    ${Object.entries(groups).sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([t, m]) => `<h4 class="grp">${{ creature: 'Creatures', planeswalker: 'Planeswalkers', instant: 'Instants', sorcery: 'Sorceries', artifact: 'Artifacts', enchantment: 'Enchantments', battle: 'Battles', land: 'Lands' }[t] || 'Other'} <small>${[...m.values()].reduce((s, x) => s + x.n, 0)}</small></h4><ul class="cardlines">${[...m.values()].sort((a, b) => a.d.cmc - b.d.cmc).map(({ d, n }) => `<li data-img="${h(d.image?.normal || '')}"><span>${n > 1 ? n + '× ' : ''}${h(d.name)}</span><small>${manaCost(d.manaCostStr)}</small></li>`).join('')}</ul>`).join('')}`, { back: 'decks' });
+    ${Object.entries(groups).sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([t, m]) => `<h4 class="grp">${{ creature: 'Creatures', planeswalker: 'Planeswalkers', instant: 'Instants', sorcery: 'Sorceries', artifact: 'Artifacts', enchantment: 'Enchantments', battle: 'Battles', land: 'Lands' }[t] || 'Other'} <small>${[...m.values()].reduce((s, x) => s + x.n, 0)}</small></h4><ul class="cardlines">${[...m.values()].sort((a, b) => a.d.cmc - b.d.cmc).map(({ d, n }) => `<li data-img="${h(d.image?.normal || '')}" data-hold data-hold-name="${h(d.name)}"${d.image?.normal ? ` data-hold-img="${h(d.image.normal)}"` : ''}><span>${n > 1 ? n + '× ' : ''}${h(d.name)}</span><small>${manaCost(d.manaCostStr)}</small></li>`).join('')}</ul>`).join('')}`, { back: 'decks' });
   $('#play').onclick = () => (size.ok ? go('setup', deck.id) : toast(size.msg, 5000));
   $('#edit').onclick = () => go('deckedit', deck.id);
   $('#lab').onclick = () => go('lab', deck.id);
@@ -332,7 +333,7 @@ async function deckView(id) {
       const have = new Set(defs.cards.map((d) => d.name));
       const ideas = top.filter((t) => !have.has(t.name)).slice(0, 25);
       b.close();
-      sheet(`<h3>Popular with ${h(defs.commanders[0].name)}</h3><p class="hint">Cards EDHREC players often run that aren't in your list.</p><ul class="cardlines">${ideas.map((t) => `<li><span>${h(t.name)}</span><small>${t.inclusion ? `${t.inclusion} decks` : ''}${t.synergy ? ` · ${Math.round(t.synergy * 100)}% synergy` : ''}</small></li>`).join('')}</ul>`, { tall: true });
+      sheet(`<h3>Popular with ${h(defs.commanders[0].name)}</h3><p class="hint">Cards EDHREC players often run that aren't in your list.</p><p class="hint">Press and hold a card for 3 seconds to see it.</p><ul class="cardlines">${ideas.map((t) => `<li data-hold data-hold-name="${h(t.name)}"><span>${h(t.name)}</span><small>${t.inclusion ? `${t.inclusion} decks` : ''}${t.synergy ? ` · ${Math.round(t.synergy * 100)}% synergy` : ''}</small></li>`).join('')}</ul>`, { tall: true });
     } catch (e) { b.close(); toast(e.message, 5000); }
   };
   app.querySelectorAll('.cardlines li[data-img]').forEach((li) => li.addEventListener('click', () => { if (li.dataset.img) sheet(`<img class="big" src="${h(li.dataset.img)}" alt="">`); }));
@@ -353,11 +354,12 @@ function deckEdit(id) {
       <div class="seg two"><button class="btn ${mode === 'list' ? 'go' : 'ghost'}" data-m="list">Cards</button><button class="btn ${mode === 'text' ? 'go' : 'ghost'}" data-m="text">Edit as text</button></div>
       ${mode === 'list' ? `
       <form class="addcard"><input name="q" list="ac-list" placeholder="Add a card — type its name" autocomplete="off"><datalist id="ac-list"></datalist><button class="btn go">Add</button></form>
+      <p class="hint">Press and hold a card's name for 3 seconds to see it.</p>
       <h4 class="grp">Commander${work.commanders.length > 1 ? 's' : ''} <small>${work.commanders.length}</small></h4>
-      <ul class="editlines">${work.commanders.map((c) => `<li><span>${h(c.name)}</span><small>change with Set commander</small></li>`).join('') || '<li><span>None yet</span></li>'}</ul>
+      <ul class="editlines">${work.commanders.map((c) => `<li data-hold data-hold-name="${h(c.name)}"><span>${h(c.name)}</span><small>change with Set commander</small></li>`).join('') || '<li><span>None yet</span></li>'}</ul>
       <h4 class="grp">Deck <small>${n - work.commanders.reduce((s2, c) => s2 + c.qty, 0)}</small></h4>
-      <ul class="editlines">${sorted.map((c) => `<li data-n="${h(c.name)}"><span>${h(c.name)}</span><span class="qty"><button class="btn ghost small" data-d="-1" aria-label="One fewer">−</button><b>${c.qty}</b><button class="btn ghost small" data-d="1" aria-label="One more">+</button><button class="btn ghost small" data-d="x" aria-label="Remove">✕</button></span></li>`).join('')}</ul>
-      ${removed.size ? `<h4 class="grp">Taken out <small>tap to put back</small></h4><ul class="editlines out">${[...removed.values()].map((c) => `<li data-back="${h(c.name)}"><span>${h(c.name)}</span><small>${c.qty}×</small></li>`).join('')}</ul>` : ''}` : `
+      <ul class="editlines">${sorted.map((c) => `<li data-n="${h(c.name)}" data-hold data-hold-name="${h(c.name)}"><span>${h(c.name)}</span><span class="qty"><button class="btn ghost small" data-d="-1" aria-label="One fewer">−</button><b>${c.qty}</b><button class="btn ghost small" data-d="1" aria-label="One more">+</button><button class="btn ghost small" data-d="x" aria-label="Remove">✕</button></span></li>`).join('')}</ul>
+      ${removed.size ? `<h4 class="grp">Taken out <small>tap to put back</small></h4><ul class="editlines out">${[...removed.values()].map((c) => `<li data-back="${h(c.name)}" data-hold data-hold-name="${h(c.name)}"><span>${h(c.name)}</span><small>${c.qty}×</small></li>`).join('')}</ul>` : ''}` : `
       <p class="hint">One card per line, like <code>1 Sol Ring</code>. Keep the commander under a "Commander" line.</p>
       <textarea id="dtext" rows="16">${h(deckToText({ ...deck, ...work }))}</textarea>
       <div class="acts"><button class="btn ghost" data-k="apply">Use this list</button></div>`}
@@ -1105,7 +1107,7 @@ function helpView() {
     <h3>Playing</h3>
     <ul>
       <li><b>Play a card:</b> drag a glowing card up from your hand onto your board, or tap it and choose an action. Mana is paid automatically.</li>
-      <li><b>Look closer:</b> press and hold any card to see it large. Tap it for its menu: abilities, tapping for mana, counters, tokens, attaching, moving zones and rulings.</li>
+      <li><b>Look closer:</b> press and hold any card for 3 seconds to see it large (✕ closes it). Tap it for its menu: abilities, tapping for mana, counters, tokens, attaching, moving zones and rulings.</li>
       <li><b>Combat:</b> tap creatures to attack, and choose which opponent (or planeswalker) at the top. When attacked, tap your creature, then the attacker it blocks.</li>
       <li><b>Undo:</b> during your main phase, ↶ Undo steps back through what you did.</li>
       <li><b>Saving:</b> games save automatically. Resume from the home screen.</li>
@@ -1221,6 +1223,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
 go('home');
 // A playtester's report link ("…#report=…"): save the reports for review in Dev → Reports.
 const openReview = () => { (devScreen.state ||= { tab: 'found' }).tab = 'reports'; go('dev'); };
+installHold(() => settings);
 importFromHash(openReview);
 if (/[#&]join=/.test(location.hash)) go('online');
 addEventListener('hashchange', () => { importFromHash(openReview); if (/[#&]join=/.test(location.hash) && !active) go('online'); });

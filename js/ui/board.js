@@ -18,6 +18,7 @@ import { ser, deser, netSnapshot, applyNetSnapshot, boardRows, boardDiff, applyB
 import { parseAbilities } from '../cards.js';
 import { tokenById, rulings } from '../scryfall.js';
 import * as fx from './fx.js';
+import { HOLD_MS, showPreview, hidePreview, swallowClick } from './hold.js';
 import { buildRecap } from '../recap.js';
 import { PREDEFINED, ROLES, COMMON_CREATURES } from '../tokens.js';
 import { markTutorialDone } from '../tutorials.js';
@@ -591,7 +592,7 @@ export class GameView {
           m.assign.set(m.picked, c); m.picked = null; return this.render();
         }
       }
-      if (this.watch) { this.showPeek(c); const off = () => { this.hidePeek(); window.removeEventListener('pointerdown', off, true); }; setTimeout(() => window.addEventListener('pointerdown', off, true), 50); return; }
+      if (this.watch) { this.showPeek(c); return; }
       return this.cardSheet(c);
     }
   }
@@ -781,14 +782,15 @@ export class GameView {
       // WebKit keeps sending touch events to the touched element even if it leaves the page.
       el.addEventListener('pointerup', (ev) => end(ev), { once: true });
       el.addEventListener('pointercancel', (ev) => end(ev, true), { once: true });
-      st.timer = setTimeout(() => { if (this.ptr === st && !st.drag) { st.peek = true; this.showPeek(c); } }, 450);
+      el.classList.add('holding');
+      st.timer = setTimeout(() => { el.classList.remove('holding'); if (this.ptr === st && !st.drag) { st.peek = true; this.showPeek(c); } }, HOLD_MS);
     };
     const move = (e) => {
       const st = this.ptr; if (!st || e.pointerId !== st.id) return;
       const dx = e.clientX - st.x; const dy = e.clientY - st.y;
       if (!st.drag) {
         if (Math.hypot(dx, dy) < 10) return;
-        clearTimeout(st.timer);
+        clearTimeout(st.timer); st.el.classList.remove('holding');
         if (st.peek) return;
         const me = this.me; const c = st.c;
         const draggable = (['hand', 'command'].includes(c.zone) && c.owner === me) || (c.zone === 'battlefield' && c.controller === me);
@@ -808,8 +810,9 @@ export class GameView {
     };
     const end = async (e, cancel) => {
       const st = this.ptr; if (!st || e.pointerId !== st.id) return;
-      this.releasePtr(); clearTimeout(st.timer);
-      if (st.peek) { this.hidePeek(); this.swallowNextClick(); return; }
+      this.releasePtr(); clearTimeout(st.timer); st.el.classList.remove('holding');
+      // The preview stays open after a hold; it closes with its ✕.
+      if (st.peek) { this.swallowNextClick(); swallowClick(); return; }
       if (!st.drag) return;
       this.swallowNextClick();
       st.ghost.remove(); st.el.classList.remove('dragging');
@@ -826,7 +829,7 @@ export class GameView {
     };
     // Move/up/cancel are watched on the whole window: the board redraws while a finger is down
     // (AI actions, timers), which removes the touched element, so its own release event would be lost.
-    const hideAll = () => { if (this.ptr) { clearTimeout(this.ptr.timer); this.ptr.ghost?.remove(); this.ptr.el?.classList.remove('dragging'); this.releasePtr(); } this.hidePeek(); };
+    const hideAll = () => { if (this.ptr) { clearTimeout(this.ptr.timer); this.ptr.el?.classList.remove('holding'); this.ptr.ghost?.remove(); this.ptr.el?.classList.remove('dragging'); this.releasePtr(); } this.hidePeek(); };
     const vis = () => { if (document.hidden) hideAll(); };
     this.ptrHandlers = [
       [root, 'pointerdown', down], [window, 'pointermove', move], [window, 'pointerup', (e) => end(e)],
@@ -871,18 +874,8 @@ export class GameView {
     }
   }
 
-  showPeek(c) {
-    this.hidePeek();
-    const d = c.def; const img = this.settings.showArt === false ? null : d.image?.normal;
-    const el = document.createElement('div');
-    el.className = 'peek';
-    el.innerHTML = '<span class="peek-x" aria-hidden="true">✕</span><span class="peek-hint">Let go or tap to close</span>' + (img ? `<img src="${h(img)}" alt="${h(d.name)}">` : `<div class="peektxt"><h3>${h(d.name)} ${manaCost(d.manaCostStr)}</h3><p class="type">${h(d.typeLine)}</p><p>${manaSymbols(h(d.oracle)).replace(/\n/g, '<br>')}</p>${d.power != null ? `<b>${h(d.power)}/${h(d.toughness)}</b>` : ''}</div>`);
-    // Fallback: if the release is ever missed, any tap on the preview closes it.
-    el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.hidePeek(); this.swallowNextClick(); });
-    document.body.appendChild(el);
-    if (navigator.vibrate) navigator.vibrate(15);
-  }
-  hidePeek() { document.querySelectorAll('.peek').forEach((x) => x.remove()); }
+  showPeek(c) { showPreview({ def: c.def, showArt: this.settings.showArt !== false }); }
+  hidePeek() { hidePreview(); }
 
   releasePtr() { this.ptr = null; if (this.renderDeferred) { this.renderDeferred = false; this.queueRender(); } }
 
@@ -936,8 +929,6 @@ export class GameView {
       const cEl = e.target.closest('[data-card]'); if (!cEl) return;
       const c = p.battlefield.concat(p.command).find((x) => x.id === cEl.dataset.card);
       if (c) this.showPeek(c);
-      const off = () => { this.hidePeek(); window.removeEventListener('pointerdown', off, true); };
-      setTimeout(() => window.addEventListener('pointerdown', off, true), 50);
     });
   }
 
@@ -1192,7 +1183,7 @@ export class GameView {
     const s = sheet(`<h3>Quick tips</h3><ul class="tips">
       <li><b>Gold glow = playable.</b> Tap a glowing card, or drag it up from your hand onto the table.</li>
       <li><b>The gold button</b> in the bar above your hand moves the game along (to combat, end of turn…).</li>
-      <li><b>Press and hold</b> any card to read it. Tap it for its menu.</li>
+      <li><b>Press and hold</b> any card for 3 seconds to read it (✕ closes it). Tap it for its menu.</li>
       <li><b>Sideways</b> means used this turn; <b>z</b> means it just arrived and can't attack yet.</li>
       <li>Stuck? Tap <b>💡 Hint</b> and the coach suggests a play and explains why.</li>
       <li>Tap <b>?</b> at the top any time to see what the symbols mean.</li></ul>
@@ -1202,7 +1193,7 @@ export class GameView {
 
   keysSheet() {
     const rows = [['Space / Enter', 'Main button (pass, attack, confirm, done)'], ['Esc', 'Close a menu or cancel targeting'], ['Z', 'Undo (your main phase)'], ['E', 'End turn'], ['A', 'Attack with everything'], ['N', 'No attack'], ['1–9', 'Open a card in your hand'], ['G / X', 'Your graveyard / exile'], ['T', 'Tools'], ['L', 'Game log'], ['M', 'Menu'], ['Right-click', 'Card menu'], ['?', 'This list']];
-    sheet(`<h3>Keyboard shortcuts</h3><table class="keys">${rows.map(([a, b]) => `<tr><td><kbd>${a}</kbd></td><td>${b}</td></tr>`).join('')}</table><p class="hint">On a phone: drag a card up from your hand to play it, drag a permanent onto Graveyard, Exile or Library, and press and hold any card to see it large.</p>`);
+    sheet(`<h3>Keyboard shortcuts</h3><table class="keys">${rows.map(([a, b]) => `<tr><td><kbd>${a}</kbd></td><td>${b}</td></tr>`).join('')}</table><p class="hint">On a phone: drag a card up from your hand to play it, drag a permanent onto Graveyard, Exile or Library, and press and hold any card for 3 seconds to see it large.</p>`);
   }
 
   moveControl(c, to) {
@@ -1628,7 +1619,7 @@ export class HumanController {
         <div class="acts"><button class="btn ghost" data-k="mull">Mulligan</button><button class="btn go" data-k="keep">Keep this hand</button></div>`, { dismissable: false, tall: true });
       s.el.addEventListener('click', (e) => {
         const cEl = e.target.closest('[data-card]');
-        if (cEl) { const c = hand.find((x) => x.id === cEl.dataset.card); if (c) { this.view.showPeek(c); const off = () => { this.view.hidePeek(); window.removeEventListener('pointerdown', off, true); }; setTimeout(() => window.addEventListener('pointerdown', off, true), 50); } return; }
+        if (cEl) { const c = hand.find((x) => x.id === cEl.dataset.card); if (c) this.view.showPeek(c); return; }
         const b = e.target.closest('[data-k]'); if (!b) return; s.close(); resolve(b.dataset.k === 'keep');
       });
     });
@@ -1645,8 +1636,8 @@ export class HumanController {
         if (gr) gr.cards.push(c); else groups.push({ key: c.def.name, cards: [c] });
       }
       const picked = [];
-      const s = sheet(`<h3>${h(title)}</h3><p class="hint">${min === max ? `Choose ${min}` : `Choose ${min ? min + '–' : 'up to '}${max}`}. Tap to select, tap again to remove. Press and hold to read a card.</p>
-        <div class="cardgrid pick">${groups.map((gr, i) => `<div class="pickwrap" data-g="${i}">${this.view.cardHtml(gr.cards[0])}${gr.cards.length > 1 ? `<span class="gcount">×${gr.cards.length}</span>` : ''}<span class="gsel"></span></div>`).join('')}</div>
+      const s = sheet(`<h3>${h(title)}</h3><p class="hint">${min === max ? `Choose ${min}` : `Choose ${min ? min + '–' : 'up to '}${max}`}. Tap to select, tap again to remove. Press and hold a card for 3 seconds to read it.</p>
+        <div class="cardgrid pick">${groups.map((gr, i) => `<div class="pickwrap" data-g="${i}" data-hold>${this.view.cardHtml(gr.cards[0])}${gr.cards.length > 1 ? `<span class="gcount">×${gr.cards.length}</span>` : ''}<span class="gsel"></span></div>`).join('')}</div>
         <div class="acts pinned"><button class="btn go" data-k="ok">Confirm</button></div>`, { dismissable: false, tall: true });
       // Guided tutorial: glow on the card the guide suggests (e.g. the creature to sacrifice to Gisa).
       { const tu = this.view.tutorial; const la = !tu?.skipped && tu?.lastStep?.act; const want = la && (la.sac || la.respond?.sac);
@@ -1661,6 +1652,7 @@ export class HumanController {
         const ok = s.el.querySelector('[data-k=ok]'); ok.disabled = picked.length < min;
         ok.textContent = picked.length < min ? `Choose ${min - picked.length} more` : `Confirm (${picked.length})`;
       };
+      s.el.addEventListener('cardhold', (e) => { const gEl = e.target.closest('[data-g]'); if (gEl) this.view.showPeek(groups[+gEl.dataset.g].cards[0]); });
       s.el.addEventListener('click', (e) => {
         const gEl = e.target.closest('[data-g]');
         if (gEl) {
