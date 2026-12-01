@@ -276,9 +276,11 @@ button, .seat header, .chip, .zbtn { touch-action: manipulation; }
 .card.dragging { opacity: .35; }
 .dragghost { position: fixed; left: 0; top: 0; width: 84px !important; z-index: 90; pointer-events: none; box-shadow: 0 12px 28px #000c; transition: none; }
 .drop { outline: 2px dashed var(--gold2) !important; outline-offset: -2px; background-color: #d8a8421a !important; }
-.peek { position: fixed; inset: 0; z-index: 95; display: grid; place-items: center; background: #000b; padding: 20px; -webkit-user-select: none; user-select: none; }
+.peek { position: fixed; inset: 0; z-index: 95; touch-action: none; display: grid; place-items: center; background: #000b; padding: 20px; -webkit-user-select: none; user-select: none; }
 .peek * { pointer-events: none; }
 .peek .peek-x { pointer-events: auto; z-index: 1; cursor: pointer; }
+.peek .peek-nav { pointer-events: auto; position: fixed; top: 50%; transform: translateY(-50%); z-index: 1; width: 44px; height: 64px; border-radius: 12px; background: #000a; border: 1px solid rgb(var(--tint) / 33%); color: #fff; font-size: 34px; line-height: 1; display: grid; place-items: center; cursor: pointer; padding: 0; touch-action: manipulation; }
+.peek .peek-nav.prev { left: 6px; } .peek .peek-nav.next { right: 6px; }
 .peek-body { display: grid; place-items: center; }
 /* A row or card being held: a bar fills over the 1 s hold. */
 [data-hold] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; position: relative; }

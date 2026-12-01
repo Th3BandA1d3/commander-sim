@@ -18,7 +18,7 @@ import { $, h, sheet, toast, pips, download, manaCost } from './ui/dom.js';
 import { GameView, SLEEVES, MATS } from './ui/board.js';
 import { readSave, clearSave } from './save.js';
 import { Scanner } from './ui/scanner.js';
-import { installHold } from './ui/hold.js';
+import { installHold, openHold } from './ui/hold.js';
 import { applyTheme, CUSTOM_DEFAULT, CUSTOM_PRESETS } from './theme.js';
 import { LADDER, currentRun, startRun, abandonRun, recordResult, bestScores, pastRuns } from './gauntlet.js';
 import { TUTORIALS, hasTutorial, learnProgress } from './tutorials.js';
@@ -336,7 +336,7 @@ async function deckView(id) {
       sheet(`<h3>Popular with ${h(defs.commanders[0].name)}</h3><p class="hint">Cards EDHREC players often run that aren't in your list.</p><p class="hint">Press and hold a card for 1 second to see it.</p><ul class="cardlines">${ideas.map((t) => `<li data-hold data-hold-name="${h(t.name)}"><span>${h(t.name)}</span><small>${t.inclusion ? `${t.inclusion} decks` : ''}${t.synergy ? ` · ${Math.round(t.synergy * 100)}% synergy` : ''}</small></li>`).join('')}</ul>`, { tall: true });
     } catch (e) { b.close(); toast(e.message, 5000); }
   };
-  app.querySelectorAll('.cardlines li[data-img]').forEach((li) => li.addEventListener('click', () => { if (li.dataset.img) sheet(`<img class="big" src="${h(li.dataset.img)}" alt="">`); }));
+  app.querySelectorAll('.cardlines li[data-hold]').forEach((li) => li.addEventListener('click', () => openHold(li)));
 }
 
 // ---------- deck editor: take cards out, add cards ----------

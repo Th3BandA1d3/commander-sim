@@ -1,6 +1,6 @@
 // Press-and-hold card preview, shared by every screen that says "press and hold to read a card".
 // Hold a finger still on a card for HOLD_MS and the card opens full size. It stays open after you let go
-// and closes with its ✕ (a tap anywhere on it closes it too).
+// and closes with its ✕ (a tap anywhere on it closes it too). Opened from a list, ‹ › or a swipe steps through it.
 //
 // Any element with a data-hold attribute gets this, app-wide (installed once in app.js):
 //   data-hold-img="https://…"  show that image
@@ -20,11 +20,44 @@ export function swallowClick(ms = 450) {
   setTimeout(() => window.removeEventListener('click', eat, true), ms);
 }
 
-export function hidePreview() { document.querySelectorAll('.peek').forEach((x) => x.remove()); }
+// Next / previous: a preview opened from a list (any [data-hold] element) can step through the other [data-hold]
+// cards on the same screen or sheet with the side arrows, a left/right swipe, or the arrow keys.
+let nav = null; // { els, i }
+let navOpening = false;
+export function hidePreview() { nav = null; document.querySelectorAll('.peek').forEach((x) => x.remove()); }
+function listFor(el) {
+  const scope = el.closest('.sheet') || document.getElementById('app') || document;
+  return [...scope.querySelectorAll('[data-hold]')];
+}
+// Open the preview for a [data-hold] element, with next/previous through its list.
+export function openHold(el) {
+  const els = listFor(el); const i = els.indexOf(el);
+  nav = els.length > 1 && i >= 0 ? { els, i } : null;
+  openEl(el);
+}
+function openEl(el) {
+  navOpening = true;
+  try {
+    const showArt = settingsFn().showArt !== false;
+    if (el.dataset.holdImg && showArt) showPreview({ img: el.dataset.holdImg });
+    else if (el.dataset.holdName) previewByName(el.dataset.holdName, { showArt });
+    else el.dispatchEvent(new CustomEvent('cardhold', { bubbles: true }));
+  } finally { navOpening = false; }
+}
+function step(d) {
+  if (!nav) return;
+  const n = nav.els.length; nav.i = (nav.i + d + n) % n;
+  const el = nav.els[nav.i];
+  if (!el.isConnected) { hidePreview(); return; }
+  el.scrollIntoView?.({ block: 'nearest' });
+  openEl(el);
+}
 
 // Full-size card with a close ✕. Pass { img } or { def } (a card definition from cards.js or a trimmed Scryfall card).
-export function showPreview({ img, def, showArt = true } = {}) {
-  hidePreview();
+export function showPreview({ img, def, showArt = true, _keepNav = false } = {}) {
+  if (!navOpening && !_keepNav) nav = null;
+  navOpening = false;
+  document.querySelectorAll('.peek').forEach((x) => x.remove());
   const el = document.createElement('div');
   el.className = 'peek';
   el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true');
@@ -36,13 +69,20 @@ export function showPreview({ img, def, showArt = true } = {}) {
     const cost = def.manaCostStr ?? def.mana_cost ?? ''; const type = def.typeLine ?? def.type_line ?? ''; const text = def.oracle ?? def.oracle_text ?? '';
     body = `<div class="peektxt"><h3>${h(name)} ${manaCost(cost)}</h3><p class="type">${h(type)}</p><p>${manaSymbols(h(text)).replace(/\n/g, '<br>')}</p>${def.power != null ? `<b>${h(def.power)}/${h(def.toughness)}</b>` : ''}</div>`;
   } else body = '<div class="peektxt"><p>Loading…</p></div>';
-  el.innerHTML = `<button class="peek-x" type="button" aria-label="Close">✕</button><div class="peek-body">${body}</div><span class="peek-hint">Tap ✕ to close</span>`;
+  const arrows = nav ? `<button class="peek-nav prev" type="button" data-step="-1" aria-label="Previous card">‹</button><button class="peek-nav next" type="button" data-step="1" aria-label="Next card">›</button>` : '';
+  el.innerHTML = `<button class="peek-x" type="button" aria-label="Close">✕</button>${arrows}<div class="peek-body">${body}</div><span class="peek-hint">${nav ? `${nav.i + 1} of ${nav.els.length} · swipe or tap ‹ › · ✕ closes` : 'Tap ✕ to close'}</span>`;
   // The finger that opened the preview is still down: only a new touch can close it, so letting go never does.
-  let downHere = false;
-  el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); downHere = true; });
+  let down = null;
+  el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); down = { x: e.clientX, y: e.clientY }; });
   el.addEventListener('pointerup', (e) => {
-    e.stopPropagation(); if (!downHere) return; downHere = false;
-    el.remove(); swallowClick();
+    e.stopPropagation(); if (!down) return;
+    const dx = e.clientX - down.x; const dy = e.clientY - down.y; down = null;
+    swallowClick();
+    const arrow = e.target.closest?.('[data-step]');
+    if (arrow) { step(+arrow.dataset.step); return; }
+    if (nav && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.3) { step(dx < 0 ? 1 : -1); return; } // swipe left = next
+    if (Math.hypot(dx, dy) > 15) return; // some other drag: leave it open
+    hidePreview();
   });
   el.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); });
   document.body.appendChild(el);
@@ -58,7 +98,7 @@ export async function previewByName(name, opts = {}) {
   if (!el.isConnected) return; // closed while loading
   const body = el.querySelector('.peek-body');
   if (!c) { body.innerHTML = `<div class="peektxt"><h3>${h(name)}</h3><p class="type">Couldn't load this card — check your connection.</p></div>`; return; }
-  return showPreview({ def: c, showArt: opts.showArt });
+  return showPreview({ def: c, showArt: opts.showArt, _keepNav: true });
 }
 
 // Watch a root (or the whole document) for holds on elements matching selector. onHold(el) runs after HOLD_MS
@@ -94,13 +134,13 @@ export function bindHold(root, selector, onHold, { ms = HOLD_MS } = {}) {
 
 // App-wide: every [data-hold] element.
 let installed = false;
+let settingsFn = () => ({});
 export function installHold(getSettings = () => ({})) {
-  if (installed) return; installed = true;
-  bindHold(document, '[data-hold]', (el) => {
-    const showArt = getSettings().showArt !== false;
-    if (el.dataset.holdImg && showArt) showPreview({ img: el.dataset.holdImg });
-    else if (el.dataset.holdName) previewByName(el.dataset.holdName, { showArt });
-    else el.dispatchEvent(new CustomEvent('cardhold', { bubbles: true }));
-  });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.querySelector('.peek')) { e.stopPropagation(); hidePreview(); } }, true);
+  if (installed) return; installed = true; settingsFn = getSettings;
+  bindHold(document, '[data-hold]', openHold);
+  document.addEventListener('keydown', (e) => {
+    if (!document.querySelector('.peek')) return;
+    if (e.key === 'Escape') { e.stopPropagation(); hidePreview(); }
+    else if (nav && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { e.stopPropagation(); e.preventDefault(); step(e.key === 'ArrowRight' ? 1 : -1); }
+  }, true);
 }

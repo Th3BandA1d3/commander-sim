@@ -239,6 +239,9 @@ abilities (that found Special Move's named modes in Turtle Power!). New pieces:
   `data-hold-name` looks the card up; otherwise a bubbling `cardhold` event fires (choose-cards sheet).
 - Used on Edit cards, the deck's card list, EDHREC ideas, the game board (its own pointer code, same timing and preview)
   and the in-game choose-cards sheet, which said "press and hold" but didn't before.
+- v1.51: a preview opened from a list steps through the other `[data-hold]` cards on the same screen (or sheet) with
+  ‹ › buttons, a left/right swipe (`.peek` is `touch-action: none` so the swipe isn't eaten as a scroll) or the arrow keys.
+  Tapping a card in the deck's list opens the same preview (`openHold`).
 
 ## Versions
 Releases are numbered **v1.38**, v1.39, … (`VERSION` in sw.js and `APP_VERSION` in js/devfixes.js, kept equal).
