@@ -1,6 +1,6 @@
 {
  "day": "2026-12-01",
- "version": "v1.52",
+ "version": "v1.53",
  "tests": [
   {
    "file": "tests/run.mjs",
@@ -10,7 +10,7 @@
   },
   {
    "file": "tests/tokens.mjs",
-   "passed": 147,
+   "passed": 158,
    "failed": 0,
    "fails": []
   }
@@ -20,162 +20,123 @@
   "finished": 20,
   "errors": [],
   "turnLimit": 0,
-  "avgRounds": 16.1,
-  "manualPerGame": 38.6,
+  "avgRounds": 13.2,
+  "manualPerGame": 31.35,
   "wins": {
-   "easy": 6,
-   "normal": 7,
-   "hard": 7
+   "easy": 5,
+   "normal": 9,
+   "hard": 6
   },
   "cards": [
    {
     "name": "Kazuul, Tyrant of the Cliffs",
-    "n": 52,
+    "n": 41,
     "why": [
      "trigger"
     ],
     "texts": [
      {
       "t": "If you're the defending player, create a 3/3 red ogre creature token unless that creature's controller pays {3}.",
-      "c": 52
+      "c": 41
      }
     ]
    },
    {
     "name": "Turf War",
-    "n": 48,
+    "n": 31,
     "why": [
      "trigger"
     ],
     "texts": [
      {
       "t": "If that player controls one or more lands with contested counters on them, that creature's controller gains control of one of those lands of their choice and untaps it.",
-      "c": 46
+      "c": 30
      },
      {
       "t": "For each player, put a contested counter on target land that player controls.",
-      "c": 2
+      "c": 1
      }
     ]
    },
    {
-    "name": "Crimson Honor Guard",
-    "n": 26,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "~ deals 4 damage to that player unless they control a commander.",
-      "c": 26
-     }
-    ]
-   },
-   {
-    "name": "Rootha, Mastering the Moment",
+    "name": "Mirko, Obsessive Theorist",
     "n": 25,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "If you've cast an instant or sorcery spell this turn, create an x/x blue and red elemental creature token with flying and haste, where x is the greatest mana value among instant and sorcery spells you've cast this turn.",
+      "t": "You may return target creature card with power less than ~'s from your graveyard to the battlefield with a finality counter on it.",
       "c": 25
      }
     ]
    },
    {
-    "name": "Mirko, Obsessive Theorist",
-    "n": 21,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "You may return target creature card with power less than ~'s from your graveyard to the battlefield with a finality counter on it.",
-      "c": 21
-     }
-    ]
-   },
-   {
-    "name": "Ancient Cornucopia",
+    "name": "Crimson Honor Guard",
     "n": 19,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "You may gain 1 life for each of that spell's colors.",
+      "t": "~ deals 4 damage to that player unless they control a commander.",
       "c": 19
      }
     ]
    },
    {
-    "name": "Clavileño, First of the Blessed",
-    "n": 17,
+    "name": "Ancient Cornucopia",
+    "n": 18,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "it gains \"when ~ dies, draw a card and create a tapped 4/3 white and black vampire demon creature token with flying.\".",
-      "c": 17
+      "t": "You may gain 1 life for each of that spell's colors.",
+      "c": 18
      }
     ]
    },
    {
-    "name": "Admiral Brass, Unsinkable",
-    "n": 14,
+    "name": "Rootha, Mastering the Moment",
+    "n": 16,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "You may return target pirate creature card from your graveyard to the battlefield with a finality counter on it.",
-      "c": 14
+      "t": "If you've cast an instant or sorcery spell this turn, create an x/x blue and red elemental creature token with flying and haste, where x is the greatest mana value among instant and sorcery spells you've cast this turn.",
+      "c": 16
+     }
+    ]
+   },
+   {
+    "name": "Killmonger, Ruthless Usurper",
+    "n": 12,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "He gets +1/+0 until end of turn for each artifact defending player controls.",
+      "c": 6
      },
      {
-      "t": "it has base power and toughness 4/4.",
-      "c": 14
+      "t": "That player sacrifices an artifact of their choice and you create a treasure token.",
+      "c": 6
      }
     ]
    },
    {
-    "name": "Éowyn, Shieldmaiden",
-    "n": 13,
+    "name": "Inspirit, Flagship Vessel",
+    "n": 11,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "If another human entered the battlefield under your control this turn, create two 2/2 red human knight creature tokens with trample and haste.",
-      "c": 13
-     }
-    ]
-   },
-   {
-    "name": "Restless Spire",
-    "n": 12,
-    "why": [
-     "resolve"
-    ],
-    "texts": [
-     {
-      "t": "Until end of turn, ~ becomes a 2/1 blue and red Elemental creature with \"During your turn, ~ has first strike.\"",
-      "c": 12
-     }
-    ]
-   },
-   {
-    "name": "Caldera Pyremaw",
-    "n": 12,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "then ~ deals damage equal to its power to target opponent.",
-      "c": 12
+      "t": "Put your choice of a +1/+1 counter or two charge counters on up to one other target artifact.",
+      "c": 11
      }
     ]
    },
@@ -193,6 +154,36 @@
     ]
    },
    {
+    "name": "Marvo, Deep Operative",
+    "n": 10,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "Clash with defending player.",
+      "c": 10
+     }
+    ]
+   },
+   {
+    "name": "Admiral Brass, Unsinkable",
+    "n": 10,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "You may return target pirate creature card from your graveyard to the battlefield with a finality counter on it.",
+      "c": 10
+     },
+     {
+      "t": "it has base power and toughness 4/4.",
+      "c": 10
+     }
+    ]
+   },
+   {
     "name": "Brooding Saurian",
     "n": 10,
     "why": [
@@ -206,113 +197,79 @@
     ]
    },
    {
-    "name": "Inspirit, Flagship Vessel",
-    "n": 9,
+    "name": "Wakka, Devoted Guardian",
+    "n": 10,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "Put your choice of a +1/+1 counter or two charge counters on up to one other target artifact.",
-      "c": 9
+      "t": "If a counter was put on ~ this turn, put a +1/+1 counter on each other creature you control.",
+      "c": 10
      }
     ]
    },
    {
-    "name": "Marvo, Deep Operative",
+    "name": "Éowyn, Shieldmaiden",
     "n": 9,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "Clash with defending player.",
+      "t": "If another human entered the battlefield under your control this turn, create two 2/2 red human knight creature tokens with trample and haste.",
       "c": 9
      }
     ]
    },
    {
     "name": "Ghired, Conclave Exile",
-    "n": 9,
+    "n": 8,
     "why": [
      "trigger"
     ],
     "texts": [
      {
       "t": "the token enters tapped and attacking.",
-      "c": 9
+      "c": 8
      }
     ]
    },
    {
-    "name": "March of the Canonized",
-    "n": 9,
+    "name": "Renewed Solidarity",
+    "n": 8,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "If your devotion to white and black is seven or greater, create a 4/3 white and black vampire demon creature token with flying.",
-      "c": 9
+      "t": "For each token you control of the chosen type that entered this turn, create a token that's a copy of it.",
+      "c": 8
      }
     ]
    },
    {
     "name": "The Frightful Four",
-    "n": 9,
+    "n": 8,
     "why": [
      "trigger"
     ],
     "texts": [
      {
       "t": "That player loses life equal to that spell's mana value.",
-      "c": 9
+      "c": 8
      }
     ]
    },
    {
-    "name": "Captain America, Team Leader",
-    "n": 9,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "put a +1/+1 counter on that hero and a +1/+1 counter on ~.",
-      "c": 9
-     }
-    ]
-   },
-   {
-    "name": "Dreamborn Muse",
+    "name": "Tidus, Yuna's Guardian",
     "n": 8,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "That player mills x cards, where x is the number of cards in their hand.",
-      "c": 8
-     }
-    ]
-   },
-   {
-    "name": "Living Laser",
-    "n": 8,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "For each card you've discarded this turn, create a token that's a copy of ~, except the token isn't legendary.",
-      "c": 8
-     },
-     {
-      "t": "the tokens enter tapped and attacking.",
-      "c": 8
-     },
-     {
-      "t": "exile the tokens at the beginning of the next end step.",
+      "t": "You may move a counter from target creature you control onto a second target creature you control.",
       "c": 8
      }
     ]
@@ -331,168 +288,74 @@
     ]
    },
    {
-    "name": "Lost Monarch of Ifnir",
-    "n": 7,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "If a player was dealt combat damage by a zombie this turn, mill three cards, then you may return a creature card from your graveyard to your hand.",
-      "c": 7
-     }
-    ]
-   },
-   {
-    "name": "Redoubled Stormsinger",
-    "n": 7,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "For each creature token you control that entered this turn, create a tapped and attacking token that's a copy of that token.",
-      "c": 7
-     },
-     {
-      "t": "at the beginning of the next end step, sacrifice those tokens.",
-      "c": 7
-     }
-    ]
-   },
-   {
-    "name": "Nelly Borca, Impulsive Accuser",
-    "n": 7,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "Suspect target creature.",
-      "c": 7
-     },
-     {
-      "t": "then goad all suspected creatures.",
-      "c": 7
-     }
-    ]
-   },
-   {
-    "name": "Yennett, Cryptic Sovereign",
-    "n": 7,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "you may cast it without paying its mana cost if its mana value is odd.",
-      "c": 7
-     },
-     {
-      "t": "if you don't cast it, draw a card.",
-      "c": 7
-     }
-    ]
-   },
-   {
-    "name": "The Wise Mothman",
-    "n": 7,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "Each player gets a rad counter.",
-      "c": 7
-     }
-    ]
-   },
-   {
-    "name": "Inalla, Archmage Ritualist",
-    "n": 7,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "If ~ is in the command zone or on the battlefield, you may pay {1}.",
-      "c": 7
-     },
-     {
-      "t": "if you do, create a token that's a copy of that wizard.",
-      "c": 7
-     }
-    ]
-   },
-   {
-    "name": "Killmonger, Ruthless Usurper",
-    "n": 7,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "He gets +1/+0 until end of turn for each artifact defending player controls.",
-      "c": 4
-     },
-     {
-      "t": "That player sacrifices an artifact of their choice and you create a treasure token.",
-      "c": 3
-     }
-    ]
-   },
-   {
-    "name": "Elsha, Threefold Master",
-    "n": 7,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "Create that many 1/1 white monk creature tokens with prowess.",
-      "c": 7
-     }
-    ]
-   },
-   {
-    "name": "Coalition Relic",
-    "n": 6,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "Remove all charge counters from ~.",
-      "c": 6
-     },
-     {
-      "t": "add one mana of any color for each charge counter removed this way.",
-      "c": 6
-     }
-    ]
-   },
-   {
-    "name": "Vesuvan Drifter",
-    "n": 6,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "if you reveal a creature card this way, ~ becomes a copy of that card until end of turn, except it has flying.",
-      "c": 6
-     }
-    ]
-   },
-   {
     "name": "Gandalf, Party Guest",
-    "n": 6,
+    "n": 7,
     "why": [
      "trigger"
     ],
     "texts": [
      {
       "t": "You may cast an instant or sorcery spell with mana value x or less from your hand without paying its mana cost, where x is twice the number of legendary wizards you control.",
+      "c": 7
+     }
+    ]
+   },
+   {
+    "name": "Scouring Swarm",
+    "n": 7,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "Create a tapped token that's a copy of ~ if seven or more land cards are in your graveyard.",
+      "c": 7
+     },
+     {
+      "t": "otherwise, create a tapped 1/1 black insect creature token with flying.",
+      "c": 7
+     }
+    ]
+   },
+   {
+    "name": "Captain America, Team Leader",
+    "n": 7,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "put a +1/+1 counter on that hero and a +1/+1 counter on ~.",
+      "c": 7
+     }
+    ]
+   },
+   {
+    "name": "Krile Baldesion",
+    "n": 7,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "You may return target creature card with mana value equal to that spell's mana value from your graveyard to your hand.",
+      "c": 7
+     }
+    ]
+   },
+   {
+    "name": "Redoubled Stormsinger",
+    "n": 6,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "For each creature token you control that entered this turn, create a tapped and attacking token that's a copy of that token.",
+      "c": 6
+     },
+     {
+      "t": "at the beginning of the next end step, sacrifice those tokens.",
       "c": 6
      }
     ]
@@ -515,19 +378,45 @@
     ]
    },
    {
-    "name": "Killer Service",
+    "name": "Clavileño, First of the Blessed",
     "n": 6,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "You may pay {2} and sacrifice a token.",
-      "c": 5
+      "t": "it gains \"when ~ dies, draw a card and create a tapped 4/3 white and black vampire demon creature token with flying.\".",
+      "c": 6
+     }
+    ]
+   },
+   {
+    "name": "Yennett, Cryptic Sovereign",
+    "n": 6,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "you may cast it without paying its mana cost if its mana value is odd.",
+      "c": 6
      },
      {
-      "t": "Create a number of food tokens equal to the number of opponents you have.",
-      "c": 1
+      "t": "if you don't cast it, draw a card.",
+      "c": 6
+     }
+    ]
+   },
+   {
+    "name": "Shared Animosity",
+    "n": 6,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "It gets +1/+0 until end of turn for each other attacking creature that shares a creature type with it.",
+      "c": 6
      }
     ]
    },
@@ -545,27 +434,44 @@
     ]
    },
    {
-    "name": "Laboratory Drudge",
+    "name": "Lost Monarch of Ifnir",
     "n": 5,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "Draw a card if you've cast a spell from a graveyard or activated an ability of a card in a graveyard this turn.",
+      "t": "If a player was dealt combat damage by a zombie this turn, mill three cards, then you may return a creature card from your graveyard to your hand.",
       "c": 5
      }
     ]
    },
    {
-    "name": "Hall of Oracles",
+    "name": "Uthros Research Craft",
     "n": 5,
     "why": [
-     "resolve"
+     "trigger"
     ],
     "texts": [
      {
-      "t": "and only if you've cast an instant or sorcery spell this turn.",
+      "t": "put a charge counter on this spacecraft.",
+      "c": 5
+     }
+    ]
+   },
+   {
+    "name": "Twilight Prophet",
+    "n": 5,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "If you have the city's blessing, reveal the top card of your library and put it into your hand.",
+      "c": 5
+     },
+     {
+      "t": "each opponent loses x life and you gain x life, where x is that card's mana value.",
       "c": 5
      }
     ]
@@ -584,14 +490,77 @@
     ]
    },
    {
-    "name": "Baron Strucker, HYDRA Overlord",
+    "name": "Kari Zev, Skyship Raider",
     "n": 5,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "You may have it connive.",
+      "t": "Create ragavan, a legendary 2/1 red monkey creature token.",
+      "c": 5
+     },
+     {
+      "t": "ragavan enters tapped and attacking.",
+      "c": 5
+     }
+    ]
+   },
+   {
+    "name": "Inalla, Archmage Ritualist",
+    "n": 5,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "If ~ is in the command zone or on the battlefield, you may pay {1}.",
+      "c": 5
+     },
+     {
+      "t": "if you do, create a token that's a copy of that wizard.",
+      "c": 5
+     }
+    ]
+   },
+   {
+    "name": "Braids, Arisen Nightmare",
+    "n": 5,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "You may sacrifice an artifact, creature, enchantment, land, or planeswalker.",
+      "c": 5
+     },
+     {
+      "t": "if you do, each opponent may sacrifice a permanent that shares a card type with it.",
+      "c": 5
+     },
+     {
+      "t": "for each opponent who doesn't, that player loses 2 life and you draw a card.",
+      "c": 5
+     }
+    ]
+   },
+   {
+    "name": "Klaw, Master of Sound",
+    "n": 5,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "Look at the top card of that player's library, then exile it face down.",
+      "c": 5
+     },
+     {
+      "t": "you may play it for as long as it remains exiled.",
+      "c": 5
+     },
+     {
+      "t": "mana of any type can be spent to cast a spell this way.",
       "c": 5
      }
     ]
@@ -614,41 +583,15 @@
     ]
    },
    {
-    "name": "Reaper's Scythe",
+    "name": "Kimahri, Valiant Guardian",
     "n": 5,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "Put a soul counter on ~ for each player who lost life this turn.",
+      "t": "then you may have ~ become a copy of that creature, except its name is ~ and it has vigilance and this ability.",
       "c": 5
-     }
-    ]
-   },
-   {
-    "name": "Wakka, Devoted Guardian",
-    "n": 5,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "If a counter was put on ~ this turn, put a +1/+1 counter on each other creature you control.",
-      "c": 5
-     }
-    ]
-   },
-   {
-    "name": "Uthros Research Craft",
-    "n": 4,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "put a charge counter on this spacecraft.",
-      "c": 4
      }
     ]
    },
@@ -661,6 +604,23 @@
     "texts": [
      {
       "t": "You may remove a slumber counter from ~.",
+      "c": 4
+     }
+    ]
+   },
+   {
+    "name": "Nelly Borca, Impulsive Accuser",
+    "n": 4,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "Suspect target creature.",
+      "c": 4
+     },
+     {
+      "t": "then goad all suspected creatures.",
       "c": 4
      }
     ]
@@ -679,14 +639,31 @@
     ]
    },
    {
-    "name": "Edgar Markov",
+    "name": "Ghost of Ramirez DePietro",
     "n": 4,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "If ~ is in the command zone or on the battlefield, create a 1/1 black vampire creature token.",
+      "t": "Choose up to one target card in a graveyard that was discarded or put there from a library this turn.",
+      "c": 4
+     },
+     {
+      "t": "put that card into its owner's hand.",
+      "c": 4
+     }
+    ]
+   },
+   {
+    "name": "Barret, Avalanche Leader",
+    "n": 4,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "Attach up to one target equipment you control to target rebel you control.",
       "c": 4
      }
     ]
@@ -726,48 +703,27 @@
     ]
    },
    {
-    "name": "Marcus, Mutant Mayor",
+    "name": "The Wise Mothman",
     "n": 4,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "Draw a card if that creature has a +1/+1 counter on it.",
-      "c": 4
-     },
-     {
-      "t": "if it doesn't, put a +1/+1 counter on it.",
+      "t": "Each player gets a rad counter.",
       "c": 4
      }
     ]
    },
    {
-    "name": "Winter Soldier, Reborn Avenger",
+    "name": "Jace, Architect of Thought",
     "n": 4,
     "why": [
-     "trigger"
+     "resolve"
     ],
     "texts": [
      {
-      "t": "Return target creature card with mana value less than or equal to ~'s power from your graveyard to the battlefield.",
-      "c": 4
-     },
-     {
-      "t": "if a hero enters this way, it enters with an additional +1/+1 counter on it.",
-      "c": 4
-     }
-    ]
-   },
-   {
-    "name": "Damocles Base, Sword of Kang",
-    "n": 4,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "That player faces a villainous choice — they sacrifice a nontoken creature of their choice, or they lose 2 life and you draw two cards.",
+      "t": "Until your next turn, whenever a creature an opponent controls attacks, it gets -1/-0 until end of turn.",
       "c": 4
      }
     ]
@@ -790,31 +746,40 @@
     ]
    },
    {
-    "name": "Tidus, Yuna's Guardian",
+    "name": "Denry Klin, Editor in Chief",
     "n": 4,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "You may move a counter from target creature you control onto a second target creature you control.",
+      "t": "If denry has counters on it, put the same number of each kind of counter on that creature.",
       "c": 4
      }
     ]
    },
    {
-    "name": "Gonti, Canny Acquisitor",
+    "name": "Liliana, Untouched by Death",
     "n": 3,
     "why": [
-     "trigger"
+     "resolve"
     ],
     "texts": [
      {
-      "t": "Look at the top card of that player's library, then exile it face down.",
+      "t": "If at least one Zombie card is milled this way, each opponent loses 2 life and you gain 2 life.",
       "c": 3
-     },
+     }
+    ]
+   },
+   {
+    "name": "Triskelavus",
+    "n": 3,
+    "why": [
+     "resolve"
+    ],
+    "texts": [
      {
-      "t": "you may play that card for as long as it remains exiled, and mana of any type can be spent to cast that spell.",
+      "t": "It has \"Sacrifice ~: ~ deals 1 damage to any target.\"",
       "c": 3
      }
     ]
@@ -836,62 +801,6 @@
      },
      {
       "t": "You may cast the exiled card without paying its mana cost.",
-      "c": 3
-     }
-    ]
-   },
-   {
-    "name": "Mana Geyser",
-    "n": 3,
-    "why": [
-     "resolve"
-    ],
-    "texts": [
-     {
-      "t": "Add {R} for each tapped land your opponents control.",
-      "c": 3
-     }
-    ]
-   },
-   {
-    "name": "Ghost of Ramirez DePietro",
-    "n": 3,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "Choose up to one target card in a graveyard that was discarded or put there from a library this turn.",
-      "c": 3
-     },
-     {
-      "t": "put that card into its owner's hand.",
-      "c": 3
-     }
-    ]
-   },
-   {
-    "name": "Licia, Sanguine Tribune",
-    "n": 3,
-    "why": [
-     "resolve"
-    ],
-    "texts": [
-     {
-      "t": "and only once each turn.",
-      "c": 3
-     }
-    ]
-   },
-   {
-    "name": "Barret, Avalanche Leader",
-    "n": 3,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "Attach up to one target equipment you control to target rebel you control.",
       "c": 3
      }
     ]
@@ -923,40 +832,14 @@
     ]
    },
    {
-    "name": "Dowsing Dagger // Lost Vale",
-    "n": 3,
-    "why": [
-     "resolve"
-    ],
-    "texts": [
-     {
-      "t": "Transform this card.",
-      "c": 3
-     }
-    ]
-   },
-   {
-    "name": "Ultron, Unlimited",
+    "name": "The Scarab God",
     "n": 3,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "He connives.",
-      "c": 3
-     }
-    ]
-   },
-   {
-    "name": "Elbrus, the Binding Blade // Withengar Unbound",
-    "n": 3,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "Unattach ~, then transform it.",
+      "t": "Each opponent loses x life and you scry x, where x is the number of zombies you control.",
       "c": 3
      }
     ]
@@ -975,40 +858,35 @@
     ]
    },
    {
-    "name": "Guardian Project",
+    "name": "Winter Soldier, Reborn Avenger",
     "n": 3,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "If it doesn't have the same name as another creature you control or a creature card in your graveyard, draw a card.",
+      "t": "Return target creature card with mana value less than or equal to ~'s power from your graveyard to the battlefield.",
+      "c": 3
+     },
+     {
+      "t": "if a hero enters this way, it enters with an additional +1/+1 counter on it.",
       "c": 3
      }
     ]
    },
    {
-    "name": "Stilt-Man, Towering Terror",
+    "name": "Scarlet Witch, Chaotic Avenger",
     "n": 3,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "it gains \"~ can't be sacrificed\" until the end of your next turn.",
+      "t": "Look at the top two cards of your library, then exile them face down.",
       "c": 3
-     }
-    ]
-   },
-   {
-    "name": "Kang, Temporal Tyrant",
-    "n": 3,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
+     },
      {
-      "t": "He connives.",
+      "t": "then you may cast a hero or noncreature spell from among cards exiled with ~ without paying its mana cost.",
       "c": 3
      }
     ]
@@ -1027,96 +905,40 @@
     ]
    },
    {
-    "name": "Denry Klin, Editor in Chief",
+    "name": "Elsha, Threefold Master",
     "n": 3,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "If denry has counters on it, put the same number of each kind of counter on that creature.",
+      "t": "Create that many 1/1 white monk creature tokens with prowess.",
       "c": 3
      }
     ]
    },
    {
-    "name": "G'raha Tia, Scion Reborn",
+    "name": "Estinien Varlineau",
     "n": 3,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "You may pay x life, where x is that spell's mana value.",
+      "t": "You draw x cards and lose x life, where x is the number of your opponents who were dealt combat damage by ~ or a dragon this turn.",
       "c": 3
      }
     ]
    },
    {
-    "name": "Baral and Kari Zev",
-    "n": 3,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "You may cast a spell with lesser mana value that shares a card type with it from your hand without paying its mana cost.",
-      "c": 3
-     },
-     {
-      "t": "if you don't, create first mate ragavan, a legendary 2/1 red monkey pirate creature token.",
-      "c": 3
-     }
-    ]
-   },
-   {
-    "name": "Krile Baldesion",
-    "n": 3,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "You may return target creature card with mana value equal to that spell's mana value from your graveyard to your hand.",
-      "c": 3
-     }
-    ]
-   },
-   {
-    "name": "Adaptive Training Post",
-    "n": 3,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "If ~ has fewer than three charge counters on it, put a charge counter on it.",
-      "c": 3
-     }
-    ]
-   },
-   {
-    "name": "Bane of Progress",
+    "name": "Forgotten Creation",
     "n": 2,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "put a +1/+1 counter on ~ for each permanent destroyed this way.",
-      "c": 2
-     }
-    ]
-   },
-   {
-    "name": "Damn",
-    "n": 2,
-    "why": [
-     "resolve"
-    ],
-    "texts": [
-     {
-      "t": "A creature destroyed this way can't be regenerated.",
+      "t": "You may discard all the cards in your hand.",
       "c": 2
      }
     ]
@@ -1139,6 +961,23 @@
     ]
    },
    {
+    "name": "Thief of Sanity",
+    "n": 2,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "Look at the top three cards of that player's library, exile one of them face down, then put the rest into their graveyard.",
+      "c": 2
+     },
+     {
+      "t": "you may look at and cast that card for as long as it remains exiled, and you may spend mana as though it were mana of any type to cast that spell.",
+      "c": 2
+     }
+    ]
+   },
+   {
     "name": "Space Beleren",
     "n": 2,
     "why": [
@@ -1152,15 +991,49 @@
     ]
    },
    {
-    "name": "Second Harvest",
+    "name": "Gonti, Canny Acquisitor",
     "n": 2,
     "why": [
-     "resolve"
+     "trigger"
     ],
     "texts": [
      {
-      "t": "For each token you control, create a token that's a copy of that permanent.",
+      "t": "Look at the top card of that player's library, then exile it face down.",
       "c": 2
+     },
+     {
+      "t": "you may play that card for as long as it remains exiled, and mana of any type can be spent to cast that spell.",
+      "c": 2
+     }
+    ]
+   },
+   {
+    "name": "Tectonic Hellion",
+    "n": 2,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "Each player who controls the most lands sacrifices two lands.",
+      "c": 2
+     }
+    ]
+   },
+   {
+    "name": "The Goose Mother",
+    "n": 2,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "Create half x food tokens, rounded up.",
+      "c": 1
+     },
+     {
+      "t": "You may sacrifice a food.",
+      "c": 1
      }
     ]
    },
@@ -1190,23 +1063,6 @@
     ]
    },
    {
-    "name": "Orzhov Advokist",
-    "n": 2,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "Each player may put two +1/+1 counters on a creature they control.",
-      "c": 2
-     },
-     {
-      "t": "if a player does, creatures that player controls can't attack you or planeswalkers you control until your next turn.",
-      "c": 2
-     }
-    ]
-   },
-   {
     "name": "Magma Opus",
     "n": 2,
     "why": [
@@ -1224,35 +1080,35 @@
     ]
    },
    {
-    "name": "Lord of the Pit",
+    "name": "Court Hussar",
     "n": 2,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "Sacrifice a creature other than ~.",
-      "c": 2
+      "t": "Look at the top three cards of your library, then put one of them into your hand and the rest on the bottom of your library in any order.",
+      "c": 1
      },
      {
-      "t": "if you can't, ~ deals 7 damage to you.",
-      "c": 2
+      "t": "Sacrifice it unless {w} was spent to cast it.",
+      "c": 1
      }
     ]
    },
    {
-    "name": "Twilight Prophet",
+    "name": "Storm Fleet Negotiator",
     "n": 2,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "If you have the city's blessing, reveal the top card of your library and put it into your hand.",
+      "t": "Each player reveals the top card of their library.",
       "c": 2
      },
      {
-      "t": "each opponent loses x life and you gain x life, where x is that card's mana value.",
+      "t": "for each nonland card revealed this way, you create a map token.",
       "c": 2
      }
     ]
@@ -1275,82 +1131,31 @@
     ]
    },
    {
-    "name": "Pact of the Serpent",
+    "name": "Edgar Markov",
+    "n": 2,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "If ~ is in the command zone or on the battlefield, create a 1/1 black vampire creature token.",
+      "c": 2
+     }
+    ]
+   },
+   {
+    "name": "Promise of Loyalty",
     "n": 2,
     "why": [
      "resolve"
     ],
     "texts": [
      {
-      "t": "Target player draws X cards and loses X life, where X is the number of creatures they control of the chosen type.",
-      "c": 2
-     }
-    ]
-   },
-   {
-    "name": "Mathas, Fiend Seeker",
-    "n": 2,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "Put a bounty counter on target creature an opponent controls.",
+      "t": "Each player puts a vow counter on a creature they control and sacrifices the rest.",
       "c": 2
      },
      {
-      "t": "for as long as that creature has a bounty counter on it, it has \"when ~ dies, each opponent draws a card and gains 2 life.\".",
-      "c": 2
-     }
-    ]
-   },
-   {
-    "name": "Phabine, Boss's Confidant",
-    "n": 2,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "Each player reveals the top card of their library.",
-      "c": 2
-     },
-     {
-      "t": "for each land card revealed this way, you create a 1/1 green and white citizen creature token.",
-      "c": 2
-     },
-     {
-      "t": "then creatures you control get +1/+1 until end of turn for each nonland card revealed this way.",
-      "c": 2
-     }
-    ]
-   },
-   {
-    "name": "Thief of Sanity",
-    "n": 2,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "Look at the top three cards of that player's library, exile one of them face down, then put the rest into their graveyard.",
-      "c": 2
-     },
-     {
-      "t": "you may look at and cast that card for as long as it remains exiled, and you may spend mana as though it were mana of any type to cast that spell.",
-      "c": 2
-     }
-    ]
-   },
-   {
-    "name": "Esper Sentinel",
-    "n": 2,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "Draw a card unless that player pays {x}, where x is ~'s power.",
+      "t": "Each of those creatures can't attack you or planeswalkers you control for as long as it has a vow counter on it.",
       "c": 2
      }
     ]
@@ -1369,19 +1174,6 @@
     ]
    },
    {
-    "name": "Nightkin Ambusher",
-    "n": 2,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "Target player gets four rad counters.",
-      "c": 2
-     }
-    ]
-   },
-   {
     "name": "Prossh, Skyraider of Kher",
     "n": 2,
     "why": [
@@ -1390,23 +1182,6 @@
     "texts": [
      {
       "t": "Create x 0/1 red kobold creature tokens named kobolds of kher keep, where x is the amount of mana spent to cast it.",
-      "c": 2
-     }
-    ]
-   },
-   {
-    "name": "Kari Zev, Skyship Raider",
-    "n": 2,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "Create ragavan, a legendary 2/1 red monkey creature token.",
-      "c": 2
-     },
-     {
-      "t": "ragavan enters tapped and attacking.",
       "c": 2
      }
     ]
@@ -1425,74 +1200,40 @@
     ]
    },
    {
-    "name": "Shared Animosity",
+    "name": "Syr Konrad, the Grim",
     "n": 2,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "It gets +1/+0 until end of turn for each other attacking creature that shares a creature type with it.",
+      "t": "Or a creature card is put into a graveyard from anywhere other than the battlefield, or a creature card leaves your graveyard, ~ deals 1 damage to each opponent.",
       "c": 2
      }
     ]
    },
    {
-    "name": "Lethal Scheme",
+    "name": "Garruk Relentless // Garruk, the Veil-Cursed",
     "n": 2,
     "why": [
      "resolve"
     ],
     "texts": [
      {
-      "t": "Each creature that convoked ~ connives.",
+      "t": "That creature deals damage equal to its power to him.",
       "c": 2
      }
     ]
    },
    {
-    "name": "The Scarab God",
+    "name": "Liliana, Death's Majesty",
     "n": 2,
     "why": [
-     "trigger"
+     "resolve"
     ],
     "texts": [
      {
-      "t": "Each opponent loses x life and you scry x, where x is the number of zombies you control.",
-      "c": 1
-     },
-     {
-      "t": "Return it to its owner's hand at the beginning of the next end step.",
-      "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Vernal Sovereign",
-    "n": 2,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "Create a green and white elemental creature token with \"~'s power and toughness are each equal to the number of creatures you control.\".",
-      "c": 2
-     }
-    ]
-   },
-   {
-    "name": "Scarlet Witch, Chaotic Avenger",
-    "n": 2,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "Look at the top two cards of your library, then exile them face down.",
-      "c": 2
-     },
-     {
-      "t": "then you may cast a hero or noncreature spell from among cards exiled with ~ without paying its mana cost.",
+      "t": "That creature is a black Zombie in addition to its other colors and types.",
       "c": 2
      }
     ]
@@ -1511,27 +1252,6 @@
     ]
    },
    {
-    "name": "Teyo, Geometric Tactician",
-    "n": 2,
-    "why": [
-     "resolve"
-    ],
-    "texts": [
-     {
-      "t": "Choose left or right.",
-      "c": 1
-     },
-     {
-      "t": "Until your next turn, each player may attack only the nearest opponent in the last chosen direction and planeswalkers controlled by that opponent.",
-      "c": 1
-     },
-     {
-      "t": "You and target opponent each draw a card.",
-      "c": 1
-     }
-    ]
-   },
-   {
     "name": "Gatewatch Beacon",
     "n": 2,
     "why": [
@@ -1540,6 +1260,40 @@
     "texts": [
      {
       "t": "If ~ has loyalty counters on it, you may move a loyalty counter from ~ onto that planeswalker.",
+      "c": 2
+     }
+    ]
+   },
+   {
+    "name": "Baron Strucker, HYDRA Overlord",
+    "n": 2,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "You may have it connive.",
+      "c": 2
+     }
+    ]
+   },
+   {
+    "name": "Kang Dynasty",
+    "n": 2,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "For each opponent, tap up to one target creature that player controls.",
+      "c": 2
+     },
+     {
+      "t": "Goad those creatures.",
+      "c": 2
+     },
+     {
+      "t": "Until your next turn, whenever any of those creatures deals combat damage to a player, draw a card.",
       "c": 2
      }
     ]
@@ -1596,32 +1350,6 @@
     ]
    },
    {
-    "name": "Transforming Flourish",
-    "n": 2,
-    "why": [
-     "resolve"
-    ],
-    "texts": [
-     {
-      "t": "If that permanent is destroyed this way, its controller exiles cards from the top of their library until they exile a nonland card, then they may cast that card without paying its mana cost.",
-      "c": 2
-     }
-    ]
-   },
-   {
-    "name": "Bright-Palm, Soul Awakener",
-    "n": 2,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "that creature can't be blocked by creatures with power 2 or less this turn.",
-      "c": 2
-     }
-    ]
-   },
-   {
     "name": "Start the TARDIS",
     "n": 2,
     "why": [
@@ -1631,6 +1359,23 @@
      {
       "t": "You may planeswalk.",
       "c": 2
+     }
+    ]
+   },
+   {
+    "name": "Fugitive of the Judoon",
+    "n": 2,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "Create a 1/1 white Human creature token with ward {2} and a 4/4 white Alien Rhino creature token.",
+      "c": 1
+     },
+     {
+      "t": "You may exile a Human you control and an artifact you control.",
+      "c": 1
      }
     ]
    },
@@ -1661,27 +1406,18 @@
     ]
    },
    {
-    "name": "Filigree Vector",
+    "name": "Noxious Gearhulk",
     "n": 1,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "Put a +1/+1 counter on each of any number of target creatures and a charge counter on each of any number of target artifacts.",
+      "t": "You may destroy another target creature.",
       "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Liliana, Untouched by Death",
-    "n": 1,
-    "why": [
-     "resolve"
-    ],
-    "texts": [
+     },
      {
-      "t": "If at least one Zombie card is milled this way, each opponent loses 2 life and you gain 2 life.",
+      "t": "if a creature is destroyed this way, you gain life equal to its toughness.",
       "c": 1
      }
     ]
@@ -1700,151 +1436,27 @@
     ]
    },
    {
-    "name": "Titan of Industry",
-    "n": 1,
-    "why": [
-     "resolve"
-    ],
-    "texts": [
-     {
-      "t": "target player gains 5 life.",
-      "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Minds Aglow",
-    "n": 1,
-    "why": [
-     "resolve"
-    ],
-    "texts": [
-     {
-      "t": "Join forces — Starting with you, each player may pay any amount of mana.",
-      "c": 1
-     },
-     {
-      "t": "Each player draws X cards, where X is the total amount of mana paid this way.",
-      "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Noxious Gearhulk",
+    "name": "Vernal Sovereign",
     "n": 1,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "You may destroy another target creature.",
-      "c": 1
-     },
-     {
-      "t": "if a creature is destroyed this way, you gain life equal to its toughness.",
+      "t": "Create a green and white elemental creature token with \"~'s power and toughness are each equal to the number of creatures you control.\".",
       "c": 1
      }
     ]
    },
    {
-    "name": "Omnath, Locus of the Roil",
-    "n": 1,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "It deals damage to any target equal to the number of elementals you control.",
-      "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Cavalier of Thorns",
-    "n": 1,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "if you do, put another target card from your graveyard on top of your library.",
-      "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Victimize",
+    "name": "Damn",
     "n": 1,
     "why": [
      "resolve"
     ],
     "texts": [
      {
-      "t": "Choose two target creature cards in your graveyard.",
-      "c": 1
-     },
-     {
-      "t": "If you do, return the chosen cards to the battlefield tapped.",
-      "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Necromantic Selection",
-    "n": 1,
-    "why": [
-     "resolve"
-    ],
-    "texts": [
-     {
-      "t": "It's a black Zombie in addition to its other colors and types.",
-      "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Army of the Damned",
-    "n": 1,
-    "why": [
-     "resolve"
-    ],
-    "texts": [
-     {
-      "t": "Create thirteen tapped 2/2 black Zombie creature tokens.",
-      "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Spell Crumple",
-    "n": 1,
-    "why": [
-     "resolve"
-    ],
-    "texts": [
-     {
-      "t": "If that spell is countered this way, put it on the bottom of its owner's library instead of into that player's graveyard.",
-      "c": 1
-     },
-     {
-      "t": "Put ~ on the bottom of its owner's library.",
-      "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Wrexial, the Risen Deep",
-    "n": 1,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "You may cast target instant or sorcery card from that player's graveyard without paying its mana cost.",
-      "c": 1
-     },
-     {
-      "t": "if that spell would be put into a graveyard this turn, exile it instead.",
+      "t": "A creature destroyed this way can't be regenerated.",
       "c": 1
      }
     ]
@@ -1902,40 +1514,52 @@
     ]
    },
    {
-    "name": "Thieving Skydiver",
+    "name": "Stolen Goods",
     "n": 1,
     "why": [
-     "trigger"
+     "resolve"
     ],
     "texts": [
      {
-      "t": "if that artifact is an equipment, attach it to ~.",
+      "t": "Target opponent exiles cards from the top of their library until they exile a nonland card.",
+      "c": 1
+     },
+     {
+      "t": "Until end of turn, you may cast that card without paying its mana cost.",
       "c": 1
      }
     ]
    },
    {
-    "name": "Voice of Many",
+    "name": "Cloud of Faeries",
     "n": 1,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "Draw a card for each opponent who controls fewer creatures than you.",
+      "t": "Untap up to two lands.",
       "c": 1
      }
     ]
    },
    {
-    "name": "Tectonic Hellion",
+    "name": "Brainstealer Dragon",
     "n": 1,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "Each player who controls the most lands sacrifices two lands.",
+      "t": "Exile the top card of each opponent's library.",
+      "c": 1
+     },
+     {
+      "t": "you may play those cards for as long as they remain exiled.",
+      "c": 1
+     },
+     {
+      "t": "if you cast a spell this way, you may spend mana as though it were mana of any color to cast it.",
       "c": 1
      }
     ]
@@ -2014,19 +1638,6 @@
     ]
    },
    {
-    "name": "Volcanic Salvo",
-    "n": 1,
-    "why": [
-     "resolve"
-    ],
-    "texts": [
-     {
-      "t": "~ deals 6 damage to each of up to two target creatures and/or planeswalkers.",
-      "c": 1
-     }
-    ]
-   },
-   {
     "name": "The Eagles Are Coming!",
     "n": 1,
     "why": [
@@ -2052,6 +1663,75 @@
     ]
    },
    {
+    "name": "Volcanic Salvo",
+    "n": 1,
+    "why": [
+     "resolve"
+    ],
+    "texts": [
+     {
+      "t": "~ deals 6 damage to each of up to two target creatures and/or planeswalkers.",
+      "c": 1
+     }
+    ]
+   },
+   {
+    "name": "Mana Geyser",
+    "n": 1,
+    "why": [
+     "resolve"
+    ],
+    "texts": [
+     {
+      "t": "Add {R} for each tapped land your opponents control.",
+      "c": 1
+     }
+    ]
+   },
+   {
+    "name": "Rousing Refrain",
+    "n": 1,
+    "why": [
+     "resolve"
+    ],
+    "texts": [
+     {
+      "t": "Add {R} for each card in target opponent's hand.",
+      "c": 1
+     },
+     {
+      "t": "Exile ~ with three time counters on it.",
+      "c": 1
+     }
+    ]
+   },
+   {
+    "name": "Rite of Replication",
+    "n": 1,
+    "why": [
+     "resolve"
+    ],
+    "texts": [
+     {
+      "t": "If ~ was kicked, create five of those tokens instead.",
+      "c": 1
+     }
+    ]
+   },
+   {
+    "name": "Tanazir Quandrix",
+    "n": 1,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "You may have the base power and toughness of other creatures you control become equal to ~'s power and toughness until end of turn.",
+      "c": 1
+     }
+    ]
+   },
+   {
     "name": "Striding Shotcaller // Run the Play",
     "n": 1,
     "why": [
@@ -2065,40 +1745,6 @@
     ]
    },
    {
-    "name": "Twinflame",
-    "n": 1,
-    "why": [
-     "resolve"
-    ],
-    "texts": [
-     {
-      "t": "Choose any number of target creatures you control.",
-      "c": 1
-     },
-     {
-      "t": "For each of them, create a token that's a copy of that creature, except it has haste.",
-      "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Mirrorwing Dragon",
-    "n": 1,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "That player copies that spell for each other creature they control that the spell could target.",
-      "c": 1
-     },
-     {
-      "t": "each copy targets a different one of those creatures.",
-      "c": 1
-     }
-    ]
-   },
-   {
     "name": "Treva's Ruins",
     "n": 1,
     "why": [
@@ -2107,6 +1753,19 @@
     "texts": [
      {
       "t": "Sacrifice it unless you return a non-lair land you control to its owner's hand.",
+      "c": 1
+     }
+    ]
+   },
+   {
+    "name": "Hall of Oracles",
+    "n": 1,
+    "why": [
+     "resolve"
+    ],
+    "texts": [
+     {
+      "t": "and only if you've cast an instant or sorcery spell this turn.",
       "c": 1
      }
     ]
@@ -2142,6 +1801,19 @@
     ]
    },
    {
+    "name": "Furygale Flocking",
+    "n": 1,
+    "why": [
+     "resolve"
+    ],
+    "texts": [
+     {
+      "t": "For each opponent, create two 3/3 blue and red Elemental creature tokens with flying that attack that opponent this turn if able.",
+      "c": 1
+     }
+    ]
+   },
+   {
     "name": "Hinder",
     "n": 1,
     "why": [
@@ -2155,40 +1827,44 @@
     ]
    },
    {
-    "name": "Needle Spires",
-    "n": 1,
-    "why": [
-     "resolve"
-    ],
-    "texts": [
-     {
-      "t": "Until end of turn, ~ becomes a 2/1 red and white Elemental creature with double strike.",
-      "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Muddle, the Ever-Changing",
+    "name": "Fall from Favor",
     "n": 1,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "~ becomes a copy of up to one target nonlegendary creature you control until end of turn, except it has myriad.",
+      "t": "Tap enchanted creature and you become the monarch.",
       "c": 1
      }
     ]
    },
    {
-    "name": "Temporal Spring",
+    "name": "Compulsive Research",
     "n": 1,
     "why": [
      "resolve"
     ],
     "texts": [
      {
-      "t": "Put target permanent on top of its owner's library.",
+      "t": "Then that player discards two cards unless they discard a land card.",
+      "c": 1
+     }
+    ]
+   },
+   {
+    "name": "Lord of the Pit",
+    "n": 1,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "Sacrifice a creature other than ~.",
+      "c": 1
+     },
+     {
+      "t": "if you can't, ~ deals 7 damage to you.",
       "c": 1
      }
     ]
@@ -2267,18 +1943,14 @@
     ]
    },
    {
-    "name": "Storm Fleet Negotiator",
+    "name": "Second Harvest",
     "n": 1,
     "why": [
-     "trigger"
+     "resolve"
     ],
     "texts": [
      {
-      "t": "Each player reveals the top card of their library.",
-      "c": 1
-     },
-     {
-      "t": "for each nonland card revealed this way, you create a map token.",
+      "t": "For each token you control, create a token that's a copy of that permanent.",
       "c": 1
      }
     ]
@@ -2301,31 +1973,14 @@
     ]
    },
    {
-    "name": "New Blood",
+    "name": "Garruk Wildspeaker",
     "n": 1,
     "why": [
      "resolve"
     ],
     "texts": [
      {
-      "t": "As an additional cost to cast ~, tap an untapped Vampire you control.",
-      "c": 1
-     },
-     {
-      "t": "Change the text of that creature by replacing all instances of one creature type with Vampire.",
-      "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Sorin, Lord of Innistrad",
-    "n": 1,
-    "why": [
-     "resolve"
-    ],
-    "texts": [
-     {
-      "t": "Return each card put into a graveyard this way to the battlefield under your control.",
+      "t": "Untap two target lands.",
       "c": 1
      }
     ]
@@ -2339,57 +1994,6 @@
     "texts": [
      {
       "t": "If the gift was promised, instead destroy two target artifacts and/or enchantments.",
-      "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Armory Automaton",
-    "n": 1,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "You may attach any number of target equipment to it.",
-      "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Breach the Multiverse",
-    "n": 1,
-    "why": [
-     "resolve"
-    ],
-    "texts": [
-     {
-      "t": "Each player mills ten cards.",
-      "c": 1
-     },
-     {
-      "t": "For each player, choose a creature or planeswalker card in that player's graveyard.",
-      "c": 1
-     },
-     {
-      "t": "Put those cards onto the battlefield under your control.",
-      "c": 1
-     },
-     {
-      "t": "Then each creature you control becomes a Phyrexian in addition to its other types.",
-      "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Skyclave Apparition",
-    "n": 1,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "The exiled card's owner creates an x/x blue illusion creature token, where x is the mana value of the exiled card.",
       "c": 1
      }
     ]
@@ -2412,40 +2016,113 @@
     ]
    },
    {
-    "name": "Vivien's Stampede",
-    "n": 1,
-    "why": [
-     "resolve"
-    ],
-    "texts": [
-     {
-      "t": "At the beginning of the next main phase this turn, draw a card for each player who was dealt combat damage this turn.",
-      "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Cabaretti Confluence",
-    "n": 1,
-    "why": [
-     "resolve"
-    ],
-    "texts": [
-     {
-      "t": "Creatures target player controls get +1/+1 and gain first strike until end of turn.",
-      "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Sizzling Soloist",
+    "name": "Phabine, Boss's Confidant",
     "n": 1,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "if this is the second time this ability has resolved this turn, that creature attacks during its controller's next combat phase if able.",
+      "t": "Each player reveals the top card of their library.",
+      "c": 1
+     },
+     {
+      "t": "for each land card revealed this way, you create a 1/1 green and white citizen creature token.",
+      "c": 1
+     },
+     {
+      "t": "then creatures you control get +1/+1 until end of turn for each nonland card revealed this way.",
+      "c": 1
+     }
+    ]
+   },
+   {
+    "name": "Lifestream's Blessing",
+    "n": 1,
+    "why": [
+     "resolve"
+    ],
+    "texts": [
+     {
+      "t": "If ~ was cast from exile, you gain twice X life.",
+      "c": 1
+     }
+    ]
+   },
+   {
+    "name": "Triskaidekaphile",
+    "n": 1,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "If you have exactly 13 cards in your hand, you win the game.",
+      "c": 1
+     }
+    ]
+   },
+   {
+    "name": "Skyclave Apparition",
+    "n": 1,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "The exiled card's owner creates an x/x blue illusion creature token, where x is the mana value of the exiled card.",
+      "c": 1
+     }
+    ]
+   },
+   {
+    "name": "Armory Automaton",
+    "n": 1,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "You may attach any number of target equipment to it.",
+      "c": 1
+     }
+    ]
+   },
+   {
+    "name": "Esper Sentinel",
+    "n": 1,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "Draw a card unless that player pays {x}, where x is ~'s power.",
+      "c": 1
+     }
+    ]
+   },
+   {
+    "name": "Vesuvan Drifter",
+    "n": 1,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "if you reveal a creature card this way, ~ becomes a copy of that card until end of turn, except it has flying.",
+      "c": 1
+     }
+    ]
+   },
+   {
+    "name": "Nightkin Ambusher",
+    "n": 1,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "Target player gets four rad counters.",
       "c": 1
      }
     ]
@@ -2472,19 +2149,6 @@
     "texts": [
      {
       "t": "Target player gets two rad counters.",
-      "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Jason Bright, Glowing Prophet",
-    "n": 1,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "If its power was different from its base power, draw a card.",
       "c": 1
      }
     ]
@@ -2529,48 +2193,14 @@
     ]
    },
    {
-    "name": "Zara, Renegade Recruiter",
-    "n": 1,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "Look at defending player's hand.",
-      "c": 1
-     },
-     {
-      "t": "you may put a creature card from it onto the battlefield under your control tapped and attacking that player or a planeswalker they control.",
-      "c": 1
-     },
-     {
-      "t": "return that creature to its owner's hand at the beginning of the next end step.",
-      "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Port Razer",
-    "n": 1,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "after this combat phase, there is an additional combat phase.",
-      "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Liliana, Death's Majesty",
+    "name": "Lethal Scheme",
     "n": 1,
     "why": [
      "resolve"
     ],
     "texts": [
      {
-      "t": "That creature is a black Zombie in addition to its other colors and types.",
+      "t": "Each creature that convoked ~ connives.",
       "c": 1
      }
     ]
@@ -2584,6 +2214,19 @@
     "texts": [
      {
       "t": "Return target creature card from your graveyard to the battlefield, then return up to two target Aura and/or Equipment cards from your graveyard to the battlefield attached to that creature.",
+      "c": 1
+     }
+    ]
+   },
+   {
+    "name": "Rot Hulk",
+    "n": 1,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "Return up to x target zombie cards from your graveyard to the battlefield, where x is the number of opponents you have.",
       "c": 1
      }
     ]
@@ -2615,6 +2258,23 @@
     ]
    },
    {
+    "name": "Kindred Summons",
+    "n": 1,
+    "why": [
+     "resolve"
+    ],
+    "texts": [
+     {
+      "t": "Reveal cards from the top of your library until you reveal X creature cards of the chosen type, where X is the number of creatures you control of that type.",
+      "c": 1
+     },
+     {
+      "t": "Put those cards onto the battlefield, then shuffle the rest of the revealed cards into your library.",
+      "c": 1
+     }
+    ]
+   },
+   {
     "name": "Endurance",
     "n": 1,
     "why": [
@@ -2628,31 +2288,40 @@
     ]
    },
    {
-    "name": "Dream Pillager",
+    "name": "Escape to the Wilds",
     "n": 1,
     "why": [
-     "trigger"
+     "resolve"
     ],
     "texts": [
      {
-      "t": "Exile that many cards from the top of your library.",
-      "c": 1
-     },
-     {
-      "t": "until end of turn, you may cast spells from among those exiled cards.",
+      "t": "You may play cards exiled this way until the end of your next turn.",
       "c": 1
      }
     ]
    },
    {
-    "name": "Fury",
+    "name": "Vault 87: Forced Evolution",
     "n": 1,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "It deals 4 damage divided as you choose among any number of target creatures and/or planeswalkers.",
+      "t": "It becomes a Mutant in addition to its other types.",
+      "c": 1
+     }
+    ]
+   },
+   {
+    "name": "Guardian Project",
+    "n": 1,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "If it doesn't have the same name as another creature you control or a creature card in your graveyard, draw a card.",
       "c": 1
      }
     ]
@@ -2688,14 +2357,14 @@
     ]
    },
    {
-    "name": "Firebird, Blazing Ranger",
+    "name": "Teyo, Geometric Tactician",
     "n": 1,
     "why": [
-     "trigger"
+     "resolve"
     ],
     "texts": [
      {
-      "t": "Other attacking creatures get +x/+0 until end of turn, where x is ~'s power.",
+      "t": "You and target opponent each draw a card.",
       "c": 1
      }
     ]
@@ -2714,6 +2383,79 @@
     ]
    },
    {
+    "name": "March of the Canonized",
+    "n": 1,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "If your devotion to white and black is seven or greater, create a 4/3 white and black vampire demon creature token with flying.",
+      "c": 1
+     }
+    ]
+   },
+   {
+    "name": "Living Laser",
+    "n": 1,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "For each card you've discarded this turn, create a token that's a copy of ~, except the token isn't legendary.",
+      "c": 1
+     },
+     {
+      "t": "the tokens enter tapped and attacking.",
+      "c": 1
+     },
+     {
+      "t": "exile the tokens at the beginning of the next end step.",
+      "c": 1
+     }
+    ]
+   },
+   {
+    "name": "Sorin, Lord of Innistrad",
+    "n": 1,
+    "why": [
+     "resolve"
+    ],
+    "texts": [
+     {
+      "t": "Return each card put into a graveyard this way to the battlefield under your control.",
+      "c": 1
+     }
+    ]
+   },
+   {
+    "name": "Pact of the Serpent",
+    "n": 1,
+    "why": [
+     "resolve"
+    ],
+    "texts": [
+     {
+      "t": "Target player draws X cards and loses X life, where X is the number of creatures they control of the chosen type.",
+      "c": 1
+     }
+    ]
+   },
+   {
+    "name": "Damocles Base, Sword of Kang",
+    "n": 1,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "That player faces a villainous choice — they sacrifice a nontoken creature of their choice, or they lose 2 life and you draw two cards.",
+      "c": 1
+     }
+    ]
+   },
+   {
     "name": "The Chain Veil",
     "n": 1,
     "why": [
@@ -2722,6 +2464,23 @@
     "texts": [
      {
       "t": "If you didn't activate a loyalty ability of a planeswalker this turn, you lose 2 life.",
+      "c": 1
+     }
+    ]
+   },
+   {
+    "name": "Oreskos Explorer",
+    "n": 1,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "Search your library for up to x plains cards, where x is the number of players who control more lands than you.",
+      "c": 1
+     },
+     {
+      "t": "reveal those cards, put them into your hand, then shuffle.",
       "c": 1
      }
     ]
@@ -2766,27 +2525,6 @@
     ]
    },
    {
-    "name": "Mission Briefing",
-    "n": 1,
-    "why": [
-     "resolve"
-    ],
-    "texts": [
-     {
-      "t": "Surveil 2, then choose an instant or sorcery card in your graveyard.",
-      "c": 1
-     },
-     {
-      "t": "You may cast it this turn.",
-      "c": 1
-     },
-     {
-      "t": "If that spell would be put into your graveyard this turn, exile it instead.",
-      "c": 1
-     }
-    ]
-   },
-   {
     "name": "Invincible Hymn",
     "n": 1,
     "why": [
@@ -2817,23 +2555,6 @@
     ]
    },
    {
-    "name": "Promise of Loyalty",
-    "n": 1,
-    "why": [
-     "resolve"
-    ],
-    "texts": [
-     {
-      "t": "Each player puts a vow counter on a creature they control and sacrifices the rest.",
-      "c": 1
-     },
-     {
-      "t": "Each of those creatures can't attack you or planeswalkers you control for as long as it has a vow counter on it.",
-      "c": 1
-     }
-    ]
-   },
-   {
     "name": "Canopy Gargantuan",
     "n": 1,
     "why": [
@@ -2847,27 +2568,14 @@
     ]
    },
    {
-    "name": "Slippery Bogbonder",
+    "name": "Primal Empathy",
     "n": 1,
     "why": [
      "trigger"
     ],
     "texts": [
      {
-      "t": "then move any number of counters from among creatures you control onto that creature.",
-      "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Demolition Field",
-    "n": 1,
-    "why": [
-     "resolve"
-    ],
-    "texts": [
-     {
-      "t": "That land's controller may search their library for a basic land card, put it onto the battlefield, then shuffle.",
+      "t": "otherwise, put a +1/+1 counter on a creature you control.",
       "c": 1
      }
     ]
@@ -2899,164 +2607,14 @@
     ]
    },
    {
-    "name": "Torrential Gearhulk",
-    "n": 1,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "You may cast target instant card from your graveyard without paying its mana cost.",
-      "c": 1
-     },
-     {
-      "t": "if that spell would be put into your graveyard this turn, exile it instead.",
-      "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Archaeomancer's Map",
-    "n": 1,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "Search your library for up to two basic plains cards, reveal them, put them into your hand, then shuffle.",
-      "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Compulsive Research",
+    "name": "Urianger Augurelt",
     "n": 1,
     "why": [
      "resolve"
     ],
     "texts": [
      {
-      "t": "Then that player discards two cards unless they discard a land card.",
-      "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Fandaniel, Telophoroi Ascian",
-    "n": 1,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "Each opponent may sacrifice a nontoken creature of their choice.",
-      "c": 1
-     },
-     {
-      "t": "each opponent who doesn't loses 2 life for each instant and sorcery card in your graveyard.",
-      "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Transcendent Dragon",
-    "n": 1,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "If you cast it, counter target spell.",
-      "c": 1
-     },
-     {
-      "t": "if that spell is countered this way, exile it instead of putting it into its owner's graveyard, then you may cast it without paying its mana cost.",
-      "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Dismantling Wave",
-    "n": 1,
-    "why": [
-     "resolve"
-    ],
-    "texts": [
-     {
-      "t": "For each opponent, destroy up to one target artifact or enchantment that player controls.",
-      "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Will of the Jeskai",
-    "n": 1,
-    "why": [
-     "resolve"
-    ],
-    "texts": [
-     {
-      "t": "Each player may discard their hand and draw five cards.",
-      "c": 1
-     },
-     {
-      "t": "Each instant and sorcery card in your graveyard gains flashback until end of turn.",
-      "c": 1
-     },
-     {
-      "t": "The flashback cost is equal to its mana cost.",
-      "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Curse of the Swine",
-    "n": 1,
-    "why": [
-     "resolve"
-    ],
-    "texts": [
-     {
-      "t": "For each creature exiled this way, its controller creates a 2/2 green Boar creature token.",
-      "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Cut a Deal",
-    "n": 1,
-    "why": [
-     "resolve"
-    ],
-    "texts": [
-     {
-      "t": "Each opponent draws a card, then you draw a card for each opponent who drew a card this way.",
-      "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Rite of Replication",
-    "n": 1,
-    "why": [
-     "resolve"
-    ],
-    "texts": [
-     {
-      "t": "If ~ was kicked, create five of those tokens instead.",
-      "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Velomachus Lorehold",
-    "n": 1,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "you may cast an instant or sorcery spell with mana value less than or equal to ~'s power from among them without paying its mana cost.",
+      "t": "You may exile it face down.",
       "c": 1
      }
     ]
@@ -3070,6 +2628,23 @@
     "texts": [
      {
       "t": "If you control two or more swamps, you may put a -1/-1 counter on target creature.",
+      "c": 1
+     }
+    ]
+   },
+   {
+    "name": "Summon: Valefor",
+    "n": 1,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "Sonic Wings — Each opponent chooses a creature with the greatest mana value among creatures they control.",
+      "c": 1
+     },
+     {
+      "t": "Return those creatures to their owners' hands.",
       "c": 1
      }
     ]
@@ -3092,27 +2667,48 @@
     ]
    },
    {
-    "name": "Kimahri, Valiant Guardian",
-    "n": 1,
-    "why": [
-     "trigger"
-    ],
-    "texts": [
-     {
-      "t": "then you may have ~ become a copy of that creature, except its name is ~ and it has vigilance and this ability.",
-      "c": 1
-     }
-    ]
-   },
-   {
-    "name": "Heaven // Earth",
+    "name": "Collective Effort",
     "n": 1,
     "why": [
      "resolve"
     ],
     "texts": [
      {
-      "t": "~ deals X damage to each creature with flying.",
+      "t": "Put a +1/+1 counter on each creature target player controls.",
+      "c": 1
+     }
+    ]
+   },
+   {
+    "name": "Hindervines",
+    "n": 1,
+    "why": [
+     "resolve"
+    ],
+    "texts": [
+     {
+      "t": "Prevent all combat damage that would be dealt this turn by creatures with no +1/+1 counters on them.",
+      "c": 1
+     }
+    ]
+   },
+   {
+    "name": "Semester's End",
+    "n": 1,
+    "why": [
+     "resolve"
+    ],
+    "texts": [
+     {
+      "t": "Exile any number of target creatures and/or planeswalkers you control.",
+      "c": 1
+     },
+     {
+      "t": "At the beginning of the next end step, return each of them to the battlefield under its owner's control.",
+      "c": 1
+     },
+     {
+      "t": "Each of them enters with an additional +1/+1 counter on it if it's a creature and an additional loyalty counter on it if it's a planeswalker.",
       "c": 1
      }
     ]
@@ -3161,19 +2757,6 @@
     ]
    },
    {
-    "name": "Fling",
-    "n": 1,
-    "why": [
-     "resolve"
-    ],
-    "texts": [
-     {
-      "t": "~ deals damage equal to the sacrificed creature's power to any target.",
-      "c": 1
-     }
-    ]
-   },
-   {
     "name": "Marshal's Anthem",
     "n": 1,
     "why": [
@@ -3182,6 +2765,19 @@
     "texts": [
      {
       "t": "Return up to x target creature cards from your graveyard to the battlefield, where x is the number of times ~ was kicked.",
+      "c": 1
+     }
+    ]
+   },
+   {
+    "name": "Fling",
+    "n": 1,
+    "why": [
+     "resolve"
+    ],
+    "texts": [
+     {
+      "t": "~ deals damage equal to the sacrificed creature's power to any target.",
       "c": 1
      }
     ]
@@ -3200,27 +2796,48 @@
     ]
    },
    {
-    "name": "Truth or Consequences",
+    "name": "Twice Upon a Time // Unlikely Meeting",
     "n": 1,
     "why": [
      "resolve"
     ],
     "texts": [
      {
-      "t": "Secret council — Each player secretly votes for truth or consequences, then those votes are revealed.",
+      "t": "Cast ~ only if you control two or more Doctors.",
+      "c": 1
+     }
+    ]
+   },
+   {
+    "name": "Last Night Together",
+    "n": 1,
+    "why": [
+     "resolve"
+    ],
+    "texts": [
+     {
+      "t": "Choose two target creatures.",
       "c": 1
      },
      {
-      "t": "You draw cards equal to the number of truth votes.",
+      "t": "Untap them.",
       "c": 1
      },
      {
-      "t": "~ deals 3 damage to that player for each consequences vote.",
+      "t": "Put two +1/+1 counters on each of them.",
+      "c": 1
+     },
+     {
+      "t": "After this main phase, there is an additional combat phase.",
+      "c": 1
+     },
+     {
+      "t": "Only the chosen creatures can attack during that combat phase.",
       "c": 1
      }
     ]
    }
   ]
  },
- "coverage": 72
+ "coverage": 72.2
 }

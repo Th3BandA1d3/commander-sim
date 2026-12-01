@@ -466,3 +466,17 @@ to write a second `if`). The translated lines go through the same checks as type
 - Miirym: "except the token isn't legendary if that Dragon is legendary" is a non-legendary token copy.
 - Sarkhan, Soul Aflame: `tempCopy` with `who: 'subject', keepName, legendary` (becomes a copy of the Dragon until end of turn, keeps his name, stays legendary).
 - Leyline of the Guildpact: static `allColors`; `Game.colorsOf(perm)` is now the one place permanent colours are read (filters, protection, "nonblack" targets, colour counts).
+
+## v1.54: Spirit Dragons and Ramos finished
+- **Sagas** (rule 714): chapter lines "I — …", "II, III — …" parse into triggers on the `chapter` event (`def.sagaMax`). `Game.addLore(p)` adds a lore counter as a Saga enters and in its controller's first main phase (after the draw step), fires that chapter, and sacrifices the Saga after its last chapter.
+- **Transforming DFCs** (The Kami War): `exileReturnTransformed` exiles the card and returns it with `Game.backFaceDef(card)` (a def built from `card_faces[1]`); `card.frontDef` restores the front face when it leaves the battlefield.
+- **Phasing** (Unite the Coalition): `Game.phaseOut(perm)` moves it (and what's attached) to `player.phased` (zone `'phased'`); it phases in at its controller's untap step. Nothing triggers.
+- **Skip untap step** (Yosei): `player.skipUntapSteps`.
+- **Restricted / kept mana**: `player.poolR = [{ c, only: 'spell' | '<subtype>' | null, keep: turn }]`. `planPayment` uses it only for spells (`opts.types` set) of the right subtype; Klauth's mana (`keep`) survives phase changes until cleanup. `addMana` with `only` / `keep` / `xFrom: 'attackingPower'`.
+- Dynamic mana: `@greatestPower` (Selvala), `@amongLegendaryCP` (Mox Amber), `@amongLegendary` (Plaza of Heroes). `restrictSub: 'legendary'` now works (spell payment opts carry `supertypes`). "Spend this mana only to cast Dragon creature spells" (Rivaz) restricts to Dragons.
+- New effects: `tutorMany` (up to N / any number, different names, not named ~, to hand or battlefield), `regrowMany`, `bounceTotalMv` (Kairi, chosen as it resolves), `bounceSharedType` (Cloudstone Curio), `eotSubtype` (Nogi), `hofriCopy` (Hofri: exile + Spirit token copy, `token.linkedExileGy`), `exileOnDies` (Rivaz: `card.exileOnDiesNext` → `flags.exileOnDies`), `okagachi`, `skipUntapPlayer`, `phaseOut`. `counters` who `creatureOrVehicle`; `loseHalf` for each opponent; "Exile target player's graveyard" now works.
+- New statics: `kira` (checked in `payTargetTax`: the first targeting of each of your creatures each turn is countered), `castFromGyOnce` (Rivaz; `player.gyOnceTurn`), `landsAnyColor` with `minLands` (The World Tree), `selfAllColors`.
+- New conditions: `totalTough`, `wasCast` (`flags.wasCast` on permanents that resolved from a cast spell), `subjectStrictlyBiggest` (Selvala).
+- Triggers: "an Adventure spell or Dragon spell" → castFilter `adventure or dragon`; "nontoken creature … of the chosen type"; "nonartifact permanent you control enters"; trigger `types: ['permanent']` now matches any permanent.
+- Modal "Choose five. You may choose the same mode more than once." → `{ type: 'modal', pick, repeat: true }` (one pick at a time).
+- `tools/realsim.mjs` falls back to `allcards.json` for cards outside the precons, so any deck list can be played.

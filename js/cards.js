@@ -565,6 +565,18 @@ export function parseEffectText(text, depth = 0) {
   // "Reveal cards from the top of your library until you reveal a creature card. Put that card into your hand and the rest …"
   if ((fm = /^reveal cards from the top of your library until you reveal (?:a|an) ([a-z ]+?) card\. put (?:that card|it) (into your hand|onto the battlefield)(?: tapped)?(?:,)? and (?:put )?(?:all other cards revealed this way|the rest) (on the bottom of your library|into your graveyard)[^.]*\.?$/i.exec(t.trim()))) return { effects: [{ type: 'revealUntil', filter: fm[1].toLowerCase(), dest: /battlefield/.test(fm[2]) ? 'battlefield' : 'hand', rest: /graveyard/.test(fm[3]) ? 'graveyard' : 'bottom' }], unhandled: [] };
   if ((fm = /reveal the top (\w+) cards of your library\. an opponent separates those cards into two piles/i.exec(t))) return { effects: [{ type: 'dig', n: fm[1], take: 2, rest: 'graveyard', approx: 'piles' }], unhandled: [] };
+  // Klauth: X mana where X is the total power of attacking creatures, spells only, kept until end of turn.
+  if (/^add x mana in any combination of colou?rs, where x is the total power of attacking creatures\. spend this mana only to cast spells\. until end of turn, you don't lose this mana as steps and phases end\.?$/i.test(t)) return { effects: [{ type: 'addMana', n: 'x', xFrom: 'attackingPower', any: true, only: 'spell', keep: true }], unhandled: [] };
+  // Sarkhan, Fireblood: "Add two mana in any combination of colors. Spend this mana only to cast Dragon spells."
+  if ((fm = /^add (\w+) mana in any combination of colou?rs\. spend this mana only to cast ([a-z]+ )?spells\.?$/i.exec(t))) return { effects: [{ type: 'addMana', n: wordToNum(fm[1].toLowerCase(), 1), any: true, only: fm[2] ? fm[2].trim().toLowerCase() : 'spell' }], unhandled: [] };
+  // O-Kagachi Made Manifest's attack trigger (three sentences that belong together).
+  if (/^defending player chooses a nonland card in your graveyard\. return that card to your hand\. ~ gets \+x\/\+0 until end of turn, where x is the mana value of that card\.?$/i.test(t)) return { effects: [{ type: 'okagachi' }], unhandled: [] };
+  // Unite the Coalition: "Choose five. You may choose the same mode more than once."
+  if ((fm = /^choose (\w+)\. you may choose the same mode more than once\.?\s*•/i.exec(t))) {
+    const [, ...rest] = t.split('•').map((x) => x.trim());
+    const modes = rest.map((r) => ({ text: r, ...parseEffectText(r) }));
+    return { effects: [{ type: 'modal', modes, pick: wordToNum(fm[1].toLowerCase(), 1), repeat: true }], unhandled: [] };
+  }
   if (/choose (one|two|three|one or more|one or both|any number)\b[^•]*•/i.test(t)) {
     const [head, ...rest] = t.split('•').map((s) => s.trim());
     // Named modes ("• Jump Kick — Destroy target artifact."): the name is flavour, the rules text follows the dash.
@@ -832,6 +844,40 @@ rule(/^until end of turn, it has base power and toughness (\d+)\/(\d+),? and gai
 rule(/^each player sacrifices all permanents they control that are one or more colou?rs$/, () => ({ type: 'sacAllColored' }));
 // Eerie Ultimatum: "Return any number of permanent cards with different names from your graveyard to the battlefield."
 rule(/^return any number of permanent cards with different names from your graveyard to the battlefield$/, () => ({ type: 'returnAllGy', filter: 'permanent', distinct: true }));
+// ---- v1.54: Spirit Dragons / Ramos ----
+// Tiamat, Defense of the Heart, Sarkhan Unbroken, The World Tree: search for several cards at once.
+rule(/^search your library for (up to (\w+)|any number of) ([a-z ]+?) cards?( not named ~)?( that each have different names)?,(?: reveal (?:them|those cards),)? put (?:them|those cards) (into your hand|onto the battlefield)( tapped)?, then shuffle$/, (m) => ({ type: 'tutorMany', max: m[2] ? wordToNum(m[2], 1) : 99, filter: m[3].trim(), notSelf: !!m[4], distinct: !!m[5], dest: m[6].includes('hand') ? 'hand' : 'battlefield', tapped: !!m[7] }));
+// Defense of the Heart: "sacrifice ~, search your library for …"
+rule(/^sacrifice ~, (search your library .+)$/, (m) => { const r = parseOne(m[1]); return r ? [{ type: 'sacSelfNow' }, ...r] : null; });
+// Ao, the Dawn Sky
+rule(new RegExp(`^put ${NUM} \\+1/\\+1 counters? on each permanent you control that's a creature or a vehicle$`), (m) => ({ type: 'counters', n: m[1], who: 'creatureOrVehicle' }));
+// Junji, the Midnight Sky
+rule(new RegExp(`^each opponent discards ${NUM} cards? and loses ${NUM} life$`), (m) => [{ type: 'discard', n: m[1], who: 'eachOpponent' }, { type: 'loseLife', n: m[2], who: 'eachOpponent' }]);
+// Betor: "each opponent loses half their life, rounded up"
+rule(/^each opponent loses half their life, rounded (up|down)$/, (m) => ({ type: 'loseHalf', who: 'eachOpponent', down: m[1] === 'down' }));
+// Kairi, the Swirling Sky
+rule(/^return up to (\w+) instant and\/or sorcery cards from your graveyard to your hand$/, (m) => ({ type: 'regrowMany', max: wordToNum(m[1], 1), filter: 'instant|sorcery' }));
+rule(/^return any number of target nonland permanents with total mana value (\d+) or less to their owners' hands$/, (m) => ({ type: 'bounceTotalMv', max: +m[1] }));
+// Yosei, the Morning Star
+rule(/^target player skips their next untap step$/, () => ({ type: 'skipUntapPlayer', target: { playersOnly: true, count: 1 } }));
+// Unite the Coalition: "Target permanent phases out." (it's treated as though it doesn't exist until its controller's next untap step)
+rule(/^target permanent phases out$/, () => ({ type: 'phaseOut', target: { types: ['permanent'], controller: null, count: 1 } }));
+// Cloudstone Curio
+rule(/^return another permanent you control that shares a permanent type with it to its owner's hand$/, () => ({ type: 'bounceSharedType' }));
+// Nogi, Draco-Zealot
+rule(/^until end of turn, ~ becomes an? ([a-z]+) with base power and toughness (\d+)\/(\d+) and gains ([a-z ]+)$/, (m) => [{ type: 'eotSubtype', sub: m[1], who: 'self' }, { type: 'setBase', p: +m[2], t: +m[3], who: 'self' }, { type: 'pump', p: '+0', t: '+0', keywords: [m[4].trim()], who: 'self' }]);
+// Hofri Ghostforge
+rule(/^create a token that's a copy of that creature, except it's a ([a-z]+) in addition to its other types and it has "when ~ leaves the battlefield, return the exiled card to its owner's graveyard\.?"\.?$/, (m) => ({ type: 'hofriCopy', sub: m[1] }));
+// Lozhan: "~ deals damage equal to that spell's mana value to any target that isn't a commander"
+rule(/^~ deals damage equal to that spell's mana value to any target that isn't a commander$/, () => ({ type: 'damage', n: 'x', xCount: '@spellMv', target: { types: ['creature', 'planeswalker', 'battle'], controller: null, count: 1, upTo: false, any: true, players: true, notCommander: true } }));
+// Selvala: "its controller may draw a card if its power is greater than each other creature's power"
+rule(/^its controller may draw a card if its power is greater than each other creature's power$/, () => ({ type: 'draw', n: 1, forPlayer: 'subjectCtl', mayDraw: true, cond: { k: 'subjectStrictlyBiggest' } }));
+// Rivaz: "It gains 'When this creature dies, exile it.'"
+rule(/^it gains "when ~ dies, exile it\.?"$/, () => ({ type: 'exileOnDies' }));
+// The Kami War: "Exile ~, then return it to the battlefield transformed under your control."
+rule(/^exile ~, then return it to the battlefield transformed under your control$/, () => ({ type: 'exileReturnTransformed' }));
+// O-Kagachi Made Manifest
+rule(/^defending player chooses a nonland card in your graveyard\. return that card to your hand\. ~ gets \+x\/\+0 until end of turn, where x is the mana value of that card$/, () => ({ type: 'okagachi' }));
 // Sarkhan, Soul Aflame: "you may have ~ become a copy of it until end of turn, except its name is ~ and it's legendary in addition to its other types."
 rule(/^(?:you may )?(?:have )?~ become a copy of (?:it|that creature) until end of turn, except its name is ~(?: and it's legendary in addition to its other types)?$/, (m) => ({ type: 'tempCopy', who: 'subject', keepName: true, legendary: /legendary/.test(m[0]) }));
 // Mirage Mirror: "~ becomes a copy of target artifact, creature, enchantment, or land until end of turn."
@@ -937,6 +983,10 @@ export function parseCond(c) {
   // Y'shtola: "a player lost 4 or more life this turn"; Surrak: "creatures you control have total power 8 or greater".
   if ((m = /^(?:a player|an opponent) lost (\w+) or more life this turn$/.exec(c))) return { k: 'anyLostLife', min: wordToNum(m[1], 1), opp: /opponent/.test(c) };
   if ((m = /^creatures you control have total power (\d+) or greater$/.exec(c))) return { k: 'totalPower', min: +m[1] };
+  // Betor, Kin to All
+  if ((m = /^creatures you control have total toughness (\d+) or greater$/.exec(c))) return { k: 'totalTough', min: +m[1] };
+  // Tiamat: "When ~ enters, if you cast it, …"
+  if (/^you cast (?:it|~)$/.test(c)) return { k: 'wasCast' };
   // Lux Artillery: "there are thirty or more counters among artifacts and creatures you control"
   if ((m = /^there are (\w+) or more counters among artifacts and creatures you control$/.exec(c))) return { k: 'countersAmong', min: wordToNum(m[1], 30) };
   // Oversold Cemetery, Pit Keeper: "if you have four or more creature cards in your graveyard" (v1.43).
@@ -1020,6 +1070,11 @@ function parseManaProduce(s, ci) {
   if ((m = /^\{([WUBRGC])\} for each ([a-z]+) counter removed this way$/i.exec(s))) { const r = [[m[1].toUpperCase()]]; r.dynamic = m[2].toLowerCase(); r.removeAll = true; return r; }
   if ((m = /^\{([WUBRGC])\} for each (charge|storage) counter on ~$/i.exec(s))) { const r = [[m[1].toUpperCase()]]; r.dynamic = m[2].toLowerCase(); return r; }
   if (/^x mana of any one colou?r, where x is (?:~|[^.]+?)'s power$/i.test(s)) { const r = [COLORS]; r.dynamic = '@power'; return r; }
+  // Selvala, Heart of the Wilds
+  if (/^x mana in any combination of colou?rs, where x is the greatest power among creatures you control$/i.test(s)) { const r = [COLORS]; r.dynamic = '@greatestPower'; return r; }
+  // Mox Amber, Plaza of Heroes: one mana of a colour among your legendary permanents (none: no mana).
+  if (/^one mana of any colou?r among legendary creatures and planeswalkers you control$/i.test(s)) { const r = [COLORS]; r.dynamic = '@amongLegendaryCP'; return r; }
+  if (/^one mana of any colou?r among legendary permanents you control$/i.test(s)) { const r = [COLORS]; r.dynamic = '@amongLegendary'; return r; }
   return null;
 }
 
@@ -1256,7 +1311,7 @@ export function parseAbilities(def) {
     if ((m = manaRe.exec(raw)) && !/^\[/.test(raw) && raw.slice(0, m.index).split('"').length % 2 === 1) {
       const produce = parseManaProduce(m[2], def.ci);
       const cost = parseActivatedCost(m[1]);
-      if (produce && !cost.unhandled) { const rs = /spend this mana only to cast (?:an? )?([a-z]+) spells?/i.exec(raw); def.mana.push({ cost, produce, dynamic: produce.dynamic, removeAll: produce.removeAll, text: raw, afterCounter: (/\. put an? ([a-z]+) counter on (?:~|this [a-z]+)\.?$/i.exec(raw) || [])[1]?.toLowerCase(), restrict: /can't be spent to cast (?:a )?nonartifact/i.test(raw) ? 'artifact' : null, restrictSub: rs && !['creature', 'artifact', 'instant', 'sorcery'].includes(rs[1].toLowerCase()) ? rs[1].toLowerCase() : null }); continue; }
+      if (produce && !cost.unhandled) { const rs = /spend this mana only to cast (?:an? )?([a-z]+)(?: creature)? spells?/i.exec(raw); def.mana.push({ cost, produce, dynamic: produce.dynamic, removeAll: produce.removeAll, text: raw, afterCounter: (/\. put an? ([a-z]+) counter on (?:~|this [a-z]+)\.?$/i.exec(raw) || [])[1]?.toLowerCase(), restrict: /can't be spent to cast (?:a )?nonartifact/i.test(raw) ? 'artifact' : null, restrictSub: rs && !['creature', 'artifact', 'instant', 'sorcery'].includes(rs[1].toLowerCase()) ? rs[1].toLowerCase() : null }); continue; }
     }
     if (!lower.replace(/[.\s]/g, '')) continue; // reminder text only
     if (/enters (the battlefield )?tapped/.test(lower) && !/unless|if you control|if it's not your turn|you may pay|creatures? (your opponents|you don't|an opponent)|tokens?/.test(lower)) {
@@ -1331,6 +1386,14 @@ export function parseAbilities(def) {
     // Equip
     if ((m = /^equip(?: [a-z ]+?)? (\{[^}]+\}(?:\{[^}]+\})*|\d+)/i.exec(stripReminder(para)))) {
       def.activated.push({ kind: 'equip', cost: { mana: parseCost(m[1].startsWith('{') ? m[1] : `{${m[1]}}`) }, text: raw, effects: [], unhandled: [] });
+      continue;
+    }
+    // Saga chapters (v1.54): "I — …", "II, III — …". Each is a trigger on the lore counter reaching that number.
+    if ((m = /^((?:I|II|III|IV|V|VI)(?:, (?:I|II|III|IV|V|VI))*) — (.+)$/.exec(stripReminder(para).trim()))) {
+      const ROMAN = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6 };
+      const ns = m[1].split(', ').map((r) => ROMAN[r]);
+      def.sagaMax = Math.max(def.sagaMax || 0, ...ns);
+      def.triggers.push({ on: [{ event: 'chapter', self: true, n: ns }], optional: false, oncePerTurn: false, ...parseEffectText(m[2]), text: raw });
       continue;
     }
     // Triggers
@@ -1419,6 +1482,14 @@ function parseTrigger(p) {
   let l = p.toLowerCase().replace(/\.$/, '');
   let m;
   // "When a Dragon you control enters, …" (the Dragonstorms): "when" and "whenever" trigger the same way (rule 603.1).
+  // "Whenever you cast an Adventure spell or Dragon spell" = "an Adventure or Dragon spell" (Lozhan).
+  l = l.replace(/^(whenever (?:you|a player|an opponent) casts? (?:an?|your first) )([a-z]+) spell or (?:an? )?([a-z]+) spell, /, '$1$2 or $3 spell, ');
+  // Cloudstone Curio: "Whenever a nonartifact permanent you control enters, …" (the "may" is chosen as it resolves)
+  if ((m = /^whenever a nonartifact permanent you control enters, (.+)$/.exec(l))) return trig({ event: 'etb', scope: 'you', types: ['permanent'], nonartifact: true }, m[1], { optional: false });
+  // Hofri Ghostforge: exile the creature card, then the Spirit token copy (one effect does both).
+  if ((m = /^whenever another nontoken creature you control dies, exile it\. if you do, (create a token that's a copy of that creature, except it's a [a-z]+ in addition to its other types and it has ".+")$/.exec(l))) return trig({ event: 'dies', scope: 'you', types: ['creature'], other: true, nontoken: true }, m[1]);
+  // "Whenever a nontoken creature you control of the chosen type enters" (Molten Echoes).
+  if ((m = /^whenever a nontoken creature you control of the chosen type enters, (.+)$/.exec(l))) return trig({ event: 'etb', scope: 'you', types: ['creature'], chosenOf: true, nontoken: true }, m[1]);
   if (/^when (?:a|an|another|one or more) /.test(l) && !/^when (?:a|an|another|one or more) [^,]*\b(?:~|this (?:creature|permanent|enchantment|artifact|spell))\b/.test(l)) l = l.replace(/^when /, 'whenever ');
   // ---- this permanent ----
   if ((m = new RegExp(`^when ${SELF} is put into a graveyard from anywhere, (.+)$`).exec(l))) return trig({ event: 'dies', self: true }, m[1]);
@@ -1543,6 +1614,13 @@ function parseStatic(l) {
   let m;
   // ---- Sliver Swarm / Turtle Power! review (v35) ----
   if (/^each nonland permanent you control is all colors$/.test(l)) return { kind: 'allColors' };
+  if (/^~ is all colors$/.test(l)) return { kind: 'selfAllColors' };
+  // Kira, Great Glass-Spinner
+  if (/^creatures you control have "whenever (?:~|this creature) becomes the target of a spell or ability for the first time each turn, counter that spell or ability\.?"$/.test(l)) return { kind: 'kira' };
+  // Rivaz of the Claw
+  if ((m = /^once during each of your turns, you may cast an? ([a-z ]+?) spell from your graveyard$/.exec(l))) return { kind: 'castFromGyOnce', filter: m[1] };
+  // The World Tree
+  if ((m = /^as long as you control (\w+) or more lands, lands you control have "\{t\}: add one mana of any color\.?"$/.exec(l))) return { kind: 'landsAnyColor', minLands: wordToNum(m[1], 6) };
   // "All Sliver creatures have poisonous 1" (Virulent Sliver): each one gets the poisonous trigger.
   if ((m = /^(?:all )?(.+?) have poisonous (\d+)(?: \(.*)?$/.exec(l))) { const f = parseGroup(m[1]); const gr = f && grantedAbilities(`Whenever ~ deals combat damage to a player, that player gets ${m[2]} poison counter${m[2] === '1' ? '' : 's'}.`); if (gr) return { kind: 'groupGrant', filter: f, grant: gr }; }
   if ((m = /^(?:all )?(.+?) have afflict (\d+)$/.exec(l))) { const f = parseGroup(m[1]); const gr = f && grantedAbilities(`Whenever ~ becomes blocked, defending player loses ${m[2]} life.`); if (gr) return { kind: 'groupGrant', filter: f, grant: gr }; }

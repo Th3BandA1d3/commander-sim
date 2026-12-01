@@ -31,7 +31,8 @@ function isInfiniteEngine(p, best) {
 export function manaSources(game, player, opts = {}) {
   const out = [];
   const ci = commanderColors(player);
-  const anyColor = player.battlefield.some((c) => c.def.statics.some((s) => s.kind === 'landsAnyColor'));
+  const landCount = player.battlefield.filter((c) => game.isLand(c)).length;
+  const anyColor = player.battlefield.some((c) => c.def.statics.some((s) => s.kind === 'landsAnyColor' && (!s.minLands || landCount >= s.minLands)));
   const auras = game.allPerms().filter((a) => a.attachedTo && a.def.statics.some((s) => s.kind === 'attachedMana'));
   const grant = player.battlefield.flatMap((c) => c.def.statics.filter((s) => s.kind === 'grantMana'));
   const monuments = player.battlefield.reduce((n, c) => n + c.def.statics.filter((s) => s.kind === 'extraColorless').length, 0);
@@ -50,11 +51,15 @@ export function manaSources(game, player, opts = {}) {
     let best = null;
     for (const a of abilities) {
       if (a.restrict === 'artifact' && !opts.artifact) continue;
-      if (a.restrictSub && !(opts.subtypes || []).includes(a.restrictSub)) continue;
+      if (a.restrictSub && !(opts.subtypes || []).includes(a.restrictSub) && !(a.restrictSub === 'legendary' && (opts.supertypes || []).includes('legendary'))) continue;
       if (a.cost.tap && (p.tapped || (p.sick && game.isCreature(p) && !game.hasKw(p, 'haste')))) continue;
       if (a.cost.life && player.life <= a.cost.life) continue;
       // Bloom Tender: one mana of each colour among permanents you control.
-      const produce = a.dynamic === '@colorsAmong' ? COLORS.filter((k) => player.battlefield.some((q) => (q.def.colors || []).includes(k))).map((k) => [k])
+      const colOf = (q) => (game.colorsOf ? game.colorsOf(q) : q.def.colors || []);
+      const legCols = (cp) => COLORS.filter((k) => player.battlefield.some((q) => q.def.isLegendary && (!cp || game.isCreature(q) || q.def.types.includes('planeswalker')) && colOf(q).includes(k)));
+      const produce = a.dynamic === '@colorsAmong' ? COLORS.filter((k) => player.battlefield.some((q) => colOf(q).includes(k))).map((k) => [k])
+        : a.dynamic === '@amongLegendaryCP' || a.dynamic === '@amongLegendary' ? (legCols(a.dynamic === '@amongLegendaryCP').length ? [legCols(a.dynamic === '@amongLegendaryCP')] : [])
+        : a.dynamic === '@greatestPower' ? Array.from({ length: Math.max(0, ...player.battlefield.filter((q) => game.isCreature(q)).map((q) => game.power(q))) }, () => COLORS)
         : a.dynamic ? Array.from({ length: a.dynamic === '@power' ? Math.max(0, game.power(p)) : p.counters[a.dynamic] || 0 }, () => a.produce[0]) : a.produce;
       const net = produce.length - (a.cost.mana ? costTotal(a.cost.mana) : 0);
       if (net <= 0) continue;
@@ -106,7 +111,7 @@ export function manaSources(game, player, opts = {}) {
 }
 
 export function totalAvailable(game, player) {
-  return player.pool.length + manaSources(game, player).reduce((s, x) => s + x.units.length, 0);
+  return player.pool.length + (player.poolR || []).length + manaSources(game, player).reduce((s, x) => s + x.units.length, 0);
 }
 export function colorsAvailable(game, player) {
   const s = new Set(player.pool);
@@ -147,6 +152,8 @@ function planPayment1(game, player, cost, x = 0, extraGeneric = 0, opts = {}) {
   const sources = manaSources(game, player, opts);
   const units = [];
   player.pool.forEach((c, i) => units.push({ opts: [c], src: null, poolIdx: i, pref: -1 }));
+  // Restricted mana (Klauth: spells only; Sarkhan, Fireblood: Dragon spells only). opts.types is set only when casting a spell.
+  (player.poolR || []).forEach((m, i) => { if (opts.types && (m.only === null || m.only === 'spell' || (opts.subtypes || []).includes(m.only))) units.push({ opts: [m.c], src: null, poolRIdx: i, pref: -2 }); });
   sources.forEach((s, si) => s.units.forEach((u) => units.push({ opts: u, src: si, pref: s.pref })));
   units.sort((a, b) => a.pref - b.pref || a.opts.length - b.opts.length);
   // Chromatic Orrery ("as though it were mana of any color"), Vizier of the Menagerie ("… of any type to cast creature spells").
@@ -218,14 +225,15 @@ function planPayment1(game, player, cost, x = 0, extraGeneric = 0, opts = {}) {
   const spent = [];
   for (const i of used) { const r = match[i] >= 0 ? reqs[match[i]] : null; const o = units[i].opts; spent.push(r ? (o.find((c) => r.includes(c)) || o[0]) : (o.includes('C') ? 'C' : o[0])); }
   const srcIdx = [...new Set([...used].map((i) => units[i].src).filter((s) => s !== null))];
-  const poolUsed = [...used].filter((i) => units[i].src === null).map((i) => units[i].poolIdx);
+  const poolUsed = [...used].filter((i) => units[i].src === null && units[i].poolIdx != null).map((i) => units[i].poolIdx);
+  const poolRUsed = [...used].filter((i) => units[i].poolRIdx != null).map((i) => units[i].poolRIdx);
   // Units of tapped sources that were not needed float in the mana pool.
   const floating = [];
   for (const si of srcIdx) if (!sources[si].infinite) sources[si].units.forEach((u, k) => {
     const idx = units.findIndex((x, j) => x.src === si && !used.has(j) && x.opts === u);
     if (idx >= 0) { floating.push(u[0]); used.add(idx); }
   });
-  return { sources: srcIdx.map((i) => sources[i]), poolUsed, floating, lifePaid, spent };
+  return { sources: srcIdx.map((i) => sources[i]), poolUsed, poolRUsed, floating, lifePaid, spent };
 }
 
 export async function executePayment(game, player, plan) {
@@ -235,6 +243,7 @@ export async function executePayment(game, player, plan) {
     try { const p2 = await player.ctrl.choosePayment(game, player, plan); if (p2) plan = p2; } catch (e) { console.error(e); }
   }
   player.pool = player.pool.filter((_, i) => !plan.poolUsed.includes(i));
+  if (plan.poolRUsed?.length) player.poolR = (player.poolR || []).filter((_, i) => !plan.poolRUsed.includes(i));
   for (const s of plan.sources) {
     const c = s.ability.cost;
     if (s.infinite) continue; // looped as often as needed and left untapped
