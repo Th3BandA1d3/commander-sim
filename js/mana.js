@@ -40,6 +40,7 @@ export function manaSources(game, player, opts = {}) {
   // Urborg, Tomb of Yawgmoth: every land is also a Swamp (so it can tap for {B}).
   const allType = game.allPerms().flatMap((c) => c.def.statics.filter((s) => s.kind === 'allLandsType'));
   for (const p of player.battlefield) {
+    if (opts.only && !opts.only.has(p)) continue;
     let abilities = p.def.mana || [];
     { const gg = game.grantsFor ? game.grantsFor(p) : []; if (gg.length) abilities = abilities.concat(gg.flatMap((x) => x.mana)); }
     if (grant.length && game.isCreature(p) && Object.values(p.counters).some((v) => v > 0)) abilities = [...abilities, ...grant.map((g) => ({ cost: { tap: true }, produce: [g.color ? [g.color] : COLORS] }))];
@@ -89,13 +90,13 @@ export function manaSources(game, player, opts = {}) {
   if (opts.convoke === 'improvise') {
     const used = new Set(out.map((o) => o.perm));
     for (const p of player.battlefield) {
-      if (!p.def.types.includes('artifact') || p.tapped || used.has(p)) continue;
+      if (!p.def.types.includes('artifact') || p.tapped || used.has(p) || (opts.only && !opts.only.has(p))) continue;
       out.push({ perm: p, ability: { cost: { tap: true } }, units: [['C']], pref: 4, flex: 1, convoke: true });
     }
   } else if (opts.convoke) {
     const used = new Set(out.map((o) => o.perm));
     for (const p of player.battlefield) {
-      if (!game.isCreature(p) || p.tapped || used.has(p)) continue;
+      if (!game.isCreature(p) || p.tapped || used.has(p) || (opts.only && !opts.only.has(p))) continue;
       const cols = p.def.colors.length ? p.def.colors : ['C'];
       out.push({ perm: p, ability: { cost: { tap: true } }, units: [cols], pref: 4, flex: cols.length, convoke: true });
     }
@@ -116,11 +117,31 @@ export function colorsAvailable(game, player) {
 // Returns a payment plan or null. cost: parsed cost object. x: value chosen for X.
 export function planPayment(game, player, cost, x = 0, extraGeneric = 0, opts = {}) {
   // With Phyrexian mana, try paying as much as possible with mana, then fall back to more life.
+  const req = { cost, x, extraGeneric, opts };
   const plan = planPayment1(game, player, cost, x, extraGeneric, opts);
-  if (plan || opts.phyMax !== undefined) return plan;
+  if (plan || opts.phyMax !== undefined) return plan && { ...plan, req };
   const k = (cost.phyrexian || []).length + (cost.B && player.battlefield.some((c) => c.def.statics.some((s) => s.kind === 'blackForLife')) ? cost.B : 0);
-  for (let m = k - 1; m >= 0; m--) { const p2 = planPayment1(game, player, cost, x, extraGeneric, { ...opts, phyMax: m }); if (p2) return p2; }
+  for (let m = k - 1; m >= 0; m--) { const p2 = planPayment1(game, player, cost, x, extraGeneric, { ...opts, phyMax: m }); if (p2) return { ...p2, req }; }
   return null;
+}
+
+// Re-plan the same payment using only the chosen permanents (plus the mana pool). Used when a person picks what to tap.
+export function planWith(game, player, req, only) {
+  return planPayment(game, player, req.cost, req.x, req.extraGeneric, { ...req.opts, only: new Set(only) });
+}
+// Every permanent that could help pay this cost (for the "choose what to tap" sheet).
+export function paySources(game, player, req) {
+  return manaSources(game, player, { ...(req?.opts || {}), only: undefined });
+}
+// The cost as {2}{G}{G} text.
+export function costLabel(req) {
+  const c = req?.cost || {}; let out = '';
+  const gen = (c.generic || 0) + (c.X || 0) * (req?.x || 0) + (req?.extraGeneric || 0);
+  if (gen) out += `{${gen}}`;
+  for (const h of c.hybrid || []) out += `{${h.join('/')}}`;
+  for (const p of c.phyrexian || []) out += `{${p}/P}`;
+  for (const k of [...COLORS, 'C']) for (let i = 0; i < (c[k] || 0); i++) out += `{${k}}`;
+  return out || '{0}';
 }
 function planPayment1(game, player, cost, x = 0, extraGeneric = 0, opts = {}) {
   const sources = manaSources(game, player, opts);
@@ -209,6 +230,10 @@ function planPayment1(game, player, cost, x = 0, extraGeneric = 0, opts = {}) {
 
 export async function executePayment(game, player, plan) {
   if (!plan) return false;
+  // A person may choose which permanents to tap (v1.52): their controller decides when to ask (e.g. only when a creature would tap).
+  if (plan.req && plan.sources.length && !player.isAI && typeof player.ctrl?.choosePayment === 'function') {
+    try { const p2 = await player.ctrl.choosePayment(game, player, plan); if (p2) plan = p2; } catch (e) { console.error(e); }
+  }
   player.pool = player.pool.filter((_, i) => !plan.poolUsed.includes(i));
   for (const s of plan.sources) {
     const c = s.ability.cost;

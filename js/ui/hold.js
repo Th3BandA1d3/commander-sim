@@ -7,6 +7,8 @@
 //   data-hold-name="Sol Ring"  look the card up (cache first, then Scryfall) and show it
 // Anything else with data-hold gets a bubbling 'cardhold' event instead, for screens that know the card
 // themselves (the game's choose-cards and opening-hand sheets).
+//   data-hold-act="Remove from deck"  adds that button to the preview; tapping it closes the preview and fires a
+//   bubbling 'holdaction' event on the element (v1.52: take a card out of a deck without finding it again).
 import { h, manaCost, manaSymbols } from './dom.js';
 import { getCached, fuzzy } from '../scryfall.js';
 
@@ -24,7 +26,8 @@ export function swallowClick(ms = 450) {
 // cards on the same screen or sheet with the side arrows, a left/right swipe, or the arrow keys.
 let nav = null; // { els, i }
 let navOpening = false;
-export function hidePreview() { nav = null; document.querySelectorAll('.peek').forEach((x) => x.remove()); }
+let curEl = null; // the [data-hold] element the preview is showing (for its data-hold-act button)
+export function hidePreview() { nav = null; curEl = null; document.querySelectorAll('.peek').forEach((x) => x.remove()); }
 function listFor(el) {
   const scope = el.closest('.sheet') || document.getElementById('app') || document;
   return [...scope.querySelectorAll('[data-hold]')];
@@ -36,6 +39,7 @@ export function openHold(el) {
   openEl(el);
 }
 function openEl(el) {
+  curEl = el;
   navOpening = true;
   try {
     const showArt = settingsFn().showArt !== false;
@@ -55,7 +59,7 @@ function step(d) {
 
 // Full-size card with a close ✕. Pass { img } or { def } (a card definition from cards.js or a trimmed Scryfall card).
 export function showPreview({ img, def, showArt = true, _keepNav = false } = {}) {
-  if (!navOpening && !_keepNav) nav = null;
+  if (!navOpening && !_keepNav) { nav = null; curEl = null; }
   navOpening = false;
   document.querySelectorAll('.peek').forEach((x) => x.remove());
   const el = document.createElement('div');
@@ -70,7 +74,7 @@ export function showPreview({ img, def, showArt = true, _keepNav = false } = {})
     body = `<div class="peektxt"><h3>${h(name)} ${manaCost(cost)}</h3><p class="type">${h(type)}</p><p>${manaSymbols(h(text)).replace(/\n/g, '<br>')}</p>${def.power != null ? `<b>${h(def.power)}/${h(def.toughness)}</b>` : ''}</div>`;
   } else body = '<div class="peektxt"><p>Loading…</p></div>';
   const arrows = nav ? `<button class="peek-nav prev" type="button" data-step="-1" aria-label="Previous card">‹</button><button class="peek-nav next" type="button" data-step="1" aria-label="Next card">›</button>` : '';
-  el.innerHTML = `<button class="peek-x" type="button" aria-label="Close">✕</button>${arrows}<div class="peek-body">${body}</div><span class="peek-hint">${nav ? `${nav.i + 1} of ${nav.els.length} · swipe or tap ‹ › · ✕ closes` : 'Tap ✕ to close'}</span>`;
+  el.innerHTML = `<button class="peek-x" type="button" aria-label="Close">✕</button>${arrows}<div class="peek-body">${body}</div>${curEl?.dataset.holdAct ? `<button class="btn peek-act ${h(curEl.dataset.holdActCls || '')}" type="button" data-act>${h(curEl.dataset.holdAct)}</button>` : ''}<span class="peek-hint">${nav ? `${nav.i + 1} of ${nav.els.length} · swipe or tap ‹ › · ✕ closes` : 'Tap ✕ to close'}</span>`;
   // The finger that opened the preview is still down: only a new touch can close it, so letting go never does.
   let down = null;
   el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); down = { x: e.clientX, y: e.clientY }; });
@@ -78,6 +82,7 @@ export function showPreview({ img, def, showArt = true, _keepNav = false } = {})
     e.stopPropagation(); if (!down) return;
     const dx = e.clientX - down.x; const dy = e.clientY - down.y; down = null;
     swallowClick();
+    if (e.target.closest?.('[data-act]')) { const src = curEl; hidePreview(); src?.dispatchEvent(new CustomEvent('holdaction', { bubbles: true })); return; }
     const arrow = e.target.closest?.('[data-step]');
     if (arrow) { step(+arrow.dataset.step); return; }
     if (nav && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.3) { step(dx < 0 ? 1 : -1); return; } // swipe left = next

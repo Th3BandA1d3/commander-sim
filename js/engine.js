@@ -254,6 +254,19 @@ export class Game {
     let best = null; for (const [k, v] of n) if (!best || v > n.get(best)) best = k;
     return best;
   }
+  // Creature types ranked by how much a player's cards care about them (for the "choose a creature type" list).
+  typeSuggestions(pl) {
+    const n = new Map();
+    for (const c of [...pl.battlefield, ...pl.hand, ...pl.library, ...pl.command, ...pl.graveyard]) if (c.def.isCreature) for (const s of c.def.subtypes) n.set(s, (n.get(s) || 0) + (c.isCommander ? 3 : 1));
+    return [...n].sort((a, b) => b[1] - a[1]).map(([k]) => k);
+  }
+  // "Choose a creature type": the AI takes its deck's favourite; a person picks from a list (v1.52).
+  async pickCreatureType(pl, source, title) {
+    const fav = this.favouriteType(pl);
+    if (pl.isAI || typeof pl.ctrl?.chooseCreatureType !== 'function') return fav;
+    const t = await pl.ctrl.chooseCreatureType(this, pl, { title: title || `${source?.def?.name || 'Choose'}: choose a creature type`, suggestions: this.typeSuggestions(pl), source });
+    return typeof t === 'string' && t.trim() ? t.trim().toLowerCase() : fav;
+  }
   // The definition of a Class at a given level (cached on the level-1 definition).
   classDef(def, level) {
     const base = def.classBase || def;
@@ -497,7 +510,7 @@ export class Game {
     if (card.def.kw?.vanishing) card.counters.time = (card.counters.time || 0) + card.def.kw.vanishing;
     for (const src of card.controller.battlefield) for (const s of src.def.statics) if (s.kind === 'etbExtra' && src !== card && (s.subtype === 'creature' ? this.isCreature(card) : this.hasSubtype(card, s.subtype))) this.addCounters(card, 'p1p1', 1, { quiet: true });
     for (const src of card.controller.battlefield) for (const s of src.def.statics) if (s.kind === 'etbBonus' && src !== card && this.hasSubtype(card, s.subtype)) { const k = card.controller.battlefield.filter((o) => o !== card && this.hasSubtype(o, s.subtype)).length; if (k) this.addCounters(card, 'p1p1', k); }
-    if (card.def.flags?.choosesType) { card.flags.chosenType = this.favouriteType(card.controller); this.log(`${card.def.name}: ${card.controller.name} chooses ${card.flags.chosenType || 'no type'}.`); }
+    if (card.def.flags?.choosesType) { card.flags.chosenType = await this.pickCreatureType(card.controller, card, `As ${card.def.name} enters, choose a creature type`); this.log(`${card.def.name}: ${card.controller.name} chooses ${card.flags.chosenType || 'no type'}.`); }
     for (const s of card.def.statics) if (s.kind === 'etbCounters' && (!s.cond || this.condMet(card.controller, s.cond, card))) { const k = s.n === '@kicks' ? card.flags.kicks || 0 : s.n === '@count' ? (s.count === '@greatestCreatures' ? Math.max(0, ...this.alive.map((q) => q.battlefield.filter((x) => x !== card && this.isCreature(x)).length)) : this.countFor(card.controller, s.count, card)) : wordToNum(s.n); if (k) { if (s.counter === 'p1p1') this.addCounters(card, 'p1p1', k); else card.counters[s.counter] = (card.counters[s.counter] || 0) + k; } }
     if (card.flags.artifactMana && card.def.isCreature) { const coins = card.controller.battlefield.filter((src) => src !== card && src.def.statics.some((st) => st.kind === 'coinOfMastery')).length; if (coins) { this.addCounters(card, 'p1p1', coins * card.flags.artifactMana, { quiet: true }); this.log(`${card.def.name} enters with ${coins * card.flags.artifactMana} extra +1/+1 counter(s) (Coin of Mastery).`); } }
     if (card.def.types.includes('planeswalker')) card.counters.loyalty = parseInt(card.def.loyalty, 10) || 0;
@@ -2542,7 +2555,7 @@ export class Game {
       }
       // ---- Sliver Swarm / Turtle Power! review (v35) ----
       case 'pumpNotChosen': { const ty = ctx.memo?.chosenType || source?.flags?.chosenType; for (const p of this.allPerms()) if (this.isCreature(p) && !(ty && this.hasSubtype(p, ty))) p.temp.push({ p: this.signed(e.p, x), t: this.signed(e.t, x) }); this.log(`Creatures that aren't ${ty || 'the chosen type'} get ${e.p}/${e.t} until end of turn.`); return; }
-      case 'eachChooseType': { ctx.memo.chosenTypes = this.alive.map((q) => this.favouriteType(q)).filter(Boolean); this.log(`Chosen creature types: ${ctx.memo.chosenTypes.join(', ') || 'none'}.`); return; }
+      case 'eachChooseType': { ctx.memo.chosenTypes = []; for (const q of this.alive) { const ty = await this.pickCreatureType(q, source, `${source?.def?.name || 'Each player'}: choose a creature type`); if (ty) ctx.memo.chosenTypes.push(ty); } this.log(`Chosen creature types: ${ctx.memo.chosenTypes.join(', ') || 'none'}.`); return; }
       case 'destroyNotChosen': { const ts = ctx.memo?.chosenTypes || []; const list = this.allPerms().filter((p) => this.isCreature(p) && !ts.some((ty) => this.hasSubtype(p, ty))); this.log(`Destroying ${list.length} creature(s).`); for (const p of list) { p.flags.regen = null; await this.destroy(p); } return; }
       case 'windfall': { const n2 = Math.max(0, ...this.alive.map((q) => q.hand.length)); for (const q of this.alive) for (const c of [...q.hand]) await this.moveCard(c, 'graveyard'); for (const q of this.alive) await this.draw(q, n2); this.log(`Each player discards their hand and draws ${n2}.`); return; }
       case 'tempTop': pl.tempTop = { turn: this.turn, st: { ...e.st } }; this.log(`${pl.name} may play from the top of their library this turn.`); return;
@@ -3019,7 +3032,7 @@ export class Game {
         if (ok && e.toBattlefield) { await this.moveCard(top, 'battlefield', { controller: pl }); if (e.tapped) top.tapped = true; } else if (ok) { this.remove(top); this.put(top, pl, 'hand'); }
         return;
       }
-      case 'chooseType': { ctx.memo.chosenType = this.favouriteType(pl); if (source?.flags) source.flags.chosenType = ctx.memo.chosenType; this.log(`${pl.name} chooses ${ctx.memo.chosenType}.`); return; }
+      case 'chooseType': { ctx.memo.chosenType = await this.pickCreatureType(pl, source); if (source?.flags) source.flags.chosenType = ctx.memo.chosenType; this.log(`${pl.name} chooses ${ctx.memo.chosenType}.`); return; }
       case 'pumpChosen': { const ty = ctx.memo?.chosenType || this.favouriteType(pl); for (const p of pl.battlefield) if (this.isCreature(p) && (this.hasSubtype(p, ty))) p.temp.push({ p: this.signed(e.p, x), t: this.signed(e.t, x), keywords: e.keywords }); return; }
       case 'populate': {
         const toks = pl.battlefield.filter((p) => p.isToken && this.isCreature(p) && p.def.sf);

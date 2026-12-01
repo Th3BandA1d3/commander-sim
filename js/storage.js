@@ -33,6 +33,7 @@ export const DEFAULT_SETTINGS = {
   stopForInstants: true,   // ask me to respond when I hold an instant
   autoCommandZone: true,   // commanders go to the command zone automatically
   aiAssist: 'notice',      // 'notice' | 'ask' | 'skip': manual steps from AI cards
+  payChoice: 'always',     // 'always' | 'creatures' | 'auto': when to let me choose what taps for mana
   mulligan: 'commander',   // 'commander' (first free) | 'london' | 'unlimited'
   edhrecProxy: '',
   showUnhandledNotes: true,

@@ -226,7 +226,7 @@ export function applyBoardDiff(g, d) {
 }
 
 // ---------- the guest's seat on the host: forwards every decision to the guest's phone ----------
-const METHODS = ['keepHand', 'chooseCards', 'chooseTargets', 'chooseModes', 'chooseX', 'yesNo', 'chooseColor', 'commanderToCommandZone', 'mainAction', 'instantAction', 'respond', 'declareAttackers', 'declareBlockers', 'assist'];
+const METHODS = ['keepHand', 'chooseCards', 'chooseTargets', 'chooseModes', 'chooseX', 'yesNo', 'chooseColor', 'chooseCreatureType', 'commanderToCommandZone', 'mainAction', 'instantAction', 'respond', 'declareAttackers', 'declareBlockers', 'assist'];
 export class RemoteController {
   constructor(link, { game, onSnap, onLeave, onChange }) {
     this.onChange = onChange; this.link = link; this.remote = true; this.difficulty = 'online'; this.getGame = game; this.onSnap = onSnap; this.waiting = new Map(); this.n = 0; this.ai = null;

@@ -262,6 +262,7 @@ export class AIController {
     return ranked.slice(0, k);
   }
   async chooseX(g, pl, card, max) { return max; }
+  async chooseCreatureType(g, pl) { return g.favouriteType(pl); }
   async yesNo() { return true; }
   async chooseColor(g, pl, colors) { const need = this.neededColors(g, pl); return maxBy(colors, (c) => need[c] || 0) || colors[0]; }
   async commanderToCommandZone() { return true; }
@@ -542,6 +543,7 @@ export class GoldfishController {
   async chooseX() { return 0; }
   async yesNo() { return false; }
   async chooseColor(g, pl, colors) { return colors[0]; }
+  async chooseCreatureType(g, pl) { return g.favouriteType(pl); }
   async commanderToCommandZone() { return true; }
   async mainAction() { return { type: 'pass' }; }
   async instantAction() { return { type: 'pass' }; }

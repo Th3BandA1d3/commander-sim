@@ -3,7 +3,8 @@
 import { quickActions } from '../quick.js';
 import { Game, PHASES, PHASE_LABEL, INF_LIFE, LOOP_CAP } from '../engine.js';
 const lifeTxt = (n) => (n >= INF_LIFE ? '∞' : n);
-import { manaSources, tapForMana } from '../mana.js';
+import { manaSources, tapForMana, planWith, paySources, costLabel } from '../mana.js';
+import { CREATURE_TYPES } from '../data/creature-types.js';
 import { $, h, sheet, toast, manaSymbols, manaCost, sym } from './dom.js';
 import { sleep } from '../util.js';
 import { AIController } from '../ai.js';
@@ -1792,6 +1793,74 @@ export class HumanController {
     return new Promise((resolve) => {
       const s = sheet(`<h3>Choose a colour</h3><div class="acts">${colors.map((c) => `<button class="btn ghost" data-c="${c}">${sym(c)}</button>`).join('')}</div>`, { dismissable: false });
       s.el.addEventListener('click', (e) => { const b = e.target.closest('[data-c]'); if (!b) return; s.close(); resolve(b.dataset.c); });
+    });
+  }
+
+  // "Choose a creature type" (v1.52): your deck's types first, then every type, with a search box.
+  async chooseCreatureType(g, pl, { title, suggestions = [] } = {}) {
+    if (this.view.dead) return new Promise(() => {});
+    const cap = (t) => t.replace(/(^|[\s-])([a-z])/g, (m, a, b) => a + b.toUpperCase());
+    const top = suggestions.slice(0, 12);
+    const all = [...new Set([...suggestions, ...CREATURE_TYPES])].sort();
+    return new Promise((resolve) => {
+      const s = sheet(`<h3>${h(title || 'Choose a creature type')}</h3>
+        ${top.length ? `<p class="hint">Types in your deck</p><div class="typechips">${top.map((t) => `<button class="btn ghost chip" data-t="${h(t)}">${h(cap(t))}</button>`).join('')}</div>` : ''}
+        <input type="search" class="typesearch" placeholder="Search every creature type…" autocomplete="off" aria-label="Search creature types">
+        <div class="typechips typeall"></div>`, { dismissable: false, tall: true });
+      const box = s.el.querySelector('.typeall'); const inp = s.el.querySelector('.typesearch');
+      const draw = () => {
+        const q = inp.value.trim().toLowerCase();
+        const list = q ? all.filter((t) => t.includes(q)) : all;
+        const extra = q && !all.includes(q) ? `<button class="btn go chip" data-t="${h(q)}">Use “${h(cap(q))}”</button>` : '';
+        box.innerHTML = extra + list.map((t) => `<button class="btn ghost chip" data-t="${h(t)}">${h(cap(t))}</button>`).join('');
+      };
+      inp.addEventListener('input', draw); draw();
+      s.el.addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (!b) return; s.close(); resolve(b.dataset.t); });
+    });
+  }
+
+  // Choose which permanents pay a cost (v1.52). Setting "payChoice": 'always' (default) asks for every payment that taps
+  // something, lands included (unless every source you have is needed anyway); 'creatures' asks only when the automatic
+  // payment would tap a creature, sacrifice a permanent or cost life; 'auto' never asks.
+  async choosePayment(g, pl, plan) {
+    if (this.view.dead) return new Promise(() => {});
+    const mode = this.view.settings.payChoice || 'always';
+    if (mode === 'auto' || this.view.tutorial || pl.lost) return plan;
+    const all = paySources(g, pl, plan.req);
+    if (!all.length) return plan;
+    const special = (src) => g.isCreature(src.perm) || src.ability?.cost?.sacSelf || src.ability?.cost?.life;
+    if (mode === 'creatures' && !plan.sources.some(special)) return plan;
+    // Nothing to choose: every source that can help is already needed.
+    if (mode === 'always' && all.length === plan.sources.length) return plan;
+    const auto = plan.sources.map((x) => x.perm);
+    const sel = new Set(auto);
+    const unitText = (src) => (src.infinite ? '∞' : src.units.map((u) => (u.length >= 5 ? '<span class="ms ms-n" title="any colour"><b>★</b></span>' : u.length > 1 ? sym(u.join('/')) : sym(u[0]))).join(''));
+    const note = (src) => (src.ability?.cost?.sacSelf ? 'sacrificed' : src.ability?.cost?.life ? `costs ${src.ability.cost.life} life` : src.convoke ? 'convoke' : g.isCreature(src.perm) ? 'creature' : '');
+    return new Promise((resolve) => {
+      const pool = pl.pool.length ? `<p class="hint">Floating mana used first: ${pl.pool.map((c) => sym(c)).join('')}</p>` : '';
+      const s = sheet(`<h3>Pay ${manaSymbols(costLabel(plan.req))}</h3>
+        <p class="hint">Choose what to tap. The highlighted ones are the automatic choice. Tap to add or remove; press and hold to read a card.</p>${pool}
+        <div class="paylist">${all.map((src, i) => `<button class="payrow" data-i="${i}" data-hold><span class="pname">${h(src.perm.def.name)}<small>${h(note(src))}</small></span><span class="punits">${unitText(src)}</span></button>`).join('')}</div>
+        <p class="hint paystat"></p>
+        <div class="acts pinned"><button class="btn ghost" data-k="auto">Automatic</button><button class="btn go" data-k="ok">Pay</button></div>`, { dismissable: false, tall: true });
+      let cur = plan;
+      const upd = () => {
+        cur = planWith(g, pl, plan.req, sel);
+        const using = new Set((cur?.sources || []).map((x) => x.perm));
+        s.el.querySelectorAll('[data-i]').forEach((el) => { const p = all[+el.dataset.i].perm; el.classList.toggle('on', sel.has(p)); el.classList.toggle('spare', sel.has(p) && !!cur && !using.has(p)); });
+        const ok = s.el.querySelector('[data-k=ok]'); ok.disabled = !cur;
+        const spare = [...sel].filter((p) => cur && !using.has(p)).length;
+        s.el.querySelector('.paystat').textContent = !cur ? 'Not enough mana from these — add another source.' : spare ? `Enough mana. ${spare} chosen source${spare === 1 ? ' isn’t' : 's aren’t'} needed and will stay untapped.` : cur.lifePaid ? `Enough mana (and ${cur.lifePaid} life).` : 'Enough mana.';
+      };
+      s.el.addEventListener('cardhold', (e) => { const r = e.target.closest('[data-i]'); if (r) this.view.showPeek(all[+r.dataset.i].perm); });
+      s.el.addEventListener('click', (e) => {
+        const r = e.target.closest('[data-i]');
+        if (r) { const p = all[+r.dataset.i].perm; if (sel.has(p)) sel.delete(p); else sel.add(p); upd(); return; }
+        const b = e.target.closest('[data-k]'); if (!b) return;
+        if (b.dataset.k === 'auto') { sel.clear(); auto.forEach((p) => sel.add(p)); upd(); return; }
+        if (b.dataset.k === 'ok' && cur) { s.close(); resolve(cur); }
+      });
+      upd();
     });
   }
 

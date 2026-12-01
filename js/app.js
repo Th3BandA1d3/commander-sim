@@ -354,16 +354,24 @@ function deckEdit(id) {
       <div class="seg two"><button class="btn ${mode === 'list' ? 'go' : 'ghost'}" data-m="list">Cards</button><button class="btn ${mode === 'text' ? 'go' : 'ghost'}" data-m="text">Edit as text</button></div>
       ${mode === 'list' ? `
       <form class="addcard"><input name="q" list="ac-list" placeholder="Add a card — type its name" autocomplete="off"><datalist id="ac-list"></datalist><button class="btn go">Add</button></form>
-      <p class="hint">Press and hold a card's name for 1 second to see it.</p>
+      <p class="hint">Press and hold a card's name for 1 second to see it — you can take it out from there.</p>
       <h4 class="grp">Commander${work.commanders.length > 1 ? 's' : ''} <small>${work.commanders.length}</small></h4>
       <ul class="editlines">${work.commanders.map((c) => `<li data-hold data-hold-name="${h(c.name)}"><span>${h(c.name)}</span><small>change with Set commander</small></li>`).join('') || '<li><span>None yet</span></li>'}</ul>
       <h4 class="grp">Deck <small>${n - work.commanders.reduce((s2, c) => s2 + c.qty, 0)}</small></h4>
-      <ul class="editlines">${sorted.map((c) => `<li data-n="${h(c.name)}" data-hold data-hold-name="${h(c.name)}"><span>${h(c.name)}</span><span class="qty"><button class="btn ghost small" data-d="-1" aria-label="One fewer">−</button><b>${c.qty}</b><button class="btn ghost small" data-d="1" aria-label="One more">+</button><button class="btn ghost small" data-d="x" aria-label="Remove">✕</button></span></li>`).join('')}</ul>
-      ${removed.size ? `<h4 class="grp">Taken out <small>tap to put back</small></h4><ul class="editlines out">${[...removed.values()].map((c) => `<li data-back="${h(c.name)}" data-hold data-hold-name="${h(c.name)}"><span>${h(c.name)}</span><small>${c.qty}×</small></li>`).join('')}</ul>` : ''}` : `
+      <ul class="editlines">${sorted.map((c) => `<li data-n="${h(c.name)}" data-hold data-hold-name="${h(c.name)}" data-hold-act="${c.qty > 1 ? `Remove one (${c.qty} in deck)` : 'Remove from deck'}" data-hold-act-cls="danger"><span>${h(c.name)}</span><span class="qty"><button class="btn ghost small" data-d="-1" aria-label="One fewer">−</button><b>${c.qty}</b><button class="btn ghost small" data-d="1" aria-label="One more">+</button><button class="btn ghost small" data-d="x" aria-label="Remove">✕</button></span></li>`).join('')}</ul>
+      ${removed.size ? `<h4 class="grp">Taken out <small>tap to put back</small></h4><ul class="editlines out">${[...removed.values()].map((c) => `<li data-back="${h(c.name)}" data-hold data-hold-name="${h(c.name)}" data-hold-act="Put back in deck" data-hold-act-cls="go"><span>${h(c.name)}</span><small>${c.qty}×</small></li>`).join('')}</ul>` : ''}` : `
       <p class="hint">One card per line, like <code>1 Sol Ring</code>. Keep the commander under a "Commander" line.</p>
       <textarea id="dtext" rows="16">${h(deckToText({ ...deck, ...work }))}</textarea>
       <div class="acts"><button class="btn ghost" data-k="apply">Use this list</button></div>`}
       <div class="acts pinned"><button class="btn ghost" data-k="cancel">Cancel</button><button class="btn go" data-k="save">Save deck (${n})</button></div>`, { back: null });
+    // Hold a card to read it, then take it out (or put it back) straight from the preview (v1.52).
+    app.querySelectorAll('.editlines li[data-hold-act]').forEach((li) => li.addEventListener('holdaction', () => {
+      if (li.dataset.back) { const c = removed.get(li.dataset.back); if (!c) return; removed.delete(c.name); work.cards.push(c); toast(`Put back ${c.name}`); return draw(); }
+      const c = work.cards.find((x) => x.name === li.dataset.n); if (!c) return;
+      if (c.qty > 1) { c.qty--; toast(`${c.name}: ${c.qty} left`); }
+      else { work.cards = work.cards.filter((x) => x !== c); removed.set(c.name, { ...c }); toast(`Took out ${c.name} — it's under "Taken out" if you change your mind`, 3200); }
+      draw();
+    }));
     const f = app.querySelector('.addcard');
     if (f) {
       const inp = f.querySelector('input'); let tm;
@@ -1166,6 +1174,7 @@ function settingsView(arg) {
       <label class="check"><input type="checkbox" name="showArt" ${s.showArt !== false ? 'checked' : ''}> Show card art (turn off to save mobile data)</label>
       <label class="check"><input type="checkbox" name="stopForInstants" ${s.stopForInstants ? 'checked' : ''}> Stop so I can respond when I hold an instant</label>
       <label class="check"><input type="checkbox" name="autoCommandZone" ${s.autoCommandZone ? 'checked' : ''}> Send my commander to the command zone automatically</label>
+      <label class="field">Choose what taps for mana<select name="payChoice"><option value="always" ${!s.payChoice || s.payChoice === 'always' ? 'selected' : ''}>Every time I pay (lands too)</option><option value="creatures" ${s.payChoice === 'creatures' ? 'selected' : ''}>Only when a creature would tap (or sacrifice / life)</option><option value="auto" ${s.payChoice === 'auto' ? 'selected' : ''}>Never — pay automatically</option></select></label>
       <label class="field">Manual steps on my cards<select name="myAssist"><option value="ask" ${s.myAssist !== 'notice' ? 'selected' : ''}>Pause and show me the text</option><option value="notice" ${s.myAssist === 'notice' ? 'selected' : ''}>Just show a notice (simpler)</option></select></label>
       <label class="field">Manual steps on AI cards<select name="aiAssist"><option value="notice" ${s.aiAssist === 'notice' || !s.aiAssist ? 'selected' : ''}>Show a notice, keep playing</option><option value="ask" ${s.aiAssist === 'ask' ? 'selected' : ''}>Pause so I can apply them</option><option value="skip" ${s.aiAssist === 'skip' ? 'selected' : ''}>Ignore them</option></select></label>
       <div class="field">Playmat<div class="swatches mats">${Object.entries(MATS).map(([k, l]) => `<label class="sw mat-${k}"><input type="radio" name="playmat" value="${k}" ${s.playmat === k ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></div>
@@ -1183,7 +1192,7 @@ function settingsView(arg) {
   $('form.settings').onsubmit = (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
-    settings = { ...settings, name: f.get('name') || 'You', aiSpeed: +f.get('aiSpeed'), showArt: !!f.get('showArt'), animations: !!f.get('animations'), coach: !!f.get('coach'), chatter: !!f.get('chatter'), stopForInstants: !!f.get('stopForInstants'), autoCommandZone: !!f.get('autoCommandZone'), aiAssist: f.get('aiAssist'), myAssist: f.get('myAssist'), playmat: f.get('playmat') || 'felt', sleeve: f.get('sleeve') || 'gold', edhrecProxy: String(f.get('edhrecProxy') || '').trim() };
+    settings = { ...settings, name: f.get('name') || 'You', aiSpeed: +f.get('aiSpeed'), showArt: !!f.get('showArt'), animations: !!f.get('animations'), coach: !!f.get('coach'), chatter: !!f.get('chatter'), stopForInstants: !!f.get('stopForInstants'), autoCommandZone: !!f.get('autoCommandZone'), aiAssist: f.get('aiAssist'), payChoice: f.get('payChoice') || 'always', myAssist: f.get('myAssist'), playmat: f.get('playmat') || 'felt', sleeve: f.get('sleeve') || 'gold', edhrecProxy: String(f.get('edhrecProxy') || '').trim() };
     saveSettings(settings); edhrec.setProxy(settings.edhrecProxy); toast('Saved');
   };
   bindThemePicker($('.themepick'));
