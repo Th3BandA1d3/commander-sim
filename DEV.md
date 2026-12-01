@@ -487,3 +487,8 @@ to write a second `if`). The translated lines go through the same checks as type
 - Kairi: real targets — `target.maxTotalMv` (any number of targets, total mana value capped; a token counts 0), checked in `chooseForEffects`.
 - Kira: for spells, `payTargetTax(..., { deferKira: true })` marks `chosen.kira`; after the spell's cast triggers, Kira's trigger counters it (not if it can't be countered). Abilities are still countered at once.
 - `castFilterMatches` rewritten: "X or Y" / "X, Y, or Z" / "X and Y" are alternatives; within one, every word must fit (types, `non…`, legendary, historic, colours, multicolored, outlaw, subtypes). "Whenever you cast an instant spell" and "a Dragon creature spell" now work.
+
+## Set sweep (weekly run, from Dec 2026)
+- Once the owner's decks are fully automated, the weekly run works through Magic sets in release order, starting with Limited Edition Alpha (LEA): easy cards first, then harder rulings, 20 card fixes a week in total (decks first).
+- `node tools/setcoverage.mjs` lists sets oldest first with automated/total and how many look easy; `node tools/setcoverage.mjs LEA` lists one set's cards that aren't automated (easy first); add `--automated` for the ones already done; `--next` names the first set with work left. Set lists come from Forge's `forge-gui/res/editions` (now part of `tools/get-realdata.sh`). Un-sets, promos and online-only sets are skipped.
+- Starting point (Dec 1, 2026): Alpha 152/285 automated, 133 left (about 50 look easy).

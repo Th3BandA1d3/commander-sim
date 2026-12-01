@@ -8,6 +8,7 @@ DIR=/tmp/forge-src
 if [ ! -d "$DIR/forge-gui/res/cardsfolder" ]; then
   rm -rf "$DIR"
   git clone --depth 1 --filter=blob:none --sparse https://github.com/Card-Forge/forge.git "$DIR"
-  git -C "$DIR" sparse-checkout set forge-gui/res/cardsfolder "forge-gui/res/adventure/Realm of Legends/decks/starter/commanderprecon"
+  git -C "$DIR" sparse-checkout set forge-gui/res/cardsfolder forge-gui/res/editions "forge-gui/res/adventure/Realm of Legends/decks/starter/commanderprecon"
 fi
+[ -d "$DIR/forge-gui/res/editions" ] || git -C "$DIR" sparse-checkout add forge-gui/res/editions
 node "$(dirname "$0")/forge_import.mjs" "$DIR/forge-gui/res" "$OUT"
