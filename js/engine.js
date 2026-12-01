@@ -81,6 +81,29 @@ export class Game {
     } finally { this._grantEval = false; }
     return out;
   }
+  // Other permanents whose static abilities reach this one, from any player ("All Slivers have …" from an opponent's
+  // Sliver, "Sliver creatures you control get +2/+0" from your own). Used by the card sheet to show where effects come from.
+  effectSourcesFor(p) {
+    if (p.zone !== 'battlefield') return [];
+    const out = [];
+    for (const src of this.allPerms()) {
+      if (src === p) continue;
+      for (const s of src.def.statics) {
+        let hit = false;
+        if (s.kind === 'groupGrant' && !s.selfOnly) hit = !(s.cond && !this.condMet(src.controller, s.cond, src)) && this.matchesFilter(p, s.filter, src.controller, src);
+        else if (s.kind === 'anthem' && this.isCreature(p)) {
+          if (s.filter) { this._staticEval = (this._staticEval || 0) + 1; try { hit = this.matchesFilter(p, s.filter, src.controller, src); } finally { this._staticEval--; } }
+          else {
+            const sub = s.subtype === '@chosen' ? src.flags.chosenType : s.subtype;
+            hit = src.controller === p.controller && !(s.subtype === '@chosen' && !sub) && (!sub || this.hasSubtype(p, sub)) && !(s.tokenOnly && !p.isToken) && !s.attackingOnly;
+          }
+          if (hit && s.cond) { try { hit = this.condMet(src.controller, s.cond, src, 0); } catch { hit = false; } }
+        } else if (s.kind === 'legion') hit = this.hasSubtype(p, s.subtype);
+        if (hit && s.text) out.push({ src, text: s.text });
+      }
+    }
+    return out;
+  }
   // Donatello: "…those tokens plus an additional Mutagen token are created instead."
   // Chatterfang: "…those tokens plus that many 1/1 green Squirrel creature tokens are created instead."
   async extraMutagen(owner, n = 1) {

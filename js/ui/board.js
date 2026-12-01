@@ -676,6 +676,7 @@ export class GameView {
     const zones = ['hand', 'battlefield', 'graveyard', 'exile', 'library', 'library-bottom', ...(c.isCommander ? ['command'] : [])].filter((z) => z !== c.zone);
     const PROTN = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green', all: 'everything', creatures: 'creatures' };
     const kwSet = onBf ? g.keywords(c) : new Set();
+    const fromOthers = onBf && g.effectSourcesFor ? g.effectSourcesFor(c) : [];
     const kw = [...kwSet].filter((k) => !['pacified', 'noabilities', 'protection'].includes(k) && !k.startsWith('prot:')).map((k) => (k === 'cantblock' ? "can't block" : k));
     const prots = [...kwSet].filter((k) => k.startsWith('prot:')).map((k) => PROTN[k.slice(5)]);
     if (prots.length) kw.push(`protection from ${prots.join(', ')}`);
@@ -692,6 +693,7 @@ export class GameView {
           <p class="type">${h(d.typeLine)}${onBf && g.isCreature(c) ? ` · <b>${g.power(c)}/${g.toughness(c)}</b>${c.damage ? ` (${c.damage} damage)` : ''}` : ''}</p>
           ${kw.length ? `<p class="kw">${kw.map(h).join(' · ')}</p>` : ''}
           <p class="oracle">${manaSymbols(h(d.oracle)).replace(/\n/g, '<br>')}</p>
+          ${fromOthers.length ? `<p class="kw from-others"><b>From other cards:</b><br>${fromOthers.map((x) => `${h(x.src.def.name)}${x.src.controller !== c.controller ? ` <small>(${h(x.src.controller === me ? 'you' : x.src.controller.name)})</small>` : ''}: ${manaSymbols(h(x.text))}`).join('<br>')}</p>` : ''}
           ${c.zone === 'command' ? `<p class="kw">Commander tax: +${g.commanderTax(c)}</p>` : ''}
           ${d.artist ? `<p class="artist">Illustrated by ${h(d.artist)}</p>` : ''}
           ${c.attachedTo ? `<p class="kw">Attached to ${h(c.attachedTo.def.name)}</p>` : ''}

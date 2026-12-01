@@ -2712,5 +2712,28 @@ await test('Klauth mana can\'t pay for abilities; Plaza\'s legendary-only mana; 
   const cands = g.legalTargets(kw.triggers[1].effects[0].target, a, sg);
   assert.ok(!cands.some((z) => z.perm === sg), '"other": not the Saga itself');
 });
+console.log('"All Slivers" vs "Slivers you control" across players (v1.56)');
+await test("an opponent's \"All Slivers have\" reaches your Slivers; your \"you control\" Slivers don't reach theirs", async () => {
+  const { manaSources } = await import('../js/mana.js');
+  const g = game(); const [a, b] = g.players;
+  const sv = (n, o, p = '1', t = '1') => card(n, 'Creature — Sliver', o, { power: p, toughness: t });
+  const quick = await onField(g, a, sv('Quick Sliver', 'Flash\nAny player may cast Sliver spells as though they had flash.'));
+  const venom = await onField(g, a, sv('Venom Sliver', 'Sliver creatures you control have deathtouch.'));
+  const cleave = await onField(g, a, sv('Cleaving Sliver', 'Sliver creatures you control get +2/+0.', '2', '2'));
+  const gem = await onField(g, b, sv('Gemhide Sliver', 'All Slivers have "{T}: Add one mana of any color."'));
+  const muscle = await onField(g, b, sv('Muscle Sliver', 'All Sliver creatures get +1/+1.'));
+  for (const c of [quick, venom, cleave, gem, muscle]) c.sick = false;
+  // Yours: +2/+0 (Cleaving, yours) and +1/+1 (Muscle, theirs); deathtouch; and Gemhide's mana ability.
+  assert.equal(g.power(quick), 4); assert.equal(g.toughness(quick), 2);
+  assert.ok(g.hasKw(quick, 'deathtouch'));
+  assert.deepEqual(manaSources(g, a).map((s) => s.perm.def.name).sort(), ['Cleaving Sliver', 'Quick Sliver', 'Venom Sliver']);
+  // Theirs: only their own "All Sliver" anthem, not your "you control" ones.
+  assert.equal(g.power(gem), 2); assert.equal(g.toughness(gem), 2);
+  assert.ok(!g.hasKw(gem, 'deathtouch'));
+  // The card sheet lists where the effects come from.
+  const names = g.effectSourcesFor(quick).map((x) => x.src.def.name).sort();
+  assert.deepEqual(names, ['Cleaving Sliver', 'Gemhide Sliver', 'Muscle Sliver', 'Venom Sliver']);
+  assert.deepEqual(g.effectSourcesFor(gem).map((x) => x.src.def.name), ['Muscle Sliver']);
+});
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
