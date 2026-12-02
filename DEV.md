@@ -520,3 +520,6 @@ to write a second `if`). The translated lines go through the same checks as type
 ## Targeting itself (v1.68)
 - `legalTargets` skips the source only when the spec has `other` ("another/other target"); plain "target creature you control" can be the card itself (Aetheris' landfall with no other creature). `markOther()` in cards.js `parseOne` sets `target.other` from the sentence, because some rules build target specs by hand. The AI scores its own permanents −50 for harmful effects, so it only picks itself when nothing else is legal.
 - Dev → Decks: "Your custom starter decks" — add a deleted custom deck back or reset it to the original list (`myCustomDecks`, `restoreCustomDeck` in js/custom.js).
+
+## Search cards (v1.69)
+- The Scan screen (`js/ui/scanner.js`, route `scan`) is now **Search cards**: a search bar (`cardSuggest(q, null)` + the owner's custom cards) with results you tap to preview (`openHold`, "Add to list" via `holdaction`) or add with +; a 📷 button (`toggleCam`) opens/closes the camera scanner (Scan / Auto-scan / Take a photo). The list, Save as deck and Download .txt are unchanged and only show once the list has cards.

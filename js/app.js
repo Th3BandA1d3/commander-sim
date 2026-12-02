@@ -113,7 +113,7 @@ function home() {
       <button class="btn ghost big" data-go="gauntlet">Gauntlet <small>${(() => { const r = currentRun(); return r && !r.over ? `round ${r.round + 1} of ${LADDER.length} · ${h(r.deckTitle)}` : 'your deck vs a ladder of precons'; })()}</small></button>
       <button class="btn ghost big" data-go="watch">Watch <small>two AIs play each other</small></button>
       <button class="btn ghost big" data-go="decks">My decks <small>${ds.length}</small></button>
-      <button class="btn ghost big" data-go="scan">Scan cards</button>
+      <button class="btn ghost big" data-go="scan">Search cards</button>
       ${needsBackupNudge(ds.length) ? '<button class="btn ghost big warnbtn" data-k="backup">⚠ Back up your decks <small>deleting the app deletes them</small></button>' : ''}
       <button class="btn ghost big" data-go="settings">Settings</button>
       <button class="btn ghost big" data-k="report">🚩 Report an issue <small>${(() => { const n = flags().filter((f) => !f.sent).length; return n ? `${n} flagged, not sent yet` : 'a card or bug'; })()}</small></button>
@@ -187,7 +187,7 @@ function bindSwipeDelete(list) {
 function decks() {
   const ds = listDecks();
   screen('My decks', `
-    <div class="acts"><button class="btn go" id="scratch">From scratch</button><button class="btn ghost" data-go="import">Import list</button><button class="btn ghost" data-go="scan">Scan</button><button class="btn ghost" id="avg">From EDHREC</button></div>
+    <div class="acts"><button class="btn go" id="scratch">From scratch</button><button class="btn ghost" data-go="import">Import list</button><button class="btn ghost" data-go="scan">Search / scan</button><button class="btn ghost" id="avg">From EDHREC</button></div>
     ${ds.length ? '<p class="hint">Swipe a deck to the left to delete it.</p>' : ''}
     <div class="decklist">${ds.map((d) => `<div class="swiperow"><button class="swipe-del" data-del="${h(d.id)}" tabindex="-1">Delete</button>${deckRow(d)}</div>`).join('') || '<p class="empty">No decks yet.</p>'}</div>`);
   bindSwipeDelete($('.decklist'));
@@ -1253,7 +1253,7 @@ function opponentSheet(cb, excludeId) {
 function helpView() {
   screen('How to play', `<div class="help">
     <h3>Getting decks in</h3>
-    <p>Import a list from <b>My decks → Import list</b> (ManaBox, Moxfield, Archidekt, Arena, MTGO or CSV), or use <b>Scan cards</b> to read card names with your camera. If no commander is detected, open the deck and tap <b>Set commander</b>.</p>
+    <p>Import a list from <b>My decks → Import list</b> (ManaBox, Moxfield, Archidekt, Arena, MTGO or CSV), or use <b>Search cards</b> — search any card by name, or tap 📷 to read card names with your camera. If no commander is detected, open the deck and tap <b>Set commander</b>.</p>
     <h3>Playing</h3>
     <ul>
       <li><b>Play a card:</b> drag a glowing card up from your hand onto your board, or tap it and choose an action. Mana is paid automatically.</li>

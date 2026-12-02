@@ -929,3 +929,14 @@ ul.devlist .dt { margin-right: 0; }
 .custrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; }
 .custrow span { display: flex; flex-direction: column; min-width: 0; }
 .custrow small { color: var(--muted); font-size: 12px; }
+/* v1.69: Search cards (search bar + camera button) */
+.scan .searchbar { display: flex; gap: 8px; margin: 4px 0 8px; }
+.scan .searchbar input { flex: 1; min-width: 0; }
+.scan .cambtn { flex: none; width: 48px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); font-size: 22px; line-height: 1; }
+.scan .cambtn.on { background: var(--gold); border-color: var(--gold); }
+.scan .srch { margin: 0 0 10px; }
+.scan .srch .sughead { margin: 8px 12px 4px; font-size: 12px; }
+.scan .srch .sugrow > span { flex: 1; }
+.scan .srch .have { flex: none; font-style: normal; font-weight: 700; color: var(--ok); }
+.scan .srch .addres { flex: none; width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel2); color: var(--ink); font-size: 20px; font-weight: 700; }
+.scan .listhead { margin: 12px 0 4px; }

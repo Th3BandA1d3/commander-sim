@@ -1,7 +1,11 @@
+// Search cards (v1.69, was "Scan cards"): a search bar to find any card and preview it (tap a result; hold works too),
+// and a 📷 button that opens the camera to scan a batch of cards. Both add to the same list.
 // Camera card scanner: reads the card's title line with on-device OCR (Tesseract.js), matches it
 // against Scryfall's fuzzy search, and builds a deck list you can save or download as a .txt file
 // in the same format the importer reads.
-import { fuzzy, autocomplete } from '../scryfall.js';
+import { fuzzy, cardSuggest } from '../scryfall.js';
+import { openHold } from './hold.js';
+import { myCustomCards } from '../custom.js';
 import { deckToText } from '../deckparse.js';
 import { $, h, toast, download } from './dom.js';
 
@@ -62,10 +66,16 @@ export class Scanner {
 
   render() {
     const total = this.list.reduce((s, e) => s + e.qty, 0);
+    const q = this.q || '';
     this.root.innerHTML = `
       <div class="screen scan">
-        <header class="bar"><button class="icon" data-k="back">‹</button><h2>Scan cards</h2><span class="count">${total}</span></header>
-        <div class="cam">
+        <header class="bar"><button class="icon" data-k="back">‹</button><h2>Search cards</h2><span class="count" title="Cards in your list">${total}</span></header>
+        <form class="searchbar" autocomplete="off">
+          <input name="q" type="search" value="${h(q)}" placeholder="Search for a card by name" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+          <button type="button" class="cambtn${this.camOpen ? ' on' : ''}" data-k="cam" aria-label="${this.camOpen ? 'Close the camera' : 'Scan cards with the camera'}" title="${this.camOpen ? 'Close the camera' : 'Scan cards with the camera'}">📷</button>
+        </form>
+        <div class="suggest cardsug srch" data-hold-group ${q.trim().length > 1 ? '' : 'hidden'}>${this.resultsHtml()}</div>
+        ${this.camOpen ? `<div class="cam">
           <video playsinline muted autoplay></video>
           <div class="frame"><div class="title-strip"></div><span>Line the card's name up with the bright strip</span></div>
           <div class="camstate">${this.stream ? '' : '<button class="btn go" data-k="start">Start camera</button><label class="btn ghost">Take a photo<input type="file" accept="image/*" capture="environment" hidden></label>'}</div>
@@ -74,17 +84,59 @@ export class Scanner {
           <button class="btn go big" data-k="snap" ${this.stream ? '' : 'disabled'}>Scan</button>
           <label class="tog"><input type="checkbox" data-k="auto" ${this.auto ? 'checked' : ''}> Auto-scan</label>
           <span class="status" aria-live="polite"></span>
-        </div>
-        <form class="addform"><input name="q" placeholder="Or type a card name…" autocomplete="off" list="ac"><datalist id="ac"></datalist><button class="btn ghost">Add</button></form>
+        </div>` : `<span class="status" aria-live="polite"></span>`}
+        ${!total && !this.camOpen ? `<p class="hint searchhint" ${q.trim().length > 1 ? 'hidden' : ''}>Search for any card to see it — tap a result for the full card. Tap <b>📷</b> to scan a stack of cards with the camera. Cards you add go into a list you can save as a deck or download.</p>` : ''}
+        <div class="listwrap"${total ? '' : ' style="display:none"'}>
+        <h3 class="sub listhead">Your list</h3>
         ${this.listHtml()}
         <div class="scanactions">
           <button class="btn go" data-k="save" ${total ? '' : 'disabled'}>Save as deck</button>
           <button class="btn ghost" data-k="txt" ${total ? '' : 'disabled'}>Download .txt</button>
           <button class="btn ghost" data-k="clear" ${total ? '' : 'disabled'}>Clear</button>
         </div>
+        </div>
       </div>`;
-    const v = $('video', this.root); if (this.stream) v.srcObject = this.stream;
+    const v = $('video', this.root); if (v && this.stream) v.srcObject = this.stream;
     this.bind();
+  }
+
+  // Search results: tap → see the card (with "Add to list"); the + button adds straight away.
+  resultsHtml() {
+    if (this.searchMsg) return `<p class="hint">${h(this.searchMsg)}</p>`;
+    if (!this.res) return '';
+    if (!this.res.length) return `<p class="hint">No cards found for "${h(this.q)}".</p>`;
+    return `<p class="hint sughead">Tap a card to see it · + adds it to your list</p>` + this.res.map((c, i) => {
+      const n = this.list.find((e) => e.name === c.name)?.qty || 0;
+      return `<div class="sugrow" role="button" tabindex="0" data-res="${i}" data-hold data-hold-name="${h(c.name)}"${c.big ? ` data-hold-img="${h(c.big)}"` : ''} data-hold-act="${n ? 'Add another to list' : 'Add to list'}" data-hold-act-cls="go">${c.img ? `<img src="${h(c.img)}" alt="" loading="lazy">` : '<span class="noimg"></span>'}<span><b>${h(c.name)}</b><small>${h(c.type)}</small></span>${n ? `<em class="have">✓${n > 1 ? ' ' + n : ''}</em>` : ''}<button type="button" class="addres" data-k="addres" data-i="${i}" aria-label="Add ${h(c.name)} to your list">+</button></div>`;
+    }).join('');
+  }
+  showResults() {
+    const box = $('.srch', this.root); if (!box) return;
+    box.innerHTML = this.resultsHtml(); box.hidden = (this.q || '').trim().length < 2;
+    const sh = $('.searchhint', this.root); if (sh) sh.hidden = !box.hidden;
+    box.querySelectorAll('[data-res]').forEach((row) => row.addEventListener('holdaction', () => this.addByName(row.dataset.holdName)));
+  }
+  search() {
+    clearTimeout(this.st);
+    const my = (this.seq = (this.seq || 0) + 1);
+    const q = (this.q || '').trim();
+    if (q.length < 2) { this.res = null; this.searchMsg = ''; return this.showResults(); }
+    this.st = setTimeout(async () => {
+      this.searchMsg = 'Searching…'; this.res = null; this.showResults();
+      const words = q.toLowerCase().split(/\s+/);
+      const mine = myCustomCards().filter((c) => words.every((w) => c.name.toLowerCase().includes(w))).map((c) => ({ name: c.name, type: c.type_line, img: c.image_uris.art_crop, big: c.image_uris.normal }));
+      try { const list = await cardSuggest(q, null); if (my !== this.seq) return; this.res = [...mine, ...list]; this.searchMsg = ''; }
+      catch { if (my !== this.seq) return; this.res = mine.length ? mine : null; this.searchMsg = mine.length ? '' : 'Couldn\'t search right now — check your connection.'; }
+      this.showResults();
+    }, 300);
+  }
+  async addByName(name) {
+    const c = await fuzzy(name).catch(() => null);
+    if (c) { this.add(c); this.showResults(); } else toast('No card found with that name.');
+  }
+  async toggleCam() {
+    if (this.camOpen) { this.auto = false; this.loopId = (this.loopId || 0) + 1; this.stream?.getTracks().forEach((t) => t.stop()); this.stream = null; this.camOpen = false; return this.render(); }
+    this.camOpen = true; this.render(); this.startCam();
   }
 
   listHtml() {
@@ -102,14 +154,19 @@ export class Scanner {
     ul.innerHTML = tmp.querySelector('.scanlist').innerHTML;
     $('.count', this.root).textContent = total;
     this.root.querySelectorAll('.scanactions .btn').forEach((b) => { b.disabled = !total; });
+    const lw = $('.listwrap', this.root); if (lw) lw.style.display = total ? '' : 'none';
+    const sh = $('.searchhint', this.root); if (sh && total) sh.remove();
   }
 
   status(t) { const s = $('.status', this.root); if (s) s.textContent = t; }
 
   bind() {
     this.root.onclick = this.clickH = async (e) => {
-      const b = e.target.closest('[data-k]'); if (!b) return;
+      const b = e.target.closest('[data-k]');
+      if (!b) { const row = e.target.closest('[data-res]'); if (row) openHold(row); return; }
       const k = b.dataset.k; const i = +b.dataset.i;
+      if (k === 'cam') return this.toggleCam();
+      if (k === 'addres') { const c = this.res?.[i]; if (c) this.addByName(c.name); return; }
       if (k === 'back') { this.stop(); this.onBack(); }
       if (k === 'start') this.startCam();
       if (k === 'snap') this.snap();
@@ -123,11 +180,11 @@ export class Scanner {
     };
     const file = $('input[type=file]', this.root);
     if (file) file.onchange = () => this.fromPhoto(file.files[0]);
-    const form = $('.addform', this.root);
+    const form = $('.searchbar', this.root);
     const inp = form.querySelector('input');
-    let t;
-    inp.oninput = () => { clearTimeout(t); t = setTimeout(async () => { const r = await autocomplete(inp.value).catch(() => []); $('#ac', this.root).innerHTML = r.map((n) => `<option value="${h(n)}">`).join(''); }, 250); };
-    form.onsubmit = async (e) => { e.preventDefault(); const c = await fuzzy(inp.value).catch(() => null); if (c) this.add(c); else toast('No card found with that name.'); };
+    inp.oninput = () => { this.q = inp.value; this.search(); };
+    form.onsubmit = (e) => { e.preventDefault(); inp.blur(); this.q = inp.value; this.search(); };
+    this.showResults();
   }
 
   toDeck() {
