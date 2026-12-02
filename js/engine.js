@@ -5,7 +5,7 @@
 // state-based actions, triggered/activated/loyalty abilities and a large set of common Oracle effects.
 // Text the parser does not understand is passed to io.assist() so the player can resolve it by hand.
 import { uid, shuffle, makeRng, wordToNum, sum, maxBy, minBy } from './util.js';
-import { makeDef, parseCost, costTotal, BASIC_COLOR, parseAbilities, partnerInfo, pairProblem, parseEffectText, canLeadDeck } from './cards.js';
+import { makeDef, parseCost, costTotal, BASIC_COLOR, parseAbilities, partnerInfo, pairProblem, parseEffectText } from './cards.js';
 import { planPayment, executePayment, maxX, totalAvailable } from './mana.js';
 import { PREDEFINED, PHYREXIAN, ROLES } from './tokens.js';
 import { countRule } from './counts.js';
@@ -4326,7 +4326,7 @@ export function validateDeck(commanders, cards) {
   if (!commanders.length) warn.push('No commander chosen.');
   // A Background is a legal commander when its partner chooses a Background.
   const bgOk = (c) => partnerInfo(c).isBackground && commanders.some((o) => o !== c && partnerInfo(o).background);
-  for (const c of commanders) if (!(canLeadDeck(c) || bgOk(c))) warn.push(`${c.name} may not be a legal commander.`);
+  for (const c of commanders) if (!(c.isLegendary && (c.isCreature || /can be your commander/i.test(c.oracle) || bgOk(c)))) warn.push(`${c.name} may not be a legal commander.`);
   if (commanders.length > 2) warn.push('More than two commanders.');
   else if (commanders.length === 2) { const why = pairProblem(commanders[0], commanders[1]); if (why) warn.push(why); }
   const ci = new Set(commanders.flatMap((c) => c.ci));

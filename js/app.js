@@ -8,7 +8,7 @@ import { devScreen, devUnlock } from './ui/devui.js';
 import { parseDeckText, deckToText, deckCount } from './deckparse.js';
 import { fetchCards, fuzzy, cachedSync } from './scryfall.js';
 import { facesOf, FLIP_BADGE } from './faces.js';
-import { makeDef, partnerInfo, pairProblem, canBeSecondCommander, unhandledOf, commanderKind, canLeadDeck } from './cards.js';
+import { makeDef, partnerInfo, pairProblem, canBeSecondCommander, unhandledOf } from './cards.js';
 import { validateDeck, deckSizeRule } from './engine.js';
 import { commanderSuggest, cardSuggest } from './scryfall.js';
 import { planFill, cleanName, nameKey, mergeNameVariants } from './fill.js';
@@ -210,8 +210,8 @@ function scratchSheet() {
     try {
       const c = await fuzzy(name); b.close();
       if (!c) return toast(`No card called "${name}"`, 4000);
-      const canLead = !!commanderKind(c.type_line, c.oracle_text || c.card_faces?.[0]?.oracle_text, (c.power ?? c.card_faces?.[0]?.power) != null) || /legendary/i.test(c.type_line || '') && /background/i.test(c.type_line || '');
-      if (!canLead) return toast(`${c.name} can't be a commander — pick a legendary creature or planeswalker.`, 4500);
+      const canLead = /legendary/i.test(c.type_line || '') && (/creature/i.test(c.type_line || '') || /can be your commander/i.test(c.oracle_text || '') || /background/i.test(c.type_line || ''));
+      if (!canLead) return toast(`${c.name} can't be a commander — pick a legendary creature.`, 4500);
       const title = s.el.querySelector('input[name=t]').value.trim() || `${c.name.split(',')[0]} deck`;
       const d = saveDeck({ title, commanders: [{ name: c.name, qty: 1 }], cards: [], source: 'scratch' });
       s.close(); go('deckedit', d.id);
@@ -255,7 +255,7 @@ function edhrecAverageSheet(onDeck) {
     e.preventDefault();
     const name = new FormData(e.target).get('c');
     const b = busy('Loading from EDHREC…');
-    try { const { fuzzy } = await import('./scryfall.js'); const c = await fuzzy(String(name)); const deck = await edhrec.getAverageDeck(c ? c.name : String(name), c); b.close(); s.close(); onDeck(deck); if (deck.borrowedFrom) toast(`EDHREC doesn't list ${c.name} — using ${deck.borrowedFrom}'s average deck with ${c.name} in charge.`, 6000); }
+    try { const { fuzzy } = await import('./scryfall.js'); const c = await fuzzy(String(name)); const deck = await edhrec.getAverageDeck(c ? c.name : String(name)); b.close(); s.close(); onDeck(deck); }
     catch (err) { b.close(); toast(err.message, 5000); }
   };
 }
@@ -347,7 +347,7 @@ async function deckView(id) {
   $('#copy').onclick = async () => { try { await navigator.clipboard.writeText(deckToText(deck)); toast('Copied'); } catch { toast('Copy not allowed here — use Export.'); } };
   $('#del').onclick = () => confirmDeleteDeck(deck, () => go('decks'));
   $('#cmdr').onclick = () => {
-    const legends = [...new Map([...defs.commanders, ...defs.cards].filter((d) => (canLeadDeck(d) || partnerInfo(d).isBackground)).map((d) => [d.name, d])).values()];
+    const legends = [...new Map([...defs.commanders, ...defs.cards].filter((d) => d.isLegendary && (d.isCreature || /can be your commander/i.test(d.oracle) || partnerInfo(d).isBackground)).map((d) => [d.name, d])).values()];
     const byN = new Map(legends.map((d) => [d.name, d]));
     const cur = new Set(deck.commanders.map((c) => c.name));
     const tag = (d) => { const p = partnerInfo(d); return p.variant ? `Partner—${p.variant}` : p.with ? 'Partner with' : p.partner ? 'Partner' : p.friends ? 'Friends forever' : p.background ? 'Choose a Background' : p.isBackground ? 'Background' : p.companion ? "Doctor's companion" : p.isDoctor ? 'Doctor' : ''; };
@@ -442,7 +442,7 @@ function deckEdit(id) {
     const b = busy(`Finding cards for ${cmdr.split(',')[0]}…`);
     try {
       const [avg, top] = await Promise.all([
-        fuzzy(cmdr).catch(() => null).then((c) => edhrec.getAverageDeck(cmdr, c)).then((d) => d.cards).catch(() => []),
+        edhrec.getAverageDeck(cmdr).then((d) => d.cards).catch(() => []),
         edhrec.getCommanderTopCards(cmdr, 300).catch(() => []),
       ]);
       if (!avg.length && !top.length) throw new Error(`EDHREC has no suggestions for ${cmdr} (a brand-new commander, or no connection). Try again later, or add cards with the search box.`);
@@ -677,7 +677,7 @@ async function preconPicker(cb, onCancel) {
 async function oppDeck(o, used) {
   if (o.src.startsWith('deck:')) { const d = getDeck(o.src.slice(5)); return { deck: d, name: d.title }; }
   if (o.src.startsWith('starter:')) { const s2 = starterByKey(o.src.slice(8)); return { deck: await loadStarterDeck(s2, edhrec), name: s2.deckName }; }
-  if (o.src === 'average') return { deck: await edhrec.getAverageDeck(o.commander, await fuzzy(o.commander).catch(() => null)), name: `${o.commander}` };
+  if (o.src === 'average') return { deck: await edhrec.getAverageDeck(o.commander), name: `${o.commander}` };
   let pc = o.precon;
   if (o.src === 'random') { const list = await edhrec.listPrecons(); const pool = list.slice(0, 80).filter((p) => !used.has(p.slug)); pc = pool[Math.floor(Math.random() * pool.length)]; }
   used.add(pc.slug);
