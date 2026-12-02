@@ -1920,6 +1920,17 @@ function parseStatic(l) {
 // Basic land helper (used for tokens and tests).
 export const BASIC_COLOR = { plains: 'W', island: 'U', swamp: 'B', mountain: 'R', forest: 'G', wastes: 'C' };
 
+// ---------- Who can lead a deck (official rules) ----------
+// Legendary creatures, cards that say "can be your commander", and legendary Vehicles/Spacecraft with a P/T box.
+export function commanderKind(typeLine, oracle = '', hasPT = false) {
+  const t = String(typeLine || '').split(' // ')[0];
+  if (!/\blegendary\b/i.test(t)) return '';
+  if (/\bcreature\b/i.test(t) || /can be your commander/i.test(oracle || '')) return 'legal';
+  if (/\b(vehicle|spacecraft)\b/i.test(t) && hasPT) return 'legal';
+  return '';
+}
+export const canLeadDeck = (def) => !!commanderKind(def?.typeLine, def?.oracle, (def?.sf?.power ?? def?.sf?.card_faces?.[0]?.power) != null);
+
 // ---------- Commander pairing ----------
 // Which "two commanders" ability a card has (reminder text ignored):
 //   generic partner; a partner variant ("Partner—<name>", pairs only with the same name);

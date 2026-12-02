@@ -8,7 +8,7 @@ import { devScreen, devUnlock } from './ui/devui.js';
 import { parseDeckText, deckToText, deckCount } from './deckparse.js';
 import { fetchCards, fuzzy, cachedSync } from './scryfall.js';
 import { facesOf, FLIP_BADGE } from './faces.js';
-import { makeDef, partnerInfo, pairProblem, canBeSecondCommander, unhandledOf } from './cards.js';
+import { makeDef, partnerInfo, pairProblem, canBeSecondCommander, unhandledOf, commanderKind, canLeadDeck } from './cards.js';
 import { validateDeck, deckSizeRule } from './engine.js';
 import { commanderSuggest, cardSuggest } from './scryfall.js';
 import { planFill, cleanName, nameKey, mergeNameVariants } from './fill.js';
@@ -210,7 +210,7 @@ function scratchSheet() {
     try {
       const c = await fuzzy(name); b.close();
       if (!c) return toast(`No card called "${name}"`, 4000);
-      const canLead = /legendary/i.test(c.type_line || '') && (/creature/i.test(c.type_line || '') || /can be your commander/i.test(c.oracle_text || '') || /background/i.test(c.type_line || ''));
+      const canLead = !!commanderKind(c.type_line, c.oracle_text || c.card_faces?.[0]?.oracle_text, (c.power ?? c.card_faces?.[0]?.power) != null) || /legendary/i.test(c.type_line || '') && /background/i.test(c.type_line || '');
       if (!canLead) return toast(`${c.name} can't be a commander — pick a legendary creature.`, 4500);
       const title = s.el.querySelector('input[name=t]').value.trim() || `${c.name.split(',')[0]} deck`;
       const d = saveDeck({ title, commanders: [{ name: c.name, qty: 1 }], cards: [], source: 'scratch' });
@@ -347,7 +347,7 @@ async function deckView(id) {
   $('#copy').onclick = async () => { try { await navigator.clipboard.writeText(deckToText(deck)); toast('Copied'); } catch { toast('Copy not allowed here — use Export.'); } };
   $('#del').onclick = () => confirmDeleteDeck(deck, () => go('decks'));
   $('#cmdr').onclick = () => {
-    const legends = [...new Map([...defs.commanders, ...defs.cards].filter((d) => d.isLegendary && (d.isCreature || /can be your commander/i.test(d.oracle) || partnerInfo(d).isBackground)).map((d) => [d.name, d])).values()];
+    const legends = [...new Map([...defs.commanders, ...defs.cards].filter((d) => (canLeadDeck(d) || partnerInfo(d).isBackground)).map((d) => [d.name, d])).values()];
     const byN = new Map(legends.map((d) => [d.name, d]));
     const cur = new Set(deck.commanders.map((c) => c.name));
     const tag = (d) => { const p = partnerInfo(d); return p.variant ? `Partner—${p.variant}` : p.with ? 'Partner with' : p.partner ? 'Partner' : p.friends ? 'Friends forever' : p.background ? 'Choose a Background' : p.isBackground ? 'Background' : p.companion ? "Doctor's companion" : p.isDoctor ? 'Doctor' : ''; };
