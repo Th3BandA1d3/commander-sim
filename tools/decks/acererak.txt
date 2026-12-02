@@ -1,0 +1,76 @@
+Commander
+1 Acererak the Archlich
+
+Deck
+1 Eye of Vecna
+1 Hand of Vecna
+1 The Book of Vile Darkness
+1 Bontu's Monument
+1 Jet Medallion
+1 Heartless Summoning
+1 Dark Ritual
+1 The Sibsig Ceremony
+1 Ayara, First of Locthwain
+1 Feed the Swarm
+1 Urza's Incubator
+1 K'rrik, Son of Yawgmoth
+1 Crypt Ghast
+1 Cabal Paladin
+1 Defiler of Flesh
+1 Diregraf Colossus
+1 Gray Merchant of Asphodel
+1 Undead Warchief
+1 Gravecrawler
+1 Champion of the Perished
+1 Diamond Mare
+1 Noxious Ghoul
+1 Jhoira's Familiar
+1 Grim Servant
+1 Accursed Marauder
+1 Death Baron
+1 Zul Ashur, Lich Lord
+1 Murderous Rider // Swift End
+1 Warren Soultrader
+1 Defile
+1 Imp's Mischief
+1 Withering Torment
+1 Infernal Grasp
+1 Cabal Ritual
+1 Vampiric Tutor
+1 Snuff Out
+1 Deadly Dispute
+1 Sign in Blood
+1 Toxic Deluge
+1 Night's Whisper
+1 Bubbling Muck
+1 Tendrils of Agony
+1 Demonic Tutor
+1 Damnation
+1 Mutilate
+1 Reanimate
+1 Grim Tutor
+1 Read the Bones
+1 Demon's Horn
+1 Aetherflux Reservoir
+1 Cloud Key
+1 Prism Ring
+1 The Darkness Crystal
+1 Semblance Anvil
+1 Staff of the Death Magus
+1 Panharmonicon
+1 Bolas's Citadel
+1 Helm of Awakening
+1 Phyrexian Altar
+1 Carnival of Souls
+1 Tinybones Joins Up
+1 Phyrexian Arena
+1 Black Market Connections
+1 Liliana of the Dark Realms
+1 Cabal Coffers
+1 Urborg, Tomb of Yawgmoth
+1 Bojuka Bog
+1 Cabal Stronghold
+1 Nykthos, Shrine to Nyx
+1 Reliquary Tower
+1 Phyrexian Tower
+28 Swamp

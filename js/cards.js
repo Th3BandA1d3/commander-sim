@@ -127,6 +127,33 @@ rule(/^you gain life equal to (?:that creature's|its) (toughness|power)$/, (m) =
 rule(/^(?:then )?discard (\w+) cards? unless you discard (?:a|an) ([a-z ]+?) card$/, (m) => ({ type: 'discardUnless', n: wordToNum(m[1]), filter: m[2] }));
 rule(/^shuffle (?:~|it) into its owner's library$/, () => ({ type: 'shuffleSelfIntoLibrary' }));
 
+// ---- v1.71: Acererak deck (#39) ----
+// Acererak: "for each opponent, you create a 2/2 black Zombie creature token unless that player sacrifices a creature (of their choice)"
+rule(/^for each opponent, (?:you )?(create .+? tokens?) unless that player sacrifices (?:a|an) ([a-z ]+?)(?: of their choice)?$/, (m) => { const tk = parseOne(m[1]); return tk?.length === 1 && tk[0].type === 'token' ? { type: 'tokenUnlessSac', token: tk[0], filter: m[2] } : null; });
+// Hand of Vecna: "equipped creature or a creature you control named Vecna gets +X/+X until end of turn"
+rule(/^equipped creature or a creature you control named ([a-z ,'-]+?) gets ([+-]\w+)\/([+-]\w+) until end of turn$/, (m) => ({ type: 'pumpEquippedOrNamed', name: m[1], p: m[2], t: m[3] }));
+// Murderous Rider: "put it on the bottom of its owner's library" (from the graveyard, after it died).
+rule(/^put (?:it|~) on the bottom of its owner's library$/, () => ({ type: 'selfToBottom' }));
+// Imp's Mischief
+rule(/^change the target of target spell with a single target$/, () => ({ type: 'redirect' }));
+rule(/^(?:you )?lose life equal to that spell's mana value$/, () => ({ type: 'loseLife', n: 'x', who: 'you', xCount: '@targetSpellMv' }));
+// Bubbling Muck: "Until end of turn, whenever a player taps a Swamp for mana, that player adds an additional {B}."
+rule(/^until end of turn, whenever a player taps an? (swamp|forest|island|mountain|plains) for mana, that player adds an additional \{([wubrg])\}$/, (m) => ({ type: 'extraLandManaEot', sub: m[1], color: m[2].toUpperCase() }));
+// The Darkness Crystal: "Put target creature card exiled with ~ onto the battlefield tapped under your control with two additional +1/+1 counters on it."
+rule(/^put target creature card exiled with ~ onto the battlefield( tapped)? under your control(?: with (a|an|one|two|three) additional \+1\/\+1 counters? on it)?$/, (m) => ({ type: 'returnExiledWith', filter: 'creature', tapped: !!m[1], counters: m[2] ? wordToNum(m[2], 1) : 0 }));
+// Semblance Anvil (imprint): "You may exile a nonland card from your hand."
+rule(/^(?:you may )?exile an? (nonland |artifact |creature )?card from your hand$/, (m) => ({ type: 'imprintHand', filter: (m[1] || '').trim(), may: true }));
+// Tinybones Joins Up: "any number of target players each discard a card" / "… each mill a card and lose 1 life"
+rule(/^any number of target players each discard (a|one|two|three) cards?$/, (m) => ({ type: 'discard', n: m[1], who: 'target', target: { playersOnly: true, opponentOnly: false, count: 8, upTo: true } }));
+rule(/^any number of target players each mill (a|one|two|three) cards?(?: and lose (\d+) life)?$/, (m) => [{ type: 'mill', n: m[1], who: 'target', target: { playersOnly: true, count: 8, upTo: true } }, ...(m[2] ? [{ type: 'loseLife', n: m[2], who: 'sameTarget' }] : [])]);
+// Liliana of the Dark Realms −3: "Target creature gets +X/+X or -X/-X until end of turn" (the controller chooses).
+rule(/^(target .+?) gets \+(\w+)\/\+(\w+) or -\2\/-\3 until end of turn$/, (m) => { const t = parseTarget(m[1]); return t ? { type: 'pumpOrShrink', p: m[2], t: m[3], target: t } : null; });
+// Emblems: 'You get an emblem with "Swamps you control have '{T}: Add {B}{B}{B}{B}.'"'
+rule(/^you get an emblem with "(swamps|forests|islands|mountains|plains|lands) you control have '\{t\}: add ((?:\{[wubrgc]\})+)\.?'\.?"$/, (m) => ({ type: 'emblem', emblem: 'landMana', sub: m[1] === 'lands' ? 'land' : m[1] === 'plains' ? 'plains' : m[1].replace(/s$/, ''), symbols: m[2].match(/\{([wubrgc])\}/g).map((z) => z[1].toUpperCase()), text: `${m[1][0].toUpperCase() + m[1].slice(1)} you control have "{T}: Add ${m[2].toUpperCase()}."` }));
+// The Book of Vile Darkness: "Create Vecna, a legendary 8/8 black Zombie God creature token with indestructible and all triggered abilities of the exiled cards."
+rule(/^create ([a-z' ,-]+?), a legendary (\d+)\/(\d+) ((?:white|blue|black|red|green|colorless)(?: and (?:white|blue|black|red|green))?) ([a-z ]+?) creature token with ([a-z, ]+?) and all triggered abilities of the exiled cards$/, (m) => ({ type: 'mergeToken', name: m[1].replace(/\b[a-z]/g, (c) => c.toUpperCase()), p: m[2], t: m[3], colors: m[4].split(' and ').map((c) => COLOR_WORDS[c]).filter(Boolean), subtypes: m[5].split(' '), keywords: kwList(m[6]) }));
+rule(/^target creature can't attack until your next turn$/, () => ({ type: 'pump', p: '+0', t: '+0', keywords: ['noattack'], dur: 'next', target: { types: ['creature'], controller: null, count: 1, upTo: false } }));
+
 // ---------- Groups and grants ----------
 // "each modified creature you control", "Elves you control", "creature tokens you control", "other attacking creatures"…
 // Returns a filter, or null if any word isn't understood (so nothing is silently misread).
@@ -366,7 +393,7 @@ rule(/^copy target (instant or sorcery |instant |sorcery )?spell( you control)?$
 rule(/^copy (it|that spell)(?: for each (.+))?$/, (m) => ({ type: 'copySpell', who: 'subject', n: m[2] ? 'x' : 1, xCount: m[2] || undefined }));
 rule(/^copy (it|that spell) (once|twice)$/, (m) => ({ type: 'copySpell', who: 'subject', n: m[2] === 'twice' ? 2 : 1 }));
 rule(/^add (one|two|three|four|\d+) mana in any combination of \{([wubrg])\} and\/or \{([wubrg])\}$/, (m) => ({ type: 'addMana', n: m[1], combo: [m[2].toUpperCase(), m[3].toUpperCase()] }));
-rule(/^(?:you )?lose life equal to (?:that permanent's|that creature's|its) mana value$/, () => ({ type: 'loseLife', n: 'x', who: 'you', xCount: '@prevCmc' }));
+rule(/^(?:you )?lose life equal to (?:that permanent's|that creature's|that card's|its) mana value$/, () => ({ type: 'loseLife', n: 'x', who: 'you', xCount: '@prevCmc' }));
 rule(/^shuffle ~ into its owner's library$/, () => ({ type: 'shuffleSelf' }));
 rule(/^draw a card for each creature destroyed this way$/, () => ({ type: 'draw', n: 'x', who: 'you', xCount: '@destroyed' }));
 rule(/^attacking creatures you control get ([+-]\d+|[+-]x)\/([+-]\d+|[+-]x)(?: and gain ([a-z ,]+?))? until end of turn$/, (m) => ({ type: 'pump', p: m[1], t: m[2], keywords: kwList(m[3]), who: 'attacking' }));
@@ -411,7 +438,7 @@ rule(new RegExp(`^support ${NUM}$`), (m) => ({ type: 'counters', n: 1, target: p
 rule(/^(~|that creature|it|target creature you control) connives$/, (m) => ({ type: 'connive', ...(m[1] === '~' ? { who: 'self' } : /target/.test(m[1]) ? { target: parseTarget(m[1]) } : { who: 'subject' }) }));
 rule(new RegExp(`^discover ${NUM}$`), (m) => ({ type: 'discover', n: m[1] }));
 rule(/^learn$/, () => ({ type: 'loot', draw: 1, discard: 1, discardFirst: true }));
-rule(/^venture into the dungeon$/, () => ({ type: 'scry', n: 1 }));
+rule(/^venture into the dungeon$/, () => ({ type: 'venture' }));
 rule(new RegExp(`^fateseal ${NUM}$`), () => ({ type: 'noop' }));
 rule(/^clash with an opponent$/, () => ({ type: 'noop' }));
 rule(/^detain (target [a-z ]+)$/, (m) => { const t = parseTarget(m[1]); return t && { type: 'tap', target: t }; });
@@ -1029,6 +1056,12 @@ export function parseCond(c) {
   if ((m = /^an? ([a-z]+) died under your control this turn$/.exec(c))) return { k: 'diedThisTurn', what: m[1] };
   if (/^a creature died this turn$/.test(c)) return { k: 'diedThisTurn', what: 'creature', any: true };
   if (/^that creature's power is greater than ~'s power or its toughness is greater than ~'s toughness$/.test(c)) return { k: 'evolve' };
+  // Dungeons (v1.71): Acererak, "if you haven't completed Tomb of Annihilation"; "if you've completed a dungeon".
+  if ((m = /^you haven't completed (a dungeon|[a-z' ]+)$/.exec(c))) return { k: 'not', c: { k: 'completedDungeon', name: m[1] === 'a dungeon' ? null : m[1] } };
+  if ((m = /^you(?:'ve)? completed (a dungeon|[a-z' ]+)$/.exec(c))) return { k: 'completedDungeon', name: m[1] === 'a dungeon' ? null : m[1] };
+  // The Book of Vile Darkness: "if you lost 2 or more life this turn"
+  if ((m = /^you lost (\w+) or more life this turn$/.exec(c))) return { k: 'lostLife', min: wordToNum(m[1], 1) };
+  if (/^you lost life this turn$/.test(c)) return { k: 'lostLife', min: 1 };
   if (/^you have the city's blessing$/.test(c)) return { k: 'cityBlessing' };
   if (/^you don't have the city's blessing$/.test(c)) return { k: 'not', c: { k: 'cityBlessing' } };
   if ((m = /^~ has (\w+) or more ([a-z]+) counters on it$/.exec(c))) return { k: 'selfCounters', kind: m[2], min: wordToNum(m[1], 1) };
@@ -1116,6 +1149,8 @@ function parseActivatedCost(costStr) {
     else if ((m2 = /^tap (an|two|three|\w+) untapped ([a-z ]+?) you control$/i.exec(part))) c.tapOthers = { n: wordToNum(m2[1]), filter: m2[2].toLowerCase().replace(/s$/, '') };
     else if (/^exile ~ from your graveyard$/i.test(part)) c.fromGraveyard = true;
     else if (/^exile ~$/i.test(part)) c.exileSelf = true;
+    // The Book of Vile Darkness: "Exile ~ and artifacts you control named Eye of Vecna and Hand of Vecna" (v1.71).
+    else if ((m2 = /^exile ~ and artifacts you control named (.+)$/i.exec(part))) { c.exileSelf = true; c.exileNamed = m2[1].split(/ and /i).map((x) => x.trim().toLowerCase()); }
     else if (/^pay life equal to the number of colors in your commanders' color identity$/i.test(part)) c.lifeCI = true;
     else c.unhandled = true;
   }
@@ -1354,6 +1389,12 @@ export function parseAbilities(def) {
     // Suspend N—{cost}: exile it from hand with N time counters; remove one each upkeep; cast it free when the last is removed.
     if ((m = /^suspend (\d+|x)\s*[—-]\s*((?:\{[^}]+\})+)/.exec(lower))) { def.kw.suspend = { n: m[1] === 'x' ? 'x' : +m[1], cost: m[2] }; continue; }
     if (/^as ~ enters(?: the battlefield)?, choose a creature type\.?$/.test(lower)) { def.flags.choosesType = true; continue; }
+    // Cloud Key (v1.71): "As ~ enters, choose artifact, creature, enchantment, instant, or sorcery."
+    if ((m = /^as ~ enters(?: the battlefield)?, choose ((?:(?:artifact|creature|enchantment|instant|sorcery|land|planeswalker|battle),? )+or (?:artifact|creature|enchantment|instant|sorcery|land|planeswalker|battle))\.?$/.exec(lower))) { def.flags.choosesCardType = m[1].split(/,? (?:or )?|, /).map((x) => x.trim()).filter(Boolean); continue; }
+    // Snuff Out (v1.71): "If you control a Swamp, you may pay 4 life rather than pay this spell's mana cost."
+    if ((m = /^(?:if you control an? ([a-z]+), )?you may pay (\d+) life rather than pay (?:~|this spell)'s mana cost\.?$/.exec(lower))) { def.altLife = { n: +m[2], need: m[1] || null }; continue; }
+    // Defiler of Flesh (v1.71) and its cycle: pay 2 life instead of one coloured pip of matching permanent spells.
+    if ((m = /^as an additional cost to cast ([a-z ]+?) spells, you may pay (\d+) life\. those spells cost \{([wubrg])\} less to cast if you paid life this way\. this effect reduces only the amount of [a-z]+ mana you pay\.?$/.exec(lower))) { def.statics.push({ kind: 'lifeForPip', filter: m[1], life: +m[2], color: m[3].toUpperCase(), text: raw }); continue; }
     if (/^(?:[a-z' ]+ — )?you may look at the top (?:card )?of your library (?:any time|at any time)\.?$/.test(lower)) { def.flags.peekTop = true; continue; }
     // Radha: "You may look at the top card of your library any time, and you may play lands from the top of your library."
     if ((m = /^you may look at the top (?:card )?of your library (?:any time|at any time),? and ((?:once each turn, )?you may .+ from the top of your library)\.?$/.exec(lower))) { const st2 = topPermission(m[1]); if (st2) { def.flags.peekTop = true; def.statics.push({ ...st2, text: raw }); continue; } }
@@ -1392,6 +1433,10 @@ export function parseAbilities(def) {
       if (gr) { def.statics.push({ kind: 'selfIf', p: +m[1], t: +m[2], keywords: [], cond: { k: 'commander' }, text: raw }, { kind: 'groupGrant', selfOnly: true, cond: { k: 'commander' }, filter: { types: ['creature'] }, grant: gr, text: raw }); continue; }
     }
     if ((m = /^creature spells you cast of the chosen type cost \{(\d+)\} less to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costReduce', filter: '@chosen', n: +m[1], text: raw }); continue; }
+    // v1.71: Cloud Key, Semblance Anvil, Helm of Awakening.
+    if ((m = /^spells you cast of the chosen type cost \{(\d+)\} less to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costReduce', filter: '@chosenCardType', n: +m[1], text: raw }); continue; }
+    if ((m = /^spells you cast that share a card type with the exiled card cost \{(\d+)\} less to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costReduce', filter: '@imprintShare', n: +m[1], text: raw }); continue; }
+    if ((m = /^(?:([a-z ,]+?) )?spells cost \{(\d+)\} less to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costReduce', filter: (m[1] || '').trim(), n: +m[2], all: true, text: raw }); continue; }
     if ((m = /^(?:([a-z ,]+?) )?spells you cast(?: that [^.]*)? cost \{(\d+)\} less to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costReduce', filter: (m[1] || '').trim(), n: +m[2], text: raw }); continue; }
     if ((m = /^(?:([a-z ,]+?) )?spells your opponents cast cost \{(\d+)\} more to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costTax', filter: (m[1] || '').trim(), n: +m[2], text: raw }); continue; }
     if (/^(this spell|~) can't be copied|^~ can block only creatures with flying/.test(lower)) continue;
@@ -1713,6 +1758,10 @@ function parseStatic(l) {
   if (/^put a \+1\/\+1 counter on that creature for each 1 damage prevented this way$/.test(l)) return { kind: 'noteOnly' };
   if (/^double all damage that creatures you control with counters on them would deal$/.test(l)) return { kind: 'doubleDamage', withCounters: true };
   if (/^if a player drawing a card causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time$/.test(l)) return { kind: 'drawTriggersTwice' };
+  // Panharmonicon (v1.71); Yarok and friends say "a permanent entering".
+  if ((m = /^if (?:an? )?(artifact or creature|creature|permanent|artifact|land) entering(?: the battlefield)? causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time$/.exec(l))) return { kind: 'etbTriggersTwice', types: m[1] === 'permanent' ? [] : m[1].split(' or ') };
+  // The Darkness Crystal (v1.71)
+  if ((m = /^if a nontoken creature an opponent controls would die, instead exile it(?: and you gain (\d+) life)?$/.exec(l))) return { kind: 'exileInsteadDie', gain: m[1] ? +m[1] : 0, track: true };
   if (/^this spell costs \{1\} less to cast for each opponent you attacked this turn$/.test(l)) return { kind: 'costLessPerOppAttacked' };
   if (/^each creature you control enters with an additional \+1\/\+1 counter on it for each mana from an artifact source spent to cast it$/.test(l)) return { kind: 'coinOfMastery' };
   // "Sliver creatures you control have '…'", "All Slivers have '…'", "Foods you control have '…'".

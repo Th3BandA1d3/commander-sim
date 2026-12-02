@@ -37,7 +37,10 @@ export function manaSources(game, player, opts = {}) {
   const grant = player.battlefield.flatMap((c) => c.def.statics.filter((s) => s.kind === 'grantMana'));
   const monuments = player.battlefield.reduce((n, c) => n + c.def.statics.filter((s) => s.kind === 'extraColorless').length, 0);
   // Crypt Ghast / Nirkana Revenant: "Whenever you tap a Swamp for mana, add an additional {B}."
-  const extraLand = player.battlefield.flatMap((c) => c.def.statics.filter((s) => s.kind === 'extraLandMana'));
+  // Bubbling Muck (v1.71): the same, for every player, until end of turn.
+  const extraLand = player.battlefield.flatMap((c) => c.def.statics.filter((s) => s.kind === 'extraLandMana')).concat((player.extraManaEot || []).filter((z) => z.turn === game.turn));
+  // Emblems (v1.71): Liliana of the Dark Realms — "Swamps you control have '{T}: Add {B}{B}{B}{B}.'"
+  const emblemMana = (player.emblems || []).filter((z) => z.kind === 'landMana');
   // Urborg, Tomb of Yawgmoth: every land is also a Swamp (so it can tap for {B}).
   const allType = game.allPerms().flatMap((c) => c.def.statics.filter((s) => s.kind === 'allLandsType'));
   for (const p of player.battlefield) {
@@ -54,6 +57,7 @@ export function manaSources(game, player, opts = {}) {
       if ((p.counters?.[c.removeCounter.kind] || 0) < Math.max(1, c.removeCounter.n)) return;
       abilities = [...abilities, { cost: { removeCounter: c.removeCounter }, produce: ef[0].symbols.map((k) => [k]), actIdx: idx, oncePerTurn: ab.oncePerTurn }];
     });
+    if (emblemMana.length && game.isLand(p)) for (const z of emblemMana) if (z.sub === 'land' || game.hasSubtype(p, z.sub)) abilities = [...abilities, { cost: { tap: true }, produce: z.symbols.map((k) => [k]) }];
     if (grant.length && game.isCreature(p) && Object.values(p.counters).some((v) => v > 0)) abilities = [...abilities, ...grant.map((g) => ({ cost: { tap: true }, produce: [g.color ? [g.color] : COLORS] }))];
     if (!abilities.length && allType.length && game.isLand(p)) abilities = [{ cost: { tap: true }, produce: [[]] }];
     if (!abilities.length) continue;

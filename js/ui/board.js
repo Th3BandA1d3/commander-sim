@@ -327,6 +327,7 @@ export class GameView {
         <span class="stats">
           ${p.poison ? `<span class="stat poison" title="Poison">☣${p.poison}</span>` : ''}
           ${p.energy ? `<span class="stat" title="Energy">⚡${p.energy}</span>` : ''}
+          ${p.dungeon ? `<span class="stat" title="Dungeon: ${h(p.dungeon.name)} — in ${h(p.dungeon.room)}">🏰</span>` : ''}${p.emblems?.length ? `<span class="stat" title="Emblem${p.emblems.length > 1 ? 's' : ''}: ${h(p.emblems.map((z) => z.text).join(' · '))}">✦${p.emblems.length > 1 ? p.emblems.length : ''}</span>` : ''}
           ${cmdDmg ? `<span class="stat" title="Most commander damage taken">⚔${cmdDmg}</span>` : ''}
           ${p.goldfish ? `<span class="stat">${p.sparring ? 'fights back' : 'target dummy'}</span>` : `${fan}
           <span class="stat" title="Library${g.canSeeTop(this.me, p) && p !== this.me ? ` — top card revealed: ${h(p.library[p.library.length - 1].def.name)}` : ''}">📚${p.library.length}${g.canSeeTop(this.me, p) && p !== this.me ? ' 👁' : ''}</span>`}
@@ -929,6 +930,8 @@ export class GameView {
     const cmdDmg = Object.entries(p.commanderDamage).filter(([, v]) => v > 0);
     const s = sheet(`<h3 style="color:${p.color || 'inherit'}">${h(p.name)}'s board</h3>
       <p class="hint">${p.goldfish ? '' : `${h(p.deckName)} · `}<b>${lifeTxt(p.life)}</b> life · ${p.hand.length} in hand · ${p.library.length} in library${p.poison ? ` · ${p.poison} poison` : ''}${cmdDmg.length ? ` · commander damage taken: ${cmdDmg.map(([id, v]) => `${h(g.allPerms().concat(g.players.flatMap((q) => q.command)).find((c) => c.id === id)?.def.name || 'a commander')} ${v}`).join(', ')}` : ''}</p>
+      ${p.dungeon || p.dungeonsDone?.length ? `<p class="hint">🏰 ${p.dungeon ? `In <b>${h(p.dungeon.room)}</b> (${h(p.dungeon.name)})` : 'Not in a dungeon'}${p.dungeonsDone?.length ? ` · completed: ${p.dungeonsDone.map(h).join(', ')}` : ''}</p>` : ''}
+      ${p.emblems?.length ? `<p class="hint">✦ Emblem${p.emblems.length > 1 ? 's' : ''}: ${p.emblems.map((z) => h(z.text)).join(' · ')}</p>` : ''}
       ${sec('Command zone', p.command)}${sec('Creatures', cre)}${sec('Other permanents', other)}${sec('Lands', lands)}
       ${p.battlefield.length ? '' : '<p class="hint">Nothing in play yet.</p>'}
       <div class="acts"><button class="btn ghost" data-z="graveyard">Graveyard (${p.graveyard.length})</button><button class="btn ghost" data-z="exile">Exile (${p.exile.length})</button></div>

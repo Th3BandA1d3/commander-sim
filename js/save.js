@@ -6,7 +6,7 @@ import { bumpIds } from './util.js';
 import { Game } from './engine.js';
 
 const ZONES = ['library', 'hand', 'graveyard', 'exile', 'command', 'battlefield'];
-const PLAYER_FIELDS = ['name', 'isAI', 'deckName', 'color', 'life', 'poison', 'lost', 'lostReason', 'commanderDamage', 'commanderCasts', 'landsPlayed', 'landLimit', 'drewEmpty', 'mulligans', 'pool', 'turnsTaken', 'sleeve', 'energy', 'goldfish', 'sparring', 'spar', 'ringLevel', 'ringTempts'];
+const PLAYER_FIELDS = ['name', 'isAI', 'deckName', 'color', 'life', 'poison', 'lost', 'lostReason', 'commanderDamage', 'commanderCasts', 'landsPlayed', 'landLimit', 'drewEmpty', 'mulligans', 'pool', 'turnsTaken', 'sleeve', 'energy', 'goldfish', 'sparring', 'spar', 'ringLevel', 'ringTempts', 'dungeon', 'dungeonsDone', 'emblems', 'extraManaEot'];
 const clone = (o) => JSON.parse(JSON.stringify(o ?? null));
 // Card flags and temp effects can hold live players or cards (e.g. "may play it" exile sets flags.playBy to a
 // player). Those are cyclic, so they're written as {$p: index} / {$c: id} and turned back into objects on load.

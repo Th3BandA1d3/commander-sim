@@ -37,6 +37,9 @@ export const COUNT_RULES = [
     re: /^(?:the )?greatest power among (.+)$/, count: (g, pl, m) => { const pool = /you control/.test(m[1]) ? pl.battlefield : g.allPerms(); return Math.max(0, ...pool.filter((p) => g.isCreature(p)).map((p) => g.power(p))); } },
   { id: 'totalPower', label: 'the total power of your creatures', example: 'the total power of creatures you control',
     re: /^(?:the )?total power of (.+)$/, count: (g, pl) => pl.battlefield.filter((p) => g.isCreature(p)).reduce((s, p) => s + Math.max(0, g.power(p)), 0) },
+  // Aetherflux Reservoir (v1.71): the spell being cast counts too.
+  { id: 'spellsCastTurn', label: 'spells you\'ve cast this turn', example: "spell you've cast this turn",
+    re: /^spells? you've cast this turn$/, count: (g, pl) => (g.stats?.cast || []).filter((c) => c.p === pl.index && c.turn === g.turn).length },
   { id: 'opponents', label: 'opponents you have', example: 'opponent you have', re: /^opponents?( you have)?$/, count: (g, pl) => g.opponents(pl).length },
   { id: 'players', label: 'players still in the game', example: 'player', re: /^players?$/, count: (g) => g.alive.length },
   { id: 'p1p1', label: '+1/+1 counters on this permanent', example: '+1/+1 counter on ~', re: /^\+1\/\+1 counters? on (~|it)$/, count: (g, pl, m, self) => self?.counters?.p1p1 || 0 },
