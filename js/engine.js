@@ -268,6 +268,20 @@ export class Game {
     if ((m = /^\+1\/\+1 counters? on (~|it)$/.exec(t))) return self?.counters?.p1p1 || 0;
     if (/^time you've cast your commander from the command zone this game$/.test(t)) return Object.values(pl.commanderCasts || {}).reduce((a, b) => a + b, 0);
     if (/^colou?rs? of mana spent to cast ~$/.test(t)) return self?.flags?.spent ? new Set(self.flags.spent.filter((c) => 'WUBRG'.includes(c))).size : 3;
+    // v1.64: "color among permanents you control" (Faeburrow Elder, Bloom Tender), "color among creatures you control" …
+    if ((m = /^colou?rs? among (.+?) (you control|on the battlefield|your opponents control)$/.exec(t))) {
+      const pool = m[2] === 'you control' ? pl.battlefield : m[2] === 'on the battlefield' ? this.allPerms() : this.opponents(pl).flatMap((q) => q.battlefield);
+      const f = m[1].replace(/ies$/, 'y').replace(/s$/, '');
+      const ok = (c) => (f === 'permanent' ? true : f === 'creature' ? this.isCreature(c) : f === 'nonland permanent' ? !(c.def.types || []).includes('land') : this.cardMatchesText(c.def, f));
+      const cols = new Set(); for (const c of pool) if (ok(c)) for (const k of this.colorsOf(c)) if ('WUBRG'.includes(k)) cols.add(k);
+      return cols.size;
+    }
+    // Domain: "basic land type among lands you control".
+    if (/^basic land types? among lands you control$/.test(t)) {
+      const all = pl.battlefield.some((c) => c.def.statics?.some((x) => x.kind === 'landsAnyColor'));
+      const st = new Set(); for (const c of pl.battlefield) if ((c.def.types || []).includes('land')) for (const sub of c.def.subtypes || []) if (['plains', 'island', 'swamp', 'mountain', 'forest'].includes(sub)) st.add(sub);
+      return all && pl.battlefield.some((c) => (c.def.types || []).includes('land')) ? 5 : st.size;
+    }
     let pw = null; if ((m = / with power (\d+) or greater/.exec(t))) { pw = +m[1]; t = t.replace(m[0], ''); }
     if (pw != null) { const pool = /on the battlefield/.test(t) ? this.allPerms() : pl.battlefield; return pool.filter((p) => this.isCreature(p) && this.power(p) >= pw).length; }
     if (/cards? in (your|their controller's) hand/.test(t)) return pl.hand.length;

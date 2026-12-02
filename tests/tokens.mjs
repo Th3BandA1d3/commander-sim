@@ -2789,5 +2789,26 @@ await test('Tiamat: one search for up to five Dragons with different names', asy
   assert.equal(calls, 1); assert.equal(a.hand.length, 5);
   assert.equal(new Set(a.hand.map((c) => c.def.name)).size, 5); assert.ok(!a.hand.some((c) => c.def.name === 'Tiamat'));
 });
+await test('v1.64: Faeburrow Elder counts the colours among your permanents (never enters as a 0/0)', async () => {
+  const g = game(); const a = g.players[0];
+  for (const c of [...a.battlefield]) g.remove(c);
+  const elder = await onField(g, a, card('Faeburrow Elder', 'Creature — Treefolk Druid', 'Vigilance\nFaeburrow Elder gets +1/+1 for each color among permanents you control.\n{T}: For each color among permanents you control, add one mana of that color.', { power: '0', toughness: '0', colors: ['G', 'W'], color_identity: ['G', 'W'] }));
+  await g.checkSBA();
+  assert.equal(elder.zone, 'battlefield', 'the Elder died');
+  assert.equal(g.power(elder), 2); assert.equal(g.toughness(elder), 2); // itself: green and white
+  await onField(g, a, card('Ramos, Dragon Engine', 'Legendary Artifact Creature — Dragon', 'Flying', { power: '4', toughness: '4', colors: ['W', 'U', 'B', 'R', 'G'] }));
+  assert.equal(g.power(elder), 5); assert.equal(g.toughness(elder), 5);
+});
+
+await test('v1.64: domain — basic land types among lands you control', async () => {
+  const g = game(); const a = g.players[0];
+  for (const c of [...a.battlefield]) g.remove(c);
+  const t = await onField(g, a, card('Domain Test', 'Creature — Beast', 'Domain Test gets +1/+1 for each basic land type among lands you control.', { power: '0', toughness: '1' }));
+  await onField(g, a, card('Plains', 'Basic Land — Plains', '({T}: Add {W}.)'));
+  await onField(g, a, card('Breeding Pool', 'Land — Forest Island', '({T}: Add {G} or {U}.)'));
+  await onField(g, a, card('Forest', 'Basic Land — Forest', '({T}: Add {G}.)'));
+  assert.equal(g.power(t), 3);
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
