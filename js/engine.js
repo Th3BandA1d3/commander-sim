@@ -2341,7 +2341,7 @@ export class Game {
         if (!this.loop?.keys.has(key) && (await this.abilityWindow(pl, src, chosen)).countered) continue;
         const outer = this.curCause; this.curCause = node;
         try {
-        await this.runEffects(chosen.effects, { source: src, controller: pl, targets: chosen.targets, victim: ctx.victim, that: ctx.that || ctx.player, subject: ctx.subject, amount: ctx.amount, dealers: ctx.dealers, x: ctx.x, trigOn: t.on, ctxPlayer: ctx.player });
+        await this.runEffects(chosen.effects, { source: src, controller: pl, targets: chosen.targets, victim: ctx.victim, that: ctx.that || ctx.player, subject: ctx.subject, amount: ctx.amount, dealers: ctx.dealers, x: ctx.x ?? (src === ctx.subject && src.flags?.xPaid ? src.flags.xPaid : undefined), trigOn: t.on, ctxPlayer: ctx.player });
         // In a detected loop, the manual part is shown once, not on every repeat (v1.43).
         if (t.unhandled.length && !(inLoop && (this.loop.assisted ||= new Set()).has(key))) { if (inLoop) this.loop.assisted.add(key); await this.assist(pl, src, t.unhandled, 'trigger'); }
         } finally { this.curCause = outer; }

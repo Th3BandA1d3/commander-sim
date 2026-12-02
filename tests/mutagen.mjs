@@ -91,6 +91,11 @@ await test('Inspiring Call draws per creature with a +1/+1 counter and makes the
 });
 
 console.log('Tokens and costs');
+await test('Mutagen Man cast with X = 2 enters and makes two Mutagen tokens (X in its enters trigger)', async () => {
+  const g = game(); clear(g); const a = g.players[0];
+  const c = g.makeCard(D('man'), a); c.flags.xPaid = 2; g.put(c, a, 'battlefield'); await g.enterBattlefield(c, {}); await settle(g);
+  assert.equal(a.battlefield.filter((q) => q.def.name === 'Mutagen').length, 2);
+});
 await test('Mutagen Man makes Mutagen abilities cost {0}; Hojo discounts the first ability targeting your creature and draws', async () => {
   const g = game(); clear(g); const a = g.players[0]; g.active = 0;
   const mu = await mutagen(g, a); const ab = g.activatedOf ? g.activatedOf(mu)[0] : mu.def.activated[0];
