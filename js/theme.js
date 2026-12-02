@@ -2,8 +2,10 @@
 // (your own accent, background, panel and text colours; the rest is worked out from those four).
 // The theme lives in settings.theme / settings.customTheme and is applied to <html> as data-theme plus CSS variables.
 
-export const CUSTOM_DEFAULT = { accent: '#8f6bff', bg: '#14111f', panel: '#211c33', ink: '#ede8ff' };
+// The default look (v1.58): Commander Realms purple — white accent on deep purple.
+export const CUSTOM_DEFAULT = { accent: '#ffffff', bg: '#2e0655', panel: '#211c33', ink: '#ede8ff' };
 export const CUSTOM_PRESETS = [
+  { name: 'Realms', accent: '#ffffff', bg: '#2e0655', panel: '#211c33', ink: '#ede8ff' },
   { name: 'Violet', accent: '#8f6bff', bg: '#14111f', panel: '#211c33', ink: '#ede8ff' },
   { name: 'Ocean', accent: '#2ec4d6', bg: '#0b1a24', panel: '#12293a', ink: '#e4f4fa' },
   { name: 'Forest', accent: '#7cc46a', bg: '#101a12', panel: '#1a2a1c', ink: '#e8f2e2' },
@@ -48,7 +50,7 @@ export function customVars(c) {
 
 // Apply the theme from settings to the page (call on start and whenever the setting changes).
 export function applyTheme(settings = {}, root = document.documentElement) {
-  const mode = ['light', 'custom'].includes(settings.theme) ? settings.theme : 'dark';
+  const mode = ['light', 'custom', 'dark'].includes(settings.theme) ? settings.theme : 'custom';
   for (const v of VARS) root.style.removeProperty(v);
   let bar = '#0f1417';
   if (mode === 'custom') {

@@ -42,7 +42,7 @@ export const DEFAULT_SETTINGS = {
   showArt: true,
   animations: true,
   sleeve: 'gold',
-  theme: 'dark',           // 'dark' | 'light' | 'custom' (customTheme: { accent, bg, panel, ink })
+  theme: 'custom',         // 'dark' | 'light' | 'custom' — new installs start on the Realms purple custom scheme (customTheme: { accent, bg, panel, ink })
 };
 export function getSettings() { return { ...DEFAULT_SETTINGS, ...read(SETTINGS, {}) }; }
 export function saveSettings(s) { write(SETTINGS, s); }
