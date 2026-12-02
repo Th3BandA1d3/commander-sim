@@ -4,7 +4,7 @@ import { makeDef, unhandledOf } from '../js/cards.js';
 import { Game, validateDeck } from '../js/engine.js';
 import { AIController } from '../js/ai.js';
 import { trim, getCached, commanderSuggest } from '../js/scryfall.js';
-import { CUSTOM_CARDS, CUSTOM_DECKS, customCard, setCustomOwner, seedCustomDecks, commanderOnly } from '../js/custom.js';
+import { CUSTOM_CARDS, CUSTOM_DECKS, customCard, setCustomOwner, seedCustomDecks, commanderOnly, myCustomDecks, restoreCustomDeck } from '../js/custom.js';
 import { monoDeck } from './fixtures.mjs';
 
 let pass = 0; let fail = 0;
@@ -92,6 +92,26 @@ await test('its deck: 99 cards + Aetheris; added once to My decks, only for TheB
   setCustomOwner('TheBandAide'); assert.equal(seedCustomDecks(list, save).length, 1);
   store.length = 0; // deleted by the player…
   assert.equal(seedCustomDecks(list, save).length, 0, '…stays deleted');
+});
+
+await test('v1.68: landfall can put the counter on Aetheris itself (its only creature)', async () => {
+  const g = game(); clear(g); const a = g.players[0];
+  const ae = await onField(g, a, AETHERIS());
+  const land = g.makeCard(card('Forest', 'Basic Land — Forest', '({T}: Add {G}.)'), a); g.put(land, a, 'hand');
+  await g.playLand(a, land);
+  assert.equal(ae.counters.p1p1 || 0, 1);
+});
+
+await test('v1.68: Dev menu can add the starter deck back (owner only)', () => {
+  const store = []; const list = () => store; const save = (x) => { const i = store.findIndex((y) => y.id === x.id); if (i >= 0) store[i] = x; else store.push(x); return x; };
+  setCustomOwner('Someone'); assert.deepEqual(myCustomDecks(list), []); assert.equal(restoreCustomDeck('custom-aetheris-deck', save), null);
+  setCustomOwner('TheBandAide');
+  assert.deepEqual(myCustomDecks(list).map((d) => d.present), [false]);
+  restoreCustomDeck('custom-aetheris-deck', save);
+  assert.deepEqual(myCustomDecks(list).map((d) => d.present), [true]);
+  store[0].cards = store[0].cards.slice(0, 10); // edited…
+  restoreCustomDeck('custom-aetheris-deck', save); // …reset
+  assert.equal(store.length, 1); assert.equal(store[0].cards.reduce((n, c) => n + c.qty, 0), 99);
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

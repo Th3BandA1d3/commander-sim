@@ -1440,7 +1440,8 @@ export class Game {
       if (spec.playersOnly) return out;
     }
     for (const p of this.allPerms()) {
-      if (p === source) continue;
+      // A card can target itself ("target creature you control") unless it says "another target" (v1.68).
+      if (p === source && spec.other) continue;
       if (spec.notCommander && p.isCommander) continue;
       if (!spec.types.some((t) => (t === 'creature' ? this.isCreature(p) : this.isType(p, t)))) continue;
       if (spec.controller === 'opponent' && p.controller === controller) continue;

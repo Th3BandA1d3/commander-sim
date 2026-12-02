@@ -162,3 +162,11 @@ export function seedCustomDecks(listDecks, saveDeck) {
   try { globalThis.localStorage?.setItem(SEEDED, JSON.stringify(seen)); } catch { /* private mode */ }
   return added;
 }
+
+// Dev → Decks (v1.68): the custom starter decks this player owns, and whether each is in My decks now.
+export const myCustomDecks = (listDecks) => CUSTOM_DECKS.filter((d) => same(d.owner, playerName())).map((d) => ({ id: d.id, title: d.title, present: listDecks().some((x) => x.id === d.id) }));
+// Put a custom starter deck (back) in My decks with its original list. Replaces the saved copy if there is one.
+export function restoreCustomDeck(id, saveDeck) {
+  const d = CUSTOM_DECKS.find((x) => x.id === id && same(x.owner, playerName())); if (!d) return null;
+  return saveDeck({ id: d.id, title: d.title, commanders: d.commanders.map((c) => ({ ...c })), cards: d.cards.map((c) => ({ ...c })), source: 'custom' });
+}

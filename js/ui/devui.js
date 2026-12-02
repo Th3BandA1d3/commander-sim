@@ -2,7 +2,8 @@
 import { $, h, sheet, toast, download } from './dom.js';
 import { parseEffectText, makeDef, KW_EXPAND, unhandledOf } from '../cards.js';
 import { COUNT_RULES, countRule, countPhrases, whyNot } from '../counts.js';
-import { listDecks } from '../storage.js';
+import { listDecks, saveDeck } from '../storage.js';
+import { myCustomDecks, restoreCustomDeck } from '../custom.js';
 import { KEYWORDS } from '../data/keywords.js';
 import { fuzzy, autocomplete, rulings, fetchCards } from '../scryfall.js';
 import { inbox, saveInbox, addToInbox, githubReports, reportText, sendReportToClaude, KINDS } from './report.js';
@@ -557,7 +558,9 @@ export function devScreen(app, { screen, go, scanDecks, testCard, decks }) {
       const r = state.dres;
       const bad = r ? r.rows.filter((x) => x.texts.length) : [];
       const rows = r ? (state.donly ? bad : r.rows) : [];
-      body = `<p class="hint">Check a whole deck card by card: <b>✓</b> means every line of its text is automated, <b>⚠</b> lists the text the game leaves to you. Tap a card to fix it or open it in the card lab, then test the deck.</p>
+      const cust = myCustomDecks(listDecks);
+      body = `${cust.length ? `<div class="custdecks"><h3 class="sub">Your custom starter decks</h3>${cust.map((d) => `<div class="custrow"><span><b>${h(d.title)}</b><small>${d.present ? 'in My decks' : 'not in My decks (deleted)'}</small></span><button class="btn ${d.present ? 'ghost' : 'go'} small" data-cdeck="${h(d.id)}" data-present="${d.present ? 1 : 0}">${d.present ? 'Reset to original list' : 'Add back to My decks'}</button></div>`).join('')}</div>` : ''}
+        <p class="hint">Check a whole deck card by card: <b>✓</b> means every line of its text is automated, <b>⚠</b> lists the text the game leaves to you. Tap a card to fix it or open it in the card lab, then test the deck.</p>
         <div class="devfilter"><select data-dsel><option value="">Choose a deck…</option>${groups.map((g) => `<optgroup label="${h(g)}">${opts.filter((o) => o.group === g).map((o) => `<option value="${h(key(o.sel))}" ${key(o.sel) === cur ? 'selected' : ''}>${h(o.label)}</option>`).join('')}</optgroup>`).join('')}
           ${state.dsel?.kind === 'precon' && !opts.some((o) => key(o.sel) === cur) ? `<option value="${h(cur)}" selected>${h(state.dsel.pc.deckName)}</option>` : ''}<option value="pc:pick">Any precon…</option></select>
           <button class="btn ghost small" data-k="dcheck" ${state.dsel ? '' : 'disabled'}>${r ? 'Check again' : 'Check it'}</button></div>
@@ -716,6 +719,11 @@ export function devScreen(app, { screen, go, scanDecks, testCard, decks }) {
       const tog = e.target.closest('[data-tog]'); if (tog) { const list = localFixes(); const f = list[+tog.dataset.tog]; f.enabled = f.enabled === false; saveLocalFixes(list); return render(); }
       const li = e.target.closest('[data-i]'); if (li) { const f = shown[+li.dataset.i]; return fixEditor([f.text], { card: f.cards[0], oracle: f.oracle?.[f.cards[0]], typeLine: f.types?.[f.cards[0]] }, render); }
       const lf = e.target.closest('[data-fx]'); if (lf && !e.target.closest('[data-tog]')) { const f = fixes[+lf.dataset.fx]; return fixEditor([f.match], { card: f.card, oracle: f.oracle, typeLine: f.typeLine }, render); }
+      const cdk = e.target.closest('[data-cdeck]'); if (cdk) {
+        const go2 = () => { const d = restoreCustomDeck(cdk.dataset.cdeck, saveDeck); toast(d ? `"${d.title}" is in My decks with its original list` : 'That deck isn\'t yours', 3500); render(); };
+        if (cdk.dataset.present === '1') { const s2 = sheet(`<h3>Reset this deck?</h3><p>Your saved copy goes back to the original 100-card list. Changes you made to it are lost.</p><div class="acts"><button class="btn danger" data-y>Reset</button><button class="btn ghost" data-n>Cancel</button></div>`); s2.el.onclick = (ev) => { if (ev.target.closest('[data-y]')) { s2.close(); go2(); } else if (ev.target.closest('[data-n]')) s2.close(); }; return; }
+        return go2();
+      }
       const cu = e.target.closest('[data-cuse]'); if (cu) { state.ctest = cu.dataset.cuse; render(); app.querySelector('.ctest')?.scrollIntoView({ block: 'center' }); return; }
       const cfx = e.target.closest('[data-cfix]'); if (cfx && state.cres) { const [i, j] = cfx.dataset.cfix.split(':').map(Number); const c = state.cres[i]?.cards[j]; if (c) return fixEditor([c.line], { card: c.name, oracle: c.oracle, typeLine: c.typeLine, hint: `The game can't count "${state.cres[i].phrase}". Rewrite it with a wording from Dev → Counts (for example "for each color among permanents you control"), or describe what it should do and send it to Claude.` }, render); }
       const b = e.target.closest('[data-k]'); if (!b) return;

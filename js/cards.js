@@ -1039,9 +1039,15 @@ export function parseCond(c) {
 function parseOne(s) {
   for (const [re, fn] of R) {
     const m = re.exec(s);
-    if (m) { const e = fn(m); if (e) return Array.isArray(e) ? e : [e]; }
+    if (m) { const e = fn(m); if (e) return markOther(s, Array.isArray(e) ? e : [e]); }
   }
   return null;
+}
+// "another target …" / "other target …" can't be the card itself; plain "target …" can (v1.68). Some rules
+// build their target spec by hand, so mark it here from the sentence.
+function markOther(s, list) {
+  if (/\b(?:another|other) target\b/.test(s)) for (const e of list) if (e?.target && typeof e.target === 'object' && !e.target.other) e.target = { ...e.target, other: true };
+  return list;
 }
 function trySplit(s) {
   const one = parseOne(s);
