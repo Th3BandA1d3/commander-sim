@@ -64,11 +64,44 @@ export async function getPrecon(slug, title) {
   return deckFromEdhrecJson(j, title || j.header || slug);
 }
 
-export async function getAverageDeck(commanderName) {
-  const j = await getJson(`${BASE}/average-decks/${slugify(commanderName)}.json`);
+// card (optional, a Scryfall card) lets a commander EDHREC has no page for still get a deck: EDHREC only lists legal
+// commanders, so a planeswalker played under the house rule (v1.75) borrows the average deck of the most popular
+// legal commander with the same colour identity — one that cares about planeswalkers if there is one — and leads it.
+export async function getAverageDeck(commanderName, card = null) {
+  let j;
+  try { j = await getJson(`${BASE}/average-decks/${slugify(commanderName)}.json`); }
+  catch (e) { if (e.notFound && card) return borrowedAverageDeck(commanderName, card, e); throw e; }
   const deck = deckFromEdhrecJson(j, `${commanderName} (EDHREC average)`);
   if (!deck.commanders.length) deck.commanders = [{ name: commanderName, qty: 1 }];
   return deck;
+}
+
+async function borrowedAverageDeck(commanderName, card, err) {
+  const { commandersWithIdentity } = await import('./scryfall.js');
+  const ci = (card.color_identity || []).join('').toLowerCase();
+  const walker = /\bplaneswalker\b/i.test(String(card.type_line || '').split(' // ')[0]);
+  const stand = await commandersWithIdentity(ci, { walkers: walker, n: 4 }).catch(() => []);
+  for (const other of stand) {
+    let j; try { j = await getJson(`${BASE}/average-decks/${slugify(other)}.json`); } catch { continue; }
+    const d = deckFromEdhrecJson(j, '');
+    return borrowDeck(d, commanderName, other);
+  }
+  throw Object.assign(new Error(`EDHREC has no deck for ${commanderName}${walker ? ' (it only lists legal commanders)' : ''}, and no stand-in was found.`), { notFound: err?.notFound });
+}
+
+// Swap a borrowed average deck's commander(s) for ours, keeping it at 100 cards. Pure (tested in tests/edhrec.mjs).
+export function borrowDeck(d, commanderName, other) {
+  const key = (n) => String(n || '').split(' // ')[0].toLowerCase();
+  const cards = d.cards.map((c) => ({ ...c })).filter((c) => key(c.name) !== key(commanderName));
+  let n = cards.reduce((a, c) => a + (c.qty || 1), 0);
+  // Fill any gap (our commander was in the 99, or the stand-in had a partner) with the most common basic.
+  const basic = cards.filter((c) => /^(plains|island|swamp|mountain|forest|wastes)$/i.test(c.name)).sort((a, b) => (b.qty || 1) - (a.qty || 1))[0];
+  if (n < 99) { if (basic) basic.qty = (basic.qty || 1) + (99 - n); else cards.push({ name: 'Wastes', qty: 99 - n }); n = 99; }
+  return {
+    ...d, title: `${commanderName} (EDHREC average)`, commanders: [{ name: commanderName, qty: 1 }], cards,
+    warnings: [...(d.warnings || []), `EDHREC has no page for ${commanderName}, so this is the average deck for ${other} (same colours) led by ${commanderName}.`],
+    borrowedFrom: other,
+  };
 }
 
 // Top cards for a commander, used by the "suggest" panel in the deck screen.

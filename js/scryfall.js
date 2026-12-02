@@ -147,7 +147,7 @@ export async function autocomplete(q) {
   return j.data || [];
 }
 
-// Commanders whose name contains every typed word ("thran" → Thranduil cards, Yawgmoth, Thran Physician…),
+// Commanders whose name contains every typed word — legal commanders plus every legendary planeswalker (house rule, v1.75) ("thran" → Thranduil cards, Yawgmoth, Thran Physician…),
 // most-played first. Returns [{ name, type, img }] (up to 20).
 export async function commanderSuggest(q) {
   const mine = customCommanders(q).map((c) => ({ name: c.name, type: c.type_line, img: c.image_uris.art_crop }));
@@ -156,8 +156,22 @@ export async function commanderSuggest(q) {
 async function commanderSuggestScryfall(q) {
   const words = String(q || '').toLowerCase().replace(/[^a-z0-9'\s-]/g, ' ').split(/\s+/).filter((w) => w.length > 1);
   if (!words.length) return [];
-  const j = await call('/cards/search?order=edhrec&unique=cards&q=' + encodeURIComponent(['is:commander', 'legal:commander', ...words.map((w) => `name:"${w}"`)].join(' ')));
+  const j = await call('/cards/search?order=edhrec&unique=cards&q=' + encodeURIComponent(['(is:commander OR (t:legendary t:planeswalker))', 'legal:commander', ...words.map((w) => `name:"${w}"`)].join(' ')));
   return (j.data || []).slice(0, 20).map((c) => ({ name: c.name, type: c.type_line || '', img: (c.image_uris || c.card_faces?.[0]?.image_uris)?.art_crop || '' }));
+}
+
+// Legal commanders with exactly this colour identity (ci like 'gw'; '' = colourless), most played first — planeswalker
+// fans ("superfriends") first when walkers=true. Used to borrow an EDHREC average deck for a commander EDHREC doesn't
+// list (a planeswalker under the house rule). Returns names (up to n).
+export async function commandersWithIdentity(ci, { walkers = false, n = 5 } = {}) {
+  const base = ['is:commander', 'legal:commander', 'game:paper', `id=${ci || 'c'}`];
+  const out = [];
+  for (const extra of walkers ? ['o:planeswalker', ''] : ['']) {
+    let j; try { j = await call('/cards/search?order=edhrec&unique=cards&q=' + encodeURIComponent([...base, extra].filter(Boolean).join(' '))); } catch { continue; }
+    for (const c of j.data || []) if (!out.includes(c.name) && !/\bplaneswalker\b/i.test(c.type_line || '')) out.push(c.name);
+    if (out.length >= n) break;
+  }
+  return out.slice(0, n);
 }
 
 // Cards for the deck editor's search box: every typed word in the name, Commander-legal, inside the commander's
