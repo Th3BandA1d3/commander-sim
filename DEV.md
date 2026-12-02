@@ -501,3 +501,8 @@ to write a second `if`). The translated lines go through the same checks as type
 
 ## Fill the rest (v1.62)
 - Deck editor button when the deck has fewer than 100 cards. `fillRest()` in app.js fetches EDHREC's average deck + top 300 cards for the first commander, type lines via `fetchCards`, then `planFill()` in `js/fill.js` (pure): land target = average deck's land count clamped 30–42 (37 if unknown), counting lands already in the deck; spells = average-deck non-lands not owned (by inclusion), then other top cards; any spell shortfall becomes lands; non-basic lands in the average deck's ratio; basics split like the average deck's basics within the colour identity (Wastes if colourless). Preview sheet → "Add N cards"; nothing saved until Save deck. Tests: `node tests/fill.mjs`.
+
+## Counts (v1.65)
+- `js/counts.js` is the one list of what the game can count (`COUNT_RULES`: id, label, example, re, ok, count). The card reader's `countable()` and `Game.countFor()` both use it, so a line is only "automated" if the game can really count it. Filters must use known words (`filterOk`: card types, subtypes incl. every creature type, legendary/basic/non-…).
+- Unknown counts: a "+N/+N for each X" or "power and toughness equal to X" line becomes `{ kind: 'ptManual' }` + an unhandled line (Manual step); the creature isn't killed for 0 toughness (only by damage). `countFor` logs "Manual step: the game can't count …" once per card+phrase instead of silently using 0.
+- Dev → Counts: test a wording (`whyNot` explains unknown words), check every count phrase in My decks (`countPhrases`) with Fix buttons into the fix editor, and the full list of countable wordings. The fix builder's `COUNTS` include every rule's example. Tests: `node tests/counts.mjs`.

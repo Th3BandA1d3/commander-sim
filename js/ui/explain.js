@@ -270,7 +270,7 @@ export function explainStatic(st) {
     castFromGyOnce: () => `once during each of your turns, you may cast a ${st.filter} spell from your graveyard`,
     anthem: () => `${who}: ${bits || '—'}`, selfIf: () => `this card: ${bits || '—'}`, attachedIf: () => `the creature it is attached to: ${bits || '—'}`, attached: () => `the creature it is attached to: ${bits || '—'}`,
     selfKeyword: () => `this card has ${(st.keywords || []).join(', ')}`, selfKwIf: () => `this card has ${(st.keywords || []).join(', ')} while ${st.when}`, cantBlock: () => "this card can't block",
-    perEach: () => `this card gets +${st.p}/+${st.t} for each ${st.count}`, cdaPT: () => `power and toughness equal the number of ${st.count}`,
+    perEach: () => `this card gets +${st.p}/+${st.t} for each ${st.count}`, ptManual: () => `its size counts "${st.count}", which the game can't count yet — set it with +1/+1 counters (it won't die for having 0 toughness)`, cdaPT: () => `power and toughness equal the number of ${st.count}`,
     etbCounters: () => `enters with ${st.n === '@kicks' ? 'a counter per kick' : st.n === '@count' ? `a counter for each ${st.count}` : st.n} ${st.counter === 'p1p1' ? '+1/+1' : st.counter} counter(s)`,
     etbBonus: () => `each other ${typeName(st.subtype)} you control enters with extra +1/+1 counters`, counterMult: () => 'extra +1/+1 counters whenever counters are put on your creatures',
     tokenMult: () => `${st.mult === 2 ? 'twice' : st.mult + ' times'} as many tokens${st.creatureOnly ? ' (creature tokens)' : ''}`, manufactor: () => 'make a Clue, Food and Treasure instead of one of them',

@@ -3,6 +3,7 @@
 // which the game shows to the player so they can resolve it with the manual tools.
 import { fixFor, cardOverride } from './devfixes.js';
 import { wordToNum } from './util.js';
+import { countable } from './counts.js';
 import { trim } from './scryfall.js';
 
 const COLORS = ['W', 'U', 'B', 'R', 'G'];
@@ -631,7 +632,8 @@ export function parseEffectText(text, depth = 0) {
 
 // "<effect> for each <thing>": multiply a one-off effect by a count.
 // Counts the engine knows how to compute (Game.countFor).
-export const countable = (t) => /you control|on the battlefield|in your hand|in your graveyard|in all graveyards|^(?:an? )?opponents?(?: you have)?$|^players?$|counters? on (~|it)$|greatest power|total power|time you've cast your commander|colou?rs? of mana spent|attacking creatures?$/.test(t);
+// What the game can count lives in js/counts.js (v1.65), shared with Game.countFor.
+export { countable };
 function forEach(s) {
   const m = /^(.+?) for each (.+)$/.exec(s);
   if (!m || !countable(m[2])) return null;
@@ -1410,7 +1412,7 @@ export function parseAbilities(def) {
     if (trig) { def.triggers.push({ ...trig, text: raw }); continue; }
     // Static buffs
     const st = parseStatic(lower);
-    if (st) { for (const one of [].concat(st)) def.statics.push({ ...one, text: raw }); continue; }
+    if (st) { for (const one of [].concat(st)) { def.statics.push({ ...one, text: raw }); if (one.unhandled) def.unhandledStatic.push(raw); } continue; }
     // Activated abilities "Cost: Effect"
     if ((m = /^([^:"]+?):\s*(.+)$/.exec(stripReminder(para))) && /\{|sacrifice|pay|discard|remove|tap (?:an|one|two|three|four|\w+) untapped|exile /i.test(m[1]) && !/^(enchant|equip)/i.test(m[1])) {
       // Ability words in front of the cost ("Boast — {1}{B}", "Exhaust — {2}") aren't part of it.
@@ -1776,9 +1778,11 @@ function parseStatic(l) {
   if (/if one or more \+1\/\+1 counters would be put on (?:a creature|a permanent) you control, (?:twice that many|that many plus one) \+1\/\+1 counters are put on (?:it|that creature|that permanent) instead/.test(l)) return { kind: 'counterMult', plus: /plus one/.test(l) ? 1 : 0, mult: /twice/.test(l) ? 2 : 1 };
   if ((m = /^if you would create (?:a|one or more) clue, food, or treasure tokens?, instead create/.exec(l))) return { kind: 'manufactor' };
   // */* creatures and "gets +1/+1 for each".
-  if ((m = /^~'s power and toughness are each equal to (?:the number of |twice the number of )?(.+)$/.exec(l))) return { kind: 'cdaPT', count: m[1], twice: /twice/.test(l), which: 'both' };
-  if ((m = /^~'s power is equal to (?:the number of )?(.+)$/.exec(l))) return { kind: 'cdaPT', count: m[1], which: 'power' };
-  if ((m = /^~ gets \+(\d+)\/\+(\d+) for each (.+)$/.exec(l))) return { kind: 'perEach', p: +m[1], t: +m[2], count: m[3] };
+  // A size the game can't count isn't automated: it becomes a Manual step, and the creature isn't killed for
+  // having 0 toughness (ptManual) — you set its size with counters instead (v1.65).
+  if ((m = /^~'s power and toughness are each equal to (?:the number of |twice the number of )?(.+)$/.exec(l))) return countable(m[1]) ? { kind: 'cdaPT', count: m[1], twice: /twice/.test(l), which: 'both' } : { kind: 'ptManual', count: m[1], unhandled: true };
+  if ((m = /^~'s power is equal to (?:the number of )?(.+)$/.exec(l))) return countable(m[1]) ? { kind: 'cdaPT', count: m[1], which: 'power' } : { kind: 'ptManual', count: m[1], unhandled: true };
+  if ((m = /^~ gets \+(\d+)\/\+(\d+) for each (.+)$/.exec(l))) return countable(m[3]) ? { kind: 'perEach', p: +m[1], t: +m[2], count: m[3] } : { kind: 'ptManual', count: m[3], unhandled: true };
   if (/^~ doesn't untap during your untap step$/.test(l)) return { kind: 'noUntap' };
   if ((m = /^~ enters (?:the battlefield )?with (?:a|an|one) (\+1\/\+1|charge) counter on it for each time it was kicked$/.exec(l))) return { kind: 'etbCounters', n: '@kicks', counter: m[1] === 'charge' ? 'charge' : 'p1p1' };
   if ((m = /^~ enters (?:the battlefield )?with (?:a|an|one) (\+1\/\+1|charge) counter on it for each (.+)$/.exec(l)) && countable(m[2])) return { kind: 'etbCounters', n: '@count', count: m[2], counter: m[1] === 'charge' ? 'charge' : 'p1p1' };

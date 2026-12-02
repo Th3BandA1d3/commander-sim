@@ -8,6 +8,7 @@ import { uid, shuffle, makeRng, wordToNum, sum, maxBy, minBy } from './util.js';
 import { makeDef, parseCost, costTotal, BASIC_COLOR, parseAbilities, partnerInfo, pairProblem } from './cards.js';
 import { planPayment, executePayment, maxX, totalAvailable } from './mana.js';
 import { PREDEFINED, PHYREXIAN, ROLES } from './tokens.js';
+import { countRule } from './counts.js';
 
 // Adds two parsed mana costs (fused split cards).
 function sumCost(a, b) {
@@ -258,40 +259,13 @@ export class Game {
   power(p) { const m = this.staticMods(p); const c = (p.counters.p1p1 || 0) - (p.counters.m1m1 || 0); return this.basePT(p, m)[0] + c + m.pw; }
   toughness(p) { const m = this.staticMods(p); const c = (p.counters.p1p1 || 0) - (p.counters.m1m1 || 0); return this.basePT(p, m)[1] + c + m.tg; }
   // "the number of artifacts you control", "cards in your hand", "creature cards in your graveyard"…
+  // How many of something there are now. The rules are in js/counts.js (shared with the card reader, v1.65).
+  // A phrase no rule covers counts 0 — and says so in the log once, instead of failing silently.
   countFor(pl, text, self) {
-    let t = String(text || '').toLowerCase().replace(/^(the number of|each|a|an) /, '').trim();
-    let m;
-    if ((m = /^(?:the )?greatest power among (.+)$/.exec(t))) { const pool = /you control/.test(m[1]) ? pl.battlefield : this.allPerms(); return Math.max(0, ...pool.filter((p) => this.isCreature(p)).map((p) => this.power(p))); }
-    if ((m = /^(?:the )?total power of (.+)$/.exec(t))) return pl.battlefield.filter((p) => this.isCreature(p)).reduce((s, p) => s + Math.max(0, this.power(p)), 0);
-    if (/^opponents?( you have)?$/.test(t)) return this.opponents(pl).length;
-    if (/^players?$/.test(t)) return this.alive.length;
-    if ((m = /^\+1\/\+1 counters? on (~|it)$/.exec(t))) return self?.counters?.p1p1 || 0;
-    if (/^time you've cast your commander from the command zone this game$/.test(t)) return Object.values(pl.commanderCasts || {}).reduce((a, b) => a + b, 0);
-    if (/^colou?rs? of mana spent to cast ~$/.test(t)) return self?.flags?.spent ? new Set(self.flags.spent.filter((c) => 'WUBRG'.includes(c))).size : 3;
-    // v1.64: "color among permanents you control" (Faeburrow Elder, Bloom Tender), "color among creatures you control" …
-    if ((m = /^colou?rs? among (.+?) (you control|on the battlefield|your opponents control)$/.exec(t))) {
-      const pool = m[2] === 'you control' ? pl.battlefield : m[2] === 'on the battlefield' ? this.allPerms() : this.opponents(pl).flatMap((q) => q.battlefield);
-      const f = m[1].replace(/ies$/, 'y').replace(/s$/, '');
-      const ok = (c) => (f === 'permanent' ? true : f === 'creature' ? this.isCreature(c) : f === 'nonland permanent' ? !(c.def.types || []).includes('land') : this.cardMatchesText(c.def, f));
-      const cols = new Set(); for (const c of pool) if (ok(c)) for (const k of this.colorsOf(c)) if ('WUBRG'.includes(k)) cols.add(k);
-      return cols.size;
-    }
-    // Domain: "basic land type among lands you control".
-    if (/^basic land types? among lands you control$/.test(t)) {
-      const all = pl.battlefield.some((c) => c.def.statics?.some((x) => x.kind === 'landsAnyColor'));
-      const st = new Set(); for (const c of pl.battlefield) if ((c.def.types || []).includes('land')) for (const sub of c.def.subtypes || []) if (['plains', 'island', 'swamp', 'mountain', 'forest'].includes(sub)) st.add(sub);
-      return all && pl.battlefield.some((c) => (c.def.types || []).includes('land')) ? 5 : st.size;
-    }
-    let pw = null; if ((m = / with power (\d+) or greater/.exec(t))) { pw = +m[1]; t = t.replace(m[0], ''); }
-    if (pw != null) { const pool = /on the battlefield/.test(t) ? this.allPerms() : pl.battlefield; return pool.filter((p) => this.isCreature(p) && this.power(p) >= pw).length; }
-    if (/cards? in (your|their controller's) hand/.test(t)) return pl.hand.length;
-    if ((m = /^(.*?)cards? in your graveyard/.exec(t))) return pl.graveyard.filter((c) => this.cardMatchesText(c.def, m[1].trim())).length;
-    if ((m = /^(.*?)cards? in all graveyards/.exec(t))) return this.players.flatMap((q) => q.graveyard).filter((c) => this.cardMatchesText(c.def, m[1].trim())).length;
-    if ((m = /^(other )?(.+?) (?:you control|on the battlefield)$/.exec(t))) {
-      const pool = /on the battlefield/.test(t) ? this.allPerms() : pl.battlefield;
-      const f = m[2].replace(/s$/, '').replace(/ies$/, 'y');
-      return pool.filter((c) => (!m[1] || c !== self) && (f === 'creature' ? this.isCreature(c) : f === 'permanent' || this.cardMatchesText(c.def, f))).length;
-    }
+    const hit = countRule(text);
+    if (hit) return hit.rule.count(this, pl, hit.m, self, hit.t);
+    const key = `${self?.def?.name || ''}|${text}`;
+    if (!(this.unknownCounts ||= new Set()).has(key)) { this.unknownCounts.add(key); this.log(`Manual step: the game can't count "${text}"${self?.def?.name ? ` for ${self.def.name}` : ''} — it used 0. Adjust by hand (Tools), or fix it in Dev → Counts.`, 'warn'); }
     return 0;
   }
   // The creature type a deck cares about most (used for "choose a creature type").
@@ -750,9 +724,12 @@ export class Game {
         if (p.flags.controlWhile && !p.controller.battlefield.some((q) => q.id === p.flags.controlWhile.src)) { const back = p.flags.controlWhile.back; delete p.flags.controlWhile; if (!back.lost) { this.changeControl(p, back, {}); changed = true; } continue; }
         if (this.isCreature(p)) {
           const t = this.toughness(p);
-          if (t <= 0) { this.log(`${p.def.name} dies (0 toughness).`); await this.moveCard(p, 'graveyard'); changed = true; continue; }
-          if ((p.damage >= t || (p.deathtouched && p.damage > 0)) && !this.hasKw(p, 'indestructible')) { const aura = this.umbraSave(p); if (aura) { await this.moveCard(aura, 'graveyard'); changed = true; continue; } }
-          if ((p.damage >= t || (p.deathtouched && p.damage > 0)) && !this.hasKw(p, 'indestructible') && !this.regenerate(p)) { this.log(`${p.def.name} dies.`); await this.moveCard(p, 'graveyard'); changed = true; continue; }
+          // A creature whose size the game can't count (ptManual) isn't killed for it: set its size with counters.
+          if (t <= 0 && p.def.statics.some((x) => x.kind === 'ptManual') && !p.flags.ptManualNoted) { p.flags.ptManualNoted = true; this.log(`Manual step: ${p.def.name}'s size depends on "${p.def.statics.find((x) => x.kind === 'ptManual').count}", which the game can't count yet — give it +1/+1 counters to match (☰ → Tools).`, 'warn'); }
+          const manualSize = t <= 0 && p.def.statics.some((x) => x.kind === 'ptManual');
+          if (t <= 0 && !manualSize) { this.log(`${p.def.name} dies (0 toughness).`); await this.moveCard(p, 'graveyard'); changed = true; continue; }
+          if (!(manualSize && !p.damage) && (p.damage >= t || (p.deathtouched && p.damage > 0)) && !this.hasKw(p, 'indestructible')) { const aura = this.umbraSave(p); if (aura) { await this.moveCard(aura, 'graveyard'); changed = true; continue; } }
+          if (!(manualSize && !p.damage) && (p.damage >= t || (p.deathtouched && p.damage > 0)) && !this.hasKw(p, 'indestructible') && !this.regenerate(p)) { this.log(`${p.def.name} dies.`); await this.moveCard(p, 'graveyard'); changed = true; continue; }
         }
         if (p.def.types.includes('planeswalker') && !this.isCreature(p) && (p.counters.loyalty || 0) <= 0) { this.log(`${p.def.name} runs out of loyalty.`); await this.moveCard(p, 'graveyard'); changed = true; continue; }
         if (p.def.subtypes.includes('aura') && (!p.attachedTo || p.attachedTo.zone !== 'battlefield')) { await this.moveCard(p, 'graveyard'); changed = true; continue; }

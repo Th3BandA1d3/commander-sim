@@ -1,0 +1,117 @@
+// Everything the game can count — "gets +1/+1 for each …", "draw cards equal to the number of …", "… for each …".
+// One list (v1.65) used by both sides, so they can't disagree:
+//   • the card reader (countable): a line whose count isn't in this list is "not automated" (a Manual step),
+//     instead of looking automated and quietly counting 0 — which is how Faeburrow Elder died as a 0/0 (v1.64).
+//   • the game (Game.countFor): works the number out with the matching rule's count().
+// Dev → Counts shows this list, tests any wording, and lists the counts in your decks that aren't covered.
+//
+// Each rule: { id, label (plain words), example (a real wording), re (on the normalised phrase), ok?(m) (extra
+// check, e.g. every word of a filter is understood), count(g, pl, m, self) }.
+import { CREATURE_TYPES } from './data/creature-types.js';
+
+// "the number of Dragons you control." → "dragons you control"
+export const normCount = (text) => String(text || '').toLowerCase().replace(/\.$/, '').replace(/^(the number of|twice the number of|each|a|an) /, '').trim();
+
+// Words a card filter may use ("legendary Dragon creatures", "nonland permanents", "artifacts or enchantments").
+const TYPES = ['creature', 'land', 'artifact', 'enchantment', 'instant', 'sorcery', 'planeswalker', 'battle', 'kindred', 'tribal'];
+const OTHER_SUBTYPES = `plains island swamp mountain forest desert gate lair locus mine power-plant tower urza's cave sphere town
+equipment vehicle treasure food clue blood map powerstone junk gold fortification contraption attraction spacecraft
+aura saga shrine curse cartouche class rune room case role background shard
+ajani chandra garruk jace liliana nissa sorin teferi ugin vraska elspeth gideon karn nahiri sarkhan tamiyo tezzeret`;
+const SUBTYPES = new Set([...CREATURE_TYPES, ...OTHER_SUBTYPES.split(/\s+/)].filter(Boolean));
+const IRREGULAR = { elves: 'elf', dwarves: 'dwarf', wolves: 'wolf', mice: 'mouse', men: 'man', oxen: 'ox', leaves: 'leaf', thieves: 'thief', fungi: 'fungus', octopi: 'octopus' };
+export const singular = (w) => IRREGULAR[w] || (SUBTYPES.has(w) || TYPES.includes(w) ? w : w.replace(/ies$/, 'y').replace(/(ch|sh|x|ss)es$/, '$1').replace(/s$/, ''));
+const wordOk = (w) => {
+  if (!w) return true;
+  const s = singular(w);
+  if (['permanent', 'card', 'legendary', 'basic', 'other', 'or', 'and', 'and/or'].includes(s)) return true;
+  if (s.startsWith('non')) return wordOk(s.slice(3).replace(/^-/, ''));
+  return TYPES.includes(s) || SUBTYPES.has(s);
+};
+// Is every word of a filter one the game understands? ("color among permanent" → no: "color", "among")
+export const filterOk = (f) => String(f || '').replace(/,/g, ' ').split(/\s+/).every(wordOk);
+
+const isLand = (c) => (c.def.types || []).includes('land');
+export const COUNT_RULES = [
+  { id: 'greatestPower', label: 'the greatest power among your creatures (or all creatures)', example: 'the greatest power among creatures you control',
+    re: /^(?:the )?greatest power among (.+)$/, count: (g, pl, m) => { const pool = /you control/.test(m[1]) ? pl.battlefield : g.allPerms(); return Math.max(0, ...pool.filter((p) => g.isCreature(p)).map((p) => g.power(p))); } },
+  { id: 'totalPower', label: 'the total power of your creatures', example: 'the total power of creatures you control',
+    re: /^(?:the )?total power of (.+)$/, count: (g, pl) => pl.battlefield.filter((p) => g.isCreature(p)).reduce((s, p) => s + Math.max(0, g.power(p)), 0) },
+  { id: 'opponents', label: 'opponents you have', example: 'opponent you have', re: /^opponents?( you have)?$/, count: (g, pl) => g.opponents(pl).length },
+  { id: 'players', label: 'players still in the game', example: 'player', re: /^players?$/, count: (g) => g.alive.length },
+  { id: 'p1p1', label: '+1/+1 counters on this permanent', example: '+1/+1 counter on ~', re: /^\+1\/\+1 counters? on (~|it)$/, count: (g, pl, m, self) => self?.counters?.p1p1 || 0 },
+  { id: 'commanderCasts', label: 'times you\'ve cast your commander from the command zone', example: "time you've cast your commander from the command zone this game",
+    re: /^time you've cast your commander from the command zone this game$/, count: (g, pl) => Object.values(pl.commanderCasts || {}).reduce((a, b) => a + b, 0) },
+  { id: 'spentColors', label: 'colors of mana spent to cast this card', example: 'color of mana spent to cast ~',
+    re: /^colou?rs? of mana spent to cast ~$/, count: (g, pl, m, self) => (self?.flags?.spent ? new Set(self.flags.spent.filter((c) => 'WUBRG'.includes(c))).size : 3) },
+  { id: 'colorsAmong', label: 'colors among your permanents (or creatures, nonland permanents…)', example: 'color among permanents you control',
+    re: /^colou?rs? among (.+?) (you control|on the battlefield|your opponents control)$/, ok: (m) => filterOk(m[1]),
+    count: (g, pl, m) => {
+      const pool = m[2] === 'you control' ? pl.battlefield : m[2] === 'on the battlefield' ? g.allPerms() : g.opponents(pl).flatMap((q) => q.battlefield);
+      const f = singular(m[1]);
+      const ok = (c) => (f === 'permanent' ? true : f === 'creature' ? g.isCreature(c) : f === 'nonland permanent' ? !isLand(c) : g.cardMatchesText(c.def, f));
+      const cols = new Set(); for (const c of pool) if (ok(c)) for (const k of g.colorsOf(c)) if ('WUBRG'.includes(k)) cols.add(k);
+      return cols.size;
+    } },
+  { id: 'domain', label: 'basic land types among your lands (domain)', example: 'basic land type among lands you control',
+    re: /^basic land types? among lands you control$/,
+    count: (g, pl) => {
+      if (!pl.battlefield.some(isLand)) return 0;
+      if (pl.battlefield.some((c) => c.def.statics?.some((x) => x.kind === 'landsAnyColor'))) return 5;
+      const st = new Set(); for (const c of pl.battlefield) if (isLand(c)) for (const s of c.def.subtypes || []) if (['plains', 'island', 'swamp', 'mountain', 'forest'].includes(s)) st.add(s);
+      return st.size;
+    } },
+  { id: 'powerAtLeast', label: 'creatures with power N or greater', example: 'creature you control with power 4 or greater',
+    re: /^(?:other )?creatures? (?:you control )?with power (\d+) or greater(?: you control| on the battlefield)?$/,
+    count: (g, pl, m, self, t) => (/on the battlefield/.test(t) ? g.allPerms() : pl.battlefield).filter((p) => g.isCreature(p) && g.power(p) >= +m[1]).length },
+  { id: 'attacking', label: 'attacking creatures', example: 'attacking creature you control',
+    re: /^(other )?attacking creatures?(?: you control)?$/, count: (g, pl, m, self) => (g.combat?.attackers || []).filter((a) => a.attacker.controller === pl && (!m[1] || a.attacker !== self)).length },
+  { id: 'hand', label: 'cards in your hand', example: 'card in your hand', re: /^cards? in (your|their controller's) hand$/, count: (g, pl) => pl.hand.length },
+  { id: 'graveyard', label: 'cards (of a type) in your graveyard', example: 'creature card in your graveyard',
+    re: /^(.*?)cards? in your graveyard$/, ok: (m) => filterOk(m[1]), count: (g, pl, m) => pl.graveyard.filter((c) => g.cardMatchesText(c.def, m[1].trim())).length },
+  { id: 'allGraveyards', label: 'cards (of a type) in all graveyards', example: 'creature card in all graveyards',
+    re: /^(.*?)cards? in all graveyards$/, ok: (m) => filterOk(m[1]), count: (g, pl, m) => g.players.flatMap((q) => q.graveyard).filter((c) => g.cardMatchesText(c.def, m[1].trim())).length },
+  { id: 'permanents', label: 'permanents of a type you control (or on the battlefield): creatures, Elves, artifacts, lands…', example: 'Elf you control',
+    re: /^(other )?(.+?) (you control|on the battlefield|your opponents control)$/, ok: (m) => filterOk(m[2]),
+    count: (g, pl, m, self) => {
+      const pool = m[3] === 'you control' ? pl.battlefield : m[3] === 'on the battlefield' ? g.allPerms() : g.opponents(pl).flatMap((q) => q.battlefield);
+      const f = m[2].split(/\s+/).map(singular).join(' ');
+      return pool.filter((c) => (!m[1] || c !== self) && (f === 'creature' ? g.isCreature(c) : f === 'permanent' || g.cardMatchesText(c.def, f))).length;
+    } },
+];
+
+// The rule that counts this phrase, or null if the game can't count it.
+export function countRule(text) {
+  const t = normCount(text);
+  for (const r of COUNT_RULES) { const m = r.re.exec(t); if (m && (!r.ok || r.ok(m))) return { rule: r, m, t }; }
+  return null;
+}
+export const countable = (text) => !!countRule(text);
+
+// Every "count" phrase in a card's text ("for each X", "equal to the number of X", "where X is the number of X").
+// Pass the card's name so "Faeburrow Elder" reads as "~", like the card reader sees it.
+export function countPhrases(oracle, name = '') {
+  let txt = String(oracle || '').replace(/\([^)]*\)/g, '').toLowerCase();
+  if (name) { const n = String(name).toLowerCase().split(' // ')[0]; txt = txt.split(n).join('~'); const short = n.split(',')[0]; if (short.length > 2) txt = txt.split(short).join('~'); }
+  const stop = '(?=[.;:\\n]|,? (?:and|then|until|plus|where|if|instead)\\b|, (?:add|create|draw|put|deal|you|target|each|return|gain|lose|sacrifice|exile|destroy|that|it|~|scry|mill|look|search)\\b|$)';
+  const out = [];
+  for (const re of [
+    new RegExp(`(?:for each|equal to (?:the number of|twice the number of))\\s+([^.;:\\n]+?)${stop}`, 'g'),
+    new RegExp(`where x is ((?:the number of|the greatest power among|the total power of)\\s+[^.;:\\n]+?)${stop}`, 'g'),
+    new RegExp(`power and toughness are each equal to (?:the number of |twice the number of )?([^.;:\\n]+?)${stop}`, 'g'),
+    new RegExp(`(?:power|toughness) is equal to (?:the number of )?([^.;:\\n]+?)${stop}`, 'g'),
+  ]) { let m; while ((m = re.exec(txt))) { const p = m[1].trim(); if (p) out.push(p); } }
+  return [...new Set(out)];
+}
+
+// Why a phrase can't be counted, in plain words (Dev → Counts).
+export function whyNot(text) {
+  const t = normCount(text);
+  if (countRule(t)) return '';
+  const m = /^(?:other )?(?:colou?rs? among )?(.+?) (?:you control|on the battlefield|your opponents control)$/.exec(t) || /^(.*?)cards? in (?:your graveyard|all graveyards)$/.exec(t);
+  if (m) {
+    const bad = String(m[1] || '').replace(/,/g, ' ').split(/\s+/).filter((w) => w && !wordOk(w));
+    if (bad.length) return `The game doesn't know ${bad.map((w) => `"${w}"`).join(', ')} as a card type or creature type.`;
+  }
+  return 'No counting rule matches this wording.';
+}

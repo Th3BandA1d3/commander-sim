@@ -50,6 +50,7 @@ textarea { font: 16px/1.4 ui-monospace, Menlo, monospace; resize: vertical; }
 .seg button { flex: 1; min-height: 40px; border: 0; background: var(--panel); cursor: pointer; text-transform: capitalize; }
 .seg button.on { background: var(--gold); color: var(--accent-ink); font-weight: 700; }
 .warnline { color: #f0b36a; font-size: 13px; }
+.okline { color: var(--ok); font-size: 13px; }
 .ok { color: var(--ok); }
 .warns { color: #f0b36a; font-size: 13px; padding-left: 18px; }
 #toast { position: fixed; left: 50%; bottom: calc(var(--safe-b) + 90px); transform: translate(-50%, 20px); background: #000d; color: #fff; padding: 10px 16px; border-radius: 999px; opacity: 0; transition: .2s; pointer-events: none; z-index: 99; max-width: 90vw; font-size: 14px; text-align: center; }

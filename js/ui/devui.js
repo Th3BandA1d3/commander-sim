@@ -1,8 +1,10 @@
 // Dev menu screens: the list of text that wasn't automated, the rule-fix editor and the export.
 import { $, h, sheet, toast, download } from './dom.js';
-import { parseEffectText, makeDef, KW_EXPAND } from '../cards.js';
+import { parseEffectText, makeDef, KW_EXPAND, unhandledOf } from '../cards.js';
+import { COUNT_RULES, countRule, countPhrases, whyNot } from '../counts.js';
+import { listDecks } from '../storage.js';
 import { KEYWORDS } from '../data/keywords.js';
-import { fuzzy, autocomplete, rulings } from '../scryfall.js';
+import { fuzzy, autocomplete, rulings, fetchCards } from '../scryfall.js';
 import { inbox, saveInbox, addToInbox, githubReports, reportText, sendReportToClaude, KINDS } from './report.js';
 import { localCards, upsertCard, deleteCard, saveLocalCards, cardOverride, setPreviewCard, sendCardToClaude, manualCardIssueUrl } from '../devfixes.js';
 import { explainEffect, describeFilter, explainStatic, explainTrigger, explainCond } from './explain.js';
@@ -446,6 +448,27 @@ export function nowAutomated(f) {
 }
 
 // The Dev screen (rendered into the app's main element).
+// Dev → Counts (v1.65): every "for each …" / "equal to the number of …" in your saved decks, and whether the game
+// can count it. Rows: { phrase, ok, label, cards: [{ name, line, oracle, typeLine }] }, unknown ones first.
+async function scanCounts(progress) {
+  const names = [...new Set(listDecks().flatMap((d) => [...d.commanders, ...d.cards].map((c) => c.name)))];
+  const { found } = await fetchCards(names.map((name) => ({ name })), progress);
+  const rows = new Map();
+  for (const sf of new Set(found.values())) {
+    const d = makeDef(sf); const un = unhandledOf(d);
+    for (const ph of countPhrases(d.oracle, d.name)) {
+      const hit = countRule(ph);
+      const r = rows.get(ph) || { phrase: ph, ok: !!hit, label: hit?.rule.label || '', cards: [] };
+      if (!r.cards.some((c) => c.name === d.name)) {
+        const line = un.find((x) => x.toLowerCase().includes(ph.split(' ').slice(0, 3).join(' '))) || String(d.oracle || '').split('\n').find((x) => x.toLowerCase().includes(ph.split(' ')[0])) || d.oracle;
+        r.cards.push({ name: d.name, line, oracle: d.oracle, typeLine: d.typeLine });
+      }
+      rows.set(ph, r);
+    }
+  }
+  return [...rows.values()].sort((a, b) => a.ok - b.ok || b.cards.length - a.cards.length);
+}
+
 export function devScreen(app, { screen, go, scanDecks, testCard, decks }) {
   if (!devOn()) { go('settings'); return; }
   if (!devUnlocked()) { app.innerHTML = '<div class="screen"><p class="hint center">The Dev menu is locked.</p></div>'; devUnlock(checkDevCode, () => devScreen(app, { screen, go, scanDecks, testCard, decks }), () => go('home')); return; }
@@ -506,6 +529,19 @@ export function devScreen(app, { screen, go, scanDecks, testCard, decks }) {
         <h4>Add a report link</h4><p class="hint">If tapping the link opened a different browser than your app, paste the link or message here.</p>
         <textarea class="rpaste" rows="2" placeholder="https://…#report=…"></textarea><div class="acts"><button class="btn ghost" data-k="rpaste">Add</button></div>
         <h4>Posted on GitHub</h4>${state.ghrLoading ? '<p class="hint">Loading…</p>' : state.ghr?.length ? `<ul class="devlist">${state.ghr.map((i) => `<li><div class="dt"><a href="${h(i.url)}" target="_blank" rel="noopener">#${i.n} ${h(i.title)}</a></div><small>${h(i.at.slice(0, 10))} · the morning run lists these for you to review with Claude</small></li>`).join('')}</ul>` : '<p class="hint">None open.</p>'}`;
+    } else if (state.tab === 'counts') {
+      const res = state.cres; const t = state.ctest || '';
+      const hit = t.trim() ? countRule(t) : null;
+      const bad = res ? res.filter((r) => !r.ok) : [];
+      body = `<p class="hint">Cards that say <b>"for each …"</b> or <b>"equal to the number of …"</b> need the game to count something. <b>✓</b> = the game counts it. <b>⚠</b> = it can't yet: the card shows as a Manual step, and a creature whose size depends on it won't die for having 0 toughness (give it +1/+1 counters). Fix ⚠ ones by rewriting the line with a wording from the list at the bottom, or send them to Claude.</p>
+        <h3 class="sub">Test a wording</h3>
+        <div class="devfilter"><input class="search ctest" placeholder="e.g. color among permanents you control" value="${h(t)}" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+        <div class="ctres">${!t.trim() ? '<p class="hint">Type what comes after "for each" or "the number of".</p>' : hit ? `<p class="okline">✓ The game counts this: <b>${h(hit.rule.label)}</b>.</p>` : `<p class="warnline">⚠ The game can't count this yet. ${h(whyNot(t))}</p>`}</div>
+        <h3 class="sub">In my decks</h3>
+        <div class="acts"><button class="btn ghost" data-k="cscan">${res ? 'Check again' : 'Check my decks'}</button></div>
+        ${res ? `<p class="lead">${res.length - bad.length} of ${res.length} count${res.length === 1 ? '' : 's'} work${bad.length ? ` · <b>${bad.length}</b> ⚠` : ' — nothing to fix'}.</p>
+          <ul class="devlist">${res.map((r, i) => `<li><div class="dt">${r.ok ? '✓' : '⚠'} <b>${h(r.phrase)}</b></div><small>${r.ok ? h(r.label) + ' · ' : `${h(whyNot(r.phrase))} · `}${h(r.cards.map((c) => c.name).slice(0, 4).join(', '))}${r.cards.length > 4 ? ` +${r.cards.length - 4}` : ''}</small>${r.ok ? '' : `<span class="rowbtns">${r.cards.slice(0, 3).map((c, j) => `<button class="btn ghost small" data-cfix="${i}:${j}">Fix ${h(c.name.split(',')[0])}</button>`).join('')}</span>`}</li>`).join('') || '<li><small>No cards in your decks count anything.</small></li>'}</ul>` : '<p class="hint">Looks through every deck in My decks.</p>'}
+        <details class="hint"><summary>Everything the game can count (${COUNT_RULES.length})</summary><ul class="devlist">${COUNT_RULES.map((r) => `<li data-cuse="${h(r.example)}"><div class="dt">${h(r.label)}</div><small>e.g. “for each <b>${h(r.example)}</b>” · tap to test</small></li>`).join('')}</ul></details>`;
     } else if (state.tab === 'keywords') {
       const kq = (state.kq || '').toLowerCase();
       const all = KEYWORDS.map((k) => ({ k, st: kwStatus(k) }));
@@ -551,7 +587,7 @@ export function devScreen(app, { screen, go, scanDecks, testCard, decks }) {
         <div class="acts"><button class="btn ghost" data-k="savetoken">Save token</button>${ghToken() ? '<button class="btn ghost" data-k="cleartoken">Remove token</button>' : ''}</div>
         <h4>Developer mode</h4><p class="hint">The Dev menu locks every time the app is reopened; enter the passcode again to come back.</p><div class="acts"><button class="btn ghost" data-k="relock">Lock now</button><button class="btn ghost" data-k="lock">Turn off Dev menu on this device</button></div>`;
     }
-    screen('Dev', `<div class="tabs devtabs">${[['found', `Found${todo ? ` (${todo})` : ''}`], ['decks', 'Decks'], ['reports', `Reports${inbox().filter((r) => r.status === 'new').length ? ` (${inbox().filter((r) => r.status === 'new').length})` : ''}`], ['cards', 'Cards'], ['fixes', `Fixes (${fixes.length})`], ['keywords', 'Keywords'], ['syntax', 'Syntax'], ['send', 'Send']].map(([k, l]) => `<button class="${state.tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>${body}`);
+    screen('Dev', `<div class="tabs devtabs">${[['found', `Found${todo ? ` (${todo})` : ''}`], ['decks', 'Decks'], ['reports', `Reports${inbox().filter((r) => r.status === 'new').length ? ` (${inbox().filter((r) => r.status === 'new').length})` : ''}`], ['cards', 'Cards'], ['fixes', `Fixes (${fixes.length})`], ['counts', 'Counts'], ['keywords', 'Keywords'], ['syntax', 'Syntax'], ['send', 'Send']].map(([k, l]) => `<button class="${state.tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>${body}`);
     { const row = document.querySelector('.tabs.devtabs'); const on = row?.querySelector('.on'); if (row && on) row.scrollLeft = Math.max(0, on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2); }
     const ks = app.querySelector('.ksearch');
     if (ks) { ks.oninput = () => { state.kq = ks.value; const pos = ks.selectionStart; render(); const nb = app.querySelector('.ksearch'); nb.focus(); nb.setSelectionRange(pos, pos); }; }
@@ -563,7 +599,8 @@ export function devScreen(app, { screen, go, scanDecks, testCard, decks }) {
       if (sel) { state.dsel = sel; state.dres = null; } render();
     };
     const dn = app.querySelector('[data-dnote]'); if (dn) dn.oninput = () => { state.dnote = dn.value; };
-    const sb = app.querySelector('.devfilter .search:not(.ksearch)');
+    const ct = app.querySelector('.ctest'); if (ct) ct.oninput = () => { state.ctest = ct.value; const pos = ct.selectionStart; render(); const nb = app.querySelector('.ctest'); nb.focus(); nb.setSelectionRange(pos, pos); };
+    const sb = app.querySelector('.devfilter .search:not(.ksearch):not(.ctest)');
     if (sb) { sb.oninput = () => { state.q = sb.value; const pos = sb.selectionStart; render(); const nb = app.querySelector('.devfilter .search'); nb.focus(); nb.setSelectionRange(pos, pos); }; }
     const cf = app.querySelector('.cardsearch');
     if (cf) {
@@ -617,8 +654,11 @@ export function devScreen(app, { screen, go, scanDecks, testCard, decks }) {
       const tog = e.target.closest('[data-tog]'); if (tog) { const list = localFixes(); const f = list[+tog.dataset.tog]; f.enabled = f.enabled === false; saveLocalFixes(list); return render(); }
       const li = e.target.closest('[data-i]'); if (li) { const f = shown[+li.dataset.i]; return fixEditor([f.text], { card: f.cards[0], oracle: f.oracle?.[f.cards[0]], typeLine: f.types?.[f.cards[0]] }, render); }
       const lf = e.target.closest('[data-fx]'); if (lf && !e.target.closest('[data-tog]')) { const f = fixes[+lf.dataset.fx]; return fixEditor([f.match], { card: f.card, oracle: f.oracle, typeLine: f.typeLine }, render); }
+      const cu = e.target.closest('[data-cuse]'); if (cu) { state.ctest = cu.dataset.cuse; render(); app.querySelector('.ctest')?.scrollIntoView({ block: 'center' }); return; }
+      const cfx = e.target.closest('[data-cfix]'); if (cfx && state.cres) { const [i, j] = cfx.dataset.cfix.split(':').map(Number); const c = state.cres[i]?.cards[j]; if (c) return fixEditor([c.line], { card: c.name, oracle: c.oracle, typeLine: c.typeLine, hint: `The game can't count "${state.cres[i].phrase}". Rewrite it with a wording from Dev → Counts (for example "for each color among permanents you control"), or describe what it should do and send it to Claude.` }, render); }
       const b = e.target.closest('[data-k]'); if (!b) return;
       const k = b.dataset.k;
+      if (k === 'cscan') { const w = sheet('<div class="busy"><div class="spin"></div><p>Reading your decks…</p></div>', { dismissable: false }); try { state.cres = await scanCounts((d, t) => { const p = w.el.querySelector('p'); if (p) p.textContent = `Reading your decks… ${d}/${t}`; }); } catch (err) { toast(err.message, 5000); } w.close(); return render(); }
       if (k === 'dcheck' && state.dsel) { try { state.dres = await decks.check(state.dsel); } catch (err) { toast(err.message, 5000); } return render(); }
       if ((k === 'dtest' || k === 'dtestai') && state.dsel) return decks.test(state.dsel, k === 'dtestai' ? 'ai' : 'table');
       if ((k === 'dsend' || k === 'dcopy') && state.dres) {

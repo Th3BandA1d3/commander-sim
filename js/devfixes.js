@@ -1,8 +1,9 @@
 // Dev menu support: the owner's local rule fixes, the log of text that wasn't automated, and the
 // sentence templates used by the fix builder. Safe to import in Node and Web Workers (no DOM).
 import { SHIPPED_FIXES, SHIPPED_CARDS } from './rulefixes.js';
+import { COUNT_RULES } from './counts.js';
 
-export const APP_VERSION = 'v1.64'; // keep in step with VERSION in sw.js
+export const APP_VERSION = 'v1.65'; // keep in step with VERSION in sw.js
 const FIXES = 'edhsim.dev.fixes.v1';
 const FOUND = 'edhsim.dev.found.v1';
 const DEV = 'edhsim.dev.on';
@@ -238,7 +239,9 @@ export const CONDITIONS = [
   ['this card has N or more counters of a kind', (v) => `~ has ${word(v.n)} or more ${v.k} counters on it`, [{ ...N, def: 7 }, { name: 'k', label: 'Counter', type: 'select', options: ['quest', 'charge', 'time', 'lore'] }]],
 ];
 // "… for each X" multipliers.
-export const COUNTS = ['creature you control', 'other creature you control', 'artifact you control', 'enchantment you control', 'land you control', 'creature you control with power 4 or greater', 'card in your hand', 'creature card in your graveyard', 'card in your graveyard', 'opponent you have', 'player', 'creature on the battlefield', '+1/+1 counter on ~'];
+const BASE_COUNTS = ['creature you control', 'other creature you control', 'artifact you control', 'enchantment you control', 'land you control', 'creature you control with power 4 or greater', 'card in your hand', 'creature card in your graveyard', 'card in your graveyard', 'opponent you have', 'player', 'creature on the battlefield', '+1/+1 counter on ~'];
+// v1.65: plus one example of every count the game knows (js/counts.js), so the builder never offers one it can't count.
+export const COUNTS = [...new Set([...BASE_COUNTS, ...COUNT_RULES.map((r) => r.example)])];
 // Whole static abilities.
 export const STATICS = [
   // v1.43: Korlessa, Vizier of the Menagerie, Courser of Kruphix… (use "whole ability")
