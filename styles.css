@@ -961,3 +961,21 @@ ul.devlist .dt { margin-right: 0; }
 .labhead .labcmd { cursor: pointer; text-decoration: underline dotted rgb(var(--tint) / 40%); text-underline-offset: 3px; }
 .labcmdimgs img:not(:only-child) { width: 62px; }
 .editlines li > span:first-child { min-width: 0; overflow-wrap: anywhere; } .editlines .qty { flex: none; }
+
+/* Who goes first (v1.77) */
+.roll-wrap { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 20px; background: #0000; transition: background .2s; }
+.roll-wrap.open { background: #000b; }
+.roll-box { width: min(380px, 100%); background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 18px; box-shadow: 0 12px 40px #0008; transform: scale(.94); opacity: 0; transition: transform .2s, opacity .2s; }
+.roll-wrap.open .roll-box { transform: none; opacity: 1; }
+.roll-box h3 { margin: 0 0 4px; }
+.roll-rows { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+.roll-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-radius: 12px; background: var(--panel2); border: 1px solid var(--line); transition: opacity .2s, border-color .2s; }
+.roll-row.out { opacity: .4; }
+.roll-row.top { border-color: var(--gold); }
+.roll-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d20 { flex: none; width: 46px; height: 46px; display: grid; place-items: center; font-weight: 800; font-size: 18px; font-variant-numeric: tabular-nums; color: var(--accent-ink); background: linear-gradient(180deg, var(--gold2), var(--gold)); clip-path: polygon(50% 0, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%); }
+.d20.spin { animation: d20spin .35s linear infinite; }
+@keyframes d20spin { 50% { transform: rotate(12deg) scale(1.06); } }
+.roll-out p { margin: 6px 0 10px; }
+.roll-out .btn { width: 100%; }
+@media (prefers-reduced-motion: reduce) { .d20.spin { animation: none; } }

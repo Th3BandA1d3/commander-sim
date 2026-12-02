@@ -60,6 +60,7 @@ export class GameView {
       gameOver: (w) => { clearSave(); if (this.online?.role === 'host') this.online.link.send({ t: 'over', w: w ? w.index : null, snap: this.netSnap() }); this.gameOver(w); },
       checkpoint: (g) => this.autosave(g),
       fx: (type, data) => this.playFx(type, data),
+      firstRoll: (info) => this.firstRoll(info),
       fetchToken: (id) => (TOKEN_CACHE.has(id) ? TOKEN_CACHE.get(id) : TOKEN_CACHE.set(id, tokenById(id).catch(() => null)).get(id)),
     };
     if (online?.role === 'guest') {
@@ -510,6 +511,51 @@ export class GameView {
     if (t.kind === 'player') return this.root.querySelector(`[data-seat=${t.player.id}] .life`);
     if (t.kind === 'perm') return this.cardEl(t.perm);
     return null;
+  }
+
+  // Who goes first (v1.77): show each player's d20 rolling, any re-rolls for ties, then the winner. If the winner is
+  // the player at this device they pick who goes first (returns that player); otherwise tap or wait to continue.
+  async firstRoll({ rounds, winner, players, choose }) {
+    if (this.dead) return null;
+    const anim = fx.fxOn(); const fast = this.watch?.mode === 'paced' ? this.watch.speed < 500 : this.settings.aiSpeed < 300;
+    const name = (p) => (p === this.me && !this.watch ? 'You' : p.name);
+    const wrap = document.createElement('div'); wrap.className = 'roll-wrap';
+    wrap.innerHTML = `<div class="roll-box" role="dialog" aria-label="Who goes first"><h3>Who goes first?</h3><p class="hint roll-note">Everyone rolls a d20 — highest roll chooses.</p><div class="roll-rows">${players.map((p) => `<div class="roll-row" data-p="${p.id}"><span class="roll-name">${h(name(p))}</span><span class="d20" aria-label="d20">–</span></div>`).join('')}</div><div class="roll-out" aria-live="polite"></div></div>`;
+    document.body.appendChild(wrap);
+    requestAnimationFrame(() => wrap.classList.add('open'));
+    const row = (p) => wrap.querySelector(`.roll-row[data-p="${p.id}"]`);
+    try {
+      for (let i = 0; i < rounds.length; i++) {
+        if (this.dead) return null;
+        const r = rounds[i]; const inRound = new Set(r.map((x) => x.player));
+        if (i) wrap.querySelector('.roll-note').textContent = 'Tie for highest — those players roll again.';
+        for (const p of players) { const el = row(p); el.classList.toggle('out', !inRound.has(p)); el.classList.remove('top'); }
+        const dice = r.map((x) => row(x.player).querySelector('.d20'));
+        if (anim) {
+          dice.forEach((d) => d.classList.add('spin'));
+          const end = Date.now() + (fast ? 500 : 1100);
+          while (Date.now() < end && !this.dead) { dice.forEach((d) => { d.textContent = String(1 + Math.floor(Math.random() * 20)); }); await sleep(70); }
+          dice.forEach((d) => d.classList.remove('spin'));
+        }
+        r.forEach((x, k) => { dice[k].textContent = String(x.n); });
+        const top = Math.max(...r.map((x) => x.n));
+        r.filter((x) => x.n === top).forEach((x) => row(x.player).classList.add('top'));
+        await sleep(anim ? (fast ? 350 : 800) : 150);
+      }
+      for (const p of players) row(p).classList.toggle('out', p !== winner);
+      const out = wrap.querySelector('.roll-out');
+      if (choose) {
+        out.innerHTML = `<p><b>You won the roll!</b> Who goes first?</p><div class="acts col"><button class="btn go" data-first="${winner.id}">I'll go first</button>${players.filter((p) => p !== winner).map((p) => `<button class="btn ghost" data-first="${p.id}">${h(p.name)} goes first</button>`).join('')}</div>`;
+        return await new Promise((resolve) => {
+          out.addEventListener('click', (e) => { const b = e.target.closest('[data-first]'); if (!b) return; resolve(players.find((p) => p.id === b.dataset.first) || winner); });
+        });
+      }
+      out.innerHTML = `<p><b>${h(winner === this.me && !this.watch ? 'You win' : `${winner.name} wins`)} the roll${winner.isAI ? ' and goes first' : ''}.</b></p><button class="btn go" data-go>Continue</button>`;
+      await new Promise((resolve) => { out.querySelector('[data-go]').onclick = resolve; setTimeout(resolve, fast ? 1500 : 3500); });
+      return null;
+    } finally {
+      wrap.classList.remove('open'); setTimeout(() => wrap.remove(), 220);
+    }
   }
 
   async playFx(type, data) {

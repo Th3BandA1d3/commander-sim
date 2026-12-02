@@ -980,14 +980,41 @@ export class Game {
       }
       pl.startDeckSize = pl.library.length + pl.command.length; pl.startLife = pl.life;
     }
-    this.active = stacked ? (stacked.first || 0) % this.players.length : Math.floor(this.rng() * this.players.length);
-    this.log(`${this.players[this.active].name} goes first.`);
+    if (stacked) { this.active = (stacked.first || 0) % this.players.length; this.log(`${this.players[this.active].name} goes first.`); }
+    else this.active = (await this.rollForFirst()).index;
     for (const pl of this.players) await this.mulligan(pl);
     // Leylines: begin the game with them on the battlefield.
     for (const pl of this.players) for (const c of pl.hand.filter((x) => x.def.flags?.leyline)) {
       if (pl.isAI || await pl.ctrl.yesNo(this, pl, `Begin the game with ${c.def.name} on the battlefield?`, c)) { await this.moveCard(c, 'battlefield', { controller: pl }); this.log(`${pl.name} begins the game with ${c.def.name} on the battlefield.`); }
     }
     this.io.update();
+  }
+
+  // Who goes first (v1.77, rule 103.1): every player rolls a d20, ties among the highest roll again, and the winner
+  // chooses who takes the first turn. AIs always choose themselves. Goldfish don't roll. io.firstRoll shows the dice
+  // and, when the winner is the person at this device, returns the player they picked.
+  async rollForFirst() {
+    const ps = this.players.filter((p) => !p.goldfish);
+    if (ps.length < 2) { const f = ps[0] || this.players[0]; this.log(`${f.name} goes first.`); return f; }
+    const rounds = []; let tied = ps;
+    for (let i = 0; i < 20 && tied.length > 1; i++) {
+      const rolls = tied.map((p) => ({ player: p, n: 1 + Math.floor(this.rng() * 20) }));
+      rounds.push(rolls);
+      this.log(`${i ? 'Tie — rolling again: ' : 'Rolling for who goes first: '}${rolls.map((r) => `${r.player.name} ${r.n}`).join(', ')}.`);
+      const top = Math.max(...rolls.map((r) => r.n));
+      tied = rolls.filter((r) => r.n === top).map((r) => r.player);
+    }
+    const winner = tied[0];
+    const local = !winner.isAI && !winner.ctrl?.remote;
+    let first = winner;
+    const picked = await this.io.firstRoll?.({ rounds, winner, players: ps, choose: local });
+    if (local && picked && ps.includes(picked)) first = picked;
+    else if (!winner.isAI && winner.ctrl?.remote && winner.ctrl.yesNo) {
+      const goFirst = await winner.ctrl.yesNo(this, winner, 'You won the roll! Do you want to go first?');
+      if (goFirst === false) first = ps[(ps.indexOf(winner) + 1) % ps.length];
+    }
+    this.log(first === winner ? `${winner.name} wins the roll and goes first.` : `${winner.name} wins the roll and chooses ${first.name} to go first.`, 'big');
+    return first;
   }
 
   async mulligan(pl) {
