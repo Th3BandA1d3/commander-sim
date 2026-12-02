@@ -904,3 +904,9 @@ ul.devlist .dt { margin-right: 0; }
 .backupsec .hint.warn { color: #f0a070; }
 .backupsec a { color: #9fd8ff; word-break: break-all; }
 .btn.warnbtn { border-color: #c98a2c; color: #f2cf78; }
+/* v1.61: deck editor card search — tap to add, hold to preview */
+.cardsug { margin: 0 0 10px; }
+.cardsug .sughead { margin: 8px 12px 4px; font-size: 12px; }
+.cardsug .sugrow > span { flex: 1; }
+.cardsug .sugrow .have { flex: none; font-style: normal; font-weight: 700; color: var(--ok); }
+.cardsug .sugrow.holding { background: rgb(var(--tint) / 10%); }

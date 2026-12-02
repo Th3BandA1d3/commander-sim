@@ -9,7 +9,7 @@ import { parseDeckText, deckToText, deckCount } from './deckparse.js';
 import { fetchCards, fuzzy } from './scryfall.js';
 import { makeDef, partnerInfo, pairProblem, canBeSecondCommander, unhandledOf } from './cards.js';
 import { validateDeck, deckSizeRule } from './engine.js';
-import { autocomplete, commanderSuggest } from './scryfall.js';
+import { commanderSuggest, cardSuggest } from './scryfall.js';
 import * as edhrec from './edhrec.js';
 import { AIController, PERSONALITIES, randomPersonality, GoldfishController } from './ai.js';
 import { DeckLab } from './ui/lab.js';
@@ -374,14 +374,55 @@ function deckEdit(id) {
   let mode = 'list';
   // One-tap basic lands in the commander's colours (Wastes for a colourless commander).
   let basics = [];
+  let ciLetters = null; // the commander's colour identity for the card search ('rg'), once known
+  // Card search (v1.61): results stay on screen after adding, so you can keep adding from them.
+  let q = ''; let found = null; let searchMsg = ''; let seq = 0; let tm = 0;
   const BASIC = { W: 'Plains', U: 'Island', B: 'Swamp', R: 'Mountain', G: 'Forest' };
   Promise.all(work.commanders.map((c) => fuzzy(c.name).catch(() => null))).then((cs) => {
     if (!cs.some(Boolean)) return;
     const ci = new Set(cs.flatMap((c) => c?.color_identity || []));
+    ciLetters = 'WUBRG'.split('').filter((k) => ci.has(k)).join('').toLowerCase();
     basics = ci.size ? 'WUBRG'.split('').filter((k) => ci.has(k)).map((k) => BASIC[k]) : ['Wastes'];
     if (mode === 'list' && app.querySelector('.addcard')) draw();
   });
   const total = () => deckCount(work);
+  const inDeck = (n) => work.cards.find((x) => x.name === n)?.qty || (work.commanders.some((x) => x.name === n) ? 1 : 0);
+  // Search results: tap a row to add it; hold it to see the card, with "Add to deck" and ✕ in the preview.
+  const sugHtml = () => {
+    if (searchMsg) return `<p class="hint">${h(searchMsg)}</p>`;
+    if (!found) return '';
+    if (!found.length) return `<p class="hint">No cards match "${h(q)}"${ciLetters != null ? ' in your commander\'s colours' : ''}.</p>`;
+    return `<p class="hint sughead">Tap to add · hold to see the card${ciLetters != null ? ' · only your commander\'s colours' : ''}</p>` + found.map((c) => {
+      const n = inDeck(c.name);
+      return `<div class="sugrow" role="button" tabindex="0" data-sugadd="${h(c.name)}" data-hold data-hold-name="${h(c.name)}"${c.big ? ` data-hold-img="${h(c.big)}"` : ''} data-hold-act="${n ? 'Add another' : 'Add to deck'}" data-hold-act-cls="go">${c.img && settings.showArt !== false ? `<img src="${h(c.img)}" alt="" loading="lazy">` : '<span class="noimg"></span>'}<span><b>${h(c.name)}</b><small>${h(c.type)}</small></span>${n ? `<em class="have">✓${n > 1 ? ' ' + n : ''}</em>` : ''}</div>`;
+    }).join('');
+  };
+  const showSug = () => { const box = app.querySelector('.cardsug'); if (!box) return; box.innerHTML = sugHtml(); box.hidden = q.trim().length < 2; };
+  const search = () => {
+    clearTimeout(tm);
+    const my = ++seq;
+    if (q.trim().length < 2) { found = null; searchMsg = ''; return showSug(); }
+    tm = setTimeout(async () => {
+      searchMsg = 'Searching…'; found = null; showSug();
+      try { const list = await cardSuggest(q, ciLetters); if (my !== seq) return; searchMsg = ''; found = list; }
+      catch { if (my !== seq) return; searchMsg = 'Couldn\'t search right now — type the full name and tap Add.'; }
+      showSug();
+    }, 300);
+  };
+  // Add one copy by exact or rough name. Returns true if added.
+  const addByName = async (name) => {
+    const b = busy('Finding the card…');
+    try {
+      const c = await fuzzy(name); b.close();
+      if (!c) { toast(`No card called "${name}"`); return false; }
+      if (work.commanders.some((x) => x.name === c.name)) { toast(`${c.name} is your commander`); return false; }
+      const have = work.cards.find((x) => x.name === c.name);
+      const basicOrAny = /^basic\b/i.test(c.type_line || '') || /any number of cards named/i.test(c.oracle_text || '');
+      if (have && !basicOrAny) { toast(`${c.name} is already in the deck — Commander allows one copy`, 3500); return false; }
+      if (have) have.qty++; else { const old = removed.get(c.name); removed.delete(c.name); work.cards.push({ ...(old || {}), name: c.name, qty: 1 }); }
+      toast(`Added ${c.name}`); return true;
+    } catch (err) { b.close(); toast(err.message, 4000); return false; }
+  };
   const draw = () => {
     const n = total();
     const sorted = [...work.cards].sort((a, b) => a.name.localeCompare(b.name));
@@ -389,7 +430,8 @@ function deckEdit(id) {
       <div class="deckcount ${n === 100 ? 'ok' : 'bad'}"><b>${n}</b> / 100 cards <small>${n === 100 ? '✓ ready to play' : n < 100 ? `add ${100 - n}` : `take out ${n - 100}`}</small></div>
       <div class="seg two"><button class="btn ${mode === 'list' ? 'go' : 'ghost'}" data-m="list">Cards</button><button class="btn ${mode === 'text' ? 'go' : 'ghost'}" data-m="text">Edit as text</button></div>
       ${mode === 'list' ? `
-      <form class="addcard"><input name="q" list="ac-list" placeholder="Add a card — type its name" autocomplete="off"><datalist id="ac-list"></datalist><button class="btn go">Add</button></form>
+      <form class="addcard"><input name="q" value="${h(q)}" placeholder="Search for a card to add" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><button class="btn go">Add</button></form>
+      <div class="suggest cardsug" data-hold-group ${q.trim().length > 1 ? '' : 'hidden'}>${sugHtml()}</div>
       ${basics.length ? `<div class="basics"><span>Basic lands</span>${basics.map((b2) => `<button class="btn ghost small" data-basic="${b2}">+ ${b2}${(() => { const q = work.cards.find((x) => x.name === b2)?.qty; return q ? ` <b>${q}</b>` : ''; })()}</button>`).join('')}</div>` : ''}
       <p class="hint">Press and hold a card's name for 1 second to see it — you can take it out from there.</p>
       <h4 class="grp">Commander${work.commanders.length > 1 ? 's' : ''} <small>${work.commanders.length}</small></h4>
@@ -411,25 +453,20 @@ function deckEdit(id) {
     }));
     const f = app.querySelector('.addcard');
     if (f) {
-      const inp = f.querySelector('input'); let tm;
-      inp.oninput = () => { clearTimeout(tm); tm = setTimeout(async () => { const list = inp.value.length > 1 ? await autocomplete(inp.value).catch(() => []) : []; const dl = f.querySelector('datalist'); if (dl) dl.innerHTML = list.slice(0, 12).map((x) => `<option value="${h(x)}">`).join(''); }, 220); };
+      const inp = f.querySelector('input');
+      inp.oninput = () => { q = inp.value; search(); };
       f.onsubmit = async (e) => {
-        e.preventDefault(); const q = inp.value.trim(); if (!q) return;
-        const b = busy('Finding the card…');
-        try {
-          const c = await fuzzy(q); b.close();
-          if (!c) { toast(`No card called "${q}"`); return; }
-          if (work.commanders.some((x) => x.name === c.name)) { toast(`${c.name} is your commander`); return; }
-          const have = work.cards.find((x) => x.name === c.name);
-          const basicOrAny = /^basic\b/i.test(c.type_line || '') || /any number of cards named/i.test(c.oracle_text || '');
-          if (have && !basicOrAny) { toast(`${c.name} is already in the deck — Commander allows one copy`, 3500); return; }
-          if (have) have.qty++; else { const old = removed.get(c.name); removed.delete(c.name); work.cards.push({ ...(old || {}), name: c.name, qty: 1 }); }
-          toast(`Added ${c.name}`); draw();
-        } catch (err) { b.close(); toast(err.message, 4000); }
+        e.preventDefault(); const name = inp.value.trim(); if (!name) return;
+        inp.blur();
+        if (await addByName(name)) { q = ''; found = null; searchMsg = ''; draw(); }
       };
+      // Hold a search result → "Add to deck" in the preview.
+      app.querySelectorAll('.cardsug [data-sugadd]').forEach((row) => row.addEventListener('holdaction', async () => { if (await addByName(row.dataset.sugadd)) draw(); }));
     }
   };
   app.onclick = (e) => {
+    const sa = e.target.closest('[data-sugadd]');
+    if (sa) { addByName(sa.dataset.sugadd).then((ok) => { if (ok) draw(); }); return; }
     const m = e.target.closest('[data-m]'); if (m) { mode = m.dataset.m; return draw(); }
     const bl = e.target.closest('[data-basic]');
     if (bl) { const n2 = bl.dataset.basic; const have = work.cards.find((x) => x.name === n2); if (have) have.qty++; else work.cards.push({ name: n2, qty: 1 }); removed.delete(n2); return draw(); }

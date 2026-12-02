@@ -145,6 +145,24 @@ export async function commanderSuggest(q) {
   return (j.data || []).slice(0, 20).map((c) => ({ name: c.name, type: c.type_line || '', img: (c.image_uris || c.card_faces?.[0]?.image_uris)?.art_crop || '' }));
 }
 
+// Cards for the deck editor's search box: every typed word in the name, Commander-legal, inside the commander's
+// colour identity when it's known (ci like 'rg'; '' = colourless), most played first. Results are cached so adding
+// one doesn't need another lookup. Returns [{ name, type, cost, img, big }] (up to 30).
+export async function cardSuggest(q, ci = null) {
+  const words = String(q || '').toLowerCase().replace(/[^a-z0-9'\s-]/g, ' ').split(/\s+/).filter((w) => w.length > 1);
+  if (!words.length) return [];
+  const terms = ['legal:commander', 'game:paper', ...words.map((w) => `name:"${w}"`)];
+  if (ci != null) terms.push(`id<=${ci || 'c'}`);
+  const j = await call('/cards/search?order=edhrec&unique=cards&q=' + encodeURIComponent(terms.join(' ')));
+  const out = [];
+  for (const c of (j.data || []).slice(0, 30)) {
+    const t = trim(c); remember(c).catch(() => {});
+    const im = c.image_uris || c.card_faces?.[0]?.image_uris;
+    out.push({ name: t.name, type: t.type_line || '', cost: t.mana_cost || '', img: im?.art_crop || '', big: im?.normal || '' });
+  }
+  return out;
+}
+
 export async function tokenById(id) {
   const j = await call('/cards/' + id);
   return j.object === 'card' ? trim(j) : null;

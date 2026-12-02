@@ -9,6 +9,7 @@
 // themselves (the game's choose-cards and opening-hand sheets).
 //   data-hold-act="Remove from deck"  adds that button to the preview; tapping it closes the preview and fires a
 //   bubbling 'holdaction' event on the element (v1.52: take a card out of a deck without finding it again).
+//   data-hold-group on a container keeps ‹ › inside it (v1.61: card search results don't step into the deck list).
 import { h, manaCost, manaSymbols } from './dom.js';
 import { getCached, fuzzy } from '../scryfall.js';
 
@@ -29,7 +30,7 @@ let navOpening = false;
 let curEl = null; // the [data-hold] element the preview is showing (for its data-hold-act button)
 export function hidePreview() { nav = null; curEl = null; document.querySelectorAll('.peek').forEach((x) => x.remove()); }
 function listFor(el) {
-  const scope = el.closest('.sheet') || document.getElementById('app') || document;
+  const scope = el.closest('[data-hold-group]') || el.closest('.sheet') || document.getElementById('app') || document;
   return [...scope.querySelectorAll('[data-hold]')];
 }
 // Open the preview for a [data-hold] element, with next/previous through its list.
