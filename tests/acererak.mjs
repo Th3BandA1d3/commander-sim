@@ -119,6 +119,11 @@ await test('The Book: end-step Zombie only after losing 2 life; Vecna gets the t
   const v = a.battlefield.find((c) => c.def.name === 'Vecna');
   assert.ok(v, 'Vecna created'); assert.equal(g.power(v), 8); assert.ok(g.hasKw(v, 'indestructible')); assert.ok(v.def.isLegendary);
   assert.equal(v.def.triggers.length, 4, 'Eye (2) + Hand (1) + Book (1)');
+  assert.deepEqual(unhandledOf(v.def), [], 'every borrowed trigger is automated on Vecna');
+  // Hand of Vecna's trigger on Vecna pumps Vecna itself ("a creature you control named Vecna").
+  const handTrig = v.def.triggers.find((tr) => tr.effects.some((x) => x.type === 'pumpEquippedOrNamed'));
+  const p0 = g.power(v); await g.runEffects(handTrig.effects, { source: v, controller: a, targets: [] });
+  assert.equal(g.power(v), p0 + a.hand.length);
   assert.ok(!a.battlefield.some((c) => ['The Book of Vile Darkness', 'Eye of Vecna', 'Hand of Vecna'].includes(c.def.name)));
 });
 

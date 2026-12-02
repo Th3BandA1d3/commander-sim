@@ -3215,7 +3215,9 @@ export class Game {
       }
       // Hand of Vecna: "equipped creature or a creature you control named Vecna gets +X/+X until end of turn".
       case 'pumpEquippedOrNamed': {
-        const cands = [...new Set([source?.zone === 'battlefield' && source.attachedTo, ...pl.battlefield.filter((c) => c.def.name.toLowerCase() === e.name.toLowerCase())])].filter((c) => c && c.zone === 'battlefield' && this.isCreature(c));
+        // On Vecna itself the card reads "named ~" (its own name).
+        const nm = (e.name === '~' ? source?.def?.name || '' : e.name).toLowerCase();
+        const cands = [...new Set([source?.zone === 'battlefield' && source.attachedTo, ...pl.battlefield.filter((c) => c.def.name.toLowerCase() === nm)])].filter((c) => c && c.zone === 'battlefield' && this.isCreature(c));
         if (!cands.length) return;
         const p = cands.length === 1 ? cands[0] : pl.isAI ? [...cands].sort((a2, b2) => this.power(b2) - this.power(a2))[0] : (await pl.ctrl.chooseCards(this, pl, { title: `${source?.def?.name || 'Effect'}: which creature gets +${x}/+${x}?`, cards: cands, min: 1, max: 1, purpose: 'pump' }))[0];
         if (!p) return;

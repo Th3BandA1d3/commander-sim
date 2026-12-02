@@ -131,7 +131,7 @@ rule(/^shuffle (?:~|it) into its owner's library$/, () => ({ type: 'shuffleSelfI
 // Acererak: "for each opponent, you create a 2/2 black Zombie creature token unless that player sacrifices a creature (of their choice)"
 rule(/^for each opponent, (?:you )?(create .+? tokens?) unless that player sacrifices (?:a|an) ([a-z ]+?)(?: of their choice)?$/, (m) => { const tk = parseOne(m[1]); return tk?.length === 1 && tk[0].type === 'token' ? { type: 'tokenUnlessSac', token: tk[0], filter: m[2] } : null; });
 // Hand of Vecna: "equipped creature or a creature you control named Vecna gets +X/+X until end of turn"
-rule(/^equipped creature or a creature you control named ([a-z ,'-]+?) gets ([+-]\w+)\/([+-]\w+) until end of turn$/, (m) => ({ type: 'pumpEquippedOrNamed', name: m[1], p: m[2], t: m[3] }));
+rule(/^equipped creature or a creature you control named (~|[a-z ,'-]+?) gets ([+-]\w+)\/([+-]\w+) until end of turn$/, (m) => ({ type: 'pumpEquippedOrNamed', name: m[1], p: m[2], t: m[3] }));
 // Murderous Rider: "put it on the bottom of its owner's library" (from the graveyard, after it died).
 rule(/^put (?:it|~) on the bottom of its owner's library$/, () => ({ type: 'selfToBottom' }));
 // Imp's Mischief
