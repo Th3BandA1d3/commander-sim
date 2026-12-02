@@ -633,6 +633,8 @@ export function parseEffectText(text, depth = 0) {
   if (/^add x mana in any combination of colou?rs, where x is the total power of attacking creatures\. spend this mana only to cast spells\. until end of turn, you don't lose this mana as steps and phases end\.?$/i.test(t)) return { effects: [{ type: 'addMana', n: 'x', xFrom: 'attackingPower', any: true, only: 'spell', keep: true }], unhandled: [] };
   // Sarkhan, Fireblood: "Add two mana in any combination of colors. Spend this mana only to cast Dragon spells."
   if ((fm = /^add (\w+) mana in any combination of colou?rs\. spend this mana only to cast ([a-z]+ )?spells\.?$/i.exec(t))) return { effects: [{ type: 'addMana', n: wordToNum(fm[1].toLowerCase(), 1), any: true, only: fm[2] ? fm[2].trim().toLowerCase() : 'spell' }], unhandled: [] };
+  // Bebop, Skull & Crossbones (v1.78): "You may draw X cards, where X is the number of counters on Bebop. If you do, you lose X life."
+  if (/^(?:you may )?draw x cards, where x is the number of counters on ~\. if you do, you lose x life\.?$/i.test(t)) return { effects: [{ type: 'draw', n: 'x', xCount: '@lastCountersAll', who: 'you' }, { type: 'loseLife', n: 'x', xCount: '@lastCountersAll', who: 'you' }], unhandled: [] };
   // O-Kagachi Made Manifest's attack trigger (three sentences that belong together).
   if (/^defending player chooses a nonland card in your graveyard\. return that card to your hand\. ~ gets \+x\/\+0 until end of turn, where x is the mana value of that card\.?$/i.test(t)) return { effects: [{ type: 'okagachi' }], unhandled: [] };
   // Unite the Coalition: "Choose five. You may choose the same mode more than once."
@@ -1612,6 +1614,9 @@ function parseTrigger(p) {
   if ((m = /^whenever you draw your second card each turn, (.+)$/.exec(l))) return trig({ event: 'draw', scope: 'you', nth: 2 }, m[1]);
   if ((m = /^whenever (~ or another .+?|another .+?) leaves the battlefield, (.+)$/.exec(l))) { const subj = parseSubject(m[1]); if (subj) { const on = [{ event: 'leaves', ...subj, types: subj.types.length ? subj.types : ['creature'], includeSelf: false }]; if (subj.includeSelf) on.push({ event: 'leaves', self: true }); return trig(on, m[2]); } }
   if ((m = /^when you cycle ~, (.+)$/.exec(l))) return trig({ event: 'cycled', self: true }, m[1]);
+  // ---- v1.78 (Turtle Power! deck) ----
+  // The Red Terror: "Whenever a red source you control deals damage to one or more permanents and/or players, …" (once per source per batch of damage).
+  if ((m = /^whenever a (white|blue|black|red|green) source you control deals damage(?: to one or more permanents and\/or players)?, (.+)$/.exec(l))) return trig({ event: 'sourceDamageOnce', scope: 'you', color: COLOR_WORDS[m[1]] }, m[2]);
   // ---- v1.73 (Mutagen Man deck) ----
   if ((m = new RegExp(`^whenever one or more \\+1/\\+1 counters are put on ${SELF}, (.+)$`).exec(l))) return trig({ event: 'countersPut', self: true }, m[1]);
   if ((m = /^whenever you attack a player, (.+)$/.exec(l))) return trig({ event: 'youAttack', scope: 'you' }, m[1]);

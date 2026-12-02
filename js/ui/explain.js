@@ -268,11 +268,12 @@ export const EVENTS = {
   blocks: 'blocks', blocked: 'becomes blocked', draw: 'a card is drawn', gainLife: 'life is gained', loseLife: 'life is lost', boast: 'you activate a boast ability', sacrificed: 'a permanent is sacrificed', youAttack: 'you attack', landfall: 'a land enters',
   cycled: 'a card is cycled', ringTempts: 'the Ring tempts you', targetedByAbility: 'one or more of your creatures become the target of an activated ability', tapped: 'becomes tapped', dealtDamage: 'is dealt damage', countersPut: '+1/+1 counters are put on it', playerAttacked: 'the enchanted player is attacked',
   becameTarget: "becomes the target of an opponent's spell or ability", dealsDamagePlayer: 'deals damage to a player', landPlayed: 'plays a land', dealsDamage: 'deals damage', combatDamageCreature: 'deals combat damage to a creature', becameTargetSpell: 'becomes the target of a spell',
+  sourceDamageOnce: 'deals damage (once for each batch of damage)',
 };
 export function explainTrigger(t) {
   return (t?.on || []).map((o) => {
     const who = o.self ? 'this card' : o.attached ? 'the equipped/enchanted creature' : o.enchanted ? '' : [o.other ? 'another' : 'a', o.nontoken ? 'nontoken' : '', o.token ? 'token' : '',
-      o.countSubtype ? `${cap(o.countSubtype)} (one or more)` : o.subtype ? typeName(o.subtype) : (o.types || []).join(' or ') || (['etb', 'dies', 'attacks', 'leaves'].includes(o.event) ? 'creature' : ''),
+      o.color ? String(COLOR[o.color] || '').toLowerCase() : '', o.countSubtype ? `${cap(o.countSubtype)} (one or more)` : o.subtype ? typeName(o.subtype) : (o.types || []).join(' or ') || (o.event === 'sourceDamageOnce' ? 'source' : '') || (['etb', 'dies', 'attacks', 'leaves'].includes(o.event) ? 'creature' : ''),
       o.chosenOf ? 'of the chosen type' : '', o.withKw ? `with ${o.withKw}` : '', o.minPower != null ? `with power ${o.minPower}+` : '', o.withCounter ? 'with a counter' : '',
       o.scope === 'you' ? 'you control' : o.scope === 'opponent' ? 'an opponent controls' : ''].filter(Boolean).join(' ');
     const extra = [o.fromGy ? 'while this card is in your graveyard' : '', o.fromHand ? 'from your hand' : '', o.castFilter ? `(${o.castFilter} spells)` : '', o.nth ? `(${o.nth === 2 ? 'second' : o.nth + 'th'} card each turn)` : '', o.attacksYou ? '(attacking you)' : ''].filter(Boolean).join(' ');

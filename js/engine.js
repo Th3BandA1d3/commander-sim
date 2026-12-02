@@ -772,6 +772,12 @@ export class Game {
       if (this.isCreature(p)) this.queueEvent('dealtDamage', { subject: p, player: p.controller, amount: n, source: srcPerm });
       if (combat && srcPerm?.zone === 'battlefield' && this.isCreature(p)) this.queueEvent('combatDamageCreature', { subject: srcPerm, player: srcPerm.controller, victim: p, amount: n });
     }
+    // The Red Terror (v1.78): "Whenever a red source you control deals damage to one or more permanents and/or players" —
+    // any source (a spell too), once per source for each batch of damage (one Blasphemous Act = one trigger).
+    if (source?.def && !(this.pendingEv || []).some(([ev, c2]) => ev === 'sourceDamageOnce' && c2.subject === source)) {
+      const ctl = source.zone === 'battlefield' ? source.controller : source.controller || source.owner;
+      if (ctl) this.queueEvent('sourceDamageOnce', { subject: source, player: ctl, amount: n });
+    }
     // Essence Sliver: "Whenever a Sliver deals damage…"
     if (srcPerm?.zone === 'battlefield' && srcPerm.def) this.queueEvent('dealsDamage', { subject: srcPerm, player: srcPerm.controller, amount: n });
     if (srcPerm && this.hasKw(srcPerm, 'lifelink')) this.gainLife(srcPerm.controller, n);
@@ -2277,6 +2283,7 @@ export class Game {
       if (on.types?.length && !on.types.some((t) => (t === 'permanent' ? true : t === 'nonland' ? !subj.def.isLand : t === 'creature' ? subj.def.isCreature || this.isCreature(subj) : subj.def.types.includes(t)))) return false;
       if (on.subtype && !this.hasSubtype(subj, on.subtype)) return false;
       if (on.colorless && this.colorsOf(subj).length) return false;
+      if (on.color && !this.colorsOf(subj).includes(on.color)) return false;
       if (on.nontoken && subj.isToken) return false;
       if (on.token && !subj.isToken) return false;
       if (on.minPower != null && (subj.zone === 'battlefield' ? this.power(subj) : subj.lastPower ?? (parseInt(subj.def.power, 10) || 0)) < on.minPower) return false;
