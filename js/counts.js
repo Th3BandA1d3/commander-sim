@@ -24,7 +24,7 @@ export const singular = (w) => IRREGULAR[w] || (SUBTYPES.has(w) || TYPES.include
 const wordOk = (w) => {
   if (!w) return true;
   const s = singular(w);
-  if (['permanent', 'card', 'legendary', 'basic', 'other', 'or', 'and', 'and/or'].includes(s)) return true;
+  if (['permanent', 'card', 'legendary', 'basic', 'other', 'or', 'and', 'and/or', 'token'].includes(s)) return true;
   if (s.startsWith('non')) return wordOk(s.slice(3).replace(/^-/, ''));
   return TYPES.includes(s) || SUBTYPES.has(s);
 };
@@ -34,7 +34,15 @@ export const filterOk = (f) => String(f || '').replace(/,/g, ' ').split(/\s+/).e
 const isLand = (c) => (c.def.types || []).includes('land');
 export const COUNT_RULES = [
   { id: 'greatestPower', label: 'the greatest power among your creatures (or all creatures)', example: 'the greatest power among creatures you control',
-    re: /^(?:the )?greatest power among (.+)$/, count: (g, pl, m) => { const pool = /you control/.test(m[1]) ? pl.battlefield : g.allPerms(); return Math.max(0, ...pool.filter((p) => g.isCreature(p)).map((p) => g.power(p))); } },
+    re: /^(?:the )?greatest power among (.+)$/, count: (g, pl, m) => {
+      const pool = /you control/.test(m[1]) ? pl.battlefield : g.allPerms();
+      // "non-Human creatures you control" (Return of the Wildspeaker, v1.73)
+      const ex = /\bnon-?([a-z]+) creatures?\b/.exec(m[1]); const skip = ex && !['token', 'legendary'].includes(ex[1]) ? ex[1] : null;
+      return Math.max(0, ...pool.filter((p) => g.isCreature(p) && !(skip && g.hasSubtype(p, skip))).map((p) => g.power(p)));
+    } },
+  // Inspiring Call (v1.73)
+  { id: 'withP1P1', label: 'your creatures with a +1/+1 counter on them', example: 'creature you control with a +1/+1 counter on it',
+    re: /^creatures? you control with (?:a |one or more )?\+1\/\+1 counters? on (?:it|them)$/, count: (g, pl) => pl.battlefield.filter((p) => g.isCreature(p) && (p.counters?.p1p1 || 0) > 0).length },
   { id: 'totalPower', label: 'the total power of your creatures', example: 'the total power of creatures you control',
     re: /^(?:the )?total power of (.+)$/, count: (g, pl) => pl.battlefield.filter((p) => g.isCreature(p)).reduce((s, p) => s + Math.max(0, g.power(p)), 0) },
   // Aetherflux Reservoir (v1.71): the spell being cast counts too.
@@ -78,8 +86,10 @@ export const COUNT_RULES = [
     re: /^(other )?(.+?) (you control|on the battlefield|your opponents control)$/, ok: (m) => filterOk(m[2]),
     count: (g, pl, m, self) => {
       const pool = m[3] === 'you control' ? pl.battlefield : m[3] === 'on the battlefield' ? g.allPerms() : g.opponents(pl).flatMap((q) => q.battlefield);
-      const f = m[2].split(/\s+/).map(singular).join(' ');
-      return pool.filter((c) => (!m[1] || c !== self) && (f === 'creature' ? g.isCreature(c) : f === 'permanent' || g.cardMatchesText(c.def, f))).length;
+      let f = m[2].split(/\s+/).map(singular).join(' ');
+      // "token you control", "creature token you control" (v1.73)
+      const tok = /\btoken\b/.test(f) && !/\bnontoken\b/.test(f); if (tok) f = f.replace(/\s*\btoken\b/, '').trim() || 'permanent';
+      return pool.filter((c) => (!m[1] || c !== self) && (!tok || c.isToken) && (f === 'creature' ? g.isCreature(c) : f === 'permanent' || g.cardMatchesText(c.def, f))).length;
     } },
 ];
 

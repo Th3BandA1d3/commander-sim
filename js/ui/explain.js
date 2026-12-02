@@ -68,6 +68,7 @@ export function countText(x) {
 export function explainCond(c) {
   if (!c) return '';
   const T = {
+    subjectHadCounters: 'that creature had counters on it', selfHasCounters: 'this permanent has counters on it',
     completedDungeon: c.name ? `you've completed ${c.name.replace(/\b[a-z]/g, (z) => z.toUpperCase())}` : "you've completed a dungeon", lostLife: `you lost ${c.min} or more life this turn`,
     totalTough: `creatures you control have total toughness ${c.min} or greater`, wasCast: 'you cast it', subjectStrictlyBiggest: "its power is greater than each other creature's power",
     highestArtifact: 'you control the artifact with the highest mana value (or tied for it)',
@@ -109,6 +110,11 @@ const E = {
   okagachi: () => 'the defending player picks a nonland card in your graveyard; it returns to your hand and this creature gets +X/+0 (X = its mana value)',
   tap: (e) => `tap ${whoText(e)}`, untap: (e) => `untap ${whoText(e)}`, noop: () => 'nothing (this part is ignored)',
   ringTempts: () => 'the Ring tempts you: the Ring gains its next ability (up to 4) and you choose a creature you control as your Ring-bearer',
+  restrictLastMana: (e) => `that mana can only be spent to cast ${e.only} spells`,
+  playHideaway: () => 'you may play the card exiled with this permanent without paying its mana cost',
+  subjectCountersToSelf: () => 'put the counters that creature had on this permanent',
+  moveCountersFromSelf: () => 'move all counters from this permanent onto the target creature',
+  copyEachTokenAll: () => 'for each token you control, create a token that\'s a copy of it',
   venture: () => 'venture into the dungeon: enter a dungeon (Lost Mine of Phandelver, Dungeon of the Mad Mage or Tomb of Annihilation) or move to its next room, and do what the room says',
   punishEach: (e) => `each player loses ${e.n} life unless they ${e.pay === 'discard' ? 'discard a card' : 'sacrifice an artifact, a creature, or a land'}`,
   oubliette: () => 'discard a card and sacrifice an artifact, a creature, and a land',
@@ -260,7 +266,7 @@ export const EVENTS = {
   etb: 'enters', landToGy: 'one or more land cards are put into your graveyard', dies: 'dies', attacks: 'attacks', combatDamage: 'deals combat damage to a player', combatDamageOnce: 'deal combat damage to a player (once per combat)', cast: 'a spell is cast',
   upkeep: 'upkeep', drawstep: 'draw step', endstep: 'end step', combat: 'beginning of combat', main1: 'first main phase', main2: 'second main phase', leaves: 'leaves the battlefield', toGy: 'goes to a graveyard',
   blocks: 'blocks', blocked: 'becomes blocked', draw: 'a card is drawn', gainLife: 'life is gained', loseLife: 'life is lost', boast: 'you activate a boast ability', sacrificed: 'a permanent is sacrificed', youAttack: 'you attack', landfall: 'a land enters',
-  cycled: 'a card is cycled', ringTempts: 'the Ring tempts you', tapped: 'becomes tapped', dealtDamage: 'is dealt damage', countersPut: '+1/+1 counters are put on it', playerAttacked: 'the enchanted player is attacked',
+  cycled: 'a card is cycled', ringTempts: 'the Ring tempts you', targetedByAbility: 'one or more of your creatures become the target of an activated ability', tapped: 'becomes tapped', dealtDamage: 'is dealt damage', countersPut: '+1/+1 counters are put on it', playerAttacked: 'the enchanted player is attacked',
   becameTarget: "becomes the target of an opponent's spell or ability", dealsDamagePlayer: 'deals damage to a player', landPlayed: 'plays a land', dealsDamage: 'deals damage', combatDamageCreature: 'deals combat damage to a creature', becameTargetSpell: 'becomes the target of a spell',
 };
 export function explainTrigger(t) {
@@ -311,6 +317,9 @@ export function explainStatic(st) {
     extraColorless: () => 'whenever you tap a permanent for {C}, add an additional {C}', extraLandMana: () => `whenever you tap a ${st.sub} for mana, add an additional {${st.color}}`, allLandsType: () => `each land is a ${st.sub} too`,
     boastTwice: () => 'your creatures can boast twice during each of your turns', noHandPlay: () => "you can't play lands or cast spells from your hand", blackForLife: () => 'you may pay 2 life instead of each {B} in a cost', skipDraw: () => 'you skip your draw step', oppNoLifeGain: () => "your opponents can't gain life", doubleOppLoss: () => 'during your turn, opponents lose twice as much life', counterThreshold: () => `when it has ${st.n}+ ${st.counter} counters: ${(st.effects || []).map(explainEffect).join(', ')}`,
     exileInsteadDie: () => `an opponent's nontoken creature that would die is exiled instead${st.token ? `, and you create a ${st.token.name || ''} token` : ''}${st.gain ? `, and you gain ${st.gain} life` : ''}`,
+    abilityCostLessGroup: () => `activated abilities of ${describeFilter(st.filter || {})} cost {${st.n}} less to activate`,
+    hojo: () => `the first activated ability you activate during your turn that targets a creature you control costs {${st.n}} less`,
+    landsUntapped: () => 'lands you control enter untapped',
     lifeForPip: () => `${st.filter} spells you cast can cost {${st.color}} less if you pay ${st.life} life as you cast them`,
     etbTriggersTwice: () => `if ${st.types?.length ? `an ${st.types.join(' or ')}` : 'a permanent'} entering makes an ability of a permanent you control trigger, it triggers an additional time`,
     devotionNotCreature: () => `this card isn't a creature while your devotion to ${(st.colors || []).map((k) => COLOR[k]).join(' and ')} is less than ${st.n}`,
