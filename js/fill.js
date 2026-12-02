@@ -11,6 +11,34 @@
 
 export const BASICS = { W: 'Plains', U: 'Island', B: 'Swamp', R: 'Mountain', G: 'Forest' };
 const front = (t) => String(t || '').split(' // ')[0];
+// "Birds of Paradise // Birds of Paradise" (a reversible Secret Lair printing) is just "Birds of Paradise".
+export const cleanName = (n) => { const p = String(n || '').split(' // '); return p.length === 2 && p[0] === p[1] ? p[0] : String(n || ''); };
+// One key per card whatever the spelling: front face, no case, accents or punctuation.
+export const nameKey = (n) => front(n).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+// Cards a deck may run more than one of (their text says so); their entries are merged, never trimmed.
+const ANY_NUMBER = /^(relentless rats|rat colony|persistent petitioners|shadowborn apostle|dragon's approach|slime against humanity|hare apparent|templar knight|tempest hawk|cid, timeless artificer|seven dwarves|nazg[uû]l)$/i;
+const BASIC_NAMES = new Set(['plains', 'island', 'swamp', 'mountain', 'forest', 'wastes', 'snowcoveredplains', 'snowcoveredisland', 'snowcoveredswamp', 'snowcoveredmountain', 'snowcoveredforest', 'snowcoveredwastes']);
+
+// Repair a deck's card list (v1.63): "X // X" names become "X", and entries that are the same card under two
+// spellings are merged. A non-basic card that ended up in two entries this way (added by hand and again by
+// Fill the rest before v1.63) keeps one copy. Returns how many extra copies were removed.
+export function mergeNameVariants(deck) {
+  let removed = 0;
+  const cmd = new Set((deck.commanders || []).map((c) => nameKey(c.name)));
+  for (const c of deck.commanders || []) c.name = cleanName(c.name);
+  const byKey = new Map(); const out = [];
+  for (const c of deck.cards || []) {
+    const name = cleanName(c.name); const k = nameKey(name);
+    if (cmd.has(k)) { removed += c.qty || 1; continue; } // the commander can't also be in the 99
+    const prev = byKey.get(k);
+    if (!prev) { const e = { ...c, name }; byKey.set(k, e); out.push(e); continue; }
+    if (BASIC_NAMES.has(k) || ANY_NUMBER.test(name)) prev.qty += c.qty || 1;
+    else removed += c.qty || 1;
+    if (prev.name.includes(' // ') && !name.includes(' // ')) prev.name = name;
+  }
+  deck.cards = out;
+  return removed;
+}
 export const isLand = (type) => /\bLand\b/.test(front(type));
 export const isBasic = (type) => /\bBasic\b/.test(front(type)) && isLand(type);
 
@@ -22,7 +50,9 @@ export function planFill({ have, need, avg = [], top = [], typeOf, ci = '' }) {
   if (need <= 0) return out;
   const rank = new Map(top.map((t, i) => [t.name, t.inclusion ?? (top.length - i)]));
   const byRank = (a, b) => (rank.get(b) ?? -1) - (rank.get(a) ?? -1);
-  const owned = (n) => have.has(n);
+  const haveKeys = new Set([...have.keys()].map(nameKey));
+  const owned = (n) => haveKeys.has(nameKey(n));
+  const uniq = (list) => { const seen = new Set(); return list.filter((n) => { const k = nameKey(n); if (seen.has(k)) return false; seen.add(k); return true; }); };
   const known = (n) => typeOf(n) !== undefined;
 
   // Land target from the average deck.
@@ -36,12 +66,12 @@ export function planFill({ have, need, avg = [], top = [], typeOf, ci = '' }) {
   const spellSlots = need - landNeed;
 
   // Spells: average deck first (a coherent list), then EDHREC's other popular cards.
-  const avgNames = new Set(avg.map((c) => c.name));
+  const avgNames = new Set(avg.map((c) => nameKey(c.name)));
   const spellPool = [
     ...avg.filter((c) => known(c.name) && !isLand(typeOf(c.name)) && !owned(c.name)).map((c) => c.name).sort(byRank),
-    ...top.map((t) => t.name).filter((n) => !avgNames.has(n) && known(n) && !isLand(typeOf(n)) && !owned(n)),
+    ...top.map((t) => t.name).filter((n) => !avgNames.has(nameKey(n)) && known(n) && !isLand(typeOf(n)) && !owned(n)),
   ];
-  out.spells = [...new Set(spellPool)].slice(0, spellSlots);
+  out.spells = uniq(spellPool).map(cleanName).slice(0, spellSlots);
   landNeed += spellSlots - out.spells.length; // not enough spells: more lands keeps it playable
 
   // Non-basic lands, in the average deck's proportion.
@@ -49,9 +79,9 @@ export function planFill({ have, need, avg = [], top = [], typeOf, ci = '' }) {
   const nbWanted = Math.round(landNeed * nonbasicShare);
   const landPool = [
     ...avg.filter((c) => isLand(typeOf(c.name)) && !isBasic(typeOf(c.name)) && !owned(c.name)).map((c) => c.name).sort(byRank),
-    ...top.map((t) => t.name).filter((n) => !avgNames.has(n) && known(n) && isLand(typeOf(n)) && !isBasic(typeOf(n)) && !owned(n)),
+    ...top.map((t) => t.name).filter((n) => !avgNames.has(nameKey(n)) && known(n) && isLand(typeOf(n)) && !isBasic(typeOf(n)) && !owned(n)),
   ];
-  out.lands = [...new Set(landPool)].slice(0, nbWanted);
+  out.lands = uniq(landPool).map(cleanName).slice(0, nbWanted);
 
   // Basics for the rest.
   let nBasic = landNeed - out.lands.length;

@@ -10,7 +10,7 @@ import { fetchCards, fuzzy } from './scryfall.js';
 import { makeDef, partnerInfo, pairProblem, canBeSecondCommander, unhandledOf } from './cards.js';
 import { validateDeck, deckSizeRule } from './engine.js';
 import { commanderSuggest, cardSuggest } from './scryfall.js';
-import { planFill } from './fill.js';
+import { planFill, cleanName, nameKey, mergeNameVariants } from './fill.js';
 import * as edhrec from './edhrec.js';
 import { AIController, PERSONALITIES, randomPersonality, GoldfishController } from './ai.js';
 import { DeckLab } from './ui/lab.js';
@@ -276,6 +276,8 @@ function importView() {
 async function deckView(id) {
   const deck = getDeck(id);
   if (!deck) return go('decks');
+  // v1.63: merge "X // X" spellings and drop extra copies Fill the rest added by mistake before v1.63.
+  { const before = JSON.stringify(deck.cards); const gone = mergeNameVariants(deck); if (JSON.stringify(deck.cards) !== before) { saveDeck(deck); if (gone) toast(`Removed ${gone} extra cop${gone === 1 ? 'y' : 'ies'} of cards already in this deck — it now has ${deckCount(deck)} cards.`, 5000); } }
   screen(h(deck.title || 'Deck'), '<div class="busy inline"><div class="spin"></div><p>Loading cards…</p></div>', { back: 'decks' });
   let defs;
   try { defs = await loadDefs(deck, (d, t) => { const p = $('.busy p'); if (p) p.textContent = `Loading cards… ${d}/${t}`; }); }
@@ -371,6 +373,7 @@ async function deckView(id) {
 function deckEdit(id) {
   const deck = getDeck(id); if (!deck) return go('decks');
   const work = { commanders: deck.commanders.map((c) => ({ ...c })), cards: deck.cards.map((c) => ({ ...c })) };
+  mergeNameVariants(work);
   const removed = new Map(); // name → entry, so a removed card can be put back before saving
   let mode = 'list';
   // One-tap basic lands in the commander's colours (Wastes for a colourless commander).
@@ -387,7 +390,7 @@ function deckEdit(id) {
     if (mode === 'list' && app.querySelector('.addcard')) draw();
   });
   const total = () => deckCount(work);
-  const inDeck = (n) => work.cards.find((x) => x.name === n)?.qty || (work.commanders.some((x) => x.name === n) ? 1 : 0);
+  const inDeck = (n) => work.cards.find((x) => nameKey(x.name) === nameKey(n))?.qty || (work.commanders.some((x) => nameKey(x.name) === nameKey(n)) ? 1 : 0);
   // Search results: tap a row to add it; hold it to see the card, with "Add to deck" and ✕ in the preview.
   const sugHtml = () => {
     if (searchMsg) return `<p class="hint">${h(searchMsg)}</p>`;
@@ -442,7 +445,7 @@ function deckEdit(id) {
       s2.el.addEventListener('click', (e) => {
         const f = e.target.closest('[data-f]')?.dataset.f; if (!f) return;
         s2.close(); if (f !== 'yes') return;
-        const add = (n2, k2 = 1) => { const x = work.cards.find((c) => c.name === n2); if (x) x.qty += k2; else work.cards.push({ name: n2, qty: k2 }); removed.delete(n2); };
+        const add = (n2, k2 = 1) => { const x = work.cards.find((c) => nameKey(c.name) === nameKey(n2)); if (x) { if (/^(snow-covered )?(plains|island|swamp|mountain|forest|wastes)$/i.test(x.name)) x.qty += k2; } else work.cards.push({ name: n2, qty: k2 }); removed.delete(n2); };
         plan.spells.forEach((n2) => add(n2)); plan.lands.forEach((n2) => add(n2)); for (const [n2, k2] of Object.entries(plan.basics)) add(n2, k2);
         q = ''; found2reset();
         toast(`Added ${plan.total} — ${total()} cards. Tap Save deck to keep them.`, 4000); draw();
@@ -456,12 +459,13 @@ function deckEdit(id) {
     try {
       const c = await fuzzy(name); b.close();
       if (!c) { toast(`No card called "${name}"`); return false; }
-      if (work.commanders.some((x) => x.name === c.name)) { toast(`${c.name} is your commander`); return false; }
-      const have = work.cards.find((x) => x.name === c.name);
+      const nm = cleanName(c.name); const k = nameKey(nm);
+      if (work.commanders.some((x) => nameKey(x.name) === k)) { toast(`${nm} is your commander`); return false; }
+      const have = work.cards.find((x) => nameKey(x.name) === k);
       const basicOrAny = /^basic\b/i.test(c.type_line || '') || /any number of cards named/i.test(c.oracle_text || '');
-      if (have && !basicOrAny) { toast(`${c.name} is already in the deck — Commander allows one copy`, 3500); return false; }
-      if (have) have.qty++; else { const old = removed.get(c.name); removed.delete(c.name); work.cards.push({ ...(old || {}), name: c.name, qty: 1 }); }
-      toast(`Added ${c.name}`); return true;
+      if (have && !basicOrAny) { toast(`${nm} is already in the deck — Commander allows one copy`, 3500); return false; }
+      if (have) have.qty++; else { const old = removed.get(nm); removed.delete(nm); work.cards.push({ ...(old || {}), name: nm, qty: 1 }); }
+      toast(`Added ${nm}`); return true;
     } catch (err) { b.close(); toast(err.message, 4000); return false; }
   };
   const draw = () => {

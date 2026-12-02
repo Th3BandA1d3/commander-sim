@@ -158,7 +158,8 @@ export async function cardSuggest(q, ci = null) {
   for (const c of (j.data || []).slice(0, 30)) {
     const t = trim(c); remember(c).catch(() => {});
     const im = c.image_uris || c.card_faces?.[0]?.image_uris;
-    out.push({ name: t.name, type: t.type_line || '', cost: t.mana_cost || '', img: im?.art_crop || '', big: im?.normal || '' });
+    const nm = t.name.split(' // ').length === 2 && t.name.split(' // ')[0] === t.name.split(' // ')[1] ? t.name.split(' // ')[0] : t.name;
+    out.push({ name: nm, type: t.type_line || '', cost: t.mana_cost || '', img: im?.art_crop || '', big: im?.normal || '' });
   }
   return out;
 }

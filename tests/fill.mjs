@@ -1,6 +1,6 @@
 // node tests/fill.mjs — "Fill the rest" planning (js/fill.js).
 import assert from 'node:assert/strict';
-import { planFill } from '../js/fill.js';
+import { planFill, mergeNameVariants, cleanName } from '../js/fill.js';
 
 let pass = 0; let fail = 0;
 const test = async (name, fn) => { try { await fn(); pass++; console.log('  ✓', name); } catch (e) { fail++; console.log('  ✗', name, '\n    ', e.message); } };
@@ -73,6 +73,27 @@ await test('colourless commander gets Wastes; a modal spell // land counts as a 
 
 await test('nothing to add when the deck is full', () => {
   assert.equal(planFill({ have: new Map(), need: 0, avg, top, typeOf }).total, 0);
+});
+
+await test('v1.63: a card added from search as "X // X" is not added again by Fill the rest', () => {
+  T['Command Tower'] = 'Land'; T['Birds of Paradise'] = 'Creature — Bird';
+  const avg2 = [...avg, { name: 'Command Tower', qty: 1 }, { name: 'Birds of Paradise', qty: 1 }];
+  const have = new Map([['Ramos', 1], ['Command Tower // Command Tower', 1], ['Birds of Paradise // Birds of Paradise', 1], ['command tower', 0]]);
+  const p = planFill({ have, need: 97, avg: avg2, top, typeOf, ci: 'WUBRG' });
+  assert.ok(!p.spells.includes('Birds of Paradise'), 'Birds added twice');
+  assert.ok(!p.lands.includes('Command Tower'), 'Command Tower added twice');
+});
+
+await test('v1.63: repairing a deck merges spellings and drops the extra copy', () => {
+  const deck = { commanders: [{ name: 'Ramos, Dragon Engine', qty: 1 }], cards: [
+    { name: 'Command Tower // Command Tower', qty: 1 }, { name: 'Command Tower', qty: 1 }, { name: 'Reliquary Tower', qty: 1 }, { name: 'Reliquary Tower', qty: 1 },
+    { name: 'Birds of Paradise // Birds of Paradise', qty: 1 }, { name: 'Forest', qty: 5 }, { name: 'Forest', qty: 3 }, { name: 'Relentless Rats', qty: 10 }, { name: 'Relentless Rats', qty: 5 },
+    { name: 'Fire // Ice', qty: 1 } ] };
+  const gone = mergeNameVariants(deck);
+  assert.equal(gone, 2);
+  const m = Object.fromEntries(deck.cards.map((c) => [c.name, c.qty]));
+  assert.deepEqual(m, { 'Command Tower': 1, 'Reliquary Tower': 1, 'Birds of Paradise': 1, Forest: 8, 'Relentless Rats': 15, 'Fire // Ice': 1 });
+  assert.equal(cleanName('Fire // Ice'), 'Fire // Ice'); // real split cards keep both halves
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);
