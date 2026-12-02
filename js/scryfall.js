@@ -30,11 +30,14 @@ async function idbPut(key, val) {
 }
 
 // Keep only fields the simulator uses so the cache stays small.
+// TRIM_V 3 (v1.70): adds `meld` (the melded back of a meld card) for the preview's flip button. Each face keeps its
+// name, mana_cost, type_line, oracle_text, power/toughness/loyalty, colors and image (js/faces.js reads them).
+export const TRIM_V = 3;
 export function trim(c) {
   const img = (o) => o?.image_uris ? { small: o.image_uris.small, normal: o.image_uris.normal, art: o.image_uris.art_crop } : undefined;
   if (c._t) return c; // already trimmed
   return {
-    _t: 2, game_changer: !!c.game_changer, id: c.id, oracle_id: c.oracle_id, name: c.name, layout: c.layout, artist: c.artist,
+    _t: TRIM_V, game_changer: !!c.game_changer, id: c.id, oracle_id: c.oracle_id, name: c.name, layout: c.layout, artist: c.artist,
     mana_cost: c.mana_cost ?? c.card_faces?.[0]?.mana_cost ?? '', cmc: c.cmc ?? 0,
     type_line: c.type_line ?? c.card_faces?.map((f) => f.type_line).join(' // ') ?? '',
     oracle_text: c.oracle_text ?? '', power: c.power, toughness: c.toughness, loyalty: c.loyalty,
@@ -47,6 +50,7 @@ export function trim(c) {
       power: f.power, toughness: f.toughness, loyalty: f.loyalty, colors: f.colors, image: img(f),
     })),
     all_parts: c.all_parts?.filter((p) => p.component === 'token').map((p) => ({ id: p.id, name: p.name })),
+    meld: c.layout === 'meld' ? (({ id, name } = {}) => (name && name !== c.name ? { id, name } : undefined))(c.all_parts?.find((p) => p.component === 'meld_result')) : undefined,
   };
 }
 
@@ -78,6 +82,9 @@ async function call(path, opts = {}) {
   return j;
 }
 
+// What's already in memory, without waiting (list badges on Edit cards). undefined if not loaded yet.
+export function cachedSync(name) { const cc = customCard(name); if (cc) return trim(cc); return mem.get(normName(name)); }
+
 export async function getCached(name) {
   // Custom cards (v1.67) come first — only for their owner (js/custom.js).
   const cc = customCard(name); if (cc) return trim(cc);
@@ -85,7 +92,8 @@ export async function getCached(name) {
   if (mem.has(k)) return mem.get(k);
   let v = await idbGet(k);
   if (v && !v._t) { v = trim(v); await idbPut(k, v); }
-  if (v && v._t !== 2) return undefined; // older cache entry without Game Changer data: fetch again
+  // Older cache entries: before _t 2 there was no Game Changer data; _t 2 meld cards lack their melded back. Fetch again.
+  if (v && v._t !== TRIM_V && (v._t !== 2 || v.layout === 'meld')) return undefined;
   if (v) mem.set(k, v);
   return v;
 }

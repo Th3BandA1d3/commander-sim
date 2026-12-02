@@ -20,6 +20,7 @@ import { parseAbilities } from '../cards.js';
 import { tokenById, rulings } from '../scryfall.js';
 import * as fx from './fx.js';
 import { HOLD_MS, showPreview, hidePreview, swallowClick } from './hold.js';
+import { facesOf, faceIndex } from '../faces.js';
 import { buildRecap } from '../recap.js';
 import { PREDEFINED, ROLES, COMMON_CREATURES } from '../tokens.js';
 import { markTutorialDone } from '../tutorials.js';
@@ -877,7 +878,12 @@ export class GameView {
     }
   }
 
-  showPeek(c) { showPreview({ def: c.def, showArt: this.settings.showArt !== false }); }
+  // A double-faced card's preview has ⟲ to flip it, and starts on the face the card shows now (transformed, or an
+  // MDFC played as its land side) (v1.70).
+  showPeek(c) {
+    const whole = c.frontDef || c.def; const faces = facesOf(whole);
+    showPreview({ def: whole, face: faces && faceIndex(faces, c.def.name) === 1 ? 1 : 0, showArt: this.settings.showArt !== false });
+  }
   hidePeek() { hidePreview(); }
 
   releasePtr() { this.ptr = null; if (this.renderDeferred) { this.renderDeferred = false; this.queueRender(); } }

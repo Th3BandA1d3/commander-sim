@@ -1166,7 +1166,7 @@ export function makeDef(sf, opts = {}) {
   const back = sf.card_faces?.[1];
   if (sf.layout === 'modal_dfc' && back && /\bLand\b/.test(back.type_line || '') && !def.isLand) {
     def.backLand = makeDef({ ...sf, layout: 'normal', card_faces: undefined, name: back.name, oracle_id: (sf.oracle_id || sf.name) + ':back', type_line: back.type_line, mana_cost: '', oracle_text: back.oracle_text, colors: back.colors || [], image: back.image, cmc: 0 });
-    def.backLand.name = back.name;
+    def.backLand.name = back.name; def.backLand.dfcSf = sf; // the whole card, so the preview can flip it (v1.70)
   }
   def.isClass = /\bClass\b/.test(def.typeLine || '') && /:\s*Level \d/i.test(def.oracle || '');
   { const lv = /:L(\d+)$/.exec(sf.oracle_id || ''); if (lv && def.isClass) def.classLevel = +lv[1]; }

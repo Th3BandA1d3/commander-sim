@@ -3,6 +3,8 @@ import { analyzeDeck, handStats, TEMPLATE, roles } from '../analysis.js';
 import { listHistory, addHistory, clearHistory } from '../storage.js';
 import { $, h, sheet, toast, pips, manaCost } from './dom.js';
 import { shuffle } from '../util.js';
+import { openHold } from './hold.js';
+import { facesOf, FLIP_BADGE } from '../faces.js';
 
 const COLOR_NAME = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };
 const pct = (x) => (x == null ? '—' : `${Math.round(x)}%`);
@@ -18,7 +20,7 @@ export class DeckLab {
     this.simMode = 'goldfish'; this.simGames = 25; this.simDiff = 'normal';
     this.render();
   }
-  destroy() { this.worker?.terminate(); this.worker = null; if (this.root.onclick === this.clickH) this.root.onclick = null; }
+  destroy() { this.worker?.terminate(); this.worker = null; if (this.root.onclick === this.clickH) { this.root.onclick = null; this.root.onkeydown = null; } }
 
   render() {
     const a = this.analysis; const d = this.deck;
@@ -26,14 +28,21 @@ export class DeckLab {
     this.root.innerHTML = `<div class="screen lab">
       <header class="bar"><button class="icon" data-k="back" aria-label="Back">‹</button><h2>Deck Lab</h2><span></span></header>
       <div class="labhead">
-        ${this.defs.commanders[0]?.image?.normal && this.settings.showArt !== false ? `<img src="${h(this.defs.commanders[0].image.normal)}" alt="">` : ''}
-        <div><b>${h(d.title)}</b><span>${h(this.defs.commanders.map((c) => c.name).join(' + '))}</span>${pips(a.ci)}
+        ${this.cmdHeadHtml()}
+        <div><b>${h(d.title)}</b><span class="labcmds">${this.defs.commanders.map((c, i) => `<span class="labcmd" role="button" tabindex="0" data-cmdpeek data-hold ${this.cmdArt(c) ? `data-hold-for="labcmdimg${i}"` : `id="labcmdimg${i}" data-hold-name="${h(c.name)}"`}>${h(c.name)}${facesOf(c) ? FLIP_BADGE : ''}</span>`).join(' + ')}</span>${pips(a.ci)}
         <span class="chips2"><i>${a.count} cards</i><i title="Average mana value: how expensive your spells are">Avg cost ${a.avgMV.toFixed(2)}</i><i>Bracket ${a.bracket.bracket}</i></span></div>
       </div>
       <div class="seg tabs">${tabs.map(([k, l]) => `<button class="${this.tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>
       <div class="labbody">${this[`${this.tab}Html`]()}</div>
     </div>`;
     this.bind();
+  }
+
+  // v1.70: the commander(s) at the top open the card preview (tap or hold), with ⟲ for a double-faced card.
+  cmdArt(c) { return this.settings.showArt !== false && c.image?.normal; }
+  cmdHeadHtml() {
+    const imgs = this.defs.commanders.map((c, i) => (this.cmdArt(c) ? `<img id="labcmdimg${i}" src="${h(c.image.normal)}" alt="${h(c.name)} — tap to see the card" role="button" tabindex="0" data-cmdpeek data-hold data-hold-name="${h(c.name)}" data-hold-img="${h(c.image.normal)}">` : '')).join('');
+    return imgs ? `<span class="labcmdimgs">${imgs}</span>` : '';
   }
 
   // ---------- overview ----------
@@ -108,7 +117,7 @@ export class DeckLab {
   }
 
   resultHtml(s) {
-    const cards = (list, f) => `<ul class="cardlines">${list.map((c) => `<li><span>${h(c.name)}</span><small>${f(c)}</small></li>`).join('') || '<li><span class="hint">Not enough games yet</span></li>'}</ul>`;
+    const cards = (list, f) => `<ul class="cardlines">${list.map((c) => `<li data-hold data-hold-name="${h(c.name)}"><span>${h(c.name)}</span><small>${f(c)}</small></li>`).join('') || '<li><span class="hint">Not enough games yet</span></li>'}</ul>`;
     const hist = s.goldfish ? (() => { const ks = Object.keys(s.killHist).map(Number).sort((a, b) => a - b); const mx = Math.max(1, ...Object.values(s.killHist)); return `<h4>Kill turn</h4><div class="curve small">${ks.map((k) => `<div class="col"><span class="n">${s.killHist[k]}</span><i style="height:${(100 * s.killHist[k]) / mx}%"></i><span class="mv">${k}</span></div>`).join('')}</div>`; })() : '';
     return `<section class="panel"><h3>Results <small>${s.games} games</small></h3>
       <div class="bignums">${s.goldfish
@@ -181,7 +190,9 @@ export class DeckLab {
   }
 
   bind() {
+    this.root.onkeydown = (e) => { const pk = (e.key === 'Enter' || e.key === ' ') && e.target.closest?.('[data-cmdpeek]'); if (pk) { e.preventDefault(); openHold(pk); } };
     this.root.onclick = this.clickH = (e) => {
+      const pk = e.target.closest('[data-cmdpeek]'); if (pk) return openHold(pk);
       const b = e.target.closest('[data-k],[data-tab],[data-mode],[data-games],[data-diff],[data-opp]'); if (!b) return;
       const k = b.dataset.k;
       if (b.dataset.tab) { this.tab = b.dataset.tab; return this.render(); }

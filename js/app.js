@@ -6,7 +6,8 @@ import { hostRoom, joinRoom, newCode, cleanCode, RemoteController } from './net.
 import { reportIssue, flags, reportSettingsHtml, bindReportSettings, importFromHash } from './ui/report.js';
 import { devScreen, devUnlock } from './ui/devui.js';
 import { parseDeckText, deckToText, deckCount } from './deckparse.js';
-import { fetchCards, fuzzy } from './scryfall.js';
+import { fetchCards, fuzzy, cachedSync } from './scryfall.js';
+import { facesOf, FLIP_BADGE } from './faces.js';
 import { makeDef, partnerInfo, pairProblem, canBeSecondCommander, unhandledOf } from './cards.js';
 import { validateDeck, deckSizeRule } from './engine.js';
 import { commanderSuggest, cardSuggest } from './scryfall.js';
@@ -322,13 +323,17 @@ async function deckView(id) {
     const c = defs.commanders[0]; const mates = [...new Map(defs.cards.filter((d) => d.isLegendary && !pairProblem(c, d)).map((d) => [d.name, d])).values()];
     if (mates.length) warns.push(`${c.name} can share the command zone: ${mates.slice(0, 4).map((d) => d.name).join(', ')} ${mates.length === 1 ? 'is' : 'are'} in this list. Tap Set commander to add one.`);
   }
-  const cmdImg = defs.commanders.map((c) => settings.showArt !== false && c.image?.normal ? `<img src="${h(c.image.normal)}" alt="${h(c.name)}">` : '').join('');
+  // v1.70: the commander picture and a Commander row at the top of the list open the card preview (tap or hold).
+  const cmdImg = defs.commanders.map((c, i) => settings.showArt !== false && c.image?.normal ? `<img src="${h(c.image.normal)}" alt="${h(c.name)} — tap to see the card" data-hold data-hold-for="cmdrow${i}" role="button" tabindex="0">` : '').join('');
+  const badge = (d) => (facesOf(d) ? FLIP_BADGE : '');
+  const cmdRows = defs.commanders.length ? `<h4 class="grp">Commander${defs.commanders.length > 1 ? 's' : ''} <small>${defs.commanders.length}</small></h4><ul class="cardlines cmdlines">${defs.commanders.map((d, i) => `<li id="cmdrow${i}" class="cmdrow" data-hold data-hold-name="${h(d.name)}"${d.image?.normal ? ` data-hold-img="${h(d.image.normal)}"` : ''}><span>${h(d.name)}${badge(d)}</span><small>${manaCost(d.manaCostStr)}</small></li>`).join('')}</ul>` : '';
   screen(h(deck.title || 'Deck'), `
     <div class="deckhead">${cmdImg ? `<div class="cmdimgs">${cmdImg}</div>` : ''}<div><p class="dc">${h(defs.commanders.map((c) => c.name).join(' + ') || 'No commander')}</p>${pips(ci)}<p>${defs.commanders.length + defs.cards.length} cards</p></div></div>
     ${size.ok ? '' : `<p class="warnline"><b>Can't be played yet.</b> ${h(size.msg)}</p>`}
     ${warns.length ? `<ul class="warns">${warns.map((w) => `<li>${h(w)}</li>`).join('')}</ul>` : '<p class="ok">✓ Looks like a legal Commander deck.</p>'}
     <div class="acts"><button class="btn go" id="play" ${size.ok ? '' : 'disabled'}>Play this deck</button><button class="btn ${size.ok ? 'ghost' : 'go'}" id="edit">✎ Edit cards</button><button class="btn go" id="lab">Deck Lab</button><button class="btn ghost" id="cmdr">Set commander</button><button class="btn ghost" id="rename">Rename</button><button class="btn ghost" id="export">Export .txt</button><button class="btn ghost" id="copy">Copy list</button><button class="btn ghost" id="sugg">EDHREC ideas</button><button class="btn ghost danger" id="del">Delete</button></div>
-    ${Object.entries(groups).sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([t, m]) => `<h4 class="grp">${{ creature: 'Creatures', planeswalker: 'Planeswalkers', instant: 'Instants', sorcery: 'Sorceries', artifact: 'Artifacts', enchantment: 'Enchantments', battle: 'Battles', land: 'Lands' }[t] || 'Other'} <small>${[...m.values()].reduce((s, x) => s + x.n, 0)}</small></h4><ul class="cardlines">${[...m.values()].sort((a, b) => a.d.cmc - b.d.cmc).map(({ d, n }) => `<li data-img="${h(d.image?.normal || '')}" data-hold data-hold-name="${h(d.name)}"${d.image?.normal ? ` data-hold-img="${h(d.image.normal)}"` : ''}><span>${n > 1 ? n + '× ' : ''}${h(d.name)}</span><small>${manaCost(d.manaCostStr)}</small></li>`).join('')}</ul>`).join('')}`, { back: 'decks' });
+    ${cmdRows}
+    ${Object.entries(groups).sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([t, m]) => `<h4 class="grp">${{ creature: 'Creatures', planeswalker: 'Planeswalkers', instant: 'Instants', sorcery: 'Sorceries', artifact: 'Artifacts', enchantment: 'Enchantments', battle: 'Battles', land: 'Lands' }[t] || 'Other'} <small>${[...m.values()].reduce((s, x) => s + x.n, 0)}</small></h4><ul class="cardlines">${[...m.values()].sort((a, b) => a.d.cmc - b.d.cmc).map(({ d, n }) => `<li data-img="${h(d.image?.normal || '')}" data-hold data-hold-name="${h(d.name)}"${d.image?.normal ? ` data-hold-img="${h(d.image.normal)}"` : ''}><span>${n > 1 ? n + '× ' : ''}${h(d.name)}${badge(d)}</span><small>${manaCost(d.manaCostStr)}</small></li>`).join('')}</ul>`).join('')}`, { back: 'decks' });
   $('#play').onclick = () => (size.ok ? go('setup', deck.id) : toast(size.msg, 5000));
   $('#edit').onclick = () => go('deckedit', deck.id);
   $('#lab').onclick = () => go('lab', deck.id);
@@ -382,6 +387,7 @@ async function deckView(id) {
     } catch (e) { b.close(); toast(e.message, 5000); }
   };
   app.querySelectorAll('.cardlines li[data-hold]').forEach((li) => li.addEventListener('click', () => openHold(li)));
+  app.querySelectorAll('.cmdimgs img[data-hold]').forEach((im) => { im.addEventListener('click', () => openHold(im)); im.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openHold(im); } }); });
 }
 
 // ---------- deck editor: take cards out, add cards ----------
@@ -484,6 +490,7 @@ function deckEdit(id) {
       toast(`Added ${nm}`); return true;
     } catch (err) { b.close(); toast(err.message, 4000); return false; }
   };
+  const dfc = (name) => (facesOf(cachedSync(name)) ? FLIP_BADGE : ''); // ⟲ badge when the card is loaded (v1.70)
   const draw = () => {
     const n = total();
     const sorted = [...work.cards].sort((a, b) => a.name.localeCompare(b.name));
@@ -497,14 +504,16 @@ function deckEdit(id) {
       ${n < 100 && work.commanders.length ? `<button class="btn ghost fillbtn" data-k="fill">✨ Fill the rest <small>${100 - n} card${100 - n === 1 ? '' : 's'} that suit ${h(work.commanders[0].name.split(',')[0])}, from EDHREC</small></button>` : ''}
       <p class="hint">Press and hold a card's name for 1 second to see it — you can take it out from there.</p>
       <h4 class="grp">Commander${work.commanders.length > 1 ? 's' : ''} <small>${work.commanders.length}</small></h4>
-      <ul class="editlines">${work.commanders.map((c) => `<li data-hold data-hold-name="${h(c.name)}"><span>${h(c.name)}</span><small>change with Set commander</small></li>`).join('') || '<li><span>None yet</span></li>'}</ul>
+      <ul class="editlines cmdlines">${work.commanders.map((c) => `<li class="cmdrow" role="button" tabindex="0" data-hold data-hold-name="${h(c.name)}"><span>${h(c.name)}${dfc(c.name)}</span><small>tap to see · change with Set commander</small></li>`).join('') || '<li><span>None yet</span></li>'}</ul>
       <h4 class="grp">Deck <small>${n - work.commanders.reduce((s2, c) => s2 + c.qty, 0)}</small></h4>
-      <ul class="editlines">${sorted.map((c) => `<li data-n="${h(c.name)}" data-hold data-hold-name="${h(c.name)}" data-hold-act="${c.qty > 1 ? `Remove one (${c.qty} in deck)` : 'Remove from deck'}" data-hold-act-cls="danger"><span>${h(c.name)}</span><span class="qty"><button class="btn ghost small" data-d="-1" aria-label="One fewer">−</button><b>${c.qty}</b><button class="btn ghost small" data-d="1" aria-label="One more">+</button><button class="btn ghost small" data-d="x" aria-label="Remove">✕</button></span></li>`).join('')}</ul>
+      <ul class="editlines">${sorted.map((c) => `<li data-n="${h(c.name)}" data-hold data-hold-name="${h(c.name)}" data-hold-act="${c.qty > 1 ? `Remove one (${c.qty} in deck)` : 'Remove from deck'}" data-hold-act-cls="danger"><span>${h(c.name)}${dfc(c.name)}</span><span class="qty"><button class="btn ghost small" data-d="-1" aria-label="One fewer">−</button><b>${c.qty}</b><button class="btn ghost small" data-d="1" aria-label="One more">+</button><button class="btn ghost small" data-d="x" aria-label="Remove">✕</button></span></li>`).join('')}</ul>
       ${removed.size ? `<h4 class="grp">Taken out <small>tap to put back</small></h4><ul class="editlines out">${[...removed.values()].map((c) => `<li data-back="${h(c.name)}" data-hold data-hold-name="${h(c.name)}" data-hold-act="Put back in deck" data-hold-act-cls="go"><span>${h(c.name)}</span><small>${c.qty}×</small></li>`).join('')}</ul>` : ''}` : `
       <p class="hint">One card per line, like <code>1 Sol Ring</code>. Keep the commander under a "Commander" line.</p>
       <textarea id="dtext" rows="16">${h(deckToText({ ...deck, ...work }))}</textarea>
       <div class="acts"><button class="btn ghost" data-k="apply">Use this list</button></div>`}
       <div class="acts pinned"><button class="btn ghost" data-k="cancel">Cancel</button><button class="btn go" data-k="save">Save deck (${n})</button></div>`, { back: null });
+    // The commander: tap (or hold) to see it (v1.70).
+    app.querySelectorAll('.editlines li.cmdrow').forEach((li) => { li.addEventListener('click', () => openHold(li)); li.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openHold(li); } }); });
     // Hold a card to read it, then take it out (or put it back) straight from the preview (v1.52).
     app.querySelectorAll('.editlines li[data-hold-act]').forEach((li) => li.addEventListener('holdaction', () => {
       if (li.dataset.back) { const c = removed.get(li.dataset.back); if (!c) return; removed.delete(c.name); work.cards.push(c); toast(`Put back ${c.name}`); return draw(); }

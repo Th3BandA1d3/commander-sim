@@ -2810,5 +2810,60 @@ await test('v1.64: domain — basic land types among lands you control', async (
   assert.equal(g.power(t), 3);
 });
 
+// v1.70: double-faced card previews — trim() keeps each face, facesOf() gives the faces to flip between.
+{
+  const { facesOf, faceIndex } = await import('../js/faces.js');
+  const { TRIM_V } = await import('../js/scryfall.js');
+  const iu = (k) => ({ small: `https://img/${k}-s.jpg`, normal: `https://img/${k}.jpg`, art_crop: `https://img/${k}-a.jpg`, large: 'x', png: 'x' });
+  const seph = { object: 'card', id: 'seph', oracle_id: 'o-seph', name: 'Sephiroth, Fabled SOLDIER // Sephiroth, One-Winged Angel', layout: 'transform', cmc: 3, color_identity: ['B'], legalities: { commander: 'legal' },
+    card_faces: [
+      { name: 'Sephiroth, Fabled SOLDIER', mana_cost: '{2}{B}', type_line: 'Legendary Creature — Human Avatar Soldier', oracle_text: 'Whenever Sephiroth enters or attacks, you may sacrifice another creature.', power: '3', toughness: '3', colors: ['B'], image_uris: iu('seph-front'), artist: 'x' },
+      { name: 'Sephiroth, One-Winged Angel', mana_cost: '', type_line: 'Legendary Creature — Avatar Angel', oracle_text: 'Flying\nSuper Nova — As this creature transforms into Sephiroth, One-Winged Angel, you get an emblem.', power: '5', toughness: '5', colors: ['B'], image_uris: iu('seph-back') },
+    ] };
+  await test('v1.70: trim keeps each face of a transform card (name, cost, type, text, P/T, image)', () => {
+    const t = trim(seph);
+    assert.equal(t._t, TRIM_V); assert.equal(TRIM_V, 3);
+    assert.equal(t.card_faces.length, 2);
+    const b = t.card_faces[1];
+    assert.equal(b.name, 'Sephiroth, One-Winged Angel'); assert.equal(b.type_line, 'Legendary Creature — Avatar Angel');
+    assert.equal(b.power, '5'); assert.equal(b.toughness, '5'); assert.match(b.oracle_text, /Super Nova/);
+    assert.equal(b.image.normal, 'https://img/seph-back.jpg');
+    assert.equal(t.card_faces[0].mana_cost, '{2}{B}'); assert.equal(t.mana_cost, '{2}{B}');
+    assert.equal(trim(t), t, 'already trimmed cards are left alone');
+  });
+  await test('v1.70: facesOf gives front and back for trimmed cards and for card definitions', () => {
+    const fs = facesOf(trim(seph));
+    assert.deepEqual(fs.map((f) => f.name), ['Sephiroth, Fabled SOLDIER', 'Sephiroth, One-Winged Angel']);
+    assert.equal(fs[1].image.normal, 'https://img/seph-back.jpg'); assert.equal(fs[0].mana_cost, '{2}{B}');
+    const d = makeDef(trim(seph));
+    assert.deepEqual(facesOf(d).map((f) => f.toughness), ['3', '5']);
+    assert.equal(faceIndex(facesOf(d), 'sephiroth, one-winged angel'), 1);
+    assert.equal(facesOf(seph)[1].image.normal, 'https://img/seph-back.jpg', 'raw Scryfall cards work too');
+  });
+  await test('v1.70: one-faced, split and adventure cards have no flip', () => {
+    assert.equal(facesOf(trim({ object: 'card', name: 'Sol Ring', layout: 'normal', type_line: 'Artifact', image_uris: iu('sol') })), null);
+    assert.equal(facesOf(trim({ object: 'card', name: 'Fire // Ice', layout: 'split', image_uris: iu('fi'), card_faces: [{ name: 'Fire', type_line: 'Instant' }, { name: 'Ice', type_line: 'Instant' }] })), null);
+    assert.equal(facesOf(trim({ object: 'card', name: 'Bonecrusher Giant // Stomp', layout: 'adventure', image_uris: iu('bg'), card_faces: [{ name: 'Bonecrusher Giant', type_line: 'Creature' }, { name: 'Stomp', type_line: 'Instant' }] })), null);
+    assert.equal(facesOf(null), null);
+  });
+  await test('v1.70: modal DFC played as its land side previews on the back face', () => {
+    const mdfc = trim({ object: 'card', name: 'Valakut Awakening // Valakut Stoneforge', layout: 'modal_dfc', cmc: 3, color_identity: ['R'], card_faces: [
+      { name: 'Valakut Awakening', mana_cost: '{2}{R}', type_line: 'Instant', oracle_text: 'Put any number of cards from your hand on the bottom of your library, then draw that many cards plus one.', image_uris: iu('va') },
+      { name: 'Valakut Stoneforge', mana_cost: '', type_line: 'Land', oracle_text: 'As Valakut Stoneforge enters, you may pay 3 life. If you don\'t, it enters tapped.\n{T}: Add {R}.', image_uris: iu('vs') }] });
+    const d = makeDef(mdfc); assert.ok(d.backLand);
+    const fs = facesOf(d.backLand); assert.ok(fs, 'the land side still knows its whole card');
+    assert.equal(faceIndex(fs, d.backLand.name), 1);
+  });
+  await test('v1.70: Kamigawa flip cards turn the same picture upside down; meld cards keep their melded back', () => {
+    const fl = facesOf(trim({ object: 'card', name: 'Bushi Tenderfoot // Kenzo the Hardhearted', layout: 'flip', image_uris: iu('bt'), card_faces: [{ name: 'Bushi Tenderfoot', type_line: 'Creature — Human Soldier', power: '1', toughness: '1' }, { name: 'Kenzo the Hardhearted', type_line: 'Legendary Creature — Human Samurai', power: '3', toughness: '4' }] }));
+    assert.equal(fl[1].image.normal, 'https://img/bt.jpg'); assert.equal(fl[1].rotate, true); assert.ok(!fl[0].rotate);
+    const half = { object: 'card', name: 'Gisela, the Broken Blade', layout: 'meld', type_line: 'Legendary Creature — Angel Horror', image_uris: iu('gis'), all_parts: [
+      { component: 'meld_part', id: 'g', name: 'Gisela, the Broken Blade' }, { component: 'meld_part', id: 'b', name: 'Bruna, the Fading Light' }, { component: 'meld_result', id: 'r', name: 'Brisela, Voice of Nightmares' }] };
+    const t = trim(half); assert.deepEqual(t.meld, { id: 'r', name: 'Brisela, Voice of Nightmares' });
+    const fs = facesOf(t); assert.equal(fs[1].name, 'Brisela, Voice of Nightmares'); assert.equal(fs[1].lazy, true);
+    assert.equal(facesOf(trim({ ...half, name: 'Brisela, Voice of Nightmares', image_uris: iu('bri') })), null, 'the melded card itself has no flip');
+  });
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

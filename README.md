@@ -64,7 +64,7 @@ Settings → **Theme**: **Dark** (the original playmat look), **Light** (bright 
 - **The table:** every seat is shown at once, like players around a real table: two players face each other; three or four sit at the corners, you bottom-left with play passing clockwise (three players leave one corner as an empty seat). Each board shows creatures and other permanents toward the middle, lands (with an untapped/total count) and the commander toward the table edge, and tapped cards turned sideways.
 - **Zoom in:** tap an empty part of any board to zoom into it, with bigger cards. Zoomed into an opponent, you also see how many cards are in their hand and can open their graveyard and exile. Chips across the top (name, life, cards in hand) switch boards, and a chip outlined in gold has something you can pick right now. **⊞ Table** goes back to the whole table.
 - **Top of your library:** when a card lets you look at your top card any time (Korlessa, Vizier of the Menagerie, Mystic Forge…), it shows next to the Library button, only for you. If the top card is revealed (Courser of Kruphix, Future Sight), everyone sees it, and an opponent's revealed top card shows as 👁 on their library count. A top card you may play glows gold and says **Cast from library**.
-- **Preview a card:** press and hold any card to see it large.
+- **Preview a card:** press and hold any card to see it large. A double-faced card (Sephiroth, Fabled SOLDIER, modal lands, meld cards) has a round **⟲ flip** button on the picture: tap it to see the back face, tap again for the front. A transformed card opens on the face it's showing now.
 - **Card menu:** tap a card (right-click on a computer) to open it. From there you can:
   - add or remove counters of any kind
   - create the tokens the card makes, using Scryfall's token data
@@ -144,6 +144,8 @@ All levels track who the biggest threat is and who has been attacking them.
 ## Editing decks
 
 **My decks → a deck → ✎ Edit cards.** Add cards by name, or use − / + / ✕ to change how many of a card are in the deck. Cards you take out are listed below, and you can tap one to put it back. **Edit as text** shows the whole list so you can make bulk changes. A counter at the top shows how many cards you have out of 100.
+
+**Seeing your cards:** tap or hold any card in a deck's list to see it large, and swipe or tap ‹ › to step through the deck. Your commander is first: tap its picture at the top of the deck page, the **Commander** row at the top of the list, the commander in **✎ Edit cards**, or its picture or name in **Deck Lab**. Cards with a back face show a small ⟲ next to their name; open one and tap the **⟲ flip** button on the card to turn it over.
 
 A deck can only be played with **exactly 100 cards**, commander(s) included. This applies to your seat, to AIs using your saved decks, and to online games. The only exception is a card in the deck that changes the size, such as Yorion's companion rule (at least 120). In the deck list, a deck that isn't 100 cards shows its count in red. Its page says how many cards to add or take out, and the Play button stays off until it's fixed. The editor also stops you adding a second copy of a card, unless it's a basic land or a card that allows any number of copies.
 

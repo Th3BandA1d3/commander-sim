@@ -10,8 +10,12 @@
 //   data-hold-act="Remove from deck"  adds that button to the preview; tapping it closes the preview and fires a
 //   bubbling 'holdaction' event on the element (v1.52: take a card out of a deck without finding it again).
 //   data-hold-group on a container keeps ‹ › inside it (v1.61: card search results don't step into the deck list).
+//   data-hold-for="id" (v1.70) opens the element with that id instead and isn't a step of its own (the deck
+//   screen's commander picture opens the Commander row, so ‹ › doesn't show the commander twice).
+// Double-faced cards (v1.70) get a ⟲ button on the card that flips the preview to the back face and back again.
 import { h, manaCost, manaSymbols } from './dom.js';
 import { getCached, fuzzy } from '../scryfall.js';
+import { facesOf } from '../faces.js';
 
 export const HOLD_MS = 1000;
 const MOVE_PX = 10;
@@ -30,11 +34,14 @@ let navOpening = false;
 let curEl = null; // the [data-hold] element the preview is showing (for its data-hold-act button)
 export function hidePreview() { nav = null; curEl = null; document.querySelectorAll('.peek').forEach((x) => x.remove()); }
 function listFor(el) {
-  const scope = el.closest('[data-hold-group]') || el.closest('.sheet') || document.getElementById('app') || document;
-  return [...scope.querySelectorAll('[data-hold]')];
+  const group = el.closest('[data-hold-group]');
+  const scope = group || el.closest('.sheet') || document.getElementById('app') || document;
+  // Outside a group, leave out the cards inside groups (search results) and the stand-ins (data-hold-for).
+  return [...scope.querySelectorAll('[data-hold]')].filter((x) => !x.dataset.holdFor && (group || !x.closest('[data-hold-group]') || x === el));
 }
 // Open the preview for a [data-hold] element, with next/previous through its list.
 export function openHold(el) {
+  if (el.dataset.holdFor) el = document.getElementById(el.dataset.holdFor) || el;
   const els = listFor(el); const i = els.indexOf(el);
   nav = els.length > 1 && i >= 0 ? { els, i } : null;
   openEl(el);
@@ -44,8 +51,11 @@ function openEl(el) {
   navOpening = true;
   try {
     const showArt = settingsFn().showArt !== false;
-    if (el.dataset.holdImg && showArt) showPreview({ img: el.dataset.holdImg });
-    else if (el.dataset.holdName) previewByName(el.dataset.holdName, { showArt });
+    if (el.dataset.holdImg && showArt) {
+      showPreview({ img: el.dataset.holdImg });
+      // A double-faced card: look it up so the preview gets its ⟲ flip button.
+      if (el.dataset.holdName) addFaces(el, el.dataset.holdName, el.dataset.holdImg);
+    } else if (el.dataset.holdName) previewByName(el.dataset.holdName, { showArt });
     else el.dispatchEvent(new CustomEvent('cardhold', { bubbles: true }));
   } finally { navOpening = false; }
 }
@@ -58,22 +68,68 @@ function step(d) {
   openEl(el);
 }
 
+async function addFaces(src, name, img) {
+  const c = await getCached(name).catch(() => null) || await fuzzy(name).catch(() => null);
+  if (!c || !facesOf(c) || curEl !== src || !document.querySelector('.peek')) return;
+  showPreview({ def: c, img, _keepNav: true });
+}
+
+// The card itself: picture (or its text when pictures are off), with the ⟲ flip button for a double-faced card.
+function textCard({ name, cost, type, text, power, toughness, loyalty }) {
+  return `<div class="peektxt"><h3>${h(name)} ${manaCost(cost || '')}</h3><p class="type">${h(type || '')}</p><p>${manaSymbols(h(text || '')).replace(/\n/g, '<br>')}</p>${power != null ? `<b>${h(power)}/${h(toughness)}</b>` : loyalty != null ? `<b>Loyalty ${h(loyalty)}</b>` : ''}</div>`;
+}
+function cardHtml(st) {
+  const { def, img, showArt, faces, face } = st;
+  if (faces) {
+    const f = faces[face]; const other = faces[1 - face];
+    let inner;
+    if (f.lazy) inner = '<div class="peektxt"><p>Loading the other side…</p></div>';
+    else {
+      const pic = showArt === false ? null : f.image?.normal || (face === 0 ? img : null);
+      inner = pic ? `<img src="${h(pic)}" alt="${h(f.name)}"${f.rotate ? ' class="rot"' : ''}>`
+        : textCard({ name: f.name, cost: f.mana_cost, type: f.type_line, text: f.oracle_text, power: f.power, toughness: f.toughness, loyalty: f.loyalty });
+    }
+    return `<div class="peek-card dfc">${inner}<button class="peek-flip" type="button" data-flip aria-label="Flip to the ${face ? 'front' : 'back'} face: ${h(other.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9a8 8 0 0 1 14-3.5"/><path d="M19 2v4h-4"/><path d="M20 15a8 8 0 0 1-14 3.5"/><path d="M5 22v-4h4"/></svg></button></div><p class="peek-face">${face ? 'Back' : 'Front'} · ${h(f.name)}</p>`;
+  }
+  const pic = showArt === false ? null : img || def?.image?.normal || def?.card_faces?.[0]?.image?.normal;
+  const name = def?.name || '';
+  if (pic) return `<div class="peek-card"><img src="${h(pic)}" alt="${h(name)}"></div>`;
+  if (def) return textCard({ name, cost: def.manaCostStr ?? def.mana_cost, type: def.typeLine ?? def.type_line, text: def.oracle ?? def.oracle_text, power: def.power, toughness: def.toughness, loyalty: def.loyalty });
+  return '<div class="peektxt"><p>Loading…</p></div>';
+}
+const reduceMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Turn the card over: a short flip (none with reduced motion). A meld card's back loads the first time.
+function flip(el, st) {
+  st.face = 1 - st.face;
+  const f = st.faces[st.face];
+  const body = el.querySelector('.peek-body');
+  const paint = () => { if (el.isConnected) { body.innerHTML = cardHtml(st); el.querySelector('.peek-flip')?.focus?.({ preventScroll: true }); } };
+  if (f.lazy && !f.loading) {
+    f.loading = true;
+    (async () => {
+      const c = await getCached(f.name).catch(() => null) || await fuzzy(f.name).catch(() => null);
+      Object.assign(f, c ? { name: c.name, mana_cost: c.mana_cost, type_line: c.type_line, oracle_text: c.oracle_text, power: c.power, toughness: c.toughness, loyalty: c.loyalty, image: c.image } : { oracle_text: "Couldn't load this card — check your connection." }, { lazy: false });
+      if (st.faces[st.face] === f) paint();
+    })();
+  }
+  const card = body.querySelector('.peek-card');
+  if (!card || reduceMotion()) return paint();
+  card.classList.add('flip-out');
+  setTimeout(() => { paint(); const c2 = body.querySelector('.peek-card'); if (!c2) return; c2.classList.add('flip-in'); requestAnimationFrame(() => requestAnimationFrame(() => c2.classList.remove('flip-in'))); }, 140);
+}
+
 // Full-size card with a close ✕. Pass { img } or { def } (a card definition from cards.js or a trimmed Scryfall card).
-export function showPreview({ img, def, showArt = true, _keepNav = false } = {}) {
+// face: 1 starts a double-faced card on its back (a transformed permanent).
+export function showPreview({ img, def, showArt = true, face = 0, _keepNav = false } = {}) {
   if (!navOpening && !_keepNav) { nav = null; curEl = null; }
   navOpening = false;
   document.querySelectorAll('.peek').forEach((x) => x.remove());
   const el = document.createElement('div');
   el.className = 'peek';
   el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true');
-  const pic = showArt === false ? null : img || def?.image?.normal || def?.card_faces?.[0]?.image?.normal;
-  const name = def?.name || '';
-  let body;
-  if (pic) body = `<img src="${h(pic)}" alt="${h(name)}">`;
-  else if (def) {
-    const cost = def.manaCostStr ?? def.mana_cost ?? ''; const type = def.typeLine ?? def.type_line ?? ''; const text = def.oracle ?? def.oracle_text ?? '';
-    body = `<div class="peektxt"><h3>${h(name)} ${manaCost(cost)}</h3><p class="type">${h(type)}</p><p>${manaSymbols(h(text)).replace(/\n/g, '<br>')}</p>${def.power != null ? `<b>${h(def.power)}/${h(def.toughness)}</b>` : ''}</div>`;
-  } else body = '<div class="peektxt"><p>Loading…</p></div>';
+  const faces = def ? facesOf(def) : null;
+  const st = { def, img, showArt, faces, face: faces && face === 1 ? 1 : 0 };
+  const body = cardHtml(st);
   const arrows = nav ? `<button class="peek-nav prev" type="button" data-step="-1" aria-label="Previous card">‹</button><button class="peek-nav next" type="button" data-step="1" aria-label="Next card">›</button>` : '';
   el.innerHTML = `<button class="peek-x" type="button" aria-label="Close">✕</button>${arrows}<div class="peek-body">${body}</div>${curEl?.dataset.holdAct ? `<button class="btn peek-act ${h(curEl.dataset.holdActCls || '')}" type="button" data-act>${h(curEl.dataset.holdAct)}</button>` : ''}<span class="peek-hint">${nav ? `${nav.i + 1} of ${nav.els.length} · swipe or tap ‹ › · ✕ closes` : 'Tap ✕ to close'}</span>`;
   // The finger that opened the preview is still down: only a new touch can close it, so letting go never does.
@@ -84,6 +140,7 @@ export function showPreview({ img, def, showArt = true, _keepNav = false } = {})
     const dx = e.clientX - down.x; const dy = e.clientY - down.y; down = null;
     swallowClick();
     if (e.target.closest?.('[data-act]')) { const src = curEl; hidePreview(); src?.dispatchEvent(new CustomEvent('holdaction', { bubbles: true })); return; }
+    if (e.target.closest?.('[data-flip]')) { flip(el, st); return; }
     const arrow = e.target.closest?.('[data-step]');
     if (arrow) { step(+arrow.dataset.step); return; }
     if (nav && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.3) { step(dx < 0 ? 1 : -1); return; } // swipe left = next
@@ -91,6 +148,9 @@ export function showPreview({ img, def, showArt = true, _keepNav = false } = {})
     hidePreview();
   });
   el.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); });
+  el.addEventListener('flipkey', () => flip(el, st));
+  // Keyboard: Enter/Space on the focused ⟲ button flips too.
+  el.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('[data-flip]')) { e.preventDefault(); flip(el, st); } });
   document.body.appendChild(el);
   if (navigator.vibrate) navigator.vibrate(15);
   return el;
@@ -147,6 +207,7 @@ export function installHold(getSettings = () => ({})) {
   document.addEventListener('keydown', (e) => {
     if (!document.querySelector('.peek')) return;
     if (e.key === 'Escape') { e.stopPropagation(); hidePreview(); }
+    else if ((e.key === 'f' || e.key === 'F') && document.querySelector('.peek .peek-flip')) { e.stopPropagation(); document.querySelector('.peek').dispatchEvent(new CustomEvent('flipkey')); }
     else if (nav && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { e.stopPropagation(); e.preventDefault(); step(e.key === 'ArrowRight' ? 1 : -1); }
   }, true);
 }
