@@ -34,7 +34,9 @@ export function mergeNameVariants(deck) {
     if (!prev) { const e = { ...c, name }; byKey.set(k, e); out.push(e); continue; }
     if (BASIC_NAMES.has(k) || ANY_NUMBER.test(name)) prev.qty += c.qty || 1;
     else removed += c.qty || 1;
-    if (prev.name.includes(' // ') && !name.includes(' // ')) prev.name = name;
+    // Keep the better spelling: no "X // X", and proper capitals ("Command Tower", not "Command tower").
+    const caps = (x) => (x.match(/[A-Z]/g) || []).length;
+    if ((prev.name.includes(' // ') && !name.includes(' // ')) || caps(name) > caps(prev.name)) prev.name = name;
   }
   deck.cards = out;
   return removed;

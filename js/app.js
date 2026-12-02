@@ -45,6 +45,13 @@ function needLegalSize(deck, defs, who = 'Your deck') {
 async function loadDefs(deck, progress) {
   const entries = [...deck.commanders, ...deck.cards];
   const { found, missing } = await fetchCards(entries, progress);
+  // v1.63: typed names become the card's real spelling ("Sol ring" → "Sol Ring"). Callers that save the deck
+  // (deckView) check deck.renamed.
+  for (const e of entries) {
+    const c = found.get(e.name); if (!c) continue;
+    const real = cleanName(c.name);
+    if (real !== e.name && nameKey(real) === nameKey(e.name)) { found.set(real, c); e.name = real; deck.renamed = true; }
+  }
   const toDefs = (list) => list.flatMap((e) => { const c = found.get(e.name); return c ? Array.from({ length: e.qty }, () => makeDef(c)) : []; });
   const toSf = (list) => list.flatMap((e) => { const c = found.get(e.name); return c ? Array.from({ length: e.qty }, () => c) : []; });
   return { commanders: toDefs(deck.commanders), cards: toDefs(deck.cards), missing, sf: { commanders: toSf(deck.commanders), cards: toSf(deck.cards) } };
@@ -280,7 +287,10 @@ async function deckView(id) {
   { const before = JSON.stringify(deck.cards); const gone = mergeNameVariants(deck); if (JSON.stringify(deck.cards) !== before) { saveDeck(deck); if (gone) toast(`Removed ${gone} extra cop${gone === 1 ? 'y' : 'ies'} of cards already in this deck — it now has ${deckCount(deck)} cards.`, 5000); } }
   screen(h(deck.title || 'Deck'), '<div class="busy inline"><div class="spin"></div><p>Loading cards…</p></div>', { back: 'decks' });
   let defs;
-  try { defs = await loadDefs(deck, (d, t) => { const p = $('.busy p'); if (p) p.textContent = `Loading cards… ${d}/${t}`; }); }
+  try {
+    defs = await loadDefs(deck, (d, t) => { const p = $('.busy p'); if (p) p.textContent = `Loading cards… ${d}/${t}`; });
+    if (deck.renamed) { delete deck.renamed; const gone = mergeNameVariants(deck); saveDeck(deck); if (gone) { toast(`Removed ${gone} extra cop${gone === 1 ? 'y' : 'ies'} of cards already in this deck — it now has ${deckCount(deck)} cards.`, 5000); return deckView(id); } }
+  }
   catch (e) {
     // Card data couldn't load. The deck itself is fine: show the list from what's saved and offer to retry.
     const lines = [...deck.commanders.map((c) => ({ ...c, cmd: true })), ...deck.cards];
@@ -1197,7 +1207,10 @@ async function labView(id) {
   if (!deck) return go('decks');
   screen('Deck Lab', '<div class="busy inline"><div class="spin"></div><p>Loading cards…</p></div>', { back: 'decks' });
   let defs;
-  try { defs = await loadDefs(deck, (d, t) => { const p = $('.busy p'); if (p) p.textContent = `Loading cards… ${d}/${t}`; }); }
+  try {
+    defs = await loadDefs(deck, (d, t) => { const p = $('.busy p'); if (p) p.textContent = `Loading cards… ${d}/${t}`; });
+    if (deck.renamed) { delete deck.renamed; const gone = mergeNameVariants(deck); saveDeck(deck); if (gone) { toast(`Removed ${gone} extra cop${gone === 1 ? 'y' : 'ies'} of cards already in this deck — it now has ${deckCount(deck)} cards.`, 5000); return deckView(id); } }
+  }
   catch (e) { toast("Couldn't reach Scryfall: " + e.message, 5000); return go('deck', id); }
   if (!defs.commanders.length) { toast('Set a commander first.'); return go('deck', id); }
   setActive(new DeckLab(app, {

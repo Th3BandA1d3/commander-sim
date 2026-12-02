@@ -96,5 +96,15 @@ await test('v1.63: repairing a deck merges spellings and drops the extra copy', 
   assert.equal(cleanName('Fire // Ice'), 'Fire // Ice'); // real split cards keep both halves
 });
 
+await test('v1.63: typed lowercase names match ("Command tower" = "Command Tower"), proper spelling kept', () => {
+  T['Command Tower'] = 'Land'; T['Reliquary Tower'] = 'Land'; T['Sol Ring'] = 'Artifact';
+  const avg2 = [...avg, { name: 'Command Tower', qty: 1 }, { name: 'Reliquary Tower', qty: 1 }, { name: 'Sol Ring', qty: 1 }];
+  const p = planFill({ have: new Map([['Ramos', 1], ['Command tower', 1], ['Reliquary tower', 1], ['Sol ring', 1]]), need: 97, avg: avg2, top, typeOf, ci: 'WUBRG' });
+  assert.ok(!p.lands.includes('Command Tower') && !p.lands.includes('Reliquary Tower') && !p.spells.includes('Sol Ring'));
+  const deck = { commanders: [{ name: 'Ramos', qty: 1 }], cards: [{ name: 'Command tower', qty: 1 }, { name: 'Command Tower', qty: 1 }, { name: 'Reliquary tower', qty: 1 }, { name: 'Reliquary Tower', qty: 1 }] };
+  assert.equal(mergeNameVariants(deck), 2);
+  assert.deepEqual(deck.cards.map((c) => c.name), ['Command Tower', 'Reliquary Tower']);
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
