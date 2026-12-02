@@ -11,6 +11,7 @@ import { makeDef, partnerInfo, pairProblem, canBeSecondCommander, unhandledOf } 
 import { validateDeck, deckSizeRule } from './engine.js';
 import { commanderSuggest, cardSuggest } from './scryfall.js';
 import { planFill, cleanName, nameKey, mergeNameVariants } from './fill.js';
+import { commanderOnly, seedCustomDecks } from './custom.js';
 import * as edhrec from './edhrec.js';
 import { AIController, PERSONALITIES, randomPersonality, GoldfishController } from './ai.js';
 import { DeckLab } from './ui/lab.js';
@@ -38,6 +39,8 @@ const SEAT_COLORS = ['#d8a842', '#4aa3df', '#c0504d', '#7cb36b'];
 const sizeCheck = (deck, defs) => deckSizeRule(defs ? [...defs.commanders, ...defs.cards] : [], deckCount(deck));
 function needLegalSize(deck, defs, who = 'Your deck') {
   const r = sizeCheck(deck, defs);
+  const only = deck.cards.find((c) => commanderOnly(c.name));
+  if (only) throw new Error(`${who} "${deck.title || 'Untitled'}" can't be played yet: ${only.name} can only be your commander. Open My decks → the deck → Set commander.`);
   if (!r.ok) throw new Error(`${who} "${deck.title || 'Untitled'}" can't be played yet: ${r.msg.replace(/^This deck has/, 'it has')} Open My decks → the deck → Edit cards.`);
 }
 
@@ -89,6 +92,8 @@ function screen(title, body, { back = 'home' } = {}) {
 
 // ---------- home ----------
 function home() {
+  // Custom decks (v1.67): added once to My decks for their owner (Settings → Your name).
+  for (const d of seedCustomDecks(listDecks, saveDeck)) toast(`Added "${d.title}" to My decks`, 4000);
   const ds = listDecks();
   const sv = readSave();
   const resume = sv && !sv.game?.over ? `<button class="btn go big resume" data-k="resume">Resume game<small>Round ${sv.meta?.round || '?'} · ${h((sv.meta?.players || []).map((p) => `${p.name} ${p.lost ? '✕' : p.life}`).join(' · '))}</small></button>` : '';
@@ -471,6 +476,7 @@ function deckEdit(id) {
       if (!c) { toast(`No card called "${name}"`); return false; }
       const nm = cleanName(c.name); const k = nameKey(nm);
       if (work.commanders.some((x) => nameKey(x.name) === k)) { toast(`${nm} is your commander`); return false; }
+      if (commanderOnly(nm)) { toast(`${nm} can only be a commander — use Set commander, or start a deck from scratch with it.`, 4500); return false; }
       const have = work.cards.find((x) => nameKey(x.name) === k);
       const basicOrAny = /^basic\b/i.test(c.type_line || '') || /(any number of|up to \w+) cards named/i.test(c.oracle_text || '');
       if (have && !basicOrAny) { toast(`${nm} is already in the deck — Commander allows one copy`, 3500); return false; }

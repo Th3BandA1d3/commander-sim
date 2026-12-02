@@ -9,6 +9,7 @@ import { makeDef, parseCost, costTotal, BASIC_COLOR, parseAbilities, partnerInfo
 import { planPayment, executePayment, maxX, totalAvailable } from './mana.js';
 import { PREDEFINED, PHYREXIAN, ROLES } from './tokens.js';
 import { countRule } from './counts.js';
+import { commanderOnly } from './custom.js';
 const RING_LOOT = parseEffectText('Draw a card, then discard a card.').effects;
 
 // Adds two parsed mana costs (fused split cards).
@@ -3975,6 +3976,8 @@ export function validateDeck(commanders, cards) {
   for (const c of cards) if (!(c.supertypes.includes('basic'))) counts.set(c.name, { n: (counts.get(c.name)?.n || 0) + 1, max: upTo(c) });
   const dup = [...counts].filter(([, v]) => v.n > v.max).map(([k]) => k);
   if (dup.length) warn.push(`More than one copy of: ${dup.slice(0, 6).join(', ')}. Commander decks normally allow one of each card except basic lands — you can still play it.`);
+  const onlyCmd = [...new Set(cards.filter((c) => commanderOnly(c.name)).map((c) => c.name))];
+  if (onlyCmd.length) warn.push(`${onlyCmd.join(', ')} can only be your commander — take ${onlyCmd.length > 1 ? 'them' : 'it'} out of the 99 or tap Set commander.`);
   const banned = [...new Set(cards.concat(commanders).filter((c) => c.legal === 'banned').map((c) => c.name))];
   if (banned.length) warn.push(`Banned in Commander: ${banned.join(', ')}`);
   return warn;

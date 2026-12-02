@@ -2,6 +2,7 @@
 // Scryfall is the card database behind ManaBox, Moxfield, Archidekt and EDHREC, and has new sets
 // (including spoilers) within hours of release. Docs: https://scryfall.com/docs/api
 import { normName, sleep } from './util.js';
+import { customCard, customCommanders } from './custom.js';
 
 const API = 'https://api.scryfall.com';
 const mem = new Map(); // normName -> trimmed card
@@ -40,7 +41,7 @@ export function trim(c) {
     colors: c.colors ?? c.card_faces?.[0]?.colors ?? [], color_identity: c.color_identity ?? [],
     keywords: c.keywords ?? [], produced_mana: c.produced_mana ?? [],
     legalities: { commander: c.legalities?.commander }, set: c.set, collector_number: c.collector_number,
-    edhrec_rank: c.edhrec_rank, image: img(c),
+    edhrec_rank: c.edhrec_rank, image: img(c), custom: c.custom || undefined, commanderOnly: c.commanderOnly || undefined,
     card_faces: c.card_faces?.map((f) => ({
       name: f.name, mana_cost: f.mana_cost ?? '', type_line: f.type_line ?? '', oracle_text: f.oracle_text ?? '',
       power: f.power, toughness: f.toughness, loyalty: f.loyalty, colors: f.colors, image: img(f),
@@ -78,6 +79,8 @@ async function call(path, opts = {}) {
 }
 
 export async function getCached(name) {
+  // Custom cards (v1.67) come first — only for their owner (js/custom.js).
+  const cc = customCard(name); if (cc) return trim(cc);
   const k = normName(name);
   if (mem.has(k)) return mem.get(k);
   let v = await idbGet(k);
@@ -139,6 +142,10 @@ export async function autocomplete(q) {
 // Commanders whose name contains every typed word ("thran" → Thranduil cards, Yawgmoth, Thran Physician…),
 // most-played first. Returns [{ name, type, img }] (up to 20).
 export async function commanderSuggest(q) {
+  const mine = customCommanders(q).map((c) => ({ name: c.name, type: c.type_line, img: c.image_uris.art_crop }));
+  try { return [...mine, ...(await commanderSuggestScryfall(q))].slice(0, 20); } catch (e) { if (mine.length) return mine; throw e; }
+}
+async function commanderSuggestScryfall(q) {
   const words = String(q || '').toLowerCase().replace(/[^a-z0-9'\s-]/g, ' ').split(/\s+/).filter((w) => w.length > 1);
   if (!words.length) return [];
   const j = await call('/cards/search?order=edhrec&unique=cards&q=' + encodeURIComponent(['is:commander', 'legal:commander', ...words.map((w) => `name:"${w}"`)].join(' ')));
