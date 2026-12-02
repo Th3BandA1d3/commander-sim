@@ -1578,7 +1578,7 @@ await test('Game recap: MVP card, biggest turn, damage to and from each opponent
   assert.deepEqual(r.mvp, { name: 'Test Giant', why: 'dealt 10 damage' });
   assert.deepEqual(r.bigTurn, { round: 3, dmg: 8 });
   assert.deepEqual(r.vs.map((v) => [v.name, v.dealt, v.taken]), [['B', 5, 1], ['C', 9, 0]]);
-  assert.match(r.text, /^Commander Aide — Won in 3 rounds\nDeck: Goreclaw stompy\nMVP: Test Giant \(dealt 10 damage\)\nBiggest turn: round 3, 8 damage/);
+  assert.match(r.text, /^Commander Realms — Won in 3 rounds\nDeck: Goreclaw stompy\nMVP: Test Giant \(dealt 10 damage\)\nBiggest turn: round 3, 8 damage/);
   // No damage at all: MVP falls back to the spell you cast most.
   const g2 = game(); g2.stats.cast.push({ p: 0, name: 'Cultivate', round: 2 }, { p: 0, name: 'Cultivate', round: 4 }, { p: 1, name: 'Swords', round: 3 });
   const r2 = buildRecap(g2, g2.players[0], g2.players[1]);

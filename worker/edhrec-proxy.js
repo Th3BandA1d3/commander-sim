@@ -1,6 +1,6 @@
 // Optional Cloudflare Worker that lets the app read EDHREC's JSON if your browser blocks it (CORS).
 // Deploy: dash.cloudflare.com → Workers & Pages → Create → "Hello World" worker → paste this → Deploy.
-// Then in Commander Aide → Settings → EDHREC proxy, enter:  https://<your-worker>.workers.dev/?url=
+// Then in Commander Realms → Settings → EDHREC proxy, enter:  https://<your-worker>.workers.dev/?url=
 // It only forwards requests to json.edhrec.com, so it can't be used as an open proxy.
 export default {
   async fetch(request) {

@@ -1,4 +1,4 @@
-/* Commander Aide — dark playmat theme, phone first. */
+/* Commander Realms — dark playmat theme, phone first. */
 :root {
   --bg: #0f1417; --felt: #13201c; --panel: #172026; --panel2: #1e2931; --line: #2b3843;
   --ink: #ece6d6; --muted: #9aa5aa; --gold: #d8a842; --gold2: #f2cf78; --danger: #d0574e; --ok: #6fbf73;
@@ -650,6 +650,7 @@ details.chips summary { font-size: 13px; color: var(--muted); cursor: pointer; }
 .deckcount.ok b { color: #7cd38a; } .deckcount.bad b { color: #ef8a6b; }
 .deckcount small { margin-left: 8px; opacity: .8; }
 .addcard { display: flex; gap: 6px; margin: 8px 0; } .addcard input { flex: 1; }
+.basics { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 10px; } .basics > span { color: var(--muted); font-size: 13px; margin-right: 2px; } .basics .btn { min-height: 36px; padding: 6px 10px; }
 .editlines { list-style: none; padding: 0; margin: 0 0 10px; }
 .editlines li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 2px; border-bottom: 1px solid rgba(255,255,255,.06); }
 .editlines .qty { display: flex; align-items: center; gap: 4px; } .editlines .qty b { min-width: 1.6em; text-align: center; }

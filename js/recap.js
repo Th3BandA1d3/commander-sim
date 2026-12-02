@@ -28,7 +28,7 @@ export function buildRecap(g, me, winner) {
   const won = winner === me;
   const result = won ? 'Won' : winner ? `Lost to ${winner.name}` : 'Game over';
   const lines = [
-    `Commander Aide — ${result} in ${rounds} round${rounds === 1 ? '' : 's'}`,
+    `Commander Realms — ${result} in ${rounds} round${rounds === 1 ? '' : 's'}`,
     `Deck: ${me.deckName || 'my deck'}`,
     mvp ? `MVP: ${mvp.name} (${mvp.why})` : null,
     bigTurn ? `Biggest turn: round ${bigTurn.round}, ${bigTurn.dmg} damage` : null,

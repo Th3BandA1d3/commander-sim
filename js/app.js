@@ -86,9 +86,9 @@ function home() {
   app.innerHTML = `<div class="screen home">
     <div class="hero">
       <svg viewBox="0 0 200 120" class="emblem" aria-hidden="true"><defs><linearGradient id="gg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#f2cf78"/><stop offset="1" stop-color="#a87a22"/></linearGradient></defs>
-        ${[-24, -8, 8, 24].map((r, i) => `<rect x="78" y="22" width="44" height="62" rx="5" transform="rotate(${r} 100 100)" fill="${['#2c6a8f', '#7a3a3a', '#2f6b45', '#3b3550'][i]}" stroke="url(#gg)" stroke-width="2"/>`).join('')}
-        <circle cx="100" cy="98" r="13" fill="url(#gg)"/><path d="M93 98l7-9 7 9-7 9z" fill="#2b2113"/></svg>
-      <h1>Commander Aide</h1>
+        ${[-40, -20, 0, 20, 40].map((r, i) => `<rect x="80" y="16" width="40" height="58" rx="4" transform="rotate(${r} 100 125)" fill="${['#e8dcb5', '#2c6a8f', '#4b3768', '#8f3a32', '#2f6b45'][i]}" stroke="url(#gg)" stroke-width="2"/>`).join('')}
+        <circle cx="100" cy="84" r="15" fill="url(#gg)"/><path d="M93 84l7-9 7 9-7 9z" fill="#2b2113"/></svg>
+      <h1>Commander Realms</h1>
       <p>Play your decks against AI opponents in a quick game of Commander.</p>
     </div>
     <div class="menu">
@@ -106,7 +106,7 @@ function home() {
       <button class="btn ghost big" data-go="achievements">Achievements <small>${ACHIEVEMENTS.filter((a) => unlocked()[a.id]).length}/${ACHIEVEMENTS.length}</small></button>
       <button class="btn ghost big" data-go="help">How to play</button>
     </div>
-    ${ds.length ? `<h3 class="sub">Recent decks</h3><div class="decklist">${ds.slice(0, 3).map(deckRow).join('')}</div>` : `<p class="hint center">Start by importing a deck list from ManaBox, Moxfield or Archidekt, or scan your cards.</p>`}
+    ${ds.length ? `<h3 class="sub">Recent decks</h3><div class="decklist">${ds.slice(0, 3).map(deckRow).join('')}</div>` : `<p class="hint center">Start by building a deck from scratch, importing a list from ManaBox, Moxfield or Archidekt, or scanning your cards.</p>`}
   </div>`;
   bindNav();
   app.querySelector('[data-k=resume]')?.addEventListener('click', () => resumeGame(sv));
@@ -171,11 +171,35 @@ function bindSwipeDelete(list) {
 function decks() {
   const ds = listDecks();
   screen('My decks', `
-    <div class="acts"><button class="btn go" data-go="import">Import list</button><button class="btn ghost" data-go="scan">Scan</button><button class="btn ghost" id="avg">From EDHREC</button></div>
+    <div class="acts"><button class="btn go" id="scratch">From scratch</button><button class="btn ghost" data-go="import">Import list</button><button class="btn ghost" data-go="scan">Scan</button><button class="btn ghost" id="avg">From EDHREC</button></div>
     ${ds.length ? '<p class="hint">Swipe a deck to the left to delete it.</p>' : ''}
     <div class="decklist">${ds.map((d) => `<div class="swiperow"><button class="swipe-del" data-del="${h(d.id)}" tabindex="-1">Delete</button>${deckRow(d)}</div>`).join('') || '<p class="empty">No decks yet.</p>'}</div>`);
   bindSwipeDelete($('.decklist'));
   $('#avg').onclick = () => edhrecAverageSheet(async (deck) => { const d = saveDeck({ ...deck, source: 'edhrec' }); go('deck', d.id); });
+  $('#scratch').onclick = () => scratchSheet();
+}
+
+// Build a deck from nothing: pick a commander, then add the other 99 cards in the deck editor.
+function scratchSheet() {
+  const s = sheet(`<h3>New deck from scratch</h3><p class="hint">Choose your commander. You'll add the other 99 cards next, one at a time — basic lands in your colours are one tap each.</p>
+    <input class="title" name="t" placeholder="Deck name (optional)" autocomplete="off">
+    <form><input name="c" placeholder="Commander name — start typing" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" required><button class="btn go">Start</button></form>`);
+  const form = s.el.querySelector('form');
+  attachCommanderSuggest(form);
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const name = String(new FormData(form).get('c') || '').trim(); if (!name) return;
+    const b = busy('Finding the commander…');
+    try {
+      const c = await fuzzy(name); b.close();
+      if (!c) return toast(`No card called "${name}"`, 4000);
+      const canLead = /legendary/i.test(c.type_line || '') && (/creature/i.test(c.type_line || '') || /can be your commander/i.test(c.oracle_text || '') || /background/i.test(c.type_line || ''));
+      if (!canLead) return toast(`${c.name} can't be a commander — pick a legendary creature.`, 4500);
+      const title = s.el.querySelector('input[name=t]').value.trim() || `${c.name.split(',')[0]} deck`;
+      const d = saveDeck({ title, commanders: [{ name: c.name, qty: 1 }], cards: [], source: 'scratch' });
+      s.close(); go('deckedit', d.id);
+    } catch (err) { b.close(); toast(err.message, 5000); }
+  };
 }
 
 // A scrolling list of matching commanders under a name box (Scryfall search: every typed word in the name, most
@@ -345,6 +369,15 @@ function deckEdit(id) {
   const work = { commanders: deck.commanders.map((c) => ({ ...c })), cards: deck.cards.map((c) => ({ ...c })) };
   const removed = new Map(); // name → entry, so a removed card can be put back before saving
   let mode = 'list';
+  // One-tap basic lands in the commander's colours (Wastes for a colourless commander).
+  let basics = [];
+  const BASIC = { W: 'Plains', U: 'Island', B: 'Swamp', R: 'Mountain', G: 'Forest' };
+  Promise.all(work.commanders.map((c) => fuzzy(c.name).catch(() => null))).then((cs) => {
+    if (!cs.some(Boolean)) return;
+    const ci = new Set(cs.flatMap((c) => c?.color_identity || []));
+    basics = ci.size ? 'WUBRG'.split('').filter((k) => ci.has(k)).map((k) => BASIC[k]) : ['Wastes'];
+    if (mode === 'list' && app.querySelector('.addcard')) draw();
+  });
   const total = () => deckCount(work);
   const draw = () => {
     const n = total();
@@ -354,6 +387,7 @@ function deckEdit(id) {
       <div class="seg two"><button class="btn ${mode === 'list' ? 'go' : 'ghost'}" data-m="list">Cards</button><button class="btn ${mode === 'text' ? 'go' : 'ghost'}" data-m="text">Edit as text</button></div>
       ${mode === 'list' ? `
       <form class="addcard"><input name="q" list="ac-list" placeholder="Add a card — type its name" autocomplete="off"><datalist id="ac-list"></datalist><button class="btn go">Add</button></form>
+      ${basics.length ? `<div class="basics"><span>Basic lands</span>${basics.map((b2) => `<button class="btn ghost small" data-basic="${b2}">+ ${b2}${(() => { const q = work.cards.find((x) => x.name === b2)?.qty; return q ? ` <b>${q}</b>` : ''; })()}</button>`).join('')}</div>` : ''}
       <p class="hint">Press and hold a card's name for 1 second to see it — you can take it out from there.</p>
       <h4 class="grp">Commander${work.commanders.length > 1 ? 's' : ''} <small>${work.commanders.length}</small></h4>
       <ul class="editlines">${work.commanders.map((c) => `<li data-hold data-hold-name="${h(c.name)}"><span>${h(c.name)}</span><small>change with Set commander</small></li>`).join('') || '<li><span>None yet</span></li>'}</ul>
@@ -394,6 +428,8 @@ function deckEdit(id) {
   };
   app.onclick = (e) => {
     const m = e.target.closest('[data-m]'); if (m) { mode = m.dataset.m; return draw(); }
+    const bl = e.target.closest('[data-basic]');
+    if (bl) { const n2 = bl.dataset.basic; const have = work.cards.find((x) => x.name === n2); if (have) have.qty++; else work.cards.push({ name: n2, qty: 1 }); removed.delete(n2); return draw(); }
     const d = e.target.closest('[data-d]');
     if (d) {
       const name = d.closest('[data-n]').dataset.n; const c = work.cards.find((x) => x.name === name);
@@ -1011,8 +1047,8 @@ function onlineView(arg) {
         body.querySelector('[name=aideck]')?.addEventListener('change', (e) => { st.aiDeck = e.target.value; });
         body.querySelector('[data-k=invite]').onclick = async () => {
           const url = `${location.origin}${location.pathname}#join=${code}`;
-          const text = `Join my Commander Aide game! Code: ${code}\n${url}`;
-          if (navigator.share) { try { await navigator.share({ title: 'Commander Aide', text }); } catch { /* cancelled */ } } else { try { await navigator.clipboard.writeText(text); toast('Invite copied'); } catch { toast(text, 6000); } }
+          const text = `Join my Commander Realms game! Code: ${code}\n${url}`;
+          if (navigator.share) { try { await navigator.share({ title: 'Commander Realms', text }); } catch { /* cancelled */ } } else { try { await navigator.clipboard.writeText(text); toast('Invite copied'); } catch { toast(text, 6000); } }
         };
         body.querySelector('[data-k=start]').onclick = () => startOnline(o, nameOf());
       };
@@ -1186,7 +1222,7 @@ function settingsView(arg) {
     <div class="acts"><button class="btn ghost" id="clearcache">Clear card cache</button></div>
     <p class="hint">Keyboard: press <kbd>?</kbd> during a game for shortcuts.</p>
     <p class="hint">Card data and images come from Scryfall. Precons, average decks and suggestions come from EDHREC. This is an unofficial fan project, not affiliated with Wizards of the Coast.</p>
-    <p class="hint center"><span id="appver">Commander Aide ${APP_VERSION}</span></p>`)
+    <p class="hint center"><span id="appver">Commander Realms ${APP_VERSION}</span></p>`)
   let taps = 0; let tapT = 0;
   $('#appver').onclick = () => { const now = Date.now(); taps = now - tapT < 800 ? taps + 1 : 1; tapT = now; if (taps >= 7) { taps = 0; if (devUnlocked()) { lockDev(); toast('Dev menu locked'); go('home'); } else devUnlock(checkDevCode, () => go('dev')); } };;
   $('form.settings').onsubmit = (e) => {

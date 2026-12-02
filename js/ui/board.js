@@ -1559,7 +1559,7 @@ export class GameView {
 }
 
 async function shareRecap(text) {
-  try { if (navigator.share) { await navigator.share({ title: 'Commander Aide recap', text }); return; } } catch (e) { if (e?.name === 'AbortError') return; }
+  try { if (navigator.share) { await navigator.share({ title: 'Commander Realms recap', text }); return; } } catch (e) { if (e?.name === 'AbortError') return; }
   try { await navigator.clipboard.writeText(text); toast('Recap copied — paste it anywhere'); } catch { sheet(`<h3>Game recap</h3><textarea class="sharebox" readonly rows="8">${h(text)}</textarea><p class="hint">Copy the text above to share it.</p>`); }
 }
 
