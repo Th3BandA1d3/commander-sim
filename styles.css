@@ -910,3 +910,6 @@ ul.devlist .dt { margin-right: 0; }
 .cardsug .sugrow > span { flex: 1; }
 .cardsug .sugrow .have { flex: none; font-style: normal; font-weight: 700; color: var(--ok); }
 .cardsug .sugrow.holding { background: rgb(var(--tint) / 10%); }
+/* v1.62: Fill the rest */
+.fillbtn { width: 100%; flex-direction: column; gap: 2px; margin: 4px 0 10px; }
+.fillbtn small { font-size: 12px; }

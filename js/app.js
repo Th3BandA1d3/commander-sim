@@ -10,6 +10,7 @@ import { fetchCards, fuzzy } from './scryfall.js';
 import { makeDef, partnerInfo, pairProblem, canBeSecondCommander, unhandledOf } from './cards.js';
 import { validateDeck, deckSizeRule } from './engine.js';
 import { commanderSuggest, cardSuggest } from './scryfall.js';
+import { planFill } from './fill.js';
 import * as edhrec from './edhrec.js';
 import { AIController, PERSONALITIES, randomPersonality, GoldfishController } from './ai.js';
 import { DeckLab } from './ui/lab.js';
@@ -409,6 +410,46 @@ function deckEdit(id) {
       showSug();
     }, 300);
   };
+  // Fill the rest (v1.62): EDHREC's average deck + top cards for the commander, planned by js/fill.js, shown
+  // as a preview to accept or cancel. Nothing is saved until "Save deck".
+  const fillRest = async () => {
+    const need = 100 - total(); if (need <= 0) return toast('The deck already has 100 cards.');
+    const cmdr = work.commanders[0]?.name; if (!cmdr) return toast('Set a commander first.');
+    const b = busy(`Finding cards for ${cmdr.split(',')[0]}…`);
+    try {
+      const [avg, top] = await Promise.all([
+        edhrec.getAverageDeck(cmdr).then((d) => d.cards).catch(() => []),
+        edhrec.getCommanderTopCards(cmdr, 300).catch(() => []),
+      ]);
+      if (!avg.length && !top.length) throw new Error(`EDHREC has no suggestions for ${cmdr} (a brand-new commander, or no connection). Try again later, or add cards with the search box.`);
+      const names = [...new Set([...avg.map((c) => c.name), ...top.map((t) => t.name), ...work.cards.map((c) => c.name)])];
+      const { found } = await fetchCards(names.map((name) => ({ name })), (d, t) => { const p = $('.busy p'); if (p) p.textContent = `Checking cards… ${d}/${t}`; });
+      const cs = await Promise.all(work.commanders.map((c) => fuzzy(c.name).catch(() => null)));
+      const ci = [...new Set(cs.flatMap((c) => c?.color_identity || []))].join('');
+      const have = new Map(); for (const c of [...work.commanders, ...work.cards]) have.set(c.name, (have.get(c.name) || 0) + c.qty);
+      const typeOf = (n) => found.get(n)?.type_line;
+      const plan = planFill({ have, need, avg, top, typeOf, ci });
+      b.close();
+      if (!plan.total) return toast('No suggestions to add.');
+      const row = (n) => `<li data-hold data-hold-name="${h(n)}"><span>${h(n)}</span><small>${h(front(typeOf(n)))}</small></li>`;
+      const front = (t) => String(t || '').split(' // ')[0].replace(/^Legendary /, '');
+      const basicTxt = Object.entries(plan.basics).map(([n2, k2]) => `${k2} ${n2}`).join(', ');
+      const s2 = sheet(`<h3>Fill the rest: ${plan.total} card${plan.total === 1 ? '' : 's'}</h3>
+        <p class="hint">The most played cards with ${h(cmdr)} on EDHREC that aren't in your deck yet, plus lands to reach ${100} cards. Hold a card to see it. You can take any of them out afterwards.</p>
+        ${plan.spells.length ? `<h4 class="grp">Spells <small>${plan.spells.length}</small></h4><ul class="cardlines">${plan.spells.map(row).join('')}</ul>` : ''}
+        ${plan.lands.length || basicTxt ? `<h4 class="grp">Lands <small>${plan.lands.length + Object.values(plan.basics).reduce((x, y) => x + y, 0)}</small></h4><ul class="cardlines">${plan.lands.map(row).join('')}${basicTxt ? `<li><span>Basic lands</span><small>${h(basicTxt)}</small></li>` : ''}</ul>` : ''}
+        <div class="acts pinned"><button class="btn ghost" data-f="no">Cancel</button><button class="btn go" data-f="yes">Add ${plan.total} card${plan.total === 1 ? '' : 's'}</button></div>`, { tall: true });
+      s2.el.addEventListener('click', (e) => {
+        const f = e.target.closest('[data-f]')?.dataset.f; if (!f) return;
+        s2.close(); if (f !== 'yes') return;
+        const add = (n2, k2 = 1) => { const x = work.cards.find((c) => c.name === n2); if (x) x.qty += k2; else work.cards.push({ name: n2, qty: k2 }); removed.delete(n2); };
+        plan.spells.forEach((n2) => add(n2)); plan.lands.forEach((n2) => add(n2)); for (const [n2, k2] of Object.entries(plan.basics)) add(n2, k2);
+        q = ''; found2reset();
+        toast(`Added ${plan.total} — ${total()} cards. Tap Save deck to keep them.`, 4000); draw();
+      });
+    } catch (err) { b.close(); toast(err.message, 6000); }
+  };
+  const found2reset = () => { found = null; searchMsg = ''; };
   // Add one copy by exact or rough name. Returns true if added.
   const addByName = async (name) => {
     const b = busy('Finding the card…');
@@ -433,6 +474,7 @@ function deckEdit(id) {
       <form class="addcard"><input name="q" value="${h(q)}" placeholder="Search for a card to add" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><button class="btn go">Add</button></form>
       <div class="suggest cardsug" data-hold-group ${q.trim().length > 1 ? '' : 'hidden'}>${sugHtml()}</div>
       ${basics.length ? `<div class="basics"><span>Basic lands</span>${basics.map((b2) => `<button class="btn ghost small" data-basic="${b2}">+ ${b2}${(() => { const q = work.cards.find((x) => x.name === b2)?.qty; return q ? ` <b>${q}</b>` : ''; })()}</button>`).join('')}</div>` : ''}
+      ${n < 100 && work.commanders.length ? `<button class="btn ghost fillbtn" data-k="fill">✨ Fill the rest <small>${100 - n} card${100 - n === 1 ? '' : 's'} that suit ${h(work.commanders[0].name.split(',')[0])}, from EDHREC</small></button>` : ''}
       <p class="hint">Press and hold a card's name for 1 second to see it — you can take it out from there.</p>
       <h4 class="grp">Commander${work.commanders.length > 1 ? 's' : ''} <small>${work.commanders.length}</small></h4>
       <ul class="editlines">${work.commanders.map((c) => `<li data-hold data-hold-name="${h(c.name)}"><span>${h(c.name)}</span><small>change with Set commander</small></li>`).join('') || '<li><span>None yet</span></li>'}</ul>
@@ -480,6 +522,7 @@ function deckEdit(id) {
     const bk = e.target.closest('[data-back]');
     if (bk) { const c = removed.get(bk.dataset.back); removed.delete(c.name); work.cards.push(c); return draw(); }
     const k = e.target.closest('[data-k]')?.dataset.k;
+    if (k === 'fill') return fillRest();
     if (k === 'apply') {
       const p = parseDeckText($('#dtext').value);
       if (!p.cards.length && !p.commanders.length) { toast('No cards found in that list'); return; }
