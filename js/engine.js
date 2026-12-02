@@ -5,10 +5,11 @@
 // state-based actions, triggered/activated/loyalty abilities and a large set of common Oracle effects.
 // Text the parser does not understand is passed to io.assist() so the player can resolve it by hand.
 import { uid, shuffle, makeRng, wordToNum, sum, maxBy, minBy } from './util.js';
-import { makeDef, parseCost, costTotal, BASIC_COLOR, parseAbilities, partnerInfo, pairProblem } from './cards.js';
+import { makeDef, parseCost, costTotal, BASIC_COLOR, parseAbilities, partnerInfo, pairProblem, parseEffectText } from './cards.js';
 import { planPayment, executePayment, maxX, totalAvailable } from './mana.js';
 import { PREDEFINED, PHYREXIAN, ROLES } from './tokens.js';
 import { countRule } from './counts.js';
+const RING_LOOT = parseEffectText('Draw a card, then discard a card.').effects;
 
 // Adds two parsed mana costs (fused split cards).
 function sumCost(a, b) {
@@ -259,6 +260,38 @@ export class Game {
   power(p) { const m = this.staticMods(p); const c = (p.counters.p1p1 || 0) - (p.counters.m1m1 || 0); return this.basePT(p, m)[0] + c + m.pw; }
   toughness(p) { const m = this.staticMods(p); const c = (p.counters.p1p1 || 0) - (p.counters.m1m1 || 0); return this.basePT(p, m)[1] + c + m.tg; }
   // "the number of artifacts you control", "cards in your hand", "creature cards in your graveyard"…
+  // The Ring tempts you (rule 701.54, v1.66): the Ring gains its next ability (up to four), you choose a creature
+  // you control as your Ring-bearer (it can stay the same one), then "whenever the Ring tempts you" triggers.
+  //   1 — legendary, and can't be blocked by creatures with greater power
+  //   2 — whenever it attacks, draw a card, then discard a card
+  //   3 — whenever it becomes blocked by a creature, that creature's controller sacrifices it at end of combat
+  //   4 — whenever it deals combat damage to a player, each opponent loses 3 life
+  async ringTempt(pl, source) {
+    pl.ringLevel = Math.min(4, (pl.ringLevel || 0) + 1);
+    pl.ringTempts = (pl.ringTempts || 0) + 1;
+    const mine = pl.battlefield.filter((c) => this.isCreature(c));
+    const cur = mine.find((c) => c.flags.ringBearer);
+    let pick = null;
+    if (mine.length === 1) pick = mine[0];
+    else if (mine.length) {
+      if (pl.isAI || !pl.ctrl.chooseCards) {
+        // Keep the current bearer unless something clearly bigger is around; prefer evasive, then bigger creatures.
+        const score = (c) => this.power(c) * 2 + this.toughness(c) + (this.hasKw(c, 'flying') || this.hasKw(c, 'menace') ? 3 : 0) + (c === cur ? 2 : 0);
+        pick = [...mine].sort((a, b) => score(b) - score(a))[0];
+      } else {
+        const got = await pl.ctrl.chooseCards(this, pl, { title: `The Ring tempts you (level ${pl.ringLevel}) — choose your Ring-bearer`, cards: mine, min: 1, max: 1, purpose: 'ringbearer' });
+        pick = got?.[0] || cur || mine[0];
+      }
+    }
+    for (const c of this.allPerms()) if (c.flags.ringBearer && c.controller === pl && c !== pick) delete c.flags.ringBearer;
+    if (pick) pick.flags.ringBearer = true;
+    this.log(`The Ring tempts ${pl.name}${source?.def?.name ? ` (${source.def.name})` : ''} — the Ring has ${pl.ringLevel} abilit${pl.ringLevel === 1 ? 'y' : 'ies'}${pick ? `; Ring-bearer: ${pick.def.name}` : '; no creature to carry it'}.`, 'big');
+    await this.fireTriggers('ringTempts', { player: pl, subject: pick || undefined });
+  }
+  // Is this permanent its controller's Ring-bearer, and does the Ring have at least n abilities?
+  ringAt(p, n = 1) { return !!p?.flags?.ringBearer && p.zone === 'battlefield' && (p.controller?.ringLevel || 0) >= n; }
+  isLegend(p) { return !!p?.def?.isLegendary || this.ringAt(p, 1); }
+
   // How many of something there are now. The rules are in js/counts.js (shared with the card reader, v1.65).
   // A phrase no rule covers counts 0 — and says so in the log once, instead of failing silently.
   countFor(pl, text, self) {
@@ -1417,7 +1450,7 @@ export class Game {
       if (spec.noncreature && this.isCreature(p)) continue;
       if (spec.nontoken && p.isToken) continue;
       if (spec.tapped && !p.tapped) continue;
-      if (spec.legendary && !p.def.isLegendary) continue;
+      if (spec.legendary && !this.isLegend(p)) continue;
       if (spec.attacking && !(this.combat && this.combat.attackers.some((a) => a.attacker === p))) continue;
       if (spec.inCombat && !(this.combat && this.combat.attackers.some((a) => a.attacker === p || (a.blockers || []).includes(p)))) continue;
       if (spec.notColor && this.colorsOf(p).includes(spec.notColor)) continue;
@@ -2285,7 +2318,7 @@ export class Game {
     if (f.untapped && p.tapped) return false;
     if (f.tapped && !p.tapped) return false;
     if (f.blocking && !(this.combat?.attackers || []).some((a) => a.blockers?.includes(p))) return false;
-    if (f.legendary && !p.def.isLegendary) return false;
+    if (f.legendary && !this.isLegend(p)) return false;
     if (f.commander && !p.isCommander) return false;
     if (f.counters === 'p1p1' && !(p.counters.p1p1 > 0)) return false;
     if (f.counters === 'any' && !Object.values(p.counters).some((n) => n > 0)) return false;
@@ -3005,6 +3038,7 @@ export class Game {
         return;
       }
 
+      case 'ringTempts': await this.ringTempt(pl, source); return;
       case 'draw': {
         const who = e.who === 'each' ? this.alive : e.who === 'target' ? players : e.who === 'prev' ? (ctx.memo?.prev || []).map((q) => q.controller) : e.who === 'prevPlayer' ? (ctx.targets || []).flat().filter((z) => z?.kind === 'player' && !z.player.lost).map((z) => z.player) : [pl];
         for (const p of who) { await this.draw(p, n); this.log(`${p.name} draws ${n}.`); }
@@ -3713,6 +3747,7 @@ export class Game {
     if (bk.has('pacified') || bk.has('cantblock')) return false;
     if (bk.has('decayed') || (bk.has('unleash') && (blocker.counters.p1p1 || 0) > 0)) return false;
     if (ak.has('unblockable')) return false;
+    if (this.ringAt(attacker, 1) && this.power(blocker) > this.power(attacker)) return false; // the Ring, level 1
     for (const q of this.alive) for (const r of q.battlefield) for (const st of r.def.statics) if (st.kind === 'blockOnlyBy' && this.hasSubtype(attacker, st.subtype) && !this.hasSubtype(blocker, st.by)) return false;
     if (ak.has('flying') && !bk.has('flying') && !bk.has('reach')) return false;
     if (ak.has('fear') && !blocker.def.types.includes('artifact') && !blocker.def.colors.includes('B')) return false;
@@ -3769,6 +3804,8 @@ export class Game {
     }
     await this.fireTriggers('youAttack', { player: pl });
     for (const a of [...this.combat.attackers]) await this.fireTriggers('attacks', { subject: a.attacker, player: pl, defender: a.defender, that: a.defender });
+    // The Ring, level 2: your Ring-bearer attacks → draw a card, then discard a card.
+    for (const a of [...this.combat.attackers]) if (this.ringAt(a.attacker, 2)) { this.log(`The Ring: ${a.attacker.def.name} attacks — ${pl.name} draws a card, then discards a card.`); await this.runEffects(RING_LOOT, { source: a.attacker, controller: pl, targets: [] }); }
     // Decayed: "When this creature attacks, sacrifice it at end of combat." Myriad: a token copy attacking each other
     // opponent, exiled at end of combat. Flanking: blockers without flanking get -1/-1 (in declareBlockers).
     for (const a of [...this.combat.attackers]) {
@@ -3810,6 +3847,8 @@ export class Game {
       if (blocked.length) this.log(`${d.name} blocks: ${blocked.map((a) => `${a.blockers.map((b) => b.def.name).join(' + ')} → ${a.attacker.def.name}`).join('; ')}.`, 'combat');
       for (const a of blocked) {
         await this.fireTriggers('blocked', { subject: a.attacker, player: pl });
+        // The Ring, level 3: each creature blocking your Ring-bearer is sacrificed at end of combat.
+        if (this.ringAt(a.attacker, 3)) for (const b of a.blockers) { b.flags.ringSac = true; this.log(`The Ring: ${b.def.name} will be sacrificed at end of combat.`); }
         // Flanking: each blocking creature without flanking gets -1/-1 until end of turn (702.25).
         if (this.hasKw(a.attacker, 'flanking')) for (const b of a.blockers) if (!this.hasKw(b, 'flanking')) { b.temp.push({ p: -1, t: -1 }); this.log(`${b.def.name} gets -1/-1 (flanking).`); }
         for (const b of a.blockers) await this.fireTriggers('blocks', { subject: b, player: d, that: a.attacker });
@@ -3829,6 +3868,7 @@ export class Game {
     this.combat = null;
     // "Sacrifice those tokens at end of combat" (Shredder's copies).
     for (const p of [...pl.battlefield]) if (p.flags.sacEndCombat) { this.log(`${p.def.name} is sacrificed at end of combat.`); await this.sacrifice(p); }
+    for (const q of this.alive) for (const p of [...q.battlefield]) if (p.flags.ringSac) { delete p.flags.ringSac; this.log(`${p.def.name} is sacrificed (the Ring).`); await this.sacrifice(p); }
     for (const p of [...pl.battlefield]) if (p.flags.exileEndCombat) { this.log(`${p.def.name} is exiled at end of combat.`); await this.moveCard(p, 'exile'); }
     this.io.update();
   }
@@ -3880,6 +3920,8 @@ export class Game {
       const toxic = parseInt(src.def.kw?.toxic, 10);
       if (toxic && victim) { victim.poison += toxic; this.log(`${victim.name} gets ${toxic} poison (toxic).`); }
       if (src.zone === 'battlefield') await this.fireTriggers('combatDamage', { subject: src, player: src.controller, that: victim, amount: dmgTo.get(src) });
+      // The Ring, level 4: your Ring-bearer deals combat damage to a player → each opponent loses 3 life.
+      if (victim && this.ringAt(src, 4)) { this.log(`The Ring: ${src.def.name} hit ${victim.name} — each opponent of ${src.controller.name} loses 3 life.`); for (const o of this.opponents(src.controller)) this.loseLife(o, 3, src); }
       hitBy.set(src.controller, true);
     }
     await this.flushEvents();
@@ -3928,8 +3970,10 @@ export function validateDeck(commanders, cards) {
   const off = [...new Set(cards.filter((c) => c.ci.some((x) => !ci.has(x))).map((c) => c.name))];
   if (off.length && commanders.length) warn.push(`Outside commander's colours: ${off.slice(0, 6).join(', ')}${off.length > 6 ? '…' : ''}`);
   const counts = new Map();
-  for (const c of cards) if (!(c.supertypes.includes('basic')) && !/any number of cards named/i.test(c.oracle)) counts.set(c.name, (counts.get(c.name) || 0) + 1);
-  const dup = [...counts].filter(([, v]) => v > 1).map(([k]) => k);
+  // "A deck can have any number of / up to nine cards named …" (Relentless Rats, Nazgûl) is allowed.
+  const upTo = (c) => { const m = /a deck can have (any number of|up to (\w+)) cards named/i.exec(c.oracle || ''); return !m ? 1 : m[1] === 'any number of' ? Infinity : wordToNum(m[2], 1); };
+  for (const c of cards) if (!(c.supertypes.includes('basic'))) counts.set(c.name, { n: (counts.get(c.name)?.n || 0) + 1, max: upTo(c) });
+  const dup = [...counts].filter(([, v]) => v.n > v.max).map(([k]) => k);
   if (dup.length) warn.push(`More than one copy of: ${dup.slice(0, 6).join(', ')}. Commander decks normally allow one of each card except basic lands — you can still play it.`);
   const banned = [...new Set(cards.concat(commanders).filter((c) => c.legal === 'banned').map((c) => c.name))];
   if (banned.length) warn.push(`Banned in Commander: ${banned.join(', ')}`);

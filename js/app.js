@@ -472,7 +472,7 @@ function deckEdit(id) {
       const nm = cleanName(c.name); const k = nameKey(nm);
       if (work.commanders.some((x) => nameKey(x.name) === k)) { toast(`${nm} is your commander`); return false; }
       const have = work.cards.find((x) => nameKey(x.name) === k);
-      const basicOrAny = /^basic\b/i.test(c.type_line || '') || /any number of cards named/i.test(c.oracle_text || '');
+      const basicOrAny = /^basic\b/i.test(c.type_line || '') || /(any number of|up to \w+) cards named/i.test(c.oracle_text || '');
       if (have && !basicOrAny) { toast(`${nm} is already in the deck — Commander allows one copy`, 3500); return false; }
       if (have) have.qty++; else { const old = removed.get(nm); removed.delete(nm); work.cards.push({ ...(old || {}), name: nm, qty: 1 }); }
       toast(`Added ${nm}`); return true;

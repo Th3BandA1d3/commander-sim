@@ -241,6 +241,7 @@ input.title { margin-bottom: 8px; }
 .ctr-m1m1 { background: #6a2b2b; top: 26px; } .ctr-loyalty { background: #333; top: auto; bottom: -3px; left: -3px; }
 .sick { position: absolute; top: 2px; right: 2px; font-size: 10px; background: #0009; color: #9cc; border-radius: 4px; padding: 0 3px; }
 .att { position: absolute; bottom: 2px; left: 2px; font-size: 10px; }
+.card .ring { position: absolute; top: 2px; left: 2px; font-size: 11px; font-weight: 700; padding: 0 4px; border-radius: 8px; background: #000a; color: #f2cf78; line-height: 16px; }
 @keyframes pulse { 50% { box-shadow: 0 0 0 4px #f2cf7866; } }
 @media (prefers-reduced-motion: reduce) { .card.cand { animation: none; } .card { transition: none; } }
 
@@ -914,3 +915,11 @@ ul.devlist .dt { margin-right: 0; }
 /* v1.62: Fill the rest */
 .fillbtn { width: 100%; flex-direction: column; gap: 2px; margin: 4px 0 10px; }
 .fillbtn small { font-size: 12px; }
+/* v1.66: fix editor — live progress while typing */
+.devcheck .pgline { margin: 2px 0; }
+.devcheck .pgline.todo { color: #f0b36a; }
+.devcheck .pgline.done { color: var(--ok); font-weight: 600; }
+.devcheck .pgnote { margin: 6px 0 2px; font-size: 12px; color: var(--muted); }
+.devcheck .pgsug { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
+.devcheck .pgsug small { width: 100%; color: var(--muted); }
+.devcheck .pgsug .chip { text-align: left; white-space: normal; }

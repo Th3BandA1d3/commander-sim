@@ -11,9 +11,70 @@ import { explainEffect, describeFilter, explainStatic, explainTrigger, explainCo
 import { TEMPLATES, TRIGGERS, CONDITIONS, COUNTS, STATICS, COST_PARTS, buildCost, GRANT_WHO, GRANT_FLAGS, GRANT_KWS, GRANT_PROT, GRANT_COLORS, grantSentence, condDefaultText, toGameWords, scriptToRules, looksLikeScript, WORD_CHIPS, devUnlocked, lockDev, checkDevCode, wildcardFix, setPreviewFix, normRule, fixFor, localFixes, saveLocalFixes, upsertFix, listFound, saveFound, shippedFixes, exportBundle, APP_VERSION, devOn, setDev, REPO, ghToken, setGhToken, sendFixToClaude, sendAllFixesToClaude, sentStatus, manualIssueUrl, deckIssue, sendIssue } from '../devfixes.js';
 
 
+// ---------- live progress while typing (v1.66) ----------
+// For text that isn't understood yet, say which part IS understood and what's missing:
+//   "When ~ enters,"                → ✓ trigger understood … now add what happens
+//   "When ~ enters, return target creature" → ✓ trigger, ✗ "return target creature" + ways to finish it
+// Suggestions are real sentences the game understands (from the builder's templates and trigger list).
+const testDef = (txt) => makeDef({ name: 'Test Card', type_line: 'Creature — Test', oracle_text: txt.replace(/~/g, 'Test Card'), oracle_id: 'dev:pg:' + txt, cmc: 2, color_identity: [], power: '2', toughness: '2' });
+const effectOk = (x) => { const r = parseEffectText(String(x || '').trim(), 2); return !r.unhandled.length && r.effects.length ? r : null; };
+let SAMPLES = null;
+function samples() {
+  if (SAMPLES) return SAMPLES;
+  const out = new Set();
+  for (const t of TEMPLATES) {
+    const v = {}; for (const f of t.fields || []) v[f.name] = f.def ?? f.options?.[0] ?? 1;
+    try { const txt = String(t.make(v) || '').trim(); if (txt && effectOk(txt)) out.add(txt); } catch { /* skip */ }
+  }
+  for (const x of ['Draw a card.', 'Draw two cards.', 'You gain 3 life.', 'Each opponent loses 2 life.', 'Create a Treasure token.', 'Create a 1/1 white Soldier creature token.', 'Destroy target creature.', 'Destroy target artifact or enchantment.', 'Exile target creature.', 'Return target creature to its owner\'s hand.', 'Return target creature card from your graveyard to your hand.', 'Return target creature card from your graveyard to the battlefield.', 'Return target permanent card from your graveyard to your hand.', 'Put a +1/+1 counter on target creature.', 'Put a +1/+1 counter on each creature you control.', '~ deals 3 damage to any target.', 'Target creature gets +2/+2 until end of turn.', 'Creatures you control get +1/+1 until end of turn.', 'Scry 2.', 'Mill three cards.', 'Tap target creature.', 'Untap target permanent.', 'Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.', 'Target player draws a card.', 'Each player sacrifices a creature.', 'The Ring tempts you.'])
+    if (effectOk(x)) out.add(x);
+  return (SAMPLES = [...out]);
+}
+const words = (x) => String(x || '').toLowerCase().replace(/[.,]/g, ' ').split(/\s+/).filter(Boolean);
+// Sentences that continue what's typed (same first words), best first.
+function finishes(typed, list = samples(), n = 3) {
+  const w = words(typed); if (!w.length) return [];
+  const score = (cand) => { const c = words(cand); let k = 0; while (k < w.length && k < c.length && c[k] === w[k]) k++; return k; };
+  return list.map((c) => [c, score(c)]).filter(([, k]) => k >= Math.min(2, w.length)).sort((a, b) => b[1] - a[1] || a[0].length - b[0].length).slice(0, n).map(([c]) => c);
+}
+const sugBtns = (from, list, lower) => (list.length ? `<div class="pgsug"><small>Finish it like:</small>${list.map((x) => { const to = lower ? x[0].toLowerCase() + x.slice(1) : x; return `<button type="button" class="chip" data-pgfrom="${h(from)}" data-pgto="${h(to)}">${h(to)}</button>`; }).join('')}</div>` : '');
+// Progress for one line/sentence that didn't fully parse. Returns html.
+function progress(x, level) {
+  const t = String(x || '').trim();
+  const trig = /^((?:when|whenever|at)\b[^,]*)(?:,\s*([\s\S]*))?$/i.exec(t);
+  if (trig) {
+    const probe = testDef(`${trig[1]}, draw a card.`);
+    const trigOk = probe.triggers.length && !probe.triggers.some((x2) => x2.unhandled?.length) && !probe.unhandledStatic.length;
+    const lvNote = level === 'sentence' ? '<div class="pgnote">This sentence is already inside its card\'s ability, so the "When …" part is there already. Type only what happens, or switch to <b>Whole ability</b> to rewrite all of it.</div>' : '';
+    if (!trigOk) {
+      const opts = TRIGGERS.filter((tr) => tr.toLowerCase().startsWith(trig[1].toLowerCase().slice(0, Math.max(4, trig[1].length - 3)))).slice(0, 4);
+      return `<div class="pgline">✗ Trigger not understood yet: <i>${h(trig[1])}</i></div>${opts.length ? `<div class="pgsug"><small>Triggers the game knows:</small>${opts.map((o) => `<button type="button" class="chip" data-pgfrom="${h(trig[1] + (trig[2] != null ? ',' : ''))}" data-pgto="${h(o)}">${h(o)}</button>`).join('')}</div>` : ''}${lvNote}`;
+    }
+    const head = `<div class="pgline">✓ Trigger understood: <b>${h(explainTrigger(probe.triggers[0]))}</b></div>`;
+    const eff = (trig[2] || '').trim();
+    if (!eff) return `${head}<div class="pgline todo">… Not complete yet: ${trig[2] == null ? 'add a comma, then ' : 'now add '}what happens — e.g. <i>draw a card.</i></div>${lvNote}`;
+    const ok = effectOk(eff);
+    if (ok) return `${head}<div class="pgline">✓ Then: ${h(ok.effects.map((e) => explainEffect(e)).join('; '))}</div>${lvNote}`;
+    return `${head}<div class="pgline">✗ What happens isn't understood yet: <i>${h(eff)}</i></div>${sugBtns(eff, finishes(eff), true)}${lvNote}`;
+  }
+  const act = /^([^:"]+?):\s*([\s\S]*)$/.exec(t);
+  if (act && /\{|sacrifice|pay|discard|exile|remove|tap/i.test(act[1])) {
+    const probe = testDef(`${act[1]}: Draw a card.`);
+    const costOk = probe.activated.length && !probe.activated[0].cost?.unhandled;
+    if (!costOk) return `<div class="pgline">✗ Cost not understood: <i>${h(act[1])}</i> — e.g. <i>{2}, {T}, Sacrifice ~:</i></div>`;
+    const eff = act[2].trim();
+    if (!eff) return '<div class="pgline">✓ Cost understood.</div><div class="pgline todo">… Not complete yet: add what the ability does after the colon — e.g. <i>Draw a card.</i></div>';
+    if (effectOk(eff)) return '<div class="pgline">✓ Cost and effect understood.</div>';
+    return `<div class="pgline">✓ Cost understood.</div><div class="pgline">✗ The effect isn't understood yet: <i>${h(eff)}</i></div>${sugBtns(eff, finishes(eff))}`;
+  }
+  const fin = finishes(t);
+  if (fin.length) return `<div class="pgline todo">… Not understood yet — maybe not finished: <i>${h(t)}</i></div>${sugBtns(t, fin)}`;
+  return `<div class="pgline">✗ Not understood: <i>${h(t)}</i>. Try the <b>Build it</b> panel below, or start with words from <b>Words the game knows</b>.</div>`;
+}
+
 // Check replacement text sentence by sentence: returns { ok, html }.
 const staticText = (st) => explainStatic(st);
-function check(text, level) {
+export function check(text, level) {
   const t = text.trim();
   if (!t) return { ok: true, html: '✓ The text will be <b>ignored</b> (no effect).' };
   if (level === 'sentence') {
@@ -23,7 +84,7 @@ function check(text, level) {
       if (!ok) { // Always-on wording ("Zombies you control have deathtouch.") is an ability, not an effect: check it as one.
         const d = makeDef({ name: 'Test Card', type_line: 'Creature — Test', oracle_text: x.replace(/~/g, 'Test Card'), oracle_id: 'devs:' + x, cmc: 2, color_identity: [], power: '2', toughness: '2' });
         if (!d.unhandledStatic.length && d.statics.length && !d.triggers.length && !d.activated.length) return { ok: true, html: `✓ <i>${h(x)}</i> → always on: ${d.statics.map((st) => h(staticText(st))).join('; ')}` };
-      } return { ok, html: `${ok ? '✓' : '✗'} <i>${h(x)}</i>${ok ? ` → ${r.effects.map((e) => `<code>${h(e.type)}${e.cond ? ' (if)' : ''}${e.xCount ? ' ×' : ''}</code>`).join(' ')}<div class="explain">${r.effects.map((e) => h(explainEffect(e))).join('<br>')}</div>` : ' — not understood'}` }; });
+      } return { ok, html: ok ? `✓ <i>${h(x)}</i> → ${r.effects.map((e) => `<code>${h(e.type)}${e.cond ? ' (if)' : ''}${e.xCount ? ' ×' : ''}</code>`).join(' ')}<div class="explain">${r.effects.map((e) => h(explainEffect(e))).join('<br>')}</div><div class="pgline done">✓ Complete.</div>` : progress(x, 'sentence') }; });
     return { ok: rows.every((r) => r.ok), html: rows.map((r) => `<div>${r.html}</div>`).join('') };
   }
   const lines = t.split(/\n+/).filter(Boolean);
@@ -32,7 +93,7 @@ function check(text, level) {
     const un = [...d.unhandledStatic, ...d.triggers.flatMap((x) => x.unhandled), ...d.activated.flatMap((a) => [...(a.unhandled || []), ...(a.cost?.unhandled ? ['cost: ' + a.cost.raw] : [])]), ...(d.spell?.unhandled || [])];
     const got = [...d.statics.map((st) => `always on: ${h(explainStatic(st))}`), ...d.triggers.map((x) => `when ${h(explainTrigger(x))} → ${x.effects.map((e) => `<code>${h(e.type)}</code>`).join(' ')}<div class="explain">${x.effects.map((e) => h(explainEffect(e))).join('<br>')}</div>`), ...d.activated.map((a) => `${a.fromGy ? 'graveyard ' : ''}ability → ${(a.effects || []).map((e) => `<code>${h(e.type)}</code>`).join(' ')}<div class="explain">${(a.effects || []).map((e) => h(explainEffect(e))).join('<br>')}</div>`), ...d.mana.map(() => 'mana ability'), ...d.statics.map((x) => `static <code>${h(x.kind)}</code>`), ...[...d.keywords].map((k) => `keyword <code>${h(k)}</code>`), ...(d.entersTapped ? ['enters tapped'] : []), ...(d.etbCounters ? ['enters with counters'] : [])];
     const ok = !un.length && got.length;
-    return { ok, html: `${ok ? '✓' : '✗'} <i>${h(line)}</i>${ok ? ` → ${got.join('; ')}` : ` — not understood${un.length ? `: ${h(un.join(' '))}` : ''}`}` };
+    return { ok, html: ok ? `✓ <i>${h(line)}</i> → ${got.join('; ')}<div class="pgline done">✓ Complete.</div>` : progress(line, 'paragraph') };
   });
   return { ok: rows.every((r) => r.ok), html: rows.map((r) => `<div>${r.html}</div>`).join('') };
 }
@@ -374,6 +435,7 @@ export function fixEditor(texts, info = {}, onSaved) {
     const lv = e.target.closest('[data-lv]'); if (lv) { setLevel(lv.dataset.lv); return; }
     const tb = e.target.closest('[data-tab]'); if (tb) { tab = tb.dataset.tab; renderPanel(); return; }
     const pl = e.target.closest('[data-plain]'); if (pl) { const o = JSON.parse(el.querySelector('.plain').dataset.list)[+pl.dataset.plain]; if (o.lv !== level) setLevel(o.lv, true); rep.value = o.t; upd(); return; }
+    const pg = e.target.closest('[data-pgfrom]'); if (pg) { const from = pg.dataset.pgfrom; const i = rep.value.lastIndexOf(from); rep.value = i >= 0 ? rep.value.slice(0, i) + pg.dataset.pgto + rep.value.slice(i + from.length) : (rep.value.trim() ? rep.value.trim() + ' ' : '') + pg.dataset.pgto; if (/^(When|Whenever|At )/.test(pg.dataset.pgto) && level === 'sentence') setLevel('paragraph', true); rep.focus(); upd(); return; }
     const ch = e.target.closest('[data-chip]'); if (ch) {
       let ins = ch.dataset.chip; const a0 = rep.selectionStart ?? rep.value.length; const a1 = rep.selectionEnd ?? a0;
       const before = rep.value.slice(0, a0); if (/,\s*$/.test(before) && /^[A-Z]/.test(ins) && !/^~/.test(ins)) ins = ins[0].toLowerCase() + ins.slice(1);

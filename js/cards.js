@@ -707,6 +707,8 @@ rule(/^mill (\w+) cards, then return a creature or planeswalker card from your g
 rule(/^~ becomes a copy of that card until end of turn$/, () => ({ type: 'tempCopy', fromFound: true, cond: { k: 'didIt' } }));
 rule(/^creatures defending player controls get ([+-]\d+)\/([+-]\d+) until end of turn$/, (m) => ({ type: 'pumpDefending', p: m[1], t: m[2] }));
 rule(/^that spell gains rebound$/, () => ({ type: 'giveRebound' }));
+// The Ring tempts you (v1.66): choose your Ring-bearer; the Ring gains its next ability (rule 701.54).
+rule(/^the ring tempts you$/, () => ({ type: 'ringTempts' }));
 rule(/^choose an opponent at random that ~ didn't attack during your last combat$/, () => ({ type: 'territorial' }));
 rule(/^~ attacks that player this combat if able$/, () => ({ type: 'noop' }));
 rule(/^if you can't choose an opponent this way, tap ~$/, () => ({ type: 'noop' }));
@@ -1599,6 +1601,8 @@ function parseTrigger(p) {
   // Exquisite Blood: "Whenever an opponent loses life, you gain that much life."
   if ((m = /^whenever (an opponent|a player|you) loses? life, (.+)$/.exec(l))) return trig({ event: 'loseLife', scope: m[1] === 'you' ? 'you' : m[1] === 'an opponent' ? 'opponent' : 'any' }, m[2]);
   if ((m = /^whenever you (?:cycle|discard|cycle or discard) (?:a|another) card, (.+)$/.exec(l))) return trig({ event: 'cycled', scope: 'you' }, m[1]);
+  // The Ring (v1.66): "Whenever the Ring tempts you, …" (Nazgûl, Call of the Ring, Frodo…).
+  if ((m = /^whenever the ring tempts you, (.+)$/.exec(l))) return trig({ event: 'ringTempts', scope: 'you' }, m[1]);
   if ((m = /^whenever you sacrifice (?:a|an|another|one or more) (.+?), (.+)$/.exec(l))) {
     const w = m[1].replace(/s$/, '').replace(/ tokens?$/, '');
     const TYPES = ['creature', 'artifact', 'enchantment', 'land', 'permanent', 'planeswalker'];
@@ -1784,6 +1788,8 @@ function parseStatic(l) {
   if ((m = /^~'s power is equal to (?:the number of )?(.+)$/.exec(l))) return countable(m[1]) ? { kind: 'cdaPT', count: m[1], which: 'power' } : { kind: 'ptManual', count: m[1], unhandled: true };
   if ((m = /^~ gets \+(\d+)\/\+(\d+) for each (.+)$/.exec(l))) return countable(m[3]) ? { kind: 'perEach', p: +m[1], t: +m[2], count: m[3] } : { kind: 'ptManual', count: m[3], unhandled: true };
   if (/^~ doesn't untap during your untap step$/.test(l)) return { kind: 'noUntap' };
+  // Deck-building rules (Nazgûl, Relentless Rats): nothing to do in a game.
+  if (/^a deck can have (?:any number of|up to \w+) cards named ~$/.test(l)) return { kind: 'deckRule' };
   if ((m = /^~ enters (?:the battlefield )?with (?:a|an|one) (\+1\/\+1|charge) counter on it for each time it was kicked$/.exec(l))) return { kind: 'etbCounters', n: '@kicks', counter: m[1] === 'charge' ? 'charge' : 'p1p1' };
   if ((m = /^~ enters (?:the battlefield )?with (?:a|an|one) (\+1\/\+1|charge) counter on it for each (.+)$/.exec(l)) && countable(m[2])) return { kind: 'etbCounters', n: '@count', count: m[2], counter: m[1] === 'charge' ? 'charge' : 'p1p1' };
   if ((m = /^~ enters (?:the battlefield )?with (\w+) (charge|oil|loyalty|time|quest|lore|storage|gem|ki|study|fade|age|verse) counters? on it$/.exec(l))) return { kind: 'etbCounters', n: m[1], counter: m[2] };

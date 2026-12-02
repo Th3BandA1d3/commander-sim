@@ -107,6 +107,7 @@ const E = {
   exileReturnTransformed: () => 'exile this card, then return it transformed',
   okagachi: () => 'the defending player picks a nonland card in your graveyard; it returns to your hand and this creature gets +X/+0 (X = its mana value)',
   tap: (e) => `tap ${whoText(e)}`, untap: (e) => `untap ${whoText(e)}`, noop: () => 'nothing (this part is ignored)',
+  ringTempts: () => 'the Ring tempts you: the Ring gains its next ability (up to 4) and you choose a creature you control as your Ring-bearer',
   draw: (e) => { const n = many(e); const c = n === '1' ? 'a card' : `${n} cards`; return `${e.who === 'you' || !e.who ? 'you draw' : whoText(e) + ' draws'} ${c}`; },
   damage: (e) => `${many(e)} damage to ${whoText(e) || 'the target'}${e.fromSubject ? ' (dealt by that creature)' : ''}`,
   destroy: (e) => `destroy ${whoText(e)}`, exile: (e) => `exile ${whoText(e)}`, bounce: (e) => `return ${whoText(e)} to its owner's hand`,
@@ -244,7 +245,7 @@ export const EVENTS = {
   etb: 'enters', landToGy: 'one or more land cards are put into your graveyard', dies: 'dies', attacks: 'attacks', combatDamage: 'deals combat damage to a player', combatDamageOnce: 'deal combat damage to a player (once per combat)', cast: 'a spell is cast',
   upkeep: 'upkeep', drawstep: 'draw step', endstep: 'end step', combat: 'beginning of combat', main1: 'first main phase', main2: 'second main phase', leaves: 'leaves the battlefield', toGy: 'goes to a graveyard',
   blocks: 'blocks', blocked: 'becomes blocked', draw: 'a card is drawn', gainLife: 'life is gained', loseLife: 'life is lost', boast: 'you activate a boast ability', sacrificed: 'a permanent is sacrificed', youAttack: 'you attack', landfall: 'a land enters',
-  cycled: 'a card is cycled', tapped: 'becomes tapped', dealtDamage: 'is dealt damage', countersPut: '+1/+1 counters are put on it', playerAttacked: 'the enchanted player is attacked',
+  cycled: 'a card is cycled', ringTempts: 'the Ring tempts you', tapped: 'becomes tapped', dealtDamage: 'is dealt damage', countersPut: '+1/+1 counters are put on it', playerAttacked: 'the enchanted player is attacked',
   becameTarget: "becomes the target of an opponent's spell or ability", dealsDamagePlayer: 'deals damage to a player', landPlayed: 'plays a land', dealsDamage: 'deals damage', combatDamageCreature: 'deals combat damage to a creature', becameTargetSpell: 'becomes the target of a spell',
 };
 export function explainTrigger(t) {
@@ -270,7 +271,7 @@ export function explainStatic(st) {
     castFromGyOnce: () => `once during each of your turns, you may cast a ${st.filter} spell from your graveyard`,
     anthem: () => `${who}: ${bits || '—'}`, selfIf: () => `this card: ${bits || '—'}`, attachedIf: () => `the creature it is attached to: ${bits || '—'}`, attached: () => `the creature it is attached to: ${bits || '—'}`,
     selfKeyword: () => `this card has ${(st.keywords || []).join(', ')}`, selfKwIf: () => `this card has ${(st.keywords || []).join(', ')} while ${st.when}`, cantBlock: () => "this card can't block",
-    perEach: () => `this card gets +${st.p}/+${st.t} for each ${st.count}`, ptManual: () => `its size counts "${st.count}", which the game can't count yet — set it with +1/+1 counters (it won't die for having 0 toughness)`, cdaPT: () => `power and toughness equal the number of ${st.count}`,
+    deckRule: () => 'a deck-building rule (more than one copy is allowed); nothing to do in a game', perEach: () => `this card gets +${st.p}/+${st.t} for each ${st.count}`, ptManual: () => `its size counts "${st.count}", which the game can't count yet — set it with +1/+1 counters (it won't die for having 0 toughness)`, cdaPT: () => `power and toughness equal the number of ${st.count}`,
     etbCounters: () => `enters with ${st.n === '@kicks' ? 'a counter per kick' : st.n === '@count' ? `a counter for each ${st.count}` : st.n} ${st.counter === 'p1p1' ? '+1/+1' : st.counter} counter(s)`,
     etbBonus: () => `each other ${typeName(st.subtype)} you control enters with extra +1/+1 counters`, counterMult: () => 'extra +1/+1 counters whenever counters are put on your creatures',
     tokenMult: () => `${st.mult === 2 ? 'twice' : st.mult + ' times'} as many tokens${st.creatureOnly ? ' (creature tokens)' : ''}`, manufactor: () => 'make a Clue, Food and Treasure instead of one of them',

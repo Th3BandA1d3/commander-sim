@@ -244,7 +244,7 @@ export class GameView {
     const pt = cre ? `<span class="pt ${g.power(c) !== (parseInt(d.power, 10) || 0) || g.toughness(c) !== (parseInt(d.toughness, 10) || 0) ? 'mod' : ''}">${g.power(c)}/${g.toughness(c) - c.damage}</span>` : '';
     const ctr = Object.entries(c.counters).filter(([, v]) => v).map(([k, v]) => `<span class="ctr ctr-${k}">${k === 'p1p1' ? '+' : k === 'm1m1' ? '−' : k === 'loyalty' ? '◆' : ''}${v}</span>`).join('');
     const sick = c.zone === 'battlefield' && cre && c.sick && !g.hasKw(c, 'haste') && c.controller === g.activePlayer() ? '<span class="sick" title="Summoning sick">z</span>' : '';
-    const eq = c.attachedTo ? '<span class="att" title="Attached">⛓</span>' : '';
+    const eq = (c.attachedTo ? '<span class="att" title="Attached">⛓</span>' : '') + (c.zone === 'battlefield' && c.flags?.ringBearer ? `<span class="ring" title="Ring-bearer — the Ring has ${c.controller?.ringLevel || 0} of 4 abilities">💍${c.controller?.ringLevel || ''}</span>` : '');
     const blk = m?.kind === 'block' && m.assign.has(c) ? `<span class="blk">blocks ${h(m.assign.get(c).def.name)}</span>` : '';
     const face = img ? `<img src="${h(img)}" alt="${h(d.name)}" loading="lazy" draggable="false">` : `<div class="txt">${manaCost(d.manaCostStr)}<b>${h(d.name)}</b><small>${h(d.typeLine.replace('Token ', ''))}</small><small>${h(d.oracle.slice(0, 60))}</small></div>`;
     return `<div class="${cls}" data-card="${c.id}" ${extra}>${face}${pt}${ctr}${sick}${eq}${blk}</div>`;
