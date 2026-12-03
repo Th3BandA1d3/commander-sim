@@ -2644,11 +2644,11 @@ await test('The Kami War: chapters I–III, then it returns transformed as O-Kag
   assert.equal(gyc.zone, 'hand'); assert.equal(g.power(kw), 10);
   await g.moveCard(kw, 'graveyard'); assert.match(kw.def.name, /^The Kami War/, 'front face in the graveyard');
 });
-await test('Nicol Bolas, the Ravager: exiles himself and returns transformed as the Arisen under his owner\'s control', async () => {
-  const sf = { name: 'Nicol Bolas, the Ravager // Nicol Bolas, the Arisen', layout: 'transform', oracle_id: 'o:bolas', cmc: 4, mana_cost: '{1}{U}{B}{R}', type_line: 'Legendary Creature — Elder Dragon // Legendary Planeswalker — Bolas', colors: ['U', 'B', 'R'], color_identity: ['U', 'B', 'R'], keywords: ['Flying', 'Transform'],
+const BOLAS = () => { const sf = { name: 'Nicol Bolas, the Ravager // Nicol Bolas, the Arisen', layout: 'transform', oracle_id: 'o:bolas', cmc: 4, mana_cost: '{1}{U}{B}{R}', type_line: 'Legendary Creature — Elder Dragon // Legendary Planeswalker — Bolas', colors: ['U', 'B', 'R'], color_identity: ['U', 'B', 'R'], keywords: ['Flying', 'Transform'],
     card_faces: [{ name: 'Nicol Bolas, the Ravager', mana_cost: '{1}{U}{B}{R}', type_line: 'Legendary Creature — Elder Dragon', oracle_text: "Flying\nWhen Nicol Bolas, the Ravager enters, each opponent discards a card.\n{4}{U}{B}{R}: Exile Nicol Bolas, the Ravager, then return him to the battlefield transformed under his owner's control. Activate only as a sorcery.", power: '4', toughness: '4', colors: ['U', 'B', 'R'] },
-      { name: 'Nicol Bolas, the Arisen', mana_cost: '', type_line: 'Legendary Planeswalker — Bolas', oracle_text: "+2: Draw two cards.\n−3: Nicol Bolas, the Arisen deals 10 damage to target creature or planeswalker.\n−4: Put target creature or planeswalker card from a graveyard onto the battlefield under your control.\n−12: Exile all but the last card of target player's library.", loyalty: '7', colors: ['U', 'B', 'R'] }] };
-  const d = makeDef(sf);
+      { name: 'Nicol Bolas, the Arisen', mana_cost: '', type_line: 'Legendary Planeswalker — Bolas', oracle_text: "+2: Draw two cards.\n−3: Nicol Bolas, the Arisen deals 10 damage to target creature or planeswalker.\n−4: Put target creature or planeswalker card from a graveyard onto the battlefield under your control.\n−12: Exile all but the last card of target player's library.", loyalty: '7', colors: ['U', 'B', 'R'] }] }; return makeDef(sf); };
+await test('Nicol Bolas, the Ravager: exiles himself and returns transformed as the Arisen under his owner\'s control', async () => {
+  const d = BOLAS();
   assert.equal(unhandledOf(d).length, 0, JSON.stringify(unhandledOf(d)));
   const ab = d.activated[0]; assert.equal(ab.effects[0].type, 'exileReturnTransformed'); assert.ok(ab.sorcery, 'sorcery speed');
   const g = game(); const [a, b] = g.players;
@@ -2663,6 +2663,14 @@ await test('Nicol Bolas, the Ravager: exiles himself and returns transformed as 
   assert.equal(bolas.def.loyaltyAbilities.length, 4);
   assert.equal(b.hand.length, h, 'no second discard: the back face has no enters trigger');
   await g.moveCard(bolas, 'graveyard'); assert.match(bolas.def.name, /^Nicol Bolas, the Ravager/, 'front face in the graveyard');
+});
+await test('Nicol Bolas as commander transforms instead of going to the command zone', async () => {
+  const g = game(); const [a] = g.players; g.settings.autoCommandZone = true;
+  const d = BOLAS();
+  const bolas = await onField(g, a, d); bolas.isCommander = true; await g.flushEvents(); await g.resolveStack();
+  await g.runEffects(d.activated[0].effects, { source: bolas, controller: a, targets: [] }); await g.flushEvents(); await g.resolveStack();
+  assert.equal(bolas.zone, 'battlefield'); assert.equal(bolas.def.name, 'Nicol Bolas, the Arisen'); assert.equal(bolas.counters.loyalty, 7);
+  await g.moveCard(bolas, 'graveyard'); assert.equal(bolas.zone, 'command', 'still goes to the command zone when it dies');
 });
 await test('"Transform ~" turns a double-faced permanent over in place, and back again', async () => {
   const sf = { name: 'Test Pup // Test Wolf', layout: 'transform', oracle_id: 'o:pup', cmc: 2, mana_cost: '{1}{G}', type_line: 'Creature — Human Werewolf // Creature — Werewolf', colors: ['G'], color_identity: ['G'], keywords: [],

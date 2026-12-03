@@ -547,7 +547,8 @@ export class Game {
     }
     let dest = zone; const pl = zone === 'battlefield' ? (opts.controller || card.owner) : card.owner;
     // Commander replacement: its owner may put it in the command zone instead.
-    if (card.isCommander && ['graveyard', 'exile', 'hand', 'library'].includes(zone) && from !== 'command') {
+    // A card that comes straight back (exile it, then return it transformed) stays in exile: its owner always declines.
+    if (card.isCommander && !opts.returnsAtOnce && ['graveyard', 'exile', 'hand', 'library'].includes(zone) && from !== 'command') {
       // A commander returned to its owner's hand stays there by default (recasting it from hand has no commander tax —
       // Acererak relies on this, v1.71); with automatic moves off, a human player is asked.
       const toCz = zone === 'hand' ? (!card.owner.isAI && !this.settings.autoCommandZone && card.owner.ctrl?.commanderToCommandZone ? await card.owner.ctrl.commanderToCommandZone(this, card, zone) : false)
@@ -3024,7 +3025,7 @@ export class Game {
       case 'exileReturnTransformed': {
         const c = source; if (!c || c.zone !== 'battlefield') return;
         const back = this.backFaceDef(c);
-        await this.moveCard(c, 'exile');
+        await this.moveCard(c, 'exile', { returnsAtOnce: !!back });
         if (!back || c.zone !== 'exile') { this.log(`${c.def.name} is exiled.`); return; }
         const front = c.def; c.def = back; c.frontDef = front;
         this.log(`${front.name} returns transformed as ${back.name}.`, 'big');
