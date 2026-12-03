@@ -947,7 +947,8 @@ rule(/^its controller may draw a card if its power is greater than each other cr
 // Rivaz: "It gains 'When this creature dies, exile it.'"
 rule(/^it gains "when ~ dies, exile it\.?"$/, () => ({ type: 'exileOnDies' }));
 // The Kami War: "Exile ~, then return it to the battlefield transformed under your control."
-rule(/^exile ~, then return it to the battlefield transformed under your control$/, () => ({ type: 'exileReturnTransformed' }));
+// Nicol Bolas, the Ravager: "Exile ~, then return him to the battlefield transformed under his owner's control."
+rule(/^exile ~, then return (?:it|him|her|them) to the battlefield transformed under (your|(?:its|his|her|their) owner's) control$/, (m) => ({ type: 'exileReturnTransformed', owner: m[1] !== 'your' }));
 // O-Kagachi Made Manifest
 rule(/^defending player chooses a nonland card in your graveyard\. return that card to your hand\. ~ gets \+x\/\+0 until end of turn, where x is the mana value of that card$/, () => ({ type: 'okagachi' }));
 // Sarkhan, Soul Aflame: "you may have ~ become a copy of it until end of turn, except its name is ~ and it's legendary in addition to its other types."

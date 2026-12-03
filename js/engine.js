@@ -825,7 +825,7 @@ export class Game {
   backFaceDef(c) {
     const sf = c.frontDef?.sf || c.def.sf; const f = sf?.card_faces?.[1];
     if (!f) return null;
-    const d = makeDef({ name: f.name, oracle_id: (sf.oracle_id || sf.name) + ':back', layout: 'normal', mana_cost: '', cmc: sf.cmc || 0, type_line: f.type_line, oracle_text: f.oracle_text || '', colors: f.colors || sf.colors || [], color_identity: sf.color_identity || [], keywords: sf.keywords || [], power: f.power, toughness: f.toughness, legalities: {} });
+    const d = makeDef({ name: f.name, oracle_id: (sf.oracle_id || sf.name) + ':back', layout: 'normal', mana_cost: '', cmc: sf.cmc || 0, type_line: f.type_line, oracle_text: f.oracle_text || '', colors: f.colors || sf.colors || [], color_identity: sf.color_identity || [], keywords: sf.keywords || [], power: f.power, toughness: f.toughness, loyalty: f.loyalty, defense: f.defense, legalities: {} });
     d.cmc = sf.cmc || 0;
     return d;
   }
@@ -3028,7 +3028,7 @@ export class Game {
         if (!back || c.zone !== 'exile') { this.log(`${c.def.name} is exiled.`); return; }
         const front = c.def; c.def = back; c.frontDef = front;
         this.log(`${front.name} returns transformed as ${back.name}.`, 'big');
-        await this.moveCard(c, 'battlefield', { controller: pl });
+        await this.moveCard(c, 'battlefield', { controller: e.owner ? c.owner : pl });
         return;
       }
       case 'okagachi': {
@@ -3576,7 +3576,15 @@ export class Game {
           source.def = d; this.log(`The Incubator becomes a ${this.power(source)}/${this.toughness(source)} Phyrexian.`);
           return;
         }
-        return this.assist(pl, source, ['Transform this card.']);
+        // A double-faced permanent turns over in place: same object, counters, damage, tapped state and attachments
+        // stay; transforming the back face turns it front side up again.
+        const c = source; if (!c || c.zone !== 'battlefield') return;
+        if (c.frontDef) { const back = c.def; c.def = c.frontDef; delete c.frontDef; this.log(`${back.name} transforms into ${c.def.name}.`, 'big'); return; }
+        const back = this.backFaceDef(c);
+        if (!back) return this.assist(pl, source, ['Transform this card.']);
+        const front = c.def; c.def = back; c.frontDef = front;
+        this.log(`${front.name} transforms into ${back.name}.`, 'big');
+        return;
       }
       case 'amass': {
         const sub = e.sub.replace(/s$/, '');

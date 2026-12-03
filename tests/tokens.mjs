@@ -2644,6 +2644,39 @@ await test('The Kami War: chapters I–III, then it returns transformed as O-Kag
   assert.equal(gyc.zone, 'hand'); assert.equal(g.power(kw), 10);
   await g.moveCard(kw, 'graveyard'); assert.match(kw.def.name, /^The Kami War/, 'front face in the graveyard');
 });
+await test('Nicol Bolas, the Ravager: exiles himself and returns transformed as the Arisen under his owner\'s control', async () => {
+  const sf = { name: 'Nicol Bolas, the Ravager // Nicol Bolas, the Arisen', layout: 'transform', oracle_id: 'o:bolas', cmc: 4, mana_cost: '{1}{U}{B}{R}', type_line: 'Legendary Creature — Elder Dragon // Legendary Planeswalker — Bolas', colors: ['U', 'B', 'R'], color_identity: ['U', 'B', 'R'], keywords: ['Flying', 'Transform'],
+    card_faces: [{ name: 'Nicol Bolas, the Ravager', mana_cost: '{1}{U}{B}{R}', type_line: 'Legendary Creature — Elder Dragon', oracle_text: "Flying\nWhen Nicol Bolas, the Ravager enters, each opponent discards a card.\n{4}{U}{B}{R}: Exile Nicol Bolas, the Ravager, then return him to the battlefield transformed under his owner's control. Activate only as a sorcery.", power: '4', toughness: '4', colors: ['U', 'B', 'R'] },
+      { name: 'Nicol Bolas, the Arisen', mana_cost: '', type_line: 'Legendary Planeswalker — Bolas', oracle_text: "+2: Draw two cards.\n−3: Nicol Bolas, the Arisen deals 10 damage to target creature or planeswalker.\n−4: Put target creature or planeswalker card from a graveyard onto the battlefield under your control.\n−12: Exile all but the last card of target player's library.", loyalty: '7', colors: ['U', 'B', 'R'] }] };
+  const d = makeDef(sf);
+  assert.equal(unhandledOf(d).length, 0, JSON.stringify(unhandledOf(d)));
+  const ab = d.activated[0]; assert.equal(ab.effects[0].type, 'exileReturnTransformed'); assert.ok(ab.sorcery, 'sorcery speed');
+  const g = game(); const [a, b] = g.players;
+  const bolas = await onField(g, a, d); await g.flushEvents(); await g.resolveStack();
+  g.changeControl(bolas, b, {}); assert.equal(bolas.controller, b);
+  const h = b.hand.length;
+  await g.runEffects(ab.effects, { source: bolas, controller: b, targets: [] }); await g.flushEvents(); await g.resolveStack();
+  assert.equal(bolas.zone, 'battlefield'); assert.equal(bolas.def.name, 'Nicol Bolas, the Arisen');
+  assert.equal(bolas.controller, a, "returns under his owner's control");
+  assert.ok(!g.isCreature(bolas) && g.isType(bolas, 'planeswalker'));
+  assert.equal(bolas.counters.loyalty, 7, 'enters with the back face\'s loyalty');
+  assert.equal(bolas.def.loyaltyAbilities.length, 4);
+  assert.equal(b.hand.length, h, 'no second discard: the back face has no enters trigger');
+  await g.moveCard(bolas, 'graveyard'); assert.match(bolas.def.name, /^Nicol Bolas, the Ravager/, 'front face in the graveyard');
+});
+await test('"Transform ~" turns a double-faced permanent over in place, and back again', async () => {
+  const sf = { name: 'Test Pup // Test Wolf', layout: 'transform', oracle_id: 'o:pup', cmc: 2, mana_cost: '{1}{G}', type_line: 'Creature — Human Werewolf // Creature — Werewolf', colors: ['G'], color_identity: ['G'], keywords: [],
+    card_faces: [{ name: 'Test Pup', mana_cost: '{1}{G}', type_line: 'Creature — Human Werewolf', oracle_text: '{2}: Transform Test Pup.', power: '2', toughness: '2', colors: ['G'] },
+      { name: 'Test Wolf', mana_cost: '', type_line: 'Creature — Werewolf', oracle_text: 'Trample\n{2}: Transform Test Wolf.', power: '4', toughness: '4', colors: ['G'] }] };
+  const d = makeDef(sf); assert.equal(unhandledOf(d).length, 0, JSON.stringify(unhandledOf(d)));
+  const g = game(); const [a] = g.players;
+  const pup = await onField(g, a, d); g.addCounters(pup, 'p1p1', 1); pup.tapped = true;
+  await g.runEffects(d.activated[0].effects, { source: pup, controller: a, targets: [] });
+  assert.equal(pup.def.name, 'Test Wolf'); assert.equal(g.power(pup), 5); assert.ok(g.hasKw(pup, 'trample'));
+  assert.ok(pup.tapped && pup.counters.p1p1 === 1, 'same permanent: counters and tapped state stay');
+  await g.runEffects(pup.def.activated[0].effects, { source: pup, controller: a, targets: [] });
+  assert.match(pup.def.name, /^Test Pup/); assert.equal(g.power(pup), 3);
+});
 await test('Unite the Coalition: choose five, the same mode more than once; phasing out', async () => {
   const u = card('Unite the Coalition', 'Instant', 'Choose five. You may choose the same mode more than once.\n• Target permanent phases out.\n• Target player draws a card.\n• Exile target player\'s graveyard.\n• Unite the Coalition deals 2 damage to any target.\n• Destroy target artifact or enchantment.', { mana_cost: '{W}{U}{B}{R}{G}', cmc: 5 });
   assert.equal(unhandledOf(u).length, 0, JSON.stringify(unhandledOf(u)));
