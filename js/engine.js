@@ -826,7 +826,11 @@ export class Game {
   backFaceDef(c) {
     const sf = c.frontDef?.sf || c.def.sf; const f = sf?.card_faces?.[1];
     if (!f) return null;
-    const d = makeDef({ name: f.name, oracle_id: (sf.oracle_id || sf.name) + ':back', layout: 'normal', mana_cost: '', cmc: sf.cmc || 0, type_line: f.type_line, oracle_text: f.oracle_text || '', colors: f.colors || sf.colors || [], color_identity: sf.color_identity || [], keywords: sf.keywords || [], power: f.power, toughness: f.toughness, loyalty: f.loyalty, defense: f.defense, legalities: {} });
+    // Scryfall lists the keywords of both faces together; the back face only has the ones in its own text
+    // (Nicol Bolas, the Arisen doesn't fly).
+    const ft = (f.oracle_text || '').toLowerCase();
+    const faceKw = (sf.keywords || []).filter((k) => ft.includes(k.toLowerCase()));
+    const d = makeDef({ name: f.name, oracle_id: (sf.oracle_id || sf.name) + ':back', layout: 'normal', mana_cost: '', cmc: sf.cmc || 0, type_line: f.type_line, oracle_text: f.oracle_text || '', colors: f.colors || sf.colors || [], color_identity: sf.color_identity || [], keywords: faceKw, power: f.power, toughness: f.toughness, loyalty: f.loyalty, defense: f.defense, image: f.image || (sf.layout === 'flip' ? sf.image : undefined), artist: f.artist || sf.artist, legalities: {} });
     d.cmc = sf.cmc || 0;
     return d;
   }

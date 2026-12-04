@@ -2646,7 +2646,7 @@ await test('The Kami War: chapters I–III, then it returns transformed as O-Kag
 });
 const BOLAS = () => { const sf = { name: 'Nicol Bolas, the Ravager // Nicol Bolas, the Arisen', layout: 'transform', oracle_id: 'o:bolas', cmc: 4, mana_cost: '{1}{U}{B}{R}', type_line: 'Legendary Creature — Elder Dragon // Legendary Planeswalker — Bolas', colors: ['U', 'B', 'R'], color_identity: ['U', 'B', 'R'], keywords: ['Flying', 'Transform'],
     card_faces: [{ name: 'Nicol Bolas, the Ravager', mana_cost: '{1}{U}{B}{R}', type_line: 'Legendary Creature — Elder Dragon', oracle_text: "Flying\nWhen Nicol Bolas, the Ravager enters, each opponent discards a card.\n{4}{U}{B}{R}: Exile Nicol Bolas, the Ravager, then return him to the battlefield transformed under his owner's control. Activate only as a sorcery.", power: '4', toughness: '4', colors: ['U', 'B', 'R'] },
-      { name: 'Nicol Bolas, the Arisen', mana_cost: '', type_line: 'Legendary Planeswalker — Bolas', oracle_text: "+2: Draw two cards.\n−3: Nicol Bolas, the Arisen deals 10 damage to target creature or planeswalker.\n−4: Put target creature or planeswalker card from a graveyard onto the battlefield under your control.\n−12: Exile all but the last card of target player's library.", loyalty: '7', colors: ['U', 'B', 'R'] }] }; return makeDef(sf); };
+      { name: 'Nicol Bolas, the Arisen', mana_cost: '', type_line: 'Legendary Planeswalker — Bolas', oracle_text: "+2: Draw two cards.\n−3: Nicol Bolas, the Arisen deals 10 damage to target creature or planeswalker.\n−4: Put target creature or planeswalker card from a graveyard onto the battlefield under your control.\n−12: Exile all but the last card of target player's library.", loyalty: '7', colors: ['U', 'B', 'R'], image: { small: 'back-s.jpg', normal: 'back.jpg', art: 'back-a.jpg' } }] }; return makeDef(sf); };
 await test('Nicol Bolas, the Ravager: exiles himself and returns transformed as the Arisen under his owner\'s control', async () => {
   const d = BOLAS();
   assert.equal(unhandledOf(d).length, 0, JSON.stringify(unhandledOf(d)));
@@ -2661,6 +2661,8 @@ await test('Nicol Bolas, the Ravager: exiles himself and returns transformed as 
   assert.ok(!g.isCreature(bolas) && g.isType(bolas, 'planeswalker'));
   assert.equal(bolas.counters.loyalty, 7, 'enters with the back face\'s loyalty');
   assert.equal(bolas.def.loyaltyAbilities.length, 4);
+  assert.equal(bolas.def.image?.normal, 'back.jpg', "shows the back face's art");
+  assert.ok(!g.hasKw(bolas, 'flying'), "the Arisen doesn't have the front face's flying");
   assert.equal(b.hand.length, h, 'no second discard: the back face has no enters trigger');
   await g.moveCard(bolas, 'graveyard'); assert.match(bolas.def.name, /^Nicol Bolas, the Ravager/, 'front face in the graveyard');
 });
