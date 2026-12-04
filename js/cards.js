@@ -1763,6 +1763,9 @@ function parseStatic(l) {
   if (/^if ~ would be put into a graveyard from anywhere, (?:reveal ~ and )?shuffle it into its owner's library instead$/.test(l)) return { kind: 'shuffleInsteadOfGy' };
   // Vizier of the Menagerie / Chromatic Orrery (v1.43).
   if ((m = /^you may spend mana as though it were mana of any (type|colou?r)(?: to cast (creature|[a-z]+) spells)?$/.exec(l))) return { kind: 'spendAny', anyType: m[1] === 'type', spells: m[2] || null };
+  // Maskwood Nexus: "Creatures you control are every creature type. The same is true for creature spells you control and
+  // creature cards you own that aren't on the battlefield."
+  if ((m = /^creatures you control are every creature type(\. the same is true for creature spells you control and creature cards you own that aren't on the battlefield)?$/.exec(l))) return { kind: 'everyCreatureType', all: !!m[1] };
   if (/^slivers you control and nontoken creatures you control are the chosen type in addition to their other (?:creature )?types/.test(l)) return { kind: 'typeAdd', chosen: true };
   if (/^the same is true for (?:sliver spells you control and nontoken creature spells you control|creature spells you control and creature cards you own that aren't on the battlefield)$/.test(l)) return { kind: 'noteOnly' };
   if (/^~ is the chosen type in addition to its other types$/.test(l)) return { kind: 'selfChosenType' };

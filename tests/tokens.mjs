@@ -2674,6 +2674,25 @@ await test('Nicol Bolas as commander transforms instead of going to the command 
   assert.equal(bolas.zone, 'battlefield'); assert.equal(bolas.def.name, 'Nicol Bolas, the Arisen'); assert.equal(bolas.counters.loyalty, 7);
   await g.moveCard(bolas, 'graveyard'); assert.equal(bolas.zone, 'command', 'still goes to the command zone when it dies');
 });
+await test('Maskwood Nexus: your creatures, creature spells and creature cards are every creature type', async () => {
+  const mw = card('Maskwood Nexus', 'Artifact', "Creatures you control are every creature type. The same is true for creature spells you control and creature cards you own that aren't on the battlefield.\n{3}, {T}: Create a 2/2 blue Shapeshifter creature token with changeling. (It is every creature type.)", { cmc: 4, mana_cost: '{4}' });
+  assert.equal(unhandledOf(mw).length, 0, JSON.stringify(unhandledOf(mw)));
+  const g = game(); const [a, b] = g.players;
+  const bear = await onField(g, a, card('My Bear', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  const theirs = await onField(g, b, card('Their Bear', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  const inHand = g.makeCard(card('Hand Bear', 'Creature — Bear', ''), a); g.put(inHand, a, 'hand');
+  const rock = await onField(g, a, card('Rock', 'Artifact', ''));
+  assert.ok(!g.hasSubtype(bear, 'dragon'), 'not before the Nexus');
+  const nexus = await onField(g, a, mw);
+  assert.ok(g.hasSubtype(bear, 'dragon') && g.hasSubtype(bear, 'elf'), 'creatures you control');
+  assert.ok(!g.hasSubtype(theirs, 'dragon'), "an opponent's creature isn't");
+  assert.ok(!g.hasSubtype(rock, 'dragon'), 'a noncreature artifact isn\'t');
+  assert.ok(g.hasSubtype(inHand, 'dragon') && g.defHasSubtype(inHand.def, 'dragon', a), 'creature cards you own in hand');
+  assert.ok(!g.defHasSubtype(inHand.def, 'dragon'), 'no owner given → no Nexus');
+  await g.runEffects(mw.activated[0].effects, { source: nexus, controller: a, targets: [] });
+  const tok = a.battlefield.find((q) => /Shapeshifter/.test(q.def.name)); assert.ok(tok, a.battlefield.map((q) => q.def.name).join()); assert.ok(g.hasKw(tok, 'changeling'), 'changeling');
+  await g.moveCard(nexus, 'graveyard'); assert.ok(!g.hasSubtype(bear, 'dragon'), 'gone with the Nexus');
+});
 await test('"Transform ~" turns a double-faced permanent over in place, and back again', async () => {
   const sf = { name: 'Test Pup // Test Wolf', layout: 'transform', oracle_id: 'o:pup', cmc: 2, mana_cost: '{1}{G}', type_line: 'Creature — Human Werewolf // Creature — Werewolf', colors: ['G'], color_identity: ['G'], keywords: [],
     card_faces: [{ name: 'Test Pup', mana_cost: '{1}{G}', type_line: 'Creature — Human Werewolf', oracle_text: '{2}: Transform Test Pup.', power: '2', toughness: '2', colors: ['G'] },

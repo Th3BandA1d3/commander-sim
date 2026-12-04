@@ -149,19 +149,22 @@ export class Game {
     return false;
   }
   // Subtype check for cards that aren't on the battlefield (changeling counts as every creature type).
-  defHasSubtype(def, sub) { return !!sub && (def.subtypes.includes(sub) || ((def.isCreature || def.types?.includes('kindred') || def.types?.includes('tribal')) && (def.keywords?.has?.('changeling') || (def.scryKeywords || []).includes('changeling')))); }
+  // Maskwood Nexus: a player's creatures (and, with `all`, their creature spells and creature cards elsewhere) are every type.
+  everyCreatureType(who, onBf = true) { return !!who?.battlefield?.some((q) => q.def.statics?.some((st) => st.kind === 'everyCreatureType' && (onBf || st.all))); }
+  // `who`: the card's owner (or the spell's controller), for Maskwood Nexus.
+  defHasSubtype(def, sub, who) { return !!sub && (def.subtypes.includes(sub) || (!!who && !!def.isCreature && this.everyCreatureType(who, false)) || ((def.isCreature || def.types?.includes('kindred') || def.types?.includes('tribal')) && (def.keywords?.has?.('changeling') || (def.scryKeywords || []).includes('changeling')))); }
   // Quick Sliver: "Any player may cast Sliver spells as though they had flash."
   flashGranted(pl, def) {
-    for (const q of this.alive) for (const src of q.battlefield) for (const st of src.def.statics) if (st.kind === 'flashFor' && (st.any || q === pl) && this.defHasSubtype(def, st.subtype)) return true;
+    for (const q of this.alive) for (const src of q.battlefield) for (const st of src.def.statics) if (st.kind === 'flashFor' && (st.any || q === pl) && this.defHasSubtype(def, st.subtype, pl)) return true;
     return false;
   }
   // Hatchery Sliver: "Each Sliver spell you cast has replicate. The replicate cost is equal to its mana cost."
-  replicateGranted(pl, def) { return pl.battlefield.some((src) => src.def.statics.some((st) => st.kind === 'grantReplicate' && this.defHasSubtype(def, st.subtype))); }
+  replicateGranted(pl, def) { return pl.battlefield.some((src) => src.def.statics.some((st) => st.kind === 'grantReplicate' && this.defHasSubtype(def, st.subtype, pl))); }
   // Encore cost for a graveyard card: its own Encore keyword, or {X} = mana value from Sliver Gravemother.
   encoreCost(pl, c) {
     if (!c.def.isCreature) return null;
     if (typeof c.def.kw?.encore === 'string') return (c.def.kw.encore.match(/^(\{[^}]+\})+/) || [''])[0] || null;
-    if (pl.battlefield.some((src) => src.def.statics.some((st) => st.kind === 'grantEncore' && this.defHasSubtype(c.def, st.subtype)))) return `{${c.def.cmc || 0}}`;
+    if (pl.battlefield.some((src) => src.def.statics.some((st) => st.kind === 'grantEncore' && this.defHasSubtype(c.def, st.subtype, pl)))) return `{${c.def.cmc || 0}}`;
     return null;
   }
   // Exploding Barrel: "This ability costs {1} less to activate for each pressure counter on this artifact."
@@ -414,7 +417,7 @@ export class Game {
       case 'selfCounters': return !!source && source.zone === 'battlefield' && (source.counters?.[c.kind] || 0) >= c.min;
       case 'castFromHandCrowd': return !!source?.flags?.castFromHand && this.allPerms().filter((q) => q !== source && this.isCreature(q)).length >= c.min;
       case 'thatAttackedYou': { const t = ctx?.that; return !!t && !!t.lastAttack && t.lastAttack.tt === t.turnsTaken && t.lastAttack.opps.includes(pl.id); }
-      case 'kindredAtCast': return pl.battlefield.some((q) => q !== source && this.hasSubtype(q, c.subtype)) || pl.hand.some((h) => this.defHasSubtype(h.def, c.subtype));
+      case 'kindredAtCast': return pl.battlefield.some((q) => q !== source && this.hasSubtype(q, c.subtype)) || pl.hand.some((h) => this.defHasSubtype(h.def, c.subtype, pl));
       case 'notDid': return !this.lastDid;
       case 'selfAttacked': return source?.flags?.attackedTurn === this.turn;
       case 'kicked': return (source?.flags?.kicks || 0) > 0;
@@ -1248,7 +1251,7 @@ export class Game {
     if (def.selfReduceArtifactMv) reduce += pl.battlefield.filter((p) => p.def.types.includes('artifact') && !this.isCreature(p)).reduce((n2, p) => n2 + (p.def.cmc || 0), 0);
     if (def.selfReduceBigTarget && this.bigTargetFor(pl, def.selfReduceBigTarget.power)) reduce += def.selfReduceBigTarget.n;
     // Morophon: spells of the chosen type cost {W}{U}{B}{R}{G} less (coloured mana only).
-    for (const src of pl.battlefield) for (const st of src.def.statics) if (st.kind === 'costReduceColored' && src.flags.chosenType && this.defHasSubtype(def, src.flags.chosenType)) for (const k of ['W', 'U', 'B', 'R', 'G']) if (cost[k] > 0) cost[k]--;
+    for (const src of pl.battlefield) for (const st of src.def.statics) if (st.kind === 'costReduceColored' && src.flags.chosenType && this.defHasSubtype(def, src.flags.chosenType, pl)) for (const k of ['W', 'U', 'B', 'R', 'G']) if (cost[k] > 0) cost[k]--;
     if (def.selfReducePower) reduce += pl.battlefield.filter((p) => this.isCreature(p)).reduce((s, p) => s + Math.max(0, this.power(p)), 0);
     if (def.kw?.['affinity for artifacts']) reduce += pl.battlefield.filter((c) => c.def.types.includes('artifact')).length;
     for (const src of [...pl.battlefield, ...pl.command]) for (const st of src.def.statics) if (st.kind === 'costReduce' && !st.all && (src.zone === 'battlefield' || st.eminence) && !(st.other && src === card) && this.reduceMatches(st, src, card)) reduce += st.n;
@@ -1343,11 +1346,11 @@ export class Game {
     { const top = pl.library[pl.library.length - 1];
       const tp = top && !top.def.isLand ? this.topPermFor(pl, top) : null;
       if (tp) { castable.push([top, tp.st.citadel ? 'citadel' : false]); this._topFlash = tp.st.flash ? top : null; }
-      else if (top && !top.def.isLand && pl.battlefield.some((src) => src.def.statics.some((st) => st.kind === 'castFromTop' && (st.filter || st.chosen) && (st.filter ? st.filter.some((f) => (f === 'colorless' ? !top.def.colors.length : top.def.types.includes(f))) : top.def.isCreature && (!st.chosen || this.defHasSubtype(top.def, src.flags.chosenType)))))) castable.push([top, false]); }
+      else if (top && !top.def.isLand && pl.battlefield.some((src) => src.def.statics.some((st) => st.kind === 'castFromTop' && (st.filter || st.chosen) && (st.filter ? st.filter.some((f) => (f === 'colorless' ? !top.def.colors.length : top.def.types.includes(f))) : top.def.isCreature && (!st.chosen || this.defHasSubtype(top.def, src.flags.chosenType, pl)))))) castable.push([top, false]); }
     for (const c of pl.graveyard) if (c.flags.castFromGyTurn === this.turn && !c.def.isLand && !castable.some(([k]) => k === c)) castable.push([c, false]);
     // Dracogenesis: Dragon spells (from hand or the command zone) without paying their mana costs.
     { const fs = pl.battlefield.flatMap((q) => q.def.statics.filter((st) => st.kind === 'freeCastType'));
-      if (fs.length) for (const c of [...(noHand ? [] : pl.hand), ...pl.command]) if (!c.def.isLand && fs.some((st) => this.defHasSubtype(c.def, st.subtype)) && costTotal(c.def.cost) > 0) castable.push([c, 'freeType']); }
+      if (fs.length) for (const c of [...(noHand ? [] : pl.hand), ...pl.command]) if (!c.def.isLand && fs.some((st) => this.defHasSubtype(c.def, st.subtype, pl)) && costTotal(c.def.cost) > 0) castable.push([c, 'freeType']); }
     // Valgavoth: during your turn, play cards exiled with it; spells cost life equal to their mana value.
     if (this.valgaExiled && this.activePlayer() === pl) { const vs = new Set(pl.battlefield.filter((q) => q.def.statics.some((st) => st.kind === 'valgaPlay')).map((q) => q.id));
       if (vs.size) for (const o of this.players) for (const c of o.exile) if (vs.has(this.valgaExiled[c.id])) {
@@ -1387,7 +1390,7 @@ export class Game {
     for (const c of pl.hand) {
       const k = Object.keys(c.def.kw || {}).find((x) => /cycling$/.test(x));
       // Homing Sliver: "Each Sliver card in each player's hand has slivercycling {3}."
-      const gr = !k && this.allPerms().flatMap((q) => q.def.statics).find((st) => st.kind === 'grantCycling' && this.defHasSubtype(c.def, st.subtype));
+      const gr = !k && this.allPerms().flatMap((q) => q.def.statics).find((st) => st.kind === 'grantCycling' && this.defHasSubtype(c.def, st.subtype, pl));
       if (!k && !gr) continue;
       const kind = k || gr.cycling; const costStr = k ? (typeof c.def.kw[k] === 'string' ? c.def.kw[k] : '{2}') : gr.cost;
       if (this.canAfford(pl, parseCost(costStr))) acts.push({ type: 'cycle', card: c, kind, cost: costStr, label: `${kind[0].toUpperCase() + kind.slice(1)} ${c.def.name}` });
@@ -1997,7 +2000,7 @@ export class Game {
     }
     // Cascade: its own, plus "Sliver spells you cast have cascade" (The First Sliver) and Zhulodok's "Cascade, cascade".
     let cascades = def.kw?.cascade || def.keywords.has('cascade') ? 1 : 0;
-    for (const src of pl.battlefield) for (const st of src.def.statics) if (st.kind === 'grantCascade' && (!st.fromHand || fromHand) && def.cmc >= (st.minMv || 0) && (st.filter === '@first' ? this.stats.cast.filter((c2) => c2.p === pl.index && c2.turn === this.turn).length === 1 : st.filter === 'colorless' ? !def.colors.length : this.defHasSubtype(def, st.filter))) cascades += st.times || 1;
+    for (const src of pl.battlefield) for (const st of src.def.statics) if (st.kind === 'grantCascade' && (!st.fromHand || fromHand) && def.cmc >= (st.minMv || 0) && (st.filter === '@first' ? this.stats.cast.filter((c2) => c2.p === pl.index && c2.turn === this.turn).length === 1 : st.filter === 'colorless' ? !def.colors.length : this.defHasSubtype(def, st.filter, pl))) cascades += st.times || 1;
     for (let i = 0; i < cascades && !this.over; i++) await this.cascade(pl, card);
     await this.resolveStack();
     return true;
@@ -2108,7 +2111,7 @@ export class Game {
   uncounterable(item) {
     const d = item.card.def;
     if (d.flags?.uncounterable || item.uncounterable) return true;
-    return item.controller.battlefield.some((src) => src.def.statics.some((st) => st.kind === 'uncounterable' && st.filter.some((f) => (f === 'instant' || f === 'sorcery' ? d.types.includes(f) : this.defHasSubtype(d, f)))));
+    return item.controller.battlefield.some((src) => src.def.statics.some((st) => st.kind === 'uncounterable' && st.filter.some((f) => (f === 'instant' || f === 'sorcery' ? d.types.includes(f) : this.defHasSubtype(d, f, item.controller)))));
   }
 
   targetStillLegal(t) {
@@ -2305,7 +2308,7 @@ export class Game {
     if (ev === 'cast' && on.castMvMin != null && (subj?.def?.cmc || 0) < on.castMvMin) return false;
     if (ev === 'cast' && on.castMvMax != null && (subj?.def?.cmc || 0) > on.castMvMax) return false;
     if (ev === 'cast' && on.castFromGy && !ctx.fromGy) return false;
-    if (ev === 'cast' && on.castChosen && !(src.flags.chosenType && this.defHasSubtype(subj.def, src.flags.chosenType))) return false;
+    if (ev === 'cast' && on.castChosen && !(src.flags.chosenType && this.defHasSubtype(subj.def, src.flags.chosenType, subj.controller || subj.owner))) return false;
     if (ev === 'cast' && on.oppTurn && this.activePlayer() === src.controller) return false;
     if (ev === 'cast' && on.myTurn && this.activePlayer() !== src.controller) return false;
     if (ev === 'cast' && on.firstEachTurn && this.stats.cast.filter((c2) => c2.p === ctx.player?.index && c2.turn === this.turn).length !== 1) return false;
@@ -2323,6 +2326,7 @@ export class Game {
     if (!c.def.isCreature && !c.def.subtypes.includes('sliver')) return false;
     if (c.flags?.chosenType === sub && c.def.statics.some((st) => st.kind === 'selfChosenType')) return true;
     const who = c.zone === 'battlefield' ? c.controller : c.owner;
+    if (c.def.isCreature && this.everyCreatureType(c.zone === 'stack' ? c.controller || who : who, c.zone === 'battlefield')) return true;
     if (who && (c.def.subtypes.includes('sliver') || !c.isToken)) for (const r of who.battlefield) if (r.flags?.chosenType === sub && r.def.statics.some((st) => st.kind === 'typeAdd')) return true;
     return false;
   }
@@ -2481,7 +2485,7 @@ export class Game {
       if (w === 'multicolored') return (d.colors || []).length > 1;
       if (w === 'monocolored') return (d.colors || []).length === 1;
       if (COL[w]) return (d.colors || []).includes(COL[w]);
-      return this.defHasSubtype(d, w.replace(/s$/, '')) || d.subtypes.includes(w);
+      return this.defHasSubtype(d, w.replace(/s$/, ''), card.controller || card.owner) || d.subtypes.includes(w);
     };
     return f.split(/\s+/).every(one);
   }
@@ -3221,7 +3225,7 @@ export class Game {
       case 'skipNextUntap': for (const pv of ctx.memo?.prev || []) if (pv.perm?.zone === 'battlefield') { pv.perm.flags.skipUntap = true; this.log(`${pv.perm.def.name} doesn't untap during its controller's next untap step.`); } return;
       case 'searchToGy': {
         const ws = String(e.filter || '').toLowerCase().split(/\s+/).filter(Boolean);
-        const cands = pl.library.filter((c) => ws.every((w) => (w === 'permanent' ? c.def.isPermanentCard : this.cardMatchesText(c.def, w) || this.defHasSubtype(c.def, w))));
+        const cands = pl.library.filter((c) => ws.every((w) => (w === 'permanent' ? c.def.isPermanentCard : this.cardMatchesText(c.def, w) || this.defHasSubtype(c.def, w, pl))));
         this.lastDid = false; this.lastFound = null;
         const up = Math.min(cands.length, this.num(e.upTo || 1, x));
         const got = up ? await pl.ctrl.chooseCards(this, pl, { title: `Search for ${up > 1 ? `up to ${up}` : 'a'} ${e.filter ? e.filter + ' ' : ''}card${up > 1 ? 's' : ''} (${up > 1 ? 'they go' : 'it goes'} to your graveyard)`, cards: cands, min: pl.isAI ? up : 0, max: up, purpose: 'tutor', source }) : [];
