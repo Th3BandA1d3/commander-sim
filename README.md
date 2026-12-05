@@ -149,6 +149,15 @@ All levels track who the biggest threat is and who has been attacking them.
 
 A deck can only be played with **exactly 100 cards**, commander(s) included. This applies to your seat, to AIs using your saved decks, and to online games. The only exception is a card in the deck that changes the size, such as Yorion's companion rule (at least 120). In the deck list, a deck that isn't 100 cards shows its count in red. Its page says how many cards to add or take out, and the Play button stays off until it's fixed. The editor also stops you adding a second copy of a card, unless it's a basic land or a card that allows any number of copies.
 
+## Friends
+
+**Home → Friends** lets you find other Commander Realms players, see who's on right now and invite them to a game.
+
+- The first time, pick a **player name** and tap **Go online**. Your name and whether you're online are public so others can find you; no account, email or phone number is needed. Tap **Edit** to change your name or to turn off **Show me as online** (you can still see and invite others).
+- **Search** finds players by name. A green dot means active now, amber means in a game, otherwise you see when they were last on. Tap ☆ to add someone to **Your friends**; they're listed first.
+- **Invite** (on anyone active) opens a hosted game and sends them an invite. They get a pop-up anywhere in the app: **Pick a deck & join** takes them to the join screen with your code filled in, or **No thanks**. You see their answer in the lobby. From a hosted lobby you can also tap **Invite a friend in the app**. Players in a game are told you invited them and you hear they're busy.
+- How it works: there's no Commander Realms server. Players meet through free public relays (Nostr), the same way online games use a free public service to connect phones. Invites are encrypted so only the invited player can read them, and they expire after 15 minutes. Your Friends key and friends list are part of your backup.
+
 ## Play with a friend (online)
 
 **Home → Play with a friend.** Both of you pick a deck. One phone taps **Host a game** and gets a 5-letter code (and **Send the invite**, a link that opens the join screen). The other taps **Join a game** and enters the code. The host chooses **None — just us (PvP)**, or **1–2 AIs** to join the free-for-all, then taps **Start game**.

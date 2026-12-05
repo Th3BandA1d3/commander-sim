@@ -979,3 +979,21 @@ ul.devlist .dt { margin-right: 0; }
 .roll-out p { margin: 6px 0 10px; }
 .roll-out .btn { width: 100%; }
 @media (prefers-reduced-motion: reduce) { .d20.spin { animation: none; } }
+
+/* Friends (v1.83) */
+.frhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0 10px; }
+.frh { margin: 16px 0 6px; font-size: 1em; display: flex; align-items: baseline; gap: 8px; }
+.frh small { opacity: .6; font-weight: normal; }
+.frrow { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 12px; background: rgba(255,255,255,.05); margin-bottom: 6px; }
+.frrow .frn { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.frrow .frn b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.frrow .frn small { opacity: .65; }
+.frrow .btn.small { padding: 6px 12px; min-height: 0; }
+.fdot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: rgba(255,255,255,.25); flex: none; vertical-align: middle; }
+.fdot.on { background: #3ddc84; box-shadow: 0 0 6px #3ddc84aa; }
+.fdot.busy { background: #f5b942; }
+.ondot { color: #3ddc84; font-weight: 600; }
+.invsheet .warn { color: #f5b942; }
+.btn.pulse { animation: frpulse 1.4s ease-in-out infinite; }
+@keyframes frpulse { 50% { box-shadow: 0 0 0 6px rgba(255,255,255,.15); } }
+@media (prefers-reduced-motion: reduce) { .btn.pulse { animation: none; } }

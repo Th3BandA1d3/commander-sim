@@ -3,6 +3,7 @@ import { ACHIEVEMENTS, unlocked } from './achievements.js';
 import { STARTERS, starterByKey, loadStarterDeck } from './starters.js';
 import { devOn, devUnlocked, lockDev, checkDevCode, recordFound, APP_VERSION } from './devfixes.js';
 import { hostRoom, joinRoom, newCode, cleanCode, RemoteController } from './net.js';
+import { readFriends, writeFriends, addFriend, removeFriend, isFriend, isActive, agoText, sortPlayers, startFriends, friendsNet, cleanName as cleanPlayerName } from './friends.js';
 import { reportIssue, flags, reportSettingsHtml, bindReportSettings, importFromHash } from './ui/report.js';
 import { devScreen, devUnlock } from './ui/devui.js';
 import { parseDeckText, deckToText, deckCount } from './deckparse.js';
@@ -67,7 +68,7 @@ function busy(msg) {
 }
 
 // ---------- routing ----------
-const routes = { gauntlet: () => gauntletView(), dev: () => devScreen(app, { screen, go, scanDecks, testCard, decks: deckChecker }), watch: watchSetup, learn: learnView, home, decks, deck: deckView, import: importView, scan, setup, settings: settingsView, online: onlineView, deckedit: deckEdit, lab: labView, help: helpView, achievements: achView };
+const routes = { gauntlet: () => gauntletView(), dev: () => devScreen(app, { screen, go, scanDecks, testCard, decks: deckChecker }), watch: watchSetup, learn: learnView, home, decks, deck: deckView, import: importView, scan, setup, settings: settingsView, online: onlineView, friends: friendsView, deckedit: deckEdit, lab: labView, help: helpView, achievements: achView };
 
 function achView() {
   const have = unlocked(); const n = ACHIEVEMENTS.filter((a) => have[a.id]).length;
@@ -76,11 +77,12 @@ function achView() {
 }
 // The current game or scanner screen, so it can be shut down cleanly when you navigate away.
 let active = null;
-function setActive(x) { active = x; globalThis.__activeView = x; }
+function setActive(x) { active = x; globalThis.__activeView = x; friendsNet()?.setStatus(x && x.game ? 'playing' : 'online'); }
 function go(name, arg) {
   app.onclick = null;
   if (online && name !== 'online') closeOnline();
-  const a = active; active = null;
+  clearInterval(friendsTimer); friendsTimer = null;
+  const a = active; active = null; if (a) friendsNet()?.setStatus('online');
   if (a) { try { a.destroy ? a.destroy() : a.stop(); } catch (e) { console.error(e); } }
   window.scrollTo(0, 0); (routes[name] || home)(arg);
 }
@@ -111,6 +113,7 @@ function home() {
       <button class="btn ${resume ? 'ghost' : 'go'} big" data-go="setup">${resume ? 'New game' : 'Play'}</button>
       <button class="btn ghost big learnbtn" data-go="learn">Learn <small>starter decks &amp; guides</small></button>
       <button class="btn ghost big" data-go="online">Play with a friend <small>online · with or without AI</small></button>
+      <button class="btn ghost big" data-go="friends">Friends <small>${readFriends().name ? `find players · invite to a game${friendsCache.active ? ` · <b class="ondot">${friendsCache.active} active</b>` : ''}` : 'find players · invite to a game'}</small></button>
       <button class="btn ghost big" data-go="gauntlet">Gauntlet <small>${(() => { const r = currentRun(); return r && !r.over ? `round ${r.round + 1} of ${LADDER.length} · ${h(r.deckTitle)}` : 'your deck vs a ladder of precons'; })()}</small></button>
       <button class="btn ghost big" data-go="watch">Watch <small>two AIs play each other</small></button>
       <button class="btn ghost big" data-go="decks">My decks <small>${ds.length}</small></button>
@@ -1084,15 +1087,119 @@ async function playGauntletRound() {
   } catch (err) { b.close(); toast(err.message, 6000); console.error(err); }
 }
 
+// ---------- friends (v1.83) ----------
+// Find players, see who's active and invite them to an online game. The network side is js/friends.js.
+const friendsCache = { list: null, at: 0, active: 0 };
+let friendsTimer = null;
+const dot = (p) => (isActive(p) ? `<i class="fdot ${p.status === 'playing' ? 'busy' : 'on'}"></i>` : '<i class="fdot"></i>');
+const statusText = (p) => (!p ? 'not seen yet' : isActive(p) ? (p.status === 'playing' ? 'in a game' : 'active now') : `seen ${agoText(p.seenAt)}`);
+
+function friendsView() {
+  const fs = readFriends();
+  if (!fs.name) {
+    screen('Friends', `
+      <p class="hint">Find other Commander Realms players, see who's on right now and invite them to a game.</p>
+      <label class="field">Your player name<input name="pname" maxlength="24" value="${h(settings.name === 'You' ? '' : settings.name || '')}" placeholder="How friends will find you"></label>
+      <p class="hint">Your player name and whether you're online are <b>public</b>: they're shared through free public relays (Nostr) so other players can find you, the same way online games already use a free public service to connect phones. No account, email or phone number is needed. Invites are private (encrypted). You can hide yourself any time.</p>
+      <div class="acts"><button class="btn go" data-k="goonline">Go online</button></div>`);
+    $('[data-k=goonline]').onclick = () => {
+      const n = cleanPlayerName($('[name=pname]').value); if (n.length < 2) { toast('Pick a name with at least 2 letters'); return; }
+      writeFriends({ ...readFriends(), name: n, visible: true });
+      if (settings.name === 'You' || !settings.name) { settings = { ...settings, name: n }; saveSettings(settings); }
+      bootFriends().then(() => go('friends')); go('friends');
+    };
+    return;
+  }
+  const st = (friendsView.st ||= { q: '' });
+  screen('Friends', `
+    <div class="frhead"><span>${fs.visible === false ? '<i class="fdot"></i> Hidden' : '<i class="fdot on"></i> You\'re online'} as <b>${h(fs.name)}</b></span><button class="btn ghost small" data-k="me">Edit</button></div>
+    <label class="field"><input name="fq" type="search" value="${h(st.q)}" placeholder="Search players by name" autocomplete="off"></label>
+    <div class="frbody"><p class="hint">Connecting…</p></div>
+    <p class="hint">Invite someone who's active: your phone hosts the game and they get a message to join. Players need the same app version (${APP_VERSION}).</p>`);
+  const body = $('.frbody');
+  const row = (p, f) => {
+    const pk = p?.pk || f.pk; const name = p?.name || f?.name || 'Player'; const friend = isFriend(pk);
+    return `<div class="frrow" data-pk="${h(pk)}">${dot(p)}<div class="frn"><b>${h(name)}</b><small>${h(statusText(p))}${p?.v && p.v !== APP_VERSION && isActive(p) ? ` · ${h(p.v)}` : ''}</small></div>
+      ${isActive(p) ? `<button class="btn ${p.status === 'playing' ? 'ghost' : 'go'} small" data-inv="${h(pk)}">Invite</button>` : ''}
+      <button class="btn ghost small" data-fr="${h(pk)}" aria-label="${friend ? 'Remove friend' : 'Add friend'}">${friend ? '★' : '☆'}</button></div>`;
+  };
+  const draw = () => {
+    const list = friendsCache.list; const net = friendsNet();
+    if (!net) { body.innerHTML = '<p class="hint">Connecting…</p>'; return; }
+    if (!list) { body.innerHTML = '<p class="hint">Looking for players…</p>'; return; }
+    const by = new Map(list.map((p) => [p.pk, p])); const friends = readFriends().friends;
+    const q = st.q.trim();
+    if (q) {
+      const hits = sortPlayers(list, q).slice(0, 40);
+      body.innerHTML = `<h3 class="frh">Players named “${h(q)}”</h3>${hits.map((p) => row(p)).join('') || '<p class="empty">Nobody by that name yet. They need to open Friends once to be findable.</p>'}`;
+    } else {
+      const fr = friends.map((f) => ({ f, p: by.get(f.pk) })).sort((a, b) => (isActive(b.p) - isActive(a.p)) || ((b.p?.seenAt || 0) - (a.p?.seenAt || 0)));
+      const others = sortPlayers(list).filter((p) => isActive(p) && !isFriend(p.pk)).slice(0, 30);
+      body.innerHTML = `<h3 class="frh">Your friends <small>${fr.filter((x) => isActive(x.p)).length} active</small></h3>
+        ${fr.map(({ f, p }) => row(p, f)).join('') || '<p class="empty">No friends yet. Search for a name, or tap ☆ on someone below.</p>'}
+        <h3 class="frh">Active now <small>${others.length}</small></h3>
+        ${others.map((p) => row(p)).join('') || '<p class="empty">Nobody else is on right now.</p>'}`;
+    }
+    body.querySelectorAll('[data-fr]').forEach((b) => (b.onclick = () => { const pk = b.dataset.fr; const p = by.get(pk); if (isFriend(pk)) { if (confirm(`Remove ${p?.name || 'this player'} from your friends?`)) removeFriend(pk); } else { addFriend(pk, p?.name); toast(`${p?.name || 'Player'} added to your friends`); } draw(); }));
+    body.querySelectorAll('[data-inv]').forEach((b) => (b.onclick = () => { const p = by.get(b.dataset.inv); if (p) go('online', { invite: p }); }));
+  };
+  const refresh = async () => {
+    const net = friendsNet() || await bootFriends().catch((e) => { body.innerHTML = `<p class="status hint">${h(e.message)}</p>`; return null; });
+    if (!net) return; draw();
+    try { friendsCache.list = await net.players(); friendsCache.at = Date.now(); friendsCache.active = friendsCache.list.filter((p) => isActive(p)).length; } catch (e) { if (!friendsCache.list) { body.innerHTML = `<p class="status hint">${h(e.message || "Couldn't reach the Friends service.")}</p>`; return; } }
+    if ($('.frbody') === body) draw();
+  };
+  $('[name=fq]').oninput = (e) => { st.q = e.target.value; draw(); };
+  $('[data-k=me]').onclick = () => {
+    const cur = readFriends();
+    const s2 = sheet(`<h3>You in Friends</h3>
+      <label class="field">Player name<input name="pn" maxlength="24" value="${h(cur.name)}"></label>
+      <label class="check"><input type="checkbox" name="vis" ${cur.visible === false ? '' : 'checked'}> Show me as online so players can see and invite me</label>
+      <p class="hint">Turned off, you still see others and can invite them, but you show as offline.</p>
+      <div class="acts"><button class="btn go" data-k="save">Save</button></div>`);
+    s2.el.querySelector('[data-k=save]').onclick = () => {
+      const n = cleanPlayerName(s2.el.querySelector('[name=pn]').value); if (n.length < 2) { toast('Pick a name with at least 2 letters'); return; }
+      writeFriends({ ...readFriends(), name: n, visible: s2.el.querySelector('[name=vis]').checked });
+      friendsNet()?.announce().catch(() => {}); s2.close(); go('friends');
+    };
+  };
+  draw(); refresh();
+  friendsTimer = setInterval(refresh, 30_000);
+}
+
+// Started at launch once the player has a Friends name, so invites reach them anywhere in the app.
+async function bootFriends() {
+  const net = await startFriends(APP_VERSION); if (!net || net.wired) return net;
+  net.wired = true; net.setStatus(active?.game ? 'playing' : 'online');
+  net.on('invite', (m) => {
+    if (active?.game) { net.answer(m, 'busy').catch(() => {}); toast(`${m.name} invited you to a game — you're in a game, so they were told you're busy.`, 6000); return; }
+    const old = $('.invsheet'); if (old) old.closest('.sheet')?.querySelector('[data-k=no]')?.click();
+    const s = sheet(`<div class="invsheet"><h3>🎲 Game invite</h3><p><b>${h(m.name)}</b> invites you to play Commander online.${m.v && m.v !== APP_VERSION ? `<br><small class="warn">They have ${h(m.v)} and you have ${APP_VERSION}; you both need the same version. Close the app completely and reopen it to update.</small>` : ''}</p>
+      <div class="acts"><button class="btn go" data-k="yes">Pick a deck &amp; join</button><button class="btn ghost" data-k="no">No thanks</button></div></div>`, { onClose: () => { if (!s.answered) { s.answered = true; net.answer(m, 'no').catch(() => {}); } } });
+    s.el.querySelector('[data-k=yes]').onclick = () => { s.answered = true; net.answer(m, 'yes').catch(() => {}); s.close(); go('online', { join: m.code, from: m.name }); };
+    s.el.querySelector('[data-k=no]').onclick = () => { s.answered = true; net.answer(m, 'no').catch(() => {}); s.close(); };
+    s.invFrom = m.from; (bootFriends.open ||= []).push(s);
+  });
+  net.on('cancel', (m) => { for (const s of bootFriends.open || []) if (s.invFrom === m.from && !s.answered) { s.answered = true; s.close(); toast('The invite was withdrawn.'); } });
+  net.on('answer', (m) => {
+    if (online?.role !== 'host' || online.code !== m.code) return;
+    toast(m.answer === 'yes' ? `${m.name} accepted — they're picking a deck and joining…` : m.answer === 'busy' ? `${m.name} is in a game right now.` : `${m.name} said no thanks.`, 5000);
+    online.invited?.delete(m.from); online.render?.();
+  });
+  return net;
+}
+
 // ---------- play with a friend (online) ----------
 let online = null; // { role, code, peer, link, guest, ... } while on the lobby screen
-function closeOnline() { try { online?.link?.close(); } catch { /* ignore */ } try { online?.peer?.destroy(); } catch { /* ignore */ } online = null; }
+function closeOnline() { for (const pk of online?.invited?.keys() || []) friendsNet()?.cancelInvite(pk).catch(() => {}); try { online?.link?.close(); } catch { /* ignore */ } try { online?.peer?.destroy(); } catch { /* ignore */ } online = null; }
 const deckPick = (sel) => { const ds = listDecks(); return `<select name="deck">${ds.map((d) => `<option value="${h(d.id)}" ${sel === d.id ? 'selected' : ''}>${h(d.title)}</option>`).join('')}<option value="random" ${sel === 'random' || !ds.length ? 'selected' : ''}>Random precon</option></select>`; };
 const onlineDeck = (id) => { if (id === 'random') return null; const d = getDeck(id); return d ? { title: d.title, commanders: d.commanders, cards: d.cards } : null; };
 function onlineView(arg) {
   closeOnline();
   const st = (onlineView.st ||= { deck: listDecks()[0]?.id || 'random', ais: 0, diff: 'normal' });
-  const code0 = cleanCode(arg || (/[#&]join=([A-Za-z0-9]+)/.exec(location.hash) || [])[1]);
+  // arg: a code (invite link), { join, from } (accepted a Friends invite) or { invite: player } (inviting from Friends).
+  const inv = arg && typeof arg === 'object' ? arg : null;
+  const code0 = cleanCode(inv ? inv.join : arg || (/[#&]join=([A-Za-z0-9]+)/.exec(location.hash) || [])[1]);
   if (code0) history.replaceState(null, '', location.pathname + location.search);
   screen('Play with a friend', `
     <p class="hint">Play on two phones over the internet — just the two of you (PvP), or both of you against AI opponents too. One phone hosts and runs the game; the other joins with a code. Each of you plays your own deck.</p>
@@ -1127,13 +1234,14 @@ function onlineView(arg) {
         link.on('close', () => { if (online?.link === link) { stEl.textContent = 'The host closed the game.'; online = null; } });
       } catch (e) { stEl.textContent = e.message; }
     };
-    if (code0) body.querySelector('[data-k=connect]').click();
+    if (inv?.join) { body.querySelector('.status').innerHTML = `Invited by <b>${h(inv.from || 'a friend')}</b>. Pick your deck above, then tap <b>Join</b>.`; body.querySelector('[data-k=connect]').classList.add('pulse'); }
+    else if (code0) body.querySelector('[data-k=connect]').click();
   };
   const showHost = async () => {
     const code = newCode();
     body.innerHTML = `<p class="status hint">Opening a game…</p>`;
     try {
-      const o = online = { role: 'host', code, guest: null };
+      const o = online = { role: 'host', code, guest: null, invited: new Map() };
       o.peer = await hostRoom(code, (link) => {
         if (online !== o) { link.close(); return; }
         link.on('hello', (m) => {
@@ -1148,7 +1256,8 @@ function onlineView(arg) {
       const render = () => {
         const g2 = o.guest;
         body.innerHTML = `<div class="joincode"><small>Game code</small><b>${code}</b></div>
-          <div class="acts col"><button class="btn ghost" data-k="invite">Send the invite</button></div>
+          <div class="acts col"><button class="btn ghost" data-k="invite">Send the invite</button>${readFriends().name ? '<button class="btn ghost" data-k="finv">Invite a friend in the app</button>' : ''}</div>
+          ${!g2 && o.invited.size ? `<p class="hint">📨 Invited ${[...o.invited.values()].map((n) => `<b>${h(n)}</b>`).join(', ')}, waiting for an answer…</p>` : ''}
           <label class="field">AI opponents<select name="ais">${[[0, 'None — just us (PvP)'], [1, '1 AI'], [2, '2 AIs']].map(([v, l]) => `<option value="${v}" ${st.ais === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
           ${st.ais ? `<label class="field">AI decks<select name="aideck"><option value="random">Random precons</option>${listDecks().map((d) => `<option value="${h(d.id)}" ${st.aiDeck === d.id ? 'selected' : ''}>${h(d.title)}</option>`).join('')}</select></label>` : ''}
           ${st.ais ? `<label class="field">AI difficulty<select name="diff">${['easy', 'normal', 'hard'].map((d) => `<option ${st.diff === d ? 'selected' : ''}>${d}</option>`).join('')}</select></label>` : ''}
@@ -1163,13 +1272,34 @@ function onlineView(arg) {
           if (navigator.share) { try { await navigator.share({ title: 'Commander Realms', text }); } catch { /* cancelled */ } } else { try { await navigator.clipboard.writeText(text); toast('Invite copied'); } catch { toast(text, 6000); } }
         };
         body.querySelector('[data-k=start]').onclick = () => startOnline(o, nameOf());
+        body.querySelector('[data-k=finv]')?.addEventListener('click', () => pickInvitee(o));
       };
+      o.render = () => { if (online === o) render(); };
       render();
+      if (inv?.invite) sendInvite(o, inv.invite);
     } catch (e) { body.innerHTML = `<p class="status hint">${h(e.message)}</p>`; online = null; }
   };
   app.querySelector('[data-k=host]').onclick = () => showHost();
   app.querySelector('[data-k=join]').onclick = () => showJoin();
-  if (code0) showJoin();
+  if (code0) showJoin(); else if (inv?.invite) showHost();
+}
+
+// Friends invites from the host lobby (v1.83).
+async function sendInvite(o, p) {
+  try {
+    const net = friendsNet() || await bootFriends(); if (!net) { toast('Open Friends first to pick your player name.'); return; }
+    await net.invite(p.pk, o.code); o.invited.set(p.pk, p.name); toast(`Invite sent to ${p.name}`); o.render?.();
+  } catch (e) { toast(e.message || "Couldn't send the invite", 5000); }
+}
+async function pickInvitee(o) {
+  const net = friendsNet() || await bootFriends().catch(() => null); if (!net) { toast("Couldn't reach the Friends service."); return; }
+  const s = sheet('<h3>Invite a friend</h3><div class="frbody"><p class="hint">Looking for players…</p></div>', { tall: true });
+  let list = friendsCache.list; try { list = await net.players(); friendsCache.list = list; } catch { /* use cached */ }
+  const act = sortPlayers(list || []).filter((p) => isActive(p));
+  const fr = act.filter((p) => isFriend(p.pk)); const rest = act.filter((p) => !isFriend(p.pk));
+  const row = (p) => `<div class="frrow">${dot(p)}<div class="frn"><b>${h(p.name)}</b><small>${h(statusText(p))}</small></div><button class="btn ${o.invited.has(p.pk) ? 'ghost' : 'go'} small" data-inv="${h(p.pk)}">${o.invited.has(p.pk) ? 'Invited' : 'Invite'}</button></div>`;
+  s.el.querySelector('.frbody').innerHTML = act.length ? `${fr.length ? `<h3 class="frh">Friends</h3>${fr.map(row).join('')}` : ''}${rest.length ? `<h3 class="frh">Active now</h3>${rest.map(row).join('')}` : ''}` : '<p class="empty">Nobody is active right now. Use “Send the invite” to text them the code instead.</p>';
+  s.el.querySelectorAll('[data-inv]').forEach((b) => (b.onclick = () => { const p = act.find((x) => x.pk === b.dataset.inv); s.close(); if (p) sendInvite(o, p); }));
 }
 
 async function startOnline(o, myName) {
@@ -1460,6 +1590,11 @@ function bindThemePicker(el) {
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 startAutoBackup();
 go('home');
+// Invites reach you anywhere in the app; the home Friends button shows how many players are active.
+if (readFriends().name) bootFriends().then((net) => net?.players()).then((list) => {
+  if (!list) return; friendsCache.list = list; friendsCache.at = Date.now(); friendsCache.active = list.filter((p) => isActive(p)).length;
+  const sm = $('[data-go=friends] small'); if (sm && friendsCache.active) sm.innerHTML = `find players · invite to a game · <b class="ondot">${friendsCache.active} active</b>`;
+}).catch(() => {});
 // A playtester's report link ("…#report=…"): save the reports for review in Dev → Reports.
 const openReview = () => { (devScreen.state ||= { tab: 'found' }).tab = 'reports'; go('dev'); };
 installHold(() => settings);

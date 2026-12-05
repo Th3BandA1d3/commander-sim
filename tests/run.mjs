@@ -8,6 +8,7 @@ import { AIController } from '../js/ai.js';
 import { planPayment } from '../js/mana.js';
 import { snapshot, restoreInto, gameFromSnapshot } from '../js/save.js';
 import { CARDS, byName, monoDeck } from './fixtures.mjs';
+import { FriendsNet, mergePlayers, sortPlayers, isActive, agoText, cleanName as cleanPlayerName, writeFriends, readFriends } from '../js/friends.js';
 
 let pass = 0; let fail = 0;
 const test = async (name, fn) => { try { await fn(); pass++; console.log('  ✓', name); } catch (e) { fail++; console.log('  ✗', name, '\n    ', e.stack.split('\n').slice(0, 4).join('\n     ')); } };
@@ -256,6 +257,84 @@ await test('undo restores state in place, keeping player objects', async () => {
   assert.equal(g.players[0], p0, 'same player object');
   assert.equal(p0.life, 40); assert.equal(p0.hand.map((c) => c.id).join(), hand); assert.equal(p0.graveyard.length, 0);
 });
+
+console.log('Friends (in-memory relay)');
+// Stand-ins for nostr-tools and a relay pool: same calls FriendsNet makes, no network.
+const fakeTools = () => {
+  const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+  let n = 0;
+  return {
+    generateSecretKey: () => Uint8Array.from({ length: 32 }, () => Math.floor(Math.random() * 256)),
+    getPublicKey: (sk) => 'pk' + hex(sk).slice(0, 16),
+    finalizeEvent: (t, sk) => ({ ...t, pubkey: 'pk' + hex(sk).slice(0, 16), id: 'ev' + (++n), sig: 's' }),
+    nip44: {
+      getConversationKey: (sk, pk) => ['pk' + hex(sk).slice(0, 16), pk].sort().join('|'),
+      encrypt: (txt, ck) => Buffer.from(JSON.stringify({ ck, txt })).toString('base64'),
+      decrypt: (b64, ck) => { const o = JSON.parse(Buffer.from(b64, 'base64').toString()); if (o.ck !== ck) throw new Error('bad key'); return o.txt; },
+    },
+  };
+};
+const fakeRelay = () => {
+  const evs = []; const subs = [];
+  const dTag = (e) => (e.tags.find((t) => t[0] === 'd') || [])[1];
+  const match = (f, e) => (!f.kinds || f.kinds.includes(e.kind)) && (!f.since || e.created_at >= f.since)
+    && Object.entries(f).filter(([k]) => k[0] === '#').every(([k, vals]) => e.tags.some((t) => t[0] === k.slice(1) && vals.includes(t[1])));
+  return {
+    evs,
+    publish(relays, e) { const i = evs.findIndex((x) => x.pubkey === e.pubkey && x.kind === e.kind && dTag(x) === dTag(e)); if (i >= 0) evs.splice(i, 1); evs.push(e); for (const s of subs) if (!s.closed && match(s.f, e)) s.p.onevent(e); return [Promise.resolve('ok')]; },
+    async querySync(relays, f) { return evs.filter((e) => match(f, e)); },
+    subscribe(relays, f, p) { const s = { f, p, closed: false }; subs.push(s); return { close: () => { s.closed = true; } }; },
+  };
+};
+{
+  const mem = {}; globalThis.localStorage = { getItem: (k) => mem[k] ?? null, setItem: (k, v) => { mem[k] = String(v); }, key: (i) => Object.keys(mem)[i], get length() { return Object.keys(mem).length; } };
+  const T = fakeTools(); const relay = fakeRelay();
+  // Each player is its own phone: swap the saved Friends state in before each one acts.
+  const phones = {};
+  const as = (who, fn) => { writeFriends(phones[who].state); const r = fn(phones[who].net); phones[who].state = readFriends(); return r; };
+  const phone = (who, name, extra = {}) => { const state = { name, visible: true, friends: [], ...extra }; writeFriends(state); const net = new FriendsNet({ tools: T, pool: relay }); phones[who] = { net, state: readFriends() }; return net; };
+  const ann = phone('ann', 'Ann'); const bob = phone('bob', 'Bob the Builder'); const cat = phone('cat', 'Cat', { visible: false });
+  await test('presence: each phone gets its own key and announces its name', async () => {
+    assert.notEqual(ann.pk, bob.pk); assert.ok(readFriends().sk, 'key saved for backups');
+    await as('ann', (n) => n.announce()); await as('bob', (n) => n.announce()); await as('cat', (n) => n.announce());
+    await as('bob', (n) => n.announce()); // a heartbeat replaces, not adds
+    assert.equal(relay.evs.filter((e) => e.pubkey === bob.pk).length, 1);
+  });
+  await test('search: finds other players by name, active first; hidden players show offline; not yourself', async () => {
+    const list = await as('ann', (n) => n.players());
+    assert.deepEqual(list.map((p) => p.name).sort(), ['Bob the Builder', 'Cat']);
+    const bobP = list.find((p) => p.name.startsWith('Bob')); const catP = list.find((p) => p.name === 'Cat');
+    assert.ok(isActive(bobP)); assert.ok(!isActive(catP), 'Cat chose to hide');
+    assert.deepEqual(sortPlayers(list, 'build').map((p) => p.name), ['Bob the Builder']);
+    assert.equal(sortPlayers(list)[0].name, 'Bob the Builder', 'active players first');
+    assert.ok(!isActive({ ...bobP, seenAt: Date.now() - 10 * 60_000 }), 'stale presence is not active');
+    assert.equal(agoText(Date.now() - 5 * 60_000), '5 min ago');
+    assert.equal(cleanPlayerName('  <Zed>\u0007 '), 'Zed');
+    assert.equal(mergePlayers([{ pubkey: 'x', created_at: 1, content: '{"status":"online"}', tags: [] }], 'me').length, 0, 'no name, no row');
+  });
+  await test('invite: only the invited player can read it; answer reaches the host', async () => {
+    as('ann', (n) => n.start('v9')); as('bob', (n) => n.start('v9')); as('cat', (n) => n.start('v9'));
+    const got = []; const catGot = []; const answers = [];
+    bob.on('invite', (m) => got.push(m)); cat.on('invite', (m) => catGot.push(m)); ann.on('answer', (m) => answers.push(m));
+    await as('ann', (n) => n.invite(bob.pk, 'K7Q2M'));
+    assert.equal(got.length, 1); assert.equal(got[0].code, 'K7Q2M'); assert.equal(got[0].name, 'Ann'); assert.equal(got[0].from, ann.pk);
+    assert.equal(catGot.length, 0, 'not addressed to Cat');
+    const inv = relay.evs.find((e) => e.tags.some((t) => t[0] === 'p' && t[1] === bob.pk));
+    assert.ok(!inv.content.includes('K7Q2M') || Buffer.from(inv.content, 'base64').toString().includes('|'), 'content is sealed');
+    assert.equal(cat.open(ann.pk, inv.content), null, "Cat can't open it");
+    await as('bob', (n) => n.answer(got[0], 'yes'));
+    assert.equal(answers.length, 1); assert.equal(answers[0].answer, 'yes'); assert.equal(answers[0].code, 'K7Q2M'); assert.equal(answers[0].name, 'Bob the Builder');
+  });
+  await test('invite: withdrawn invites, junk codes and expired invites are ignored', async () => {
+    const got = []; const cancels = []; bob.on('invite', (m) => got.push(m)); bob.on('cancel', (m) => cancels.push(m));
+    await as('ann', (n) => n.cancelInvite(bob.pk)); assert.equal(got.length, 0); assert.equal(cancels.length, 1);
+    await as('ann', (n) => n.invite(bob.pk, 'no good!')); assert.equal(got.length, 0, 'bad code');
+    const old = ann.sign({ kind: 30078, created_at: Math.floor(Date.now() / 1000) - 3600, tags: [['p', bob.pk], ['t', 'commander-realms-invite'], ['expiration', '1']], content: ann.seal(bob.pk, { code: 'ABCDE', name: 'Ann' }) });
+    bob.gotInvite(old); assert.equal(got.length, 0, 'expired');
+    for (const k of Object.keys(phones)) phones[k].net.stop(false);
+  });
+  delete globalThis.localStorage;
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
