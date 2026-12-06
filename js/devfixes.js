@@ -3,7 +3,7 @@
 import { SHIPPED_FIXES, SHIPPED_CARDS } from './rulefixes.js';
 import { COUNT_RULES } from './counts.js';
 
-export const APP_VERSION = 'v1.84'; // keep in step with VERSION in sw.js
+export const APP_VERSION = 'v1.85'; // keep in step with VERSION in sw.js
 const FIXES = 'edhsim.dev.fixes.v1';
 const FOUND = 'edhsim.dev.found.v1';
 const DEV = 'edhsim.dev.on';
@@ -420,17 +420,30 @@ export function deckListText(rows) {
   const line = (r) => `${r.qty || 1} ${r.name}`;
   return ['Commander', ...rows.filter((r) => r.commander).map(line), '', 'Deck', ...rows.filter((r) => !r.commander).map(line)].join('\n');
 }
+// v1.85: the deck list always fits. A pre-filled GitHub page only takes about 6,500 characters, which used to cut off
+// the list on big decks. The list now comes right after the summary, and when the issue is too long the card notes
+// are shortened (and the last ones left out, with a count) instead; the weekly run reads untouched text from the list.
+export const ISSUE_MAX = 6500;
 export function deckIssue(title, rows, note = '') {
   const bad = rows.filter((r) => r.texts.length);
-  const list = bad.map((r) => `- **${r.name}**${r.commander ? ' (commander)' : ''}: ${r.texts.join(' | ')}`).join('\n');
   const full = `<details><summary>Full deck list (${rows.reduce((n, r) => n + (r.qty || 1), 0)} cards, for test games)</summary>\n\n\`\`\`\n${deckListText(rows)}\n\`\`\`\n</details>`;
-  const body = [`Deck check from the Dev menu (app ${APP_VERSION}): **${title}** — ${bad.length ? `${bad.length} of ${rows.length} cards have text the game doesn't automate.` : `all ${rows.length} cards are automated; please keep testing this deck.`}`,
-    note ? `**Note for Claude:** ${note}` : '', list, full, '_Card text and the rules win over this list._'].filter(Boolean).join('\n\n');
+  const head = `Deck check from the Dev menu (app ${APP_VERSION}): **${title}** — ${bad.length ? `${bad.length} of ${rows.length} cards have text the game doesn't automate.` : `all ${rows.length} cards are automated; please keep testing this deck.`}`;
+  const tail = '_Card text and the rules win over this list._';
+  const build = (lines, more) => [head, note ? `**Note for Claude:** ${note}` : '', full, [...lines, more ? `- …and ${more} more card${more === 1 ? '' : 's'} (they're in the deck list above)` : ''].filter(Boolean).join('\n'), tail].filter(Boolean).join('\n\n');
+  let lines = bad.map((r) => `- **${r.name}**${r.commander ? ' (commander)' : ''}: ${r.texts.join(' | ')}`);
+  let body = build(lines, 0);
+  if (body.length > ISSUE_MAX) {
+    // Shorter notes first, then fewer of them — never a shorter deck list.
+    lines = bad.map((r) => { const t = r.texts.join(' | '); return `- **${r.name}**${r.commander ? ' (commander)' : ''}: ${t.length > 110 ? t.slice(0, 107) + '…' : t}`; });
+    let keep = lines.length;
+    while (keep > 0 && build(lines.slice(0, keep), lines.length - keep).length > ISSUE_MAX) keep--;
+    body = build(lines.slice(0, keep), lines.length - keep);
+  }
   return { title: bad.length ? `Deck check: ${title} — ${bad.length} card${bad.length === 1 ? '' : 's'}` : `Deck list: ${title} — all automated`, body, labels: ['rule-fix', 'my-deck'] };
 }
 export async function sendIssue(issue) {
-  const url = `https://github.com/${REPO}/issues/new?labels=${encodeURIComponent(issue.labels.join(','))}&title=${encodeURIComponent(issue.title)}&body=${encodeURIComponent(issue.body.slice(0, 6500))}`;
-  if (!ghToken()) return { ok: true, manual: true, url, cut: issue.body.length > 6500 };
+  const url = `https://github.com/${REPO}/issues/new?labels=${encodeURIComponent(issue.labels.join(','))}&title=${encodeURIComponent(issue.title)}&body=${encodeURIComponent(issue.body.slice(0, ISSUE_MAX))}`;
+  if (!ghToken()) return { ok: true, manual: true, url, cut: issue.body.length > ISSUE_MAX };
   try {
     const r = await fetch(`https://api.github.com/repos/${REPO}/issues`, { method: 'POST', headers: { Authorization: `Bearer ${ghToken()}`, Accept: 'application/vnd.github+json' }, body: JSON.stringify(issue) });
     if (r.ok) { const j = await r.json(); return { ok: true, number: j.number, url: j.html_url }; }

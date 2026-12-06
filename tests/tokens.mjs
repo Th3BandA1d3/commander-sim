@@ -954,6 +954,15 @@ await test('Dev → Decks: untouched text per card and the "Send all to Claude" 
   assert.match(i.body, /<details><summary>Full deck list \(2 cards[^]*Commander\n1 Odd Card\n\nDeck\n1 Bear/, 'the whole deck is attached for test games');
   assert.deepEqual(i.labels, ['rule-fix', 'my-deck']);
   assert.match(deckIssue('Clean Deck', [{ name: 'Bear', texts: [], qty: 1 }]).title, /^Deck list: Clean Deck — all automated$/);
+  // v1.85: a big deck keeps its whole list within the pre-filled page limit; the card notes get shorter instead.
+  const big = Array.from({ length: 99 }, (_, k) => ({ name: `Long Card Name Number ${k}, the Unwritten`, qty: 1, commander: k === 0, texts: k % 2 ? [] : ['Whenever this creature attacks, each opponent chooses a permanent they control of each permanent type and sacrifices the rest. | Then do something else rather long.'] }));
+  const bi = deckIssue('Big Deck', big);
+  const { ISSUE_MAX } = await import('../js/devfixes.js');
+  assert.ok(bi.body.length <= ISSUE_MAX, `fits: ${bi.body.length}`);
+  const fence = /```\n([^]*?)\n```/.exec(bi.body)[1];
+  assert.equal(fence.split('\n').filter((l) => /^1 /.test(l)).length, 99, 'every card is in the list');
+  assert.match(bi.body, /…and \d+ more cards/);
+  assert.match(bi.title, /50 cards$/, 'the title still counts every card that needs work');
 });
 await test('deck size: exactly 100 unless a card allows more (Yorion companion)', async () => {
   const { deckSizeRule } = await import('../js/engine.js');
