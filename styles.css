@@ -1016,3 +1016,15 @@ ul.devlist .dt { margin-right: 0; }
 /* Deck shuffle animation (v1.84) */
 #fx .fx-shuffle { position: fixed; pointer-events: none; z-index: 60; }
 #fx .fx-shuffle i { position: absolute; inset: 0; border-radius: 4px; border: 1.5px solid #0009; background: radial-gradient(circle at 50% 50%, #fff3 0 18%, transparent 19%), var(--sl, #b0893a); box-shadow: 0 2px 5px #0007; }
+
+/* Binders (v1.86) */
+.binder { border: 1px solid rgb(var(--tint) / 14%); border-radius: var(--r); background: rgb(var(--tint) / 3%); }
+.binder > summary { display: flex; align-items: center; gap: 8px; padding: 10px 12px; cursor: pointer; list-style: none; }
+.binder > summary::-webkit-details-marker { display: none; }
+.binder > summary::before { content: '▸'; transition: transform .15s; opacity: .7; }
+.binder[open] > summary::before { transform: rotate(90deg); }
+.binder .bn { font-weight: 700; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.binder .bmenu { margin-left: 4px; min-width: 36px; min-height: 36px; }
+.binder .bdecks { display: grid; gap: 8px; padding: 0 8px 8px; }
+.binder .empty.small { font-size: 13px; margin: 4px 6px 8px; }
+.decklist .loosehead { margin: 8px 2px 0; }

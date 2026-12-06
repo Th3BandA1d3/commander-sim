@@ -688,9 +688,13 @@ export function parseEffectText(text, depth = 0) {
     if (!s) continue;
     // "if you control …, <effect>": the effect happens only when the condition holds.
     let cond = null; let mc;
+    // v1.86: "If <cond>, <effect> instead." replaces the sentence before it when the condition holds (Tragic Slip-style).
+    let instead = false;
+    if (/^if .+, .+ instead$/.test(s) && effects.length) { instead = true; s = s.replace(/ instead$/, ''); }
     if ((mc = /^if (.+?), (?:you may )?(.+)$/.exec(s)) && (cond = parseCond(mc[1]))) s = mc[2];
     else cond = null;
-    if (cond) { const parts = trySplit(s) || forEach(s); if (parts) { parts.forEach((e) => (e.cond = cond)); effects.push(...parts); continue; } s = mc[0]; }
+    if (cond) { const parts = trySplit(s) || forEach(s); if (parts) { parts.forEach((e) => { e.cond = cond; if (instead) e.insteadOfPrev = true; }); if (instead && parts[0]?.onPrev === undefined && effects[effects.length - 1]?.target && parts.length === 1 && !parts[0].target && !parts[0].who) parts[0].onPrev = true; effects.push(...parts); continue; } s = mc[0]; }
+    if (instead) s = s + ' instead';
     let xCount = null; let mx; let xHalf = null;
     if ((mx = /,? where x is the number of (.+?) you control$/.exec(s))) { xCount = mx[1]; s = s.slice(0, mx.index); }
     else if ((mx = /,? where x is the number of cards in your hand$/.exec(s))) { xCount = '@hand'; s = s.slice(0, mx.index); }

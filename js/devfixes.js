@@ -3,7 +3,7 @@
 import { SHIPPED_FIXES, SHIPPED_CARDS } from './rulefixes.js';
 import { COUNT_RULES } from './counts.js';
 
-export const APP_VERSION = 'v1.85'; // keep in step with VERSION in sw.js
+export const APP_VERSION = 'v1.86'; // keep in step with VERSION in sw.js
 const FIXES = 'edhsim.dev.fixes.v1';
 const FOUND = 'edhsim.dev.found.v1';
 const DEV = 'edhsim.dev.on';
@@ -39,6 +39,7 @@ function fixTable() {
   if (table) return table;
   table = new Map();
   for (const f of SHIPPED_FIXES) table.set(normRule(f.match), { ...f, shipped: true });
+  for (const f of publishedFixes()) if (f.enabled !== false && f.review !== 'rejected') table.set(normRule(f.match), { ...f, published: true });
   for (const f of localFixes()) if (f.enabled !== false) table.set(normRule(f.match), f);
   return table;
 }
@@ -109,6 +110,8 @@ const TARGETS = ['any target', 'target creature', 'target creature an opponent c
 const N = { name: 'n', label: 'How many', type: 'number', def: 1 };
 const word = (n) => (['a', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'][+n] || String(n));
 const plural = (n, w) => (+n === 1 ? w : w + 's');
+const sgn = (x) => (+x < 0 ? String(+x) : `+${+x || 0}`); // -1 → "-1", 2 → "+2" (v1.86: shrinking works too)
+const BIGWORD = ['a', 'a', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
 export const TEMPLATES = [
   T('Search: card into your hand', [{ name: 'ty', label: 'Card', type: 'select', options: ['creature', 'artifact', 'enchantment', 'instant', 'sorcery', 'land', 'basic land', 'legendary creature', 'Equipment', 'Aura'] }], (v) => `Search your library for ${/^[aeiouAE]/.test(v.ty) ? 'an' : 'a'} ${v.ty} card, reveal it, put it into your hand, then shuffle.`),
   T('Search: card onto the battlefield', [{ name: 'ty', label: 'Card', type: 'select', options: ['basic land', 'creature', 'artifact', 'enchantment', 'land', 'Equipment'] }, { name: 'tap', label: 'Tapped?', type: 'select', options: ['tapped', 'untapped'] }], (v) => (v.ty === 'basic land' || v.ty === 'land' ? `Search your library for a ${v.ty} card, put it onto the battlefield${v.tap === 'tapped' ? ' tapped' : ''}, then shuffle.` : `Search your library for ${/^[aeiouAE]/.test(v.ty) ? 'an' : 'a'} ${v.ty} card, put it onto the battlefield, then shuffle.`)),
@@ -132,7 +135,7 @@ export const TEMPLATES = [
   T('Destroy all creatures', [], () => 'Destroy all creatures.'),
   T('Each opponent sacrifices a creature', [], () => 'Each opponent sacrifices a creature.'),
   T('Pump until end of turn', [{ name: 'who', label: 'Who', type: 'select', options: ['target creature', 'this card (~)', 'creatures you control'] }, { name: 'p', label: '+Power', type: 'number', def: 1 }, { name: 'tt', label: '+Toughness', type: 'number', def: 1 }],
-    (v) => (v.who === 'creatures you control' ? `Creatures you control get +${v.p}/+${v.tt} until end of turn.` : `${v.who.includes('~') ? '~' : 'Target creature'} gets +${v.p}/+${v.tt} until end of turn.`)),
+    (v) => (v.who === 'creatures you control' ? `Creatures you control get ${sgn(v.p)}/${sgn(v.tt)} until end of turn.` : `${v.who.includes('~') ? '~' : 'Target creature'} gets ${sgn(v.p)}/${sgn(v.tt)} until end of turn.`)),
   T('Grant a keyword until end of turn', [{ name: 'who', label: 'Who', type: 'select', options: ['target creature', 'creatures you control'] }, { name: 'k', label: 'Keyword', type: 'select', options: ['flying', 'trample', 'haste', 'lifelink', 'deathtouch', 'vigilance', 'first strike', 'indestructible', 'menace', 'hexproof'] }],
     (v) => (v.who === 'creatures you control' ? `Creatures you control gain ${v.k} until end of turn.` : `Target creature gains ${v.k} until end of turn.`)),
   T('Can\'t be blocked this turn', [], () => "Target creature can't be blocked this turn."),
@@ -198,6 +201,22 @@ export const TEMPLATES = [
   T('Each opponent loses X (devotion)', [{ name: 'c', label: 'Devotion to', type: 'select', options: ['black', 'white', 'blue', 'red', 'green'] }], (v) => `Each opponent loses X life, where X is your devotion to ${v.c}.`),
   T('Win the game', [], () => 'You win the game.'),
   T('Put a card from your graveyard on top', [{ name: 'ty', label: 'Card', type: 'select', options: ['instant or sorcery', 'creature', 'artifact', 'land'] }], (v) => `Put target ${v.ty} card from your graveyard on top of your library.`),
+  // v1.86: everything the weekly fixes taught the game (v1.84), so these wordings can be built from the Dev menu too.
+  T('-1/-1 counters', [N, { name: 'on', label: 'On', type: 'select', options: ['target creature', 'target creature you control', 'target creature an opponent controls', 'this card (~)', 'that creature'] }], (v) => `Put ${word(v.n)} -1/-1 ${plural(v.n, 'counter')} on ${v.on.includes('~') ? '~' : v.on}.`),
+  T('Tokens: as many as the damage / amount ("that many")', [{ name: 'k', label: 'Token', type: 'select', options: ['Treasure', 'Food', 'Clue', 'Blood', 'Gold'] }], (v) => `Create that many ${v.k} tokens.`),
+  T('Gain life equal to a mana value', [{ name: 'of', label: 'Of', type: 'select', options: ['the card the sentence before affected ("its")', 'the spell that was cast'] }], (v) => (v.of.startsWith('the spell') ? "You gain life equal to that spell's mana value." : 'You gain life equal to its mana value.')),
+  T('Double the power of each creature of a type', [{ name: 'ty', label: 'Type', type: 'text', def: 'Dragon' }, { name: 'tg', label: 'And toughness?', type: 'select', options: ['no', 'yes'] }], (v) => `Double the power${v.tg === 'yes' ? ' and toughness' : ''} of each ${String(v.ty || 'creature').trim()} you control until end of turn.`),
+  T('Keyword for as long as you control this', [{ name: 't', label: 'Who', type: 'select', options: ['another target permanent', 'target creature', 'another target creature you control'] }, { name: 'k', label: 'Keyword', type: 'select', options: ['indestructible', 'hexproof', 'flying', 'trample', 'haste', 'lifelink', 'deathtouch', 'vigilance'] }], (v) => `${v.t[0].toUpperCase() + v.t.slice(1)} gains ${v.k} for as long as you control ~.`),
+  T('Prevent all damage creatures would deal this turn', [], () => 'Prevent all damage that would be dealt by creatures this turn.'),
+  T('Roll a die', [{ name: 'n', label: 'Sides', type: 'select', options: ['20', '6', '4', '8', '10', '12'] }], (v) => `Roll a d${v.n}.`),
+  T('Draw cards equal to the die roll', [], () => 'Draw cards equal to the result.'),
+  T('No maximum hand size for the rest of the game', [], () => 'You have no maximum hand size for the rest of the game.'),
+  T('Choose a creature type', [], () => 'Choose a creature type.'),
+  T('Draw for each permanent of the chosen type', [], () => 'Draw a card for each permanent you control of that type.'),
+  T('That player may pay; if not, an effect (Smothering Tithe)', [{ name: 'n', label: 'They pay', type: 'number', def: 2 }, { name: 'd', label: 'If they don\'t', type: 'select', options: ['you create a Treasure token', 'you draw a card', 'you gain 2 life', 'that player loses 2 life'] }], (v) => `That player may pay {${v.n}}. If the player doesn't, ${v.d}.`),
+  T('Top card: cast it free if it shares a creature type', [], () => "Reveal the top card of your library. If it's a creature card that shares a creature type with a creature you control, you may cast it without paying its mana cost. If you don't cast it, put it on the bottom of your library."),
+  T('Sacrifice a creature, return creature cards (Victimize)', [{ name: 'n', label: 'Cards', type: 'select', options: ['two', 'three'] }], (v) => `Choose ${v.n} target creature cards in your graveyard. Sacrifice a creature. If you do, return the chosen cards to the battlefield tapped.`),
+  T('Create tapped creature tokens', [N, { name: 'pt', label: 'P/T', type: 'text', def: '2/2' }, { name: 'c', label: 'Colour', type: 'select', options: ['black', 'white', 'blue', 'red', 'green', 'colorless'] }, { name: 'ty', label: 'Type', type: 'text', def: 'Zombie' }], (v) => `Create ${BIGWORD[+v.n] || v.n} tapped ${v.pt} ${v.c} ${v.ty} creature ${plural(v.n, 'token')}.`),
   T('Ignore this text (do nothing)', [], () => ''),
 ];
 // Openings for whole abilities ("paragraph" fixes). The effect sentence goes after the comma.
@@ -210,7 +229,9 @@ export const TRIGGERS = ['When ~ enters,', 'When ~ dies,', 'When ~ leaves the ba
   'Whenever one or more Dragons you control attack,', 'Whenever enchanted player is attacked,', 'Whenever ~ deals damage to a player,', 'Whenever ~ is dealt damage,', 'Whenever ~ becomes tapped,',
   'Whenever a creature you control with flying enters,', 'Whenever a creature you control of the chosen type enters or attacks,', 'Whenever a Dragon you control dies while ~ is in your graveyard,',
   'Whenever a creature you control becomes the target of a spell or ability an opponent controls,', 'Whenever you cast an instant or sorcery spell from your hand,',
-  'Whenever you draw your second card each turn,', 'Whenever you put one or more +1/+1 counters on a creature you control,'];
+  'Whenever you draw your second card each turn,', 'Whenever you put one or more +1/+1 counters on a creature you control,',
+  // v1.86
+  'Whenever an opponent draws a card,', 'Whenever ~ attacks or becomes the target of a spell,', 'Whenever you create or sacrifice a token,', 'Whenever a creature you control deals combat damage to a player,', 'Whenever a nontoken creature you control enters,', 'When ~ becomes the target of a spell,'];
 // "Only if …" conditions (the effect happens only when true).
 export const CONDITIONS = [
   ['you control your commander', 'you control your commander'],
@@ -236,6 +257,9 @@ export const CONDITIONS = [
   ['the player couldn\'t (after "sacrifices")', "the player can't"],
   ['a card left your graveyard this turn', (v) => `a ${v.ty === 'any' ? '' : v.ty + ' '}card left your graveyard this turn`, [{ name: 'ty', label: 'Card', type: 'select', options: ['any', 'creature', 'land'] }]],
   ['you have the city\'s blessing (ascend)', "you have the city's blessing"],
+  // v1.86
+  ['a creature died this turn (morbid)', 'a creature died this turn'],
+  ['it doesn\'t share a name with your creatures (Guardian Project)', "it doesn't have the same name as another creature you control or a creature card in your graveyard"],
   ['this card has N or more counters of a kind', (v) => `~ has ${word(v.n)} or more ${v.k} counters on it`, [{ ...N, def: 7 }, { name: 'k', label: 'Counter', type: 'select', options: ['quest', 'charge', 'time', 'lore'] }]],
 ];
 // "… for each X" multipliers.
@@ -283,6 +307,10 @@ export const STATICS = [
   T('Legend rule doesn\'t apply to a type', [{ name: 'ty', label: 'Type', type: 'text', def: 'Sliver' }], (v) => `The "legend rule" doesn't apply to ${v.ty}s you control.`),
   T('Pay {W}{U}{B}{R}{G} instead (Fist of Suns)', [], () => 'You may pay {W}{U}{B}{R}{G} rather than pay the mana cost for spells that you cast.'),
   T('Graveyard cards of a type have encore', [{ name: 'ty', label: 'Type', type: 'text', def: 'Sliver' }], (v) => `Each ${v.ty} creature card in your graveyard has encore {X}, where X is its mana value.`),
+  // v1.86
+  T('Spells of a type can\'t be countered', [{ name: 'ty', label: 'Spells', type: 'select', options: ['Creature', 'Dragon', 'Artifact', 'Elf', 'Zombie', 'Sliver'] }], (v) => `${v.ty} spells you control can't be countered.`),
+  T('Double damage to opponents (Twinflame Tyrant)', [{ name: 'k', label: 'Amount', type: 'select', options: ['double', 'triple'] }], (v) => `If a source you control would deal damage to an opponent or a permanent an opponent controls, it deals ${v.k} that damage instead.`),
+  T('Other creatures of a type have landwalk', [{ name: 'ty', label: 'Type', type: 'text', def: 'Zombie' }, { name: 'k', label: 'Landwalk', type: 'select', options: ['swampwalk', 'islandwalk', 'forestwalk', 'mountainwalk', 'plainswalk'] }], (v) => `Other ${v.ty} creatures have ${v.k}.`),
   T('Ignore (no effect)', [], () => ''),
 ];
 // Activated abilities: cost parts.
@@ -311,7 +339,7 @@ export const GRANT_WHO = [
   ['yours', 'Creatures you control', 2], ['theirs', 'Creatures your opponents control', 2], ['all', 'All creatures', 2],
 ];
 export const GRANT_FLAGS = [['other', 'other'], ['modified', 'modified'], ['equipped', 'equipped'], ['enchanted', 'enchanted'], ['token', 'tokens only'], ['nontoken', 'nontoken'], ['attacking', 'attacking'], ['blocking', 'blocking'], ['legendary', 'legendary'], ['untapped', 'untapped'], ['tapped', 'tapped'], ['p1p1', 'with +1/+1 counters'], ['anyCounter', 'with any counters']];
-export const GRANT_KWS = ['flying', 'trample', 'haste', 'vigilance', 'lifelink', 'deathtouch', 'first strike', 'double strike', 'menace', 'reach', 'indestructible', 'hexproof', 'shroud'];
+export const GRANT_KWS = ['flying', 'trample', 'haste', 'vigilance', 'lifelink', 'deathtouch', 'first strike', 'double strike', 'menace', 'reach', 'indestructible', 'hexproof', 'shroud', 'swampwalk', 'islandwalk', 'forestwalk', 'mountainwalk', 'plainswalk'];
 export const GRANT_PROT = ['', 'white', 'blue', 'black', 'red', 'green', 'the color of your choice', 'everything'];
 const COLORS_ADJ = ['', 'white', 'blue', 'black', 'red', 'green', 'colorless'];
 export { COLORS_ADJ as GRANT_COLORS };
@@ -664,4 +692,66 @@ export async function sendCardToClaude(ov) {
     if (r.ok) { const j = await r.json(); return { ok: true, number: j.number }; }
     return { ok: false, error: `GitHub said ${r.status}` };
   } catch { return { ok: false, error: 'No connection to GitHub' }; }
+}
+
+// ---------- publishing fixes (v1.86) ----------
+// "Publish to the app" puts a fix in data/published-fixes.json in the repo (GitHub contents API, your token), so every
+// phone picks it up the next time it opens the app — no waiting for a weekly run. Each published fix starts with
+// review: 'pending'; the weekly run checks it against the card's Oracle text and the rules, builds it in properly where it
+// can, and marks it 'ok' (or 'rejected' with a reason, which switches it off everywhere).
+export const PUBLISHED_PATH = 'data/published-fixes.json';
+const PUB_KEY = 'edhsim.pubfixes.v1';
+let pubMem = null;
+export function publishedFixes() {
+  if (pubMem) return pubMem;
+  pubMem = read(PUB_KEY, { fixes: [] }).fixes || [];
+  return pubMem;
+}
+// Called at start-up: fetch the latest published fixes (network first; the cached copy works offline).
+export async function loadPublishedFixes(fetchFn = typeof fetch === 'function' ? fetch : null) {
+  if (!fetchFn) return publishedFixes();
+  try {
+    const r = await fetchFn(PUBLISHED_PATH, { cache: 'no-cache' });
+    if (!r.ok) return publishedFixes();
+    const j = await r.json();
+    const list = Array.isArray(j?.fixes) ? j.fixes : [];
+    if (JSON.stringify(list) !== JSON.stringify(publishedFixes())) { write(PUB_KEY, { fixes: list, at: Date.now() }); pubMem = list; table = null; patterns = null; }
+  } catch { /* offline: keep the cached list */ }
+  return publishedFixes();
+}
+export function setPublishedFixes(list) { pubMem = list || []; table = null; patterns = null; } // tests and tools
+export const isPublished = (f) => publishedFixes().some((p) => normRule(p.match) === normRule(f.match));
+const b64 = (txt) => { const bytes = new TextEncoder().encode(txt); let s = ''; for (const b of bytes) s += String.fromCharCode(b); return btoa(s); };
+const unb64 = (b) => { const s = atob(String(b).replace(/\s/g, '')); return new TextDecoder().decode(Uint8Array.from(s, (c) => c.charCodeAt(0))); };
+// The entry that goes into the file.
+export function publishEntry(fix, by = '') {
+  return { match: fix.match, replace: fix.replace ?? '', level: fix.level || 'sentence', wildcard: !!fix.wildcard, card: fix.card || '', typeLine: fix.typeLine || '', oracle: fix.oracle || '', notes: fix.notes || '', by, appVersion: APP_VERSION, at: new Date().toISOString(), review: 'pending' };
+}
+// Add / replace / remove (entry = null) one fix in the published list. Returns { ok, url } or { ok: false, error }.
+export async function publishFix(fix, { by = '', remove = false, fetchFn = fetch } = {}) {
+  const token = ghToken();
+  if (!token) return { ok: false, error: 'Add a GitHub token under Dev → Send first (it needs Contents: Read and write on the repo).' };
+  const api = `https://api.github.com/repos/${REPO}/contents/${PUBLISHED_PATH}`;
+  const hd = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' };
+  for (let tries = 0; tries < 3; tries++) {
+    let sha; let data = { kind: 'commander-sim-published-fixes', fixes: [] };
+    try {
+      const g = await fetchFn(`${api}?ref=main`, { headers: hd, cache: 'no-store' });
+      if (g.status === 401) return { ok: false, error: 'GitHub didn\'t accept the token.' };
+      if (g.ok) { const j = await g.json(); sha = j.sha; try { data = JSON.parse(unb64(j.content)); } catch { /* start over */ } }
+      else if (g.status !== 404) return { ok: false, error: `GitHub said ${g.status}` };
+    } catch { return { ok: false, error: 'No connection to GitHub' }; }
+    const k = normRule(fix.match);
+    const rest = (data.fixes || []).filter((x) => normRule(x.match) !== k);
+    data.fixes = remove ? rest : [...rest, publishEntry(fix, by)];
+    const body = { message: `${remove ? 'Unpublish' : 'Publish'} fix${fix.card ? `: ${fix.card}` : ''} — "${String(fix.match).slice(0, 60)}"`, content: b64(JSON.stringify(data, null, 1) + '\n'), branch: 'main', ...(sha ? { sha } : {}) };
+    try {
+      const r = await fetchFn(api, { method: 'PUT', headers: { ...hd, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (r.ok) { const j = await r.json(); setPublishedFixes(data.fixes); write(PUB_KEY, { fixes: data.fixes, at: Date.now() }); return { ok: true, url: j.commit?.html_url, count: data.fixes.length }; }
+      if (r.status === 409 || r.status === 422) continue; // someone else published at the same moment: read again and retry
+      if (r.status === 403 || r.status === 404) return { ok: false, error: 'The token can\'t write to the repo. Give it Contents: Read and write (Dev → Send).' };
+      return { ok: false, error: `GitHub said ${r.status}` };
+    } catch { return { ok: false, error: 'No connection to GitHub' }; }
+  }
+  return { ok: false, error: 'GitHub was busy — try again.' };
 }

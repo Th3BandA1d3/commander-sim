@@ -3094,5 +3094,78 @@ console.log('v1.84 deck fixes (Gisa, Tiamat, O-Kagachi, Sliver Hivelord)');
   });
 }
 
+console.log('v1.86 Dev tools: step builder and publishing');
+{
+  const SB = await import('../js/stepbuild.js');
+  const DF = await import('../js/devfixes.js');
+  const T = (label) => { const i = DF.TEMPLATES.findIndex((t) => t.label === label); assert.ok(i >= 0, 'template ' + label); return i; };
+  const C = (label) => { const i = DF.CONDITIONS.findIndex((c) => c[0] === label); assert.ok(i >= 0, 'condition ' + label); return i; };
+  const parsesFully = (name, type, txt, extra = {}) => { const d = card(name, type, txt.replace(/~/g, name), { power: '2', toughness: '2', ...extra }); assert.deepEqual(unh(d), [], txt); return d; };
+  await test('v1.86 Dev tools can fix: Strands of Night from cost pieces + one step (several costs, one outcome)', async () => {
+    const a = { kind: 'activated', cost: [{ k: 'mana', v: { m: 'BB' } }, { k: 'life', v: { n: 2 } }, { k: 'sac', v: { what: 'Swamp', n: 1 } }], steps: [{ t: T('Return a card from your graveyard'), v: { ty: 'creature', to: 'the battlefield' } }] };
+    const txt = SB.abilityText(a);
+    assert.equal(txt, '{B}{B}, Pay 2 life, Sacrifice a Swamp: Return target creature card from your graveyard to the battlefield.');
+    const d = parsesFully('Strands of Night', 'Enchantment', txt);
+    assert.equal(d.activated.length, 1);
+    const back = SB.fromText(txt); assert.equal(back.kind, 'activated'); assert.deepEqual(back.cost.map((c) => c.k), ['mana', 'life', 'sac']);
+    assert.equal(SB.costText(back.cost), '{B}{B}, Pay 2 life, Sacrifice a Swamp');
+  });
+  await test('v1.86 Dev tools can fix: "instead" steps (Tragic Slip), optional steps, conditions and "for each"', async () => {
+    const slip = SB.abilityText({ kind: 'spell', steps: [{ t: T('Pump until end of turn'), v: { who: 'target creature', p: '-1', tt: '-1' } }, { t: 'text', text: 'That creature gets -13/-13 until end of turn', instead: C('a creature died this turn (morbid)') }] });
+    assert.match(slip, /If a creature died this turn, that creature gets -13\/-13 until end of turn instead\.$/);
+    const d = parsesFully('Slip Test', 'Instant', slip);
+    assert.equal(d.spell.effects[1].insteadOfPrev, true); assert.equal(d.spell.effects[0].cond.k, 'not');
+    const gy = SB.abilityText({ kind: 'trigger', trigger: 'Whenever ~ attacks,', steps: [{ t: T('Draw cards'), v: { n: 1 }, may: true }, { t: T('Gain life'), v: { n: 1 }, each: 'for each creature you control' }] });
+    assert.equal(gy, 'Whenever ~ attacks, you may draw one card. You gain 1 life for each creature you control.');
+    parsesFully('Trig Test', 'Creature — Test', gy);
+  });
+  await test('v1.86 Dev tools can fix every v1.84 card from the builder menus', async () => {
+    const built = [
+      ['Smothering Tithe', 'Enchantment', SB.abilityText({ kind: 'trigger', trigger: 'Whenever an opponent draws a card,', steps: [{ t: T('That player may pay; if not, an effect (Smothering Tithe)'), v: { n: 2, d: 'you create a Treasure token' } }] })],
+      ['Old Gnawbone', 'Creature — Dragon', SB.abilityText({ kind: 'trigger', trigger: 'Whenever a creature you control deals combat damage to a player,', steps: [{ t: T('Tokens: as many as the damage / amount ("that many")'), v: { k: 'Treasure' } }] })],
+      ['Plague Belcher', 'Creature — Zombie', SB.abilityText({ kind: 'trigger', trigger: 'When ~ enters,', steps: [{ t: T('-1/-1 counters'), v: { n: 2, on: 'target creature you control' } }] })],
+      ['Thrakkus', 'Creature — Dragon', SB.abilityText({ kind: 'trigger', trigger: 'Whenever ~ attacks,', steps: [{ t: T('Double the power of each creature of a type'), v: { ty: 'Dragon', tg: 'no' } }] })],
+      ['Kyodai', 'Creature — Dragon', SB.abilityText({ kind: 'trigger', trigger: 'When ~ enters,', steps: [{ t: T('Keyword for as long as you control this'), v: { t: 'another target permanent', k: 'indestructible' } }] })],
+      ['Silver Dragon', 'Creature — Dragon', SB.abilityText({ kind: 'trigger', trigger: 'Whenever ~ deals combat damage to a player,', steps: [{ t: T('Roll a die'), v: { n: '20' } }, { t: T('Draw cards equal to the die roll') }, { t: T('No maximum hand size for the rest of the game') }] })],
+      ['Goldspan', 'Creature — Dragon', SB.abilityText({ kind: 'trigger', trigger: 'Whenever ~ attacks or becomes the target of a spell,', steps: [{ t: T('Create predefined tokens'), v: { n: 1, k: 'Treasure' } }] })],
+      ['Bats', 'Creature — Bat', SB.abilityText({ kind: 'trigger', trigger: 'Whenever you create or sacrifice a token,', steps: [{ t: T('Each opponent loses life'), v: { n: 1 } }] })],
+      ['Guardian', 'Enchantment', SB.abilityText({ kind: 'trigger', trigger: 'Whenever a nontoken creature you control enters,', steps: [{ t: T('Draw cards'), v: { n: 1 }, cond: C("it doesn't share a name with your creatures (Guardian Project)") }] })],
+      ['Melody', 'Sorcery', SB.abilityText({ kind: 'spell', steps: [{ t: T('Choose a creature type') }, { t: T('Draw for each permanent of the chosen type') }] })],
+      ['Grasp', 'Sorcery', SB.abilityText({ kind: 'spell', steps: [{ t: T('Destroy'), v: { t: 'target artifact or enchantment' } }, { t: T('Gain life equal to a mana value') }] })],
+      ['Haze', 'Instant', SB.abilityText({ kind: 'spell', steps: [{ t: T('Prevent all damage creatures would deal this turn') }] })],
+      ['Army', 'Sorcery', SB.abilityText({ kind: 'spell', steps: [{ t: T('Create tapped creature tokens'), v: { n: 13, pt: '2/2', c: 'black', ty: 'Zombie' } }] })],
+      ['Victimize', 'Sorcery', SB.abilityText({ kind: 'spell', steps: [{ t: T('Sacrifice a creature, return creature cards (Victimize)'), v: { n: 'two' } }] })],
+      ['Path', 'Enchantment', SB.abilityText({ kind: 'trigger', trigger: 'At the beginning of your upkeep,', steps: [{ t: T('Top card: cast it free if it shares a creature type') }] })],
+      ['Rhythm', 'Enchantment', SB.abilityText({ kind: 'static', st: { t: DF.STATICS.findIndex((x) => /can't be countered$/.test(x.label) && /type/.test(x.label)), v: { ty: 'Creature' } } })],
+      ['Twinflame', 'Creature — Dragon', SB.abilityText({ kind: 'static', st: { t: DF.STATICS.findIndex((x) => /Twinflame/.test(x.label)), v: {} } })],
+      ['Master', 'Creature — Zombie', SB.abilityText({ kind: 'static', st: { t: DF.STATICS.findIndex((x) => /landwalk/.test(x.label)), v: { ty: 'Zombie', k: 'swampwalk' } } })],
+    ];
+    for (const [n, ty, txt] of built) { assert.ok(txt, n); parsesFully(n, ty, txt); }
+  });
+  await test('v1.86 publish: a published fix applies on every phone, and publishing reads, merges and writes the file', async () => {
+    const mem = {}; globalThis.localStorage = { getItem: (k) => mem[k] ?? null, setItem: (k, v) => { mem[k] = String(v); }, removeItem: (k) => { delete mem[k]; } };
+    DF.setGhToken('tok');
+    let file = { kind: 'commander-sim-published-fixes', fixes: [{ match: 'Old thing.', replace: '', level: 'sentence', review: 'ok' }] }; let sha = 's1'; let puts = 0; let conflict = true;
+    const fake = async (url, opt = {}) => {
+      if (!opt.method) return { ok: true, status: 200, json: async () => ({ sha, content: Buffer.from(JSON.stringify(file)).toString('base64') }) };
+      puts++; const body = JSON.parse(opt.body);
+      if (conflict) { conflict = false; return { ok: false, status: 409 }; }
+      assert.equal(body.sha, sha); file = JSON.parse(Buffer.from(body.content, 'base64').toString('utf8')); sha = 's2';
+      return { ok: true, status: 200, json: async () => ({ commit: { html_url: 'https://github.com/x/commit/1' } }) };
+    };
+    const fix = { match: 'Wiggle your ears three times.', replace: 'Draw a card.', level: 'sentence', card: 'Odd Card' };
+    const r = await DF.publishFix(fix, { by: 'TheBandAide', fetchFn: fake });
+    assert.ok(r.ok, r.error); assert.equal(puts, 2, 'a conflicting write is retried');
+    assert.deepEqual(file.fixes.map((f) => f.match), ['Old thing.', 'Wiggle your ears three times.']);
+    assert.equal(file.fixes[1].review, 'pending'); assert.equal(file.fixes[1].by, 'TheBandAide');
+    assert.equal(DF.fixFor('wiggle your ears three times'), 'Draw a card.', 'it applies straight away');
+    const odd = card('Odd Card', 'Sorcery', 'Draw a card. Wiggle your ears three times.'); assert.deepEqual(unh(odd), []);
+    DF.setPublishedFixes([{ ...file.fixes[1], review: 'rejected' }]);
+    assert.equal(DF.fixFor('wiggle your ears three times'), null, 'a rejected fix is switched off everywhere');
+    const un = await DF.publishFix(fix, { remove: true, fetchFn: fake }); assert.ok(un.ok); assert.deepEqual(file.fixes.map((f) => f.match), ['Old thing.']);
+    DF.setGhToken(''); DF.setPublishedFixes([]); delete globalThis.localStorage;
+  });
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

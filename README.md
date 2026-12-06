@@ -142,6 +142,10 @@ Open a deck and tap **Deck Lab**.
 
 All levels track who the biggest threat is and who has been attacking them.
 
+## Binders
+
+**My decks → ＋ New binder** makes a named binder. Open a deck and tap **📁 Binder** to put it in one (or take it out): a deck sits in one binder at a time, like a real deck. Binders fold open and closed, and **⋯** on a binder renames it, moves it up or down, or deletes it (its decks move out of the binders; nothing is deleted). **Duplicate** on a deck's page makes a copy that starts outside the binders.
+
 ## Editing decks
 
 **My decks → a deck → ✎ Edit cards.** Add cards by name, or use − / + / ✕ to change how many of a card are in the deck. Cards you take out are listed below, and you can tap one to put it back. **Edit as text** shows the whole list so you can make bulk changes. A counter at the top shows how many cards you have out of 100.
@@ -183,6 +187,8 @@ Flags stay on the phone until you tap **Send to the owner** (now, or later from 
 EDHREC has no official public API. The app reads the same JSON its website uses, from `json.edhrec.com`. If your browser blocks this, deploy the tiny proxy in `worker/edhrec-proxy.js` to a free Cloudflare Worker (instructions are in the file). Then paste `https://<worker>.workers.dev/?url=` into **Settings → EDHREC proxy**. Your own decks and Scryfall lookups don't need the proxy.
 
 ## Dev menu (owner only)
+
+**v1.86: Step by step and Publish.** The fix editor opens on **Step by step**: choose when the ability happens (a spell, a trigger, an activated ability with any mix of cost pieces such as mana, pay life, sacrifice a Swamp, discard, tap creatures, remove counters, or an always-on ability), then add steps one at a time from menus, each with *you may*, *only if*, *for each* and *instead of the step before if…*. Every step shows ✓ or ✗ as you build it, and **Start from the card's text** loads the card's own wording as steps to fix. Everything the weekly runs have taught the game is in the menus. **Save and publish to the app** (or **Publish to the app** on Dev → Fixes) writes a fix the game fully understands into the app itself, so every phone gets it the next time it opens. That needs a GitHub token with *Contents: Read and write* (Dev → Send). The weekly report checks each published fix against the card text and the rules, and marks it *reviewed ✓* or *needs a change*.
 
 Settings → tap the version number seven times → enter the dev passcode. The Dev menu appears on the home screen of that device only.
 

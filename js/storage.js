@@ -19,6 +19,7 @@ export function listDecks() { return read(DECKS, []).map(repair).sort((a, b) => 
 export function getDeck(id) { return listDecks().find((d) => d.id === id); }
 export function saveDeck(deck) {
   const all = read(DECKS, []);
+  if (deck.binder && !listBinders().some((b) => b.id === deck.binder)) delete deck.binder;
   deck.id = deck.id || 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   deck.updated = Date.now();
   const i = all.findIndex((d) => d.id === deck.id);
@@ -57,3 +58,41 @@ export function addHistory(entry) {
 }
 export function listHistory(deckId) { return read(HISTORY, []).filter((h) => !deckId || h.deckId === deckId); }
 export function clearHistory(deckId) { write(HISTORY, read(HISTORY, []).filter((h) => h.deckId !== deckId)); }
+
+// ---------- binders (v1.86) ----------
+// A deck is an item that sits in at most one binder (deck.binder = binder id), or outside all binders (no binder).
+// Binders are named and ordered: [{ id, name, open }]. Deleting a binder keeps its decks (they move outside).
+// A duplicated deck always starts outside the binders.
+const BINDERS = 'edhsim.binders.v1';
+export function listBinders() { return read(BINDERS, []).filter((b) => b && b.id); }
+export function saveBinders(list) { write(BINDERS, list); }
+export function addBinder(name) {
+  const b = { id: 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: String(name || '').trim() || 'New binder', open: true };
+  saveBinders([...listBinders(), b]); return b;
+}
+export function renameBinder(id, name) { saveBinders(listBinders().map((b) => (b.id === id ? { ...b, name: String(name || '').trim() || b.name } : b))); }
+export function setBinderOpen(id, open) { saveBinders(listBinders().map((b) => (b.id === id ? { ...b, open: !!open } : b))); }
+export function moveBinder(id, d) {
+  const l = listBinders(); const i = l.findIndex((b) => b.id === id); const j = i + d;
+  if (i < 0 || j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; saveBinders(l);
+}
+export function deleteBinder(id) {
+  saveBinders(listBinders().filter((b) => b.id !== id));
+  const all = read(DECKS, []); let ch = false;
+  for (const d of all) if (d.binder === id) { delete d.binder; d.updated = Date.now(); ch = true; }
+  if (ch) write(DECKS, all);
+}
+// Which binder a deck is in (null = outside the binders, also when its binder was deleted elsewhere).
+export function binderOf(deck) { return deck?.binder && listBinders().some((b) => b.id === deck.binder) ? deck.binder : null; }
+export function moveDeckToBinder(deckId, binderId) {
+  const d = getDeck(deckId); if (!d) return null;
+  if (binderId) d.binder = binderId; else delete d.binder;
+  return saveDeck(d);
+}
+export function duplicateDeck(id) {
+  const d = getDeck(id); if (!d) return null;
+  const copy = JSON.parse(JSON.stringify(d));
+  delete copy.id; delete copy.binder; delete copy.updated;
+  copy.title = `${d.title || 'Untitled deck'} (copy)`;
+  return saveDeck(copy);
+}

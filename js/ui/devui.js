@@ -9,6 +9,8 @@ import { fuzzy, autocomplete, rulings, fetchCards } from '../scryfall.js';
 import { inbox, saveInbox, addToInbox, githubReports, reportText, sendReportToClaude, KINDS } from './report.js';
 import { localCards, upsertCard, deleteCard, saveLocalCards, cardOverride, setPreviewCard, sendCardToClaude, manualCardIssueUrl } from '../devfixes.js';
 import { explainEffect, describeFilter, explainStatic, explainTrigger, explainCond } from './explain.js';
+import { COST_PIECES, RESTRICTIONS, defaults as stepDefaults, stepText, abilityText, levelFor, fromText } from '../stepbuild.js';
+import { publishFix, publishedFixes, isPublished } from '../devfixes.js';
 import { TEMPLATES, TRIGGERS, CONDITIONS, COUNTS, STATICS, COST_PARTS, buildCost, GRANT_WHO, GRANT_FLAGS, GRANT_KWS, GRANT_PROT, GRANT_COLORS, grantSentence, condDefaultText, toGameWords, scriptToRules, looksLikeScript, WORD_CHIPS, devUnlocked, lockDev, checkDevCode, wildcardFix, setPreviewFix, normRule, fixFor, localFixes, saveLocalFixes, upsertFix, listFound, saveFound, shippedFixes, exportBundle, APP_VERSION, devOn, setDev, REPO, ghToken, setGhToken, sendFixToClaude, sendAllFixesToClaude, sentStatus, manualIssueUrl, deckIssue, sendIssue } from '../devfixes.js';
 
 
@@ -260,7 +262,9 @@ const lowerFirst = (x) => (x ? x[0].toLowerCase() + x.slice(1) : x);
 // The editor. texts: the not-automated text(s); info: { card, oracle, typeLine }. onSaved runs after saving.
 export function fixEditor(texts, info = {}, onSaved) {
   texts = [].concat(texts).filter(Boolean);
-  let idx = 0; let tab = 'effect';
+  let idx = 0; let tab = 'steps';
+  // v1.86 step builder state (see js/stepbuild.js)
+  let ab = { kind: 'spell', trigger: TRIGGERS[0], cost: [], restr: '', steps: [{ t: '', v: {} }], st: { t: 0, v: {} } };
   const existing = (t) => localFixes().find((f) => normRule(f.match) === normRule(t));
   const s = sheet(`<h3>Fix a rule</h3>
     ${info.card ? `<p class="hint"><b>${h(info.card)}</b>${info.typeLine ? ` · ${h(info.typeLine)}` : ''}${info.oracle ? `<br><small class="oracle">${h(info.oracle)}</small>` : ''}</p>` : ''}
@@ -276,14 +280,14 @@ export function fixEditor(texts, info = {}, onSaved) {
     <div class="devcheck"></div>
     <p class="hint cardpv"></p>
     <details class="builder" open><summary>Build it</summary>
-      <div class="tabs small">${[['effect', 'Effect'], ['grant', 'Grant'], ['ability', 'Triggered'], ['static', 'Static'], ['activated', 'Activated']].map(([k, l]) => `<button data-tab="${k}">${l}</button>`).join('')}</div>
+      <div class="tabs small">${[['steps', 'Step by step'], ['effect', 'Effect'], ['grant', 'Grant'], ['ability', 'Triggered'], ['static', 'Static'], ['activated', 'Activated']].map(([k, l]) => `<button data-tab="${k}">${l}</button>`).join('')}</div>
       <div class="bpanel"></div>
       <div class="bxbox"><label class="field">Check it <small>(type what the card should do — game words or your own. The app shows what it understands, and this also goes into the note for Claude.)</small><textarea name="bx" rows="4" spellcheck="false" style="font-family:ui-monospace,Menlo,Consolas,monospace" placeholder="e.g. When this enters, search your library for a basic land, put it into your hand&#10;&#10;…or Python style:&#10;when this enters:&#10;    draw 2&#10;    if you control a Zombie:&#10;        gain 3 life"></textarea></label>
         <details class="scripthelp"><summary>Script mode (Python-style) — how it works</summary>${SCRIPT_HELP}</details><div class="bxout"></div></div>
     </details>
     <label class="check"><input type="checkbox" name="wild"> Also fix the same wording with <b>any numbers</b> <small class="wildpv"></small></label>
     <label class="field">Notes for Claude <small>(what it should really do — if you write a note, saving also <b>sends this fix to Claude</b> to build in properly)</small><textarea name="notes" rows="2" placeholder="e.g. Only modified creatures should get flying, not all of them"></textarea></label>
-    <div class="acts"><button class="btn go" data-k="save">Save fix</button><button class="btn ghost" data-k="del">Delete fix</button></div>`, { tall: true });
+    <div class="acts"><button class="btn go" data-k="save">Save fix</button><button class="btn go" data-k="publish">Save and publish to the app</button><button class="btn ghost" data-k="del">Delete fix</button></div><p class="hint">Publish sends the fix to every phone right away (needs a GitHub token with Contents access, Dev → Send). Claude checks each published fix in the weekly report.</p>`, { tall: true });
   const el = s.el; const rep = el.querySelector('[name=rep]'); const notes = el.querySelector('[name=notes]'); const wild = el.querySelector('[name=wild]'); const bx = el.querySelector('[name=bx]');
   // Tab indents by 4 spaces (like a Python editor) instead of leaving the box.
   bx.addEventListener('keydown', (ev) => { if (ev.key !== 'Tab') return; ev.preventDefault(); const a = bx.selectionStart; bx.value = bx.value.slice(0, a) + '    ' + bx.value.slice(bx.selectionEnd); bx.selectionStart = bx.selectionEnd = a + 4; bx.dispatchEvent(new Event('input')); });
@@ -325,7 +329,67 @@ export function fixEditor(texts, info = {}, onSaved) {
     if (ci !== '') { const c = CONDITIONS[+ci]; const cs = typeof c[1] === 'function' ? c[1](readFields(el.querySelector(`[data-cf="${p}"]`), p + 'c')) : c[1]; sent = `If ${cs}, ${lowerFirst(sent)}`; }
     return sent;
   };
+  // ---------- Step by step (v1.86) ----------
+  // When it happens (spell / trigger / activated cost / always on), then any number of steps. Each step shows ✓ or ✗
+  // as you build it, and the whole ability is checked before "Use this" puts it in "Replace with".
+  const tplOpts = (sel) => `<option value="">Choose a step…</option>${TEMPLATES.map((t, i) => `<option value="${i}"${String(sel) === String(i) ? ' selected' : ''}>${h(t.label)}</option>`).join('')}<option value="text"${sel === 'text' ? ' selected' : ''}>✎ My own words</option>`;
+  const condOpts = (sel, none) => `<option value="">${none}</option>${CONDITIONS.map((c, i) => `<option value="${i}"${String(sel) === String(i) ? ' selected' : ''}>${h(c[0])}</option>`).join('')}`;
+  const fieldsWith = (fields, v, prefix) => fieldHtml((fields || []).map((f) => ({ ...f, def: v?.[f.name] ?? f.def })), prefix);
+  const stepRow = (st, i) => {
+    const t = st.t === 'text' ? null : TEMPLATES[+st.t];
+    const c = CONDITIONS[+st.cond]; const ic = CONDITIONS[+st.instead];
+    return `<div class="sbstep" data-si="${i}"><div class="sbhead"><b>Step ${i + 1}</b><span class="sbok" data-sbok="${i}"></span><span class="sbbtns">${i ? `<button type="button" class="chip" data-sbmv="${i}:-1" aria-label="Move up">↑</button>` : ''}${i < ab.steps.length - 1 ? `<button type="button" class="chip" data-sbmv="${i}:1" aria-label="Move down">↓</button>` : ''}<button type="button" class="chip" data-sbdel="${i}" aria-label="Remove step">✕</button></span></div>
+      <select data-sbs="${i}:t">${tplOpts(st.t)}</select>
+      ${st.t === 'text' ? `<input data-sbs="${i}:text" value="${h(st.text || '')}" placeholder="e.g. Return target creature card from your graveyard to the battlefield.">` : `<div class="tplfields">${fieldsWith(t?.fields, st.v, `sb${i}_`)}</div>`}
+      <details class="sbopts"${st.may || st.cond !== undefined && st.cond !== '' || st.each || st.instead !== undefined && st.instead !== '' ? ' open' : ''}><summary>Options: you may · only if · for each · instead</summary>
+        <label class="ck"><input type="checkbox" data-sbs="${i}:may"${st.may ? ' checked' : ''}><span>You may (optional)</span></label>
+        <label>Only if <select data-sbs="${i}:cond">${condOpts(st.cond, 'always')}</select></label>${c?.[2] ? `<div class="tplfields">${fieldsWith(c[2], st.cv, `sbc${i}_`)}</div>` : ''}
+        <label>Repeat <select data-sbs="${i}:each"><option value="">once</option>${COUNTS.map((x) => `<option${st.each === 'for each ' + x ? ' selected' : ''} value="for each ${h(x)}">for each ${h(x)}</option>`).join('')}</select></label>
+        ${i ? `<label>Instead of step ${i} if <select data-sbs="${i}:instead">${condOpts(st.instead, '— (not a replacement)')}</select></label>${ic?.[2] ? `<div class="tplfields">${fieldsWith(ic[2], st.iv, `sbi${i}_`)}</div>` : ''}` : ''}
+      </details></div>`;
+  };
+  const stepsPanel = () => {
+    const trigOther = !TRIGGERS.includes(ab.trigger);
+    const head = ab.kind === 'trigger' ? `<div class="brow"><label class="wide">When <select data-sb="trig">${TRIGGERS.map((t) => `<option${t === ab.trigger ? ' selected' : ''}>${h(t)}</option>`).join('')}<option value="__other"${trigOther ? ' selected' : ''}>✎ Other (type it)…</option></select></label></div>${trigOther ? `<input data-sb="trigx" value="${h(ab.trigger)}" placeholder="e.g. Whenever a Zombie you control dies,">` : ''}`
+      : ab.kind === 'activated' ? `<fieldset class="bgroup"><legend>Cost — every piece is paid together</legend>${ab.cost.map((pc, i) => { const d = COST_PIECES.find((x) => x.k === pc.k); return `<div class="sbcost" data-ci="${i}"><b>${h(d?.label || pc.k)}</b><div class="tplfields">${fieldsWith(d?.fields, pc.v, `cp${i}_`)}</div><button type="button" class="chip" data-cpdel="${i}" aria-label="Remove">✕</button></div>`; }).join('') || '<p class="hint">Add the cost pieces in the order the card lists them.</p>'}
+          <select data-sb="addcost"><option value="">＋ Add a cost piece…</option>${COST_PIECES.map((x) => `<option value="${x.k}">${h(x.label)}</option>`).join('')}</select>
+          <label>Restriction <select data-sb="restr">${RESTRICTIONS.map((r) => `<option value="${h(r)}"${r === ab.restr ? ' selected' : ''}>${h(r || 'Any time')}</option>`).join('')}</select></label></fieldset>`
+      : ab.kind === 'static' ? `<div class="brow"><select data-sb="st">${STATICS.map((t, i) => `<option value="${i}"${+ab.st.t === i ? ' selected' : ''}>${h(t.label)}</option>`).join('')}</select><div class="tplfields">${fieldsWith(STATICS[+ab.st.t]?.fields, ab.st.v, 'sst_')}</div></div>` : '';
+    return `<p class="hint">Build the ability in steps: choose when it happens, then add what happens, one step at a time. Several steps can make one outcome (e.g. Strands of Night: pay {B}{B}, 2 life and sacrifice a Swamp → return a creature).</p>
+      <div class="seg sbkind">${[['spell', 'Spell / sentence'], ['trigger', 'Triggered'], ['activated', 'Activated'], ['static', 'Always on']].map(([k, l]) => `<button type="button" data-sbk="${k}" class="${ab.kind === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      ${head}
+      ${ab.kind === 'static' ? '' : `<div class="sbsteps">${ab.steps.map(stepRow).join('')}</div><div class="acts"><button type="button" class="btn ghost small" data-k="sbadd">＋ Add a step</button><button type="button" class="btn ghost small" data-k="sbfrom">Start from the card's text</button></div>`}
+      <div class="sbprev"></div>
+      <div class="acts"><button type="button" class="btn go" data-k="sbuse">Use this</button><button type="button" class="btn ghost" data-k="sbreset">Start over</button></div>`;
+  };
+  const readStep = () => {
+    const box = el.querySelector('.bpanel'); if (!box || tab !== 'steps') return;
+    ab.steps.forEach((st, i) => {
+      if (st.t !== 'text' && TEMPLATES[+st.t]) st.v = readFields(box, `sb${i}_`);
+      if (CONDITIONS[+st.cond]?.[2]) st.cv = readFields(box, `sbc${i}_`);
+      if (CONDITIONS[+st.instead]?.[2]) st.iv = readFields(box, `sbi${i}_`);
+    });
+    ab.cost.forEach((pc, i) => { pc.v = readFields(box, `cp${i}_`); });
+    if (ab.kind === 'static') ab.st.v = readFields(box, 'sst_');
+  };
+  const sbPreview = () => {
+    const box = el.querySelector('.sbprev'); if (!box) return;
+    readStep();
+    ab.steps.forEach((st, i) => {
+      const okEl = el.querySelector(`[data-sbok="${i}"]`); if (!okEl) return;
+      const t = stepText(st);
+      if (t == null) { okEl.textContent = '— choose a step'; okEl.className = 'sbok'; return; }
+      const c = t ? check(t, 'sentence') : { ok: true };
+      okEl.textContent = c.ok ? `✓ ${t || '(ignored)'}` : `✗ ${t}`; okEl.className = 'sbok ' + (c.ok ? 'ok' : 'bad');
+    });
+    const txt = abilityText(ab);
+    if (txt == null) { box.innerHTML = `<p class="hint">${ab.kind === 'activated' && !ab.cost.length ? 'Add at least one cost piece.' : 'Finish every step to see the whole ability.'}</p>`; return; }
+    const c = check(txt, levelFor(ab));
+    box.innerHTML = `<div class="devcheck ${c.ok ? 'ok' : 'bad'}"><div><small>The whole ability:</small> <b>${manaSymbolsSafe(txt)}</b></div>${c.html}</div>`;
+  };
+  const manaSymbolsSafe = (x) => h(x);
   const panels = {
+    steps: () => stepsPanel(),
     effect: () => `${effectBuilder('e')}<div class="acts"><button class="btn ghost" data-k="addeff">Add to text</button><button class="btn ghost" data-k="clear">Clear text</button></div>`,
     grant: () => `<p class="hint">Give creatures a bonus or keywords for a while — e.g. "modified creatures you control gain flying until end of turn".</p>
       <fieldset class="bgroup"><legend>Who gets it</legend>
@@ -361,13 +425,14 @@ export function fixEditor(texts, info = {}, onSaved) {
     el.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
     el.querySelector('.bpanel').innerHTML = panels[tab]();
     grantPreview();
+    if (tab === 'steps') sbPreview();
     const st = el.querySelector('[data-b=st]'); if (st) { const f = () => { el.querySelector('[data-tf=s]').innerHTML = fieldHtml(STATICS[+st.value].fields, 's'); }; st.onchange = f; f(); }
   };
   const setLevel = (lv, quiet) => {
     level = lv;
     el.querySelectorAll('[data-lv]').forEach((b) => b.classList.toggle('on', b.dataset.lv === lv));
     el.querySelector('.lvhint').textContent = lv === 'sentence' ? 'Replaces just this sentence; the rest of the ability stays. Use the Effect builder.' : 'Replaces the whole ability (put each new ability on its own line). Use the Triggered, Static or Activated builders.';
-    if (!quiet) { tab = lv === 'sentence' ? 'effect' : /^(when|whenever|at )/i.test(texts[idx]) ? 'ability' : /:/.test(texts[idx]) ? 'activated' : 'static'; renderPanel(); }
+    if (!quiet) { const t0 = texts[idx]; ab.kind = lv === 'sentence' ? 'spell' : /^(when|whenever|at )/i.test(t0) ? 'trigger' : /^[^.]*:/.test(t0) ? 'activated' : 'static'; tab = 'steps'; renderPanel(); }
     upd(); sugg();
   };
   const sugg = () => {
@@ -427,6 +492,37 @@ export function fixEditor(texts, info = {}, onSaved) {
     if (/tpl$/.test(k)) { const t = TEMPLATES[+b.value]; el.querySelector(`[data-tf="${p}"]`).innerHTML = t ? fieldHtml(t.fields, p) : ''; }
     if (/cond$/.test(k)) { const c = CONDITIONS[+b.value]; el.querySelector(`[data-cf="${p}"]`).innerHTML = c && c[2] ? fieldHtml(c[2], p + 'c') : ''; }
   });
+  // Step builder events.
+  const sbRender = () => { readStep(); renderPanel(); };
+  el.addEventListener('input', (e) => { if (tab === 'steps' && e.target.closest('.bpanel')) { const x = e.target.closest('[data-sbs]'); if (x && /:text$/.test(x.dataset.sbs)) ab.steps[+x.dataset.sbs.split(':')[0]].text = x.value; const tx = e.target.closest('[data-sb=trigx]'); if (tx) ab.trigger = tx.value; sbPreview(); } });
+  el.addEventListener('change', (e) => {
+    if (tab !== 'steps' || !e.target.closest('.bpanel')) return;
+    const x = e.target.closest('[data-sbs]');
+    if (x) {
+      readStep();
+      const [i, k] = x.dataset.sbs.split(':'); const st = ab.steps[+i];
+      if (k === 't') { st.t = x.value; st.v = x.value !== 'text' && TEMPLATES[+x.value] ? stepDefaults(TEMPLATES[+x.value].fields) : {}; return renderPanel(); }
+      if (k === 'may') st.may = x.checked;
+      if (k === 'cond' || k === 'instead') { st[k] = x.value; st[k === 'cond' ? 'cv' : 'iv'] = {}; return renderPanel(); }
+      if (k === 'each') st.each = x.value;
+      return sbPreview();
+    }
+    const b = e.target.closest('[data-sb]'); if (!b) { sbPreview(); return; }
+    readStep();
+    const k = b.dataset.sb;
+    if (k === 'trig') { ab.trigger = b.value === '__other' ? '' : b.value; return renderPanel(); }
+    if (k === 'addcost' && b.value) { const d = COST_PIECES.find((y) => y.k === b.value); ab.cost.push({ k: d.k, v: stepDefaults(d.fields) }); return renderPanel(); }
+    if (k === 'restr') ab.restr = b.value;
+    if (k === 'st') { ab.st = { t: +b.value, v: stepDefaults(STATICS[+b.value].fields) }; return renderPanel(); }
+    sbPreview();
+  });
+  el.addEventListener('click', (e) => {
+    if (tab !== 'steps') return;
+    const kb = e.target.closest('[data-sbk]'); if (kb) { readStep(); ab.kind = kb.dataset.sbk; return renderPanel(); }
+    const mv = e.target.closest('[data-sbmv]'); if (mv) { readStep(); const [i, d] = mv.dataset.sbmv.split(':').map(Number); const a = ab.steps; [a[i], a[i + d]] = [a[i + d], a[i]]; return renderPanel(); }
+    const dl = e.target.closest('[data-sbdel]'); if (dl) { readStep(); ab.steps.splice(+dl.dataset.sbdel, 1); if (!ab.steps.length) ab.steps.push({ t: '', v: {} }); return renderPanel(); }
+    const cd = e.target.closest('[data-cpdel]'); if (cd) { readStep(); ab.cost.splice(+cd.dataset.cpdel, 1); return renderPanel(); }
+  }, true);
   rep.addEventListener('input', upd);
   notes.addEventListener('input', upd);
   let bxT; bx.addEventListener('input', () => { clearTimeout(bxT); bxT = setTimeout(bxUpd, 250); });
@@ -448,6 +544,16 @@ export function fixEditor(texts, info = {}, onSaved) {
     const sg = e.target.closest('[data-sug]'); if (sg) { rep.value = JSON.parse(el.querySelector('.sugg').dataset.list)[+sg.dataset.sug]; upd(); return; }
     const b = e.target.closest('[data-k]'); if (!b) return;
     const k = b.dataset.k;
+    if (k === 'sbadd') { readStep(); ab.steps.push({ t: '', v: {} }); return renderPanel(); }
+    if (k === 'sbreset') { ab = { kind: ab.kind, trigger: TRIGGERS[0], cost: [], restr: '', steps: [{ t: '', v: {} }], st: { t: 0, v: {} } }; return renderPanel(); }
+    if (k === 'sbfrom') { const f = fromText(texts[idx].replace(new RegExp((info.card || '\u0000').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'), '~')); ab = { ...ab, ...f, st: ab.st }; if (!f.steps.length) ab.steps = [{ t: '', v: {} }]; toast('Loaded the card\'s text as steps — fix the ones marked ✗', 3500); return renderPanel(); }
+    if (k === 'sbuse') {
+      readStep(); const txt = abilityText(ab);
+      if (txt == null) { toast('Finish every step first'); return; }
+      const lv = levelFor(ab); if (lv !== level) setLevel(lv, true);
+      rep.value = txt; upd();
+      toast(check(txt, lv).ok ? 'Copied into "Replace with" ✓' : 'Copied — part of it isn\'t understood yet (see ✗). You can still save it with a note for Claude.', 3500); return;
+    }
     if (k === 'addeff') return add(effectText('e'));
     if (k === 'addgrant') {
       const t = grantText(); if (!t) { toast('Tick a keyword, a bonus or an option first'); return; }
@@ -466,6 +572,22 @@ export function fixEditor(texts, info = {}, onSaved) {
     if (k === 'clear') { rep.value = ''; upd(); return; }
     if (k === 'bxuse') { const r = bxResult(); if (!r?.ok) return; if (r.whole !== (level === 'paragraph')) setLevel(r.whole ? 'paragraph' : 'sentence', true); rep.value = r.lines.map((l) => l.gw).join(r.whole ? '\n' : ' '); upd(); toast('Copied into "Replace with"'); return; }
     if (k === 'del') { saveLocalFixes(localFixes().filter((f) => normRule(f.match) !== normRule(texts[idx]))); toast('Fix deleted'); s.close(); onSaved?.(); return; }
+    if (k === 'publish') {
+      const c = check(rep.value, level);
+      if (!c.ok) { toast('Only a fix the game fully understands (✓) can be published. Finish it, or save it with a note for Claude.', 4500); return; }
+      let match = texts[idx]; let replace = rep.value.trim();
+      if (wild.checked) { const w = wildcardFix(match, replace); if (w.count) { match = w.match; replace = w.replace; } }
+      const prev = localFixes().find((f) => normRule(f.match) === normRule(match));
+      const fix = { match, replace, level, card: info.card || '', oracle: info.oracle || '', typeLine: info.typeLine || '', notes: notes.value.trim(), enabled: true, wildcard: wild.checked, sent: prev?.sent };
+      upsertFix(fix);
+      b.disabled = true; b.textContent = 'Publishing…';
+      const r = await publishFix(fix, { by: settingsName() });
+      b.disabled = false; b.textContent = 'Save and publish to the app';
+      if (!r.ok) { toast(`Saved on this phone, but not published: ${r.error}`, 6000); return; }
+      toast('Published ✓ Every phone gets this fix the next time Commander Aide opens (about a minute). Claude reviews it in the weekly report.', 5500);
+      if (texts.length > 1 && idx < texts.length - 1) { idx++; const w = el.querySelector('[name=which]'); if (w) w.value = idx; load(); onSaved?.(); return; }
+      s.close(); onSaved?.(); return;
+    }
     if (k === 'save') {
       const c = check(rep.value, level);
       if (!c.ok && !notes.value.trim()) { toast('The game doesn\'t understand part of that yet. Try a suggestion or the builder — or add a note and save it for Claude.', 4500); return; }
@@ -634,8 +756,8 @@ export function devScreen(app, { screen, go, scanDecks, testCard, decks }) {
       const nums = fixes.map((f) => f.sent?.n).filter(Boolean);
       if (nums.length && !state.issueState && !state.loadingIssues) { state.loadingIssues = true; sentStatus(nums).then((st) => { state.issueState = st; state.loadingIssues = false; if (state.tab === 'fixes') render(); }); }
       body = `<p class="hint">Fixes saved on this device. They apply to your games right away. ${shipped.length} fix${shipped.length === 1 ? '' : 'es'} already ship with the app.</p>
-        ${fixes.length ? `<ul class="devlist">${fixes.map((f, i) => `<li data-fx="${i}" class="${f.enabled === false ? 'off' : ''}"><div class="dt">${h(f.match)}</div><div class="arrow">→ ${f.replace ? h(f.replace) : '<i>ignored</i>'}</div><small>${h(f.card || '')} · ${f.level === 'paragraph' ? 'whole ability' : 'sentence'}${f.notes ? ' · note' : ''}</small>${f.sent ? (f.sent.n ? `<span class="tag ${state.issueState?.[f.sent.n] === 'closed' ? 'ok' : 'mine'}">${state.issueState?.[f.sent.n] === 'closed' ? 'built in ✓' : `sent #${f.sent.n}`}</span>` : '<span class="tag mine">sent via GitHub</span>') : '<span class="tag todo">not sent</span>'}
-          <span class="rowbtns"><button class="btn ghost small" data-tog="${i}">${f.enabled === false ? 'Turn on' : 'Turn off'}</button>${!f.sent?.n ? `<button class="btn ghost small" data-resend="${i}">${f.sent ? 'Send again' : 'Send to Claude'}</button>` : ''}</span></li>`).join('')}</ul>` : '<p class="hint">No fixes yet.</p>'}
+        ${fixes.length ? `<ul class="devlist">${fixes.map((f, i) => `<li data-fx="${i}" class="${f.enabled === false ? 'off' : ''}"><div class="dt">${h(f.match)}</div><div class="arrow">→ ${f.replace ? h(f.replace) : '<i>ignored</i>'}</div><small>${h(f.card || '')} · ${f.level === 'paragraph' ? 'whole ability' : 'sentence'}${f.notes ? ' · note' : ''}</small>${f.sent ? (f.sent.n ? `<span class="tag ${state.issueState?.[f.sent.n] === 'closed' ? 'ok' : 'mine'}">${state.issueState?.[f.sent.n] === 'closed' ? 'built in ✓' : `sent #${f.sent.n}`}</span>` : '<span class="tag mine">sent via GitHub</span>') : '<span class="tag todo">not sent</span>'}${pubTag(f)}
+          <span class="rowbtns"><button class="btn ghost small" data-pub="${i}">${isPublished(f) ? 'Unpublish' : 'Publish to the app'}</button><button class="btn ghost small" data-tog="${i}">${f.enabled === false ? 'Turn on' : 'Turn off'}</button>${!f.sent?.n ? `<button class="btn ghost small" data-resend="${i}">${f.sent ? 'Send again' : 'Send to Claude'}</button>` : ''}</span></li>`).join('')}</ul>` : '<p class="hint">No fixes yet.</p>'}
         ${fixes.filter((f) => !f.sent?.n).length > 1 ? `<div class="acts"><button class="btn" data-k="sendallfixes">Send all ${fixes.filter((f) => !f.sent?.n).length} unsent fixes to Claude</button></div><p class="hint">Sends every fix that hasn't gone to GitHub yet in one issue, so the morning run can build them all in.</p>` : ''}
         ${fixes.some((f) => shipped.some((x) => normRule(x.match) === normRule(f.match))) ? '<div class="acts"><button class="btn ghost" data-k="pruneshipped">Remove fixes that now ship with the app</button></div>' : ''}`;
     } else {
@@ -648,6 +770,7 @@ export function devScreen(app, { screen, go, scanDecks, testCard, decks }) {
         <div class="acts col"><button class="btn go" data-k="copy">Copy for Claude</button><button class="btn ghost" data-k="file">Download fixes file</button><button class="btn ghost" data-k="issue">Open a GitHub issue</button></div>
         <h4>Send fixes to Claude automatically</h4>
         <p class="hint">When you save a fix with a <b>note for Claude</b>, it's sent as a GitHub issue. Claude's daily scheduled task checks for new ones every morning around 7:30 AM (Eastern) while it's turned on, builds the fix in properly and pushes an update (or ask Claude in a chat to handle open rule-fix issues); the fix then shows <b>built in ✓</b> under Fixes. Without a token, GitHub opens with the fix filled in and you tap Submit. With a token it's sent silently. To make one: GitHub → Settings → Developer settings → Fine-grained tokens → only this repository → Issues: Read and write.</p>
+        <p class="hint"><b>Publishing fixes (v1.86):</b> "Publish to the app" writes the fix into the app itself (data/published-fixes.json), so every phone gets it on its next start. For that, the token needs <b>Contents: Read and write</b> on the commander-sim repo, as well as <b>Issues: Read and write</b> for sending to Claude. Make one at github.com → Settings → Developer settings → Fine-grained tokens.</p>
         <label class="field">GitHub token <small>(kept on this device only)</small><input name="ghtoken" type="password" placeholder="github_pat_…" value="${h(ghToken())}"></label>
         <div class="acts"><button class="btn ghost" data-k="savetoken">Save token</button>${ghToken() ? '<button class="btn ghost" data-k="cleartoken">Remove token</button>' : ''}</div>
         <h4>Developer mode</h4><p class="hint">The Dev menu locks every time the app is reopened; enter the passcode again to come back.</p><div class="acts"><button class="btn ghost" data-k="relock">Lock now</button><button class="btn ghost" data-k="lock">Turn off Dev menu on this device</button></div>`;
@@ -716,6 +839,14 @@ export function devScreen(app, { screen, go, scanDecks, testCard, decks }) {
       const rs = e.target.closest('[data-resend]'); if (rs) { const f = localFixes()[+rs.dataset.resend]; if (!ghToken()) { window.open(manualIssueUrl(f), '_blank'); upsertFix({ ...f, sent: { manual: true, at: Date.now() } }); return render(); } const r = await sendFixToClaude(f); if (r.ok && !r.manual) { upsertFix({ ...f, sent: { n: r.number, at: Date.now() } }); toast(`Sent to Claude (#${r.number})`); } else if (r.ok) { upsertFix({ ...f, sent: { manual: true, at: Date.now() } }); window.open(r.url, '_blank'); } else toast(r.error, 4000); return render(); }
       const kf = e.target.closest('[data-kfix]'); if (kf) { const k = KEYWORDS.find((x) => x.n === kf.dataset.kfix); return fixEditor([k.p], { card: `${k.n} (sample line)`, typeLine: k.k === 'action' ? 'Sorcery' : 'Creature — Test', hint: k.a }, () => { kwCache.clear(); render(); }); }
       const kli = e.target.closest('[data-kw]'); if (kli) { state.kopen = state.kopen === kli.dataset.kw ? null : kli.dataset.kw; return render(); }
+      const pb = e.target.closest('[data-pub]'); if (pb) {
+        const f = localFixes()[+pb.dataset.pub]; const un = isPublished(f);
+        if (!un && !check(f.replace || '', f.level || 'sentence').ok && f.replace) { toast('The game doesn\'t fully understand this fix yet, so it can\'t be published. Open it and finish it first.', 4500); return; }
+        pb.disabled = true; pb.textContent = un ? 'Unpublishing…' : 'Publishing…';
+        const r = await publishFix(f, { remove: un, by: settingsName() });
+        toast(r.ok ? (un ? 'Unpublished — phones drop it on their next start.' : 'Published ✓ Every phone gets this fix the next time Commander Aide opens (about a minute). Claude reviews it in the weekly report.') : `Not published: ${r.error}`, 5500);
+        return render();
+      }
       const tog = e.target.closest('[data-tog]'); if (tog) { const list = localFixes(); const f = list[+tog.dataset.tog]; f.enabled = f.enabled === false; saveLocalFixes(list); return render(); }
       const li = e.target.closest('[data-i]'); if (li) { const f = shown[+li.dataset.i]; return fixEditor([f.text], { card: f.cards[0], oracle: f.oracle?.[f.cards[0]], typeLine: f.types?.[f.cards[0]] }, render); }
       const lf = e.target.closest('[data-fx]'); if (lf && !e.target.closest('[data-tog]')) { const f = fixes[+lf.dataset.fx]; return fixEditor([f.match], { card: f.card, oracle: f.oracle, typeLine: f.typeLine }, render); }
@@ -777,6 +908,12 @@ export function devUnlock(checkDevCode, onDone, onCancel) {
 
 // ---------- Card editor: how the game reads one card, with live editing ----------
 const trigText = (t) => explainTrigger(t);
+// v1.86: published-fix status on the Fixes tab.
+function pubTag(f) {
+  const p = publishedFixes().find((x) => normRule(x.match) === normRule(f.match)); if (!p) return '';
+  return p.review === 'ok' ? '<span class="tag ok">published · reviewed ✓</span>' : p.review === 'rejected' ? `<span class="tag todo" title="${h(p.reviewNote || '')}">published · needs a change${p.reviewNote ? ': ' + h(p.reviewNote) : ''}</span>` : '<span class="tag mine">published · review pending</span>';
+}
+const settingsName = () => { try { return JSON.parse(localStorage.getItem('edhsim.settings.v1') || '{}').name || ''; } catch { return ''; } };
 export function cardBreakdown(d) {
   const li = (ok, head, body = '') => `<li class="${ok ? 'ok' : 'warnline'}">${ok ? '✓' : '✗'} ${head}${body ? `<div class="explain">${body}</div>` : ''}</li>`;
   const ex = (effs) => (effs || []).map((e) => h(explainEffect(e))).join('<br>');

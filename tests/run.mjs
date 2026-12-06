@@ -364,6 +364,24 @@ await test('shuffle: the io.shuffled hook fires once per shuffle (opening shuffl
   await k.run(); assert.ok(k.shuffleCount >= 2);
 });
 
+// ---------- binders (v1.86) ----------
+await test('binders: a deck is in one binder at a time; duplicates start outside; deleting a binder keeps its decks', async () => {
+  const mem = {}; globalThis.localStorage = { getItem: (k) => mem[k] ?? null, setItem: (k, v) => { mem[k] = String(v); }, removeItem: (k) => { delete mem[k]; } };
+  const S = await import('../js/storage.js');
+  const a = S.saveDeck({ title: 'Angels', commanders: [], cards: [] }); const z = S.saveDeck({ title: 'Zombies', commanders: [], cards: [] });
+  const b1 = S.addBinder('Tested'); const b2 = S.addBinder('  '); assert.equal(b2.name, 'New binder');
+  S.moveDeckToBinder(a.id, b1.id); assert.equal(S.binderOf(S.getDeck(a.id)), b1.id);
+  S.moveDeckToBinder(a.id, b2.id); assert.equal(S.binderOf(S.getDeck(a.id)), b2.id, 'moving takes it out of the first binder');
+  assert.equal(S.listDecks().filter((d) => d.binder === b1.id).length, 0);
+  const copy = S.duplicateDeck(a.id); assert.equal(copy.title, 'Angels (copy)'); assert.equal(S.binderOf(copy), null, 'a duplicate starts outside the binders');
+  assert.equal(S.binderOf(S.getDeck(a.id)), b2.id, 'the original stays where it was');
+  S.renameBinder(b1.id, 'Ready'); assert.equal(S.listBinders()[0].name, 'Ready');
+  S.moveBinder(b2.id, -1); assert.deepEqual(S.listBinders().map((b) => b.id), [b2.id, b1.id]);
+  S.deleteBinder(b2.id); assert.equal(S.getDeck(a.id).binder, undefined, 'its decks move outside'); assert.equal(S.listDecks().length, 3, 'no deck was deleted');
+  S.saveDeck({ ...S.getDeck(z.id), binder: 'gone' }); assert.equal(S.getDeck(z.id).binder, undefined, 'an unknown binder is dropped');
+  delete globalThis.localStorage;
+});
+
 // ---------- alternate card art (v1.84) ----------
 {
   const sol = trim({ object: 'card', id: 'sol-default', oracle_id: 'o-sol', name: 'Sol Ring', layout: 'normal', mana_cost: '{1}', cmc: 1, type_line: 'Artifact', oracle_text: '{T}: Add {C}{C}.', colors: [], color_identity: [], keywords: [], legalities: { commander: 'legal' }, set: 'cmr', collector_number: '472', image_uris: { small: 's-default', normal: 'n-default', art_crop: 'a-default' } });
