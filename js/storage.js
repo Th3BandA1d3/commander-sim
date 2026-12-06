@@ -119,6 +119,12 @@ export function setDeckBinder(deckId, binderId) {
   if (binderId && listBinders().some((b) => b.id === binderId)) d.binder = binderId; else delete d.binder;
   write(DECKS, all);
 }
+// v1.97: a deck's own flip-book cover (none/'auto' = its commander's colours, 'inherit' = its binder's cover), without changing its "last edited" time.
+export function setDeckStyle(deckId, style) {
+  const all = read(DECKS, []); const d = all.find((x) => x.id === deckId); if (!d) return;
+  if (!style || style === 'auto') delete d.style; else d.style = style;
+  write(DECKS, all);
+}
 // Drag and drop: binders in a new order (ids); unknown ids are ignored, missing binders keep their place at the end.
 export function orderBinders(ids) {
   const bs = listBinders(); const by = new Map(bs.map((b) => [b.id, b]));

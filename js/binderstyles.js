@@ -17,6 +17,12 @@ export const STYLE_GROUPS = [
 ];
 export const STYLE_NAMES = Object.fromEntries(STYLE_GROUPS.flatMap(([, l]) => l));
 
+// v1.97: the colour-combination key for a colour identity (['B','R'] → 'BR' Rakdos, [] → 'C' Colourless).
+export function comboKey(ci = []) {
+  const want = [...new Set(ci)].filter((c) => 'WUBRG'.includes(c)).sort().join('');
+  if (!want) return 'C';
+  return Object.keys(STYLE_NAMES).find((k) => k !== 'C' && [...k].sort().join('') === want) || 'C';
+}
 export const isHex = (s) => /^#[0-9a-f]{6}$/i.test(String(s || ''));
 export function styleName(key) {
   if (!key || key === 'theme') return 'My theme';

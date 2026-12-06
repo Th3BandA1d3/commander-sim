@@ -10,7 +10,7 @@ import { parseDeckText, deckToText, deckCount } from './deckparse.js';
 import { loadPublishedFixes } from './devfixes.js';
 import { fetchCards, fuzzy, cachedSync, printsByNum, getCached } from './scryfall.js';
 import { openBook, binderPages, deckPages, miniCover, closeBooks, pullOut, cardImg } from './ui/flipbook.js';
-import { STYLE_GROUPS, styleName, isHex } from './binderstyles.js';
+import { STYLE_GROUPS, styleName, isHex, comboKey } from './binderstyles.js';
 import { withArt, hasArt, artChoice, setArt, pendingArtFromImport } from './art.js';
 import { facesOf, FLIP_BADGE } from './faces.js';
 import { makeDef, partnerInfo, pairProblem, canBeSecondCommander, unhandledOf, commanderKind, canLeadDeck } from './cards.js';
@@ -21,7 +21,7 @@ import { commanderOnly, seedCustomDecks } from './custom.js';
 import * as edhrec from './edhrec.js';
 import { AIController, PERSONALITIES, randomPersonality, GoldfishController } from './ai.js';
 import { DeckLab } from './ui/lab.js';
-import { listDecks, getDeck, saveDeck, deleteDeck, getSettings, saveSettings, listHistory, listBinders, addBinder, renameBinder, setBinderOpen, setBinderStyle, moveBinder, deleteBinder, binderOf, moveDeckToBinder, duplicateDeck, DECK_SORTS, sortDecks, deckOrder, saveDeckOrder, setDeckBinder, orderBinders, sortBindersAZ } from './storage.js';
+import { listDecks, getDeck, saveDeck, deleteDeck, getSettings, saveSettings, listHistory, listBinders, addBinder, renameBinder, setBinderOpen, setBinderStyle, setDeckStyle, moveBinder, deleteBinder, binderOf, moveDeckToBinder, duplicateDeck, DECK_SORTS, sortDecks, deckOrder, saveDeckOrder, setDeckBinder, orderBinders, sortBindersAZ } from './storage.js';
 import { $, h, sheet, toast, pips, download, manaCost, sym } from './ui/dom.js';
 import { GameView, SLEEVES, MATS } from './ui/board.js';
 import { readSave, clearSave } from './save.js';
@@ -353,29 +353,42 @@ async function openDeckBook(id, { defs = null, fromBinder = false, onClose } = {
     try { defs = await loadDefs(deck, (d, t) => b.set(`Opening the deck… ${d}/${t}`, d / t)); } catch (e) { b.close(); return toast(`Couldn't load the cards: ${e.message}`, 5000); }
     b.close();
   }
-  const style = listBinders().find((x) => x.id === binderOf(deck))?.style || 'theme';
-  openBook({
+  const ci = [...new Set(defs.commanders.flatMap((c) => c.ci || []))];
+  const pagesFor = (style) => deckPages({ deck: getDeck(id) || deck, defs, style, showArt: settings.showArt !== false });
+  const book = openBook({
     title: deck.title || 'Deck', animate: settings.animations !== false,
-    pages: deckPages({ deck, defs, style, showArt: settings.showArt !== false }), onClose,
-    foot: fromBinder ? '<div class="acts"><button class="btn ghost" type="button" data-k="page">Open deck page</button><button class="btn go" type="button" data-k="play">Play this deck</button></div>' : '',
-    onClick: (e) => { const card = e.target.closest('.fb-page [data-hold]'); if (card) return pullOut(card, () => openHold(card), { animate: settings.animations !== false }); const k = e.target.closest('[data-k]')?.dataset.k; if (k === 'page') go('deck', id); else if (k === 'play') { const size = sizeCheck(deck, defs); if (size.ok) go('setup', id); else toast(size.msg, 5000); } },
+    pages: pagesFor(deckStyleOf(deck, ci)), onClose,
+    foot: `<div class="acts"><button class="btn ghost" type="button" data-k="style">🎨 Cover style</button>${fromBinder ? '<button class="btn ghost" type="button" data-k="page">Open deck page</button><button class="btn go" type="button" data-k="play">Play this deck</button>' : ''}</div>`,
+    onClick: (e) => { if (e.target.closest('[data-k=style]')) return deckStyleSheet(id, ci, (key) => book.setPages(pagesFor(key))); const card = e.target.closest('.fb-page [data-hold]'); if (card) return pullOut(card, () => openHold(card), { animate: settings.animations !== false }); const k = e.target.closest('[data-k]')?.dataset.k; if (k === 'page') go('deck', id); else if (k === 'play') { const size = sizeCheck(deck, defs); if (size.ok) go('setup', id); else toast(size.msg, 5000); } },
   });
 }
 // Cover style picker: every colour combination, My theme (follows the app theme), or a custom colour.
-function binderStyleSheet(id, onPick) {
-  const b = listBinders().find((x) => x.id === id); if (!b) return;
-  const cur = b.style || 'theme';
-  const btn = (key, name, extra = '') => `<button type="button" class="stylebtn${cur === key ? ' on' : ''}" data-style="${h(key)}">${miniCover(key)}<span>${h(name)}${extra}</span></button>`;
-  const s = sheet(`<h3>🎨 Cover for ${h(b.name)}</h3><p class="hint">How this binder and its decks look in the flip-book view.</p>
-    <div class="stylegrid">${btn('theme', 'My theme')}</div>
+// v1.97: shared by binders and decks. inherit = an extra "Same as binder" choice (key 'inherit') for decks.
+function coverStyleSheet({ title, hint, cur, save, onPick, inherit = null, auto = null, after }) {
+  const btn = (key, name, extra = '') => `<button type="button" class="stylebtn${cur === key ? ' on' : ''}" data-style="${h(key)}">${miniCover(key === 'inherit' ? inherit : key === 'auto' ? auto : key)}<span>${h(name)}${extra}</span></button>`;
+  const s = sheet(`<h3>🎨 ${h(title)}</h3><p class="hint">${h(hint)}</p>
+    <div class="stylegrid">${auto ? btn('auto', `Commander colours`, `<small>${styleName(auto)}</small>`) : ''}${inherit ? btn('inherit', 'Same as binder') : ''}${btn('theme', 'My theme')}</div>
     ${STYLE_GROUPS.map(([g, list]) => `<h4 class="grp">${h(g)}</h4><div class="stylegrid">${list.map(([k, n]) => btn(k, n, `<small>${[...k].map((c) => sym(c)).join('')}</small>`)).join('')}</div>`).join('')}
     <h4 class="grp">Custom colour</h4><label class="field stylecustom">${miniCover(isHex(cur) ? cur : '#6b3fa0')}<input type="color" id="stylecol" value="${isHex(cur) ? cur : '#6b3fa0'}"> Pick any leather colour</label>
     <div class="acts"><button class="btn go" type="button" data-done="1">Done</button></div>`, { tall: true });
-  const pick = (key) => { setBinderStyle(id, key); onPick?.(key); s.el.querySelectorAll('.stylebtn').forEach((x) => x.classList.toggle('on', x.dataset.style === key)); toast(`${b.name}: ${styleName(key)} cover`); };
-  s.el.onclick = (e) => { if (e.target.closest('[data-done]')) { s.close(); return decks(); } const x = e.target.closest('[data-style]'); if (x) pick(x.dataset.style); };
+  const pick = (key) => { save(key); onPick?.(key); s.el.querySelectorAll('.stylebtn').forEach((x) => x.classList.toggle('on', x.dataset.style === key)); toast(key === 'inherit' ? 'Same cover as its binder' : key === 'auto' ? `Commander colours: ${styleName(auto)} cover` : `${styleName(key)} cover`); };
+  s.el.onclick = (e) => { if (e.target.closest('[data-done]')) { s.close(); return after?.(); } const x = e.target.closest('[data-style]'); if (x) pick(x.dataset.style); };
   const col = s.el.querySelector('#stylecol');
   col.oninput = () => { const m = s.el.querySelector('.stylecustom .fb-mini'); m.outerHTML = miniCover(col.value); };
   col.onchange = () => pick(col.value);
+}
+function binderStyleSheet(id, onPick) {
+  const b = listBinders().find((x) => x.id === id); if (!b) return;
+  coverStyleSheet({ title: `Cover for ${b.name}`, hint: 'How this binder and its decks look in the flip-book view.', cur: b.style || 'theme', save: (k) => setBinderStyle(id, k), onPick, after: decks });
+}
+// v1.97: a deck's own cover. No style (the default) = its commander's colours ('auto', e.g. Rakdos);
+// 'inherit' = its binder's cover (My theme outside the binders); otherwise a style key like the binders'.
+const binderStyleOf = (deck) => listBinders().find((x) => x.id === binderOf(deck))?.style || 'theme';
+const deckStyleOf = (deck, ci = deck?.ci) => (!deck?.style || deck.style === 'auto' ? comboKey(ci || []) : deck.style === 'inherit' ? binderStyleOf(deck) : deck.style);
+function deckStyleSheet(id, ci, onPick) {
+  const deck = getDeck(id); if (!deck) return;
+  const auto = comboKey(ci || deck.ci || []);
+  coverStyleSheet({ title: `Cover for ${deck.title || 'this deck'}`, hint: 'How this deck looks in the flip-book view. New decks start in their commander\'s colours.', cur: deck.style || 'auto', auto, inherit: binderStyleOf(deck), save: (k) => setDeckStyle(id, k), onPick: (k) => onPick?.(k === 'auto' ? auto : k === 'inherit' ? binderStyleOf(deck) : k) });
 }
 // Deck page: put the deck in a binder (or take it out). A deck is in one place at a time.
 function binderPicker(deck, after) {
