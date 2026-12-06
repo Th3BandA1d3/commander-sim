@@ -1622,6 +1622,8 @@ function settingsView(arg) {
     </form>
     <section class="backupsec" id="backup">${backupHtml()}</section>
     <div class="reportsec">${reportSettingsHtml()}</div>
+    <section class="sharesec"><h4>Share Commander Realms</h4><p class="hint">Send friends a link to the app. It's free and works in any phone or computer browser.</p>
+      <div class="acts"><button class="btn go" id="shareapp">📤 Share the app</button></div></section>
     <div class="acts"><button class="btn ghost" id="clearcache">Clear card cache</button></div>
     <p class="hint">Keyboard: press <kbd>?</kbd> during a game for shortcuts.</p>
     <p class="hint">Card data and images come from Scryfall. Precons, average decks and suggestions come from EDHREC. Commander Realms is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.</p>
@@ -1636,6 +1638,14 @@ function settingsView(arg) {
     saveSettings(settings); edhrec.setProxy(settings.edhrecProxy); toast('Saved');
   };
   bindThemePicker($('.themepick'));
+  // v1.91: share the app link — the phone's share sheet where there is one, otherwise copy the link.
+  $('#shareapp').onclick = async () => {
+    const url = 'https://th3banda1d3.github.io/commander-sim/';
+    const text = 'Try Commander Realms: play your Magic Commander decks against AI opponents. Free, in your browser.';
+    track('share-app');
+    if (navigator.share) { try { await navigator.share({ title: 'Commander Realms', text, url }); return; } catch (err) { if (err?.name === 'AbortError') return; } }
+    try { await navigator.clipboard.writeText(`${text} ${url}`); toast('Link copied — paste it anywhere'); } catch { toast(url, 8000); }
+  };
   $('#clearcache').onclick = () => { indexedDB.deleteDatabase('edh-sim-cards'); toast('Card cache cleared'); };
   const rs = $('.reportsec'); bindReportSettings(rs, () => { rs.innerHTML = reportSettingsHtml(); });
   if (arg === 'reports') rs.scrollIntoView({ block: 'start' });
