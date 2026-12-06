@@ -4,7 +4,7 @@
 // and never on the owner's phone (Dev features on), so your own testing doesn't count.
 import { devOn } from './devfixes.js';
 
-export const GOATCOUNTER_CODE = 'commanderrealms'; // the code chosen when signing up at goatcounter.com
+export const GOATCOUNTER_CODE = 'th3banda1d3'; // the code chosen when signing up at goatcounter.com
 const LIVE_HOST = 'th3banda1d3.github.io';
 const queue = [];
 let started = false;
