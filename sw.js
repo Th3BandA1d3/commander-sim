@@ -1,9 +1,9 @@
 // Offline support: the app shell is cached on install; card images are cached as you see them.
 // Bump VERSION when you change any app file so phones pick up the update.
-const VERSION = 'v1.98';
+const VERSION = 'v1.100';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png',
-  'js/app.js', 'js/util.js', 'js/cards.js', 'js/mana.js', 'js/engine.js', 'js/ai.js', 'js/deckparse.js',
+  'js/app.js', 'js/guide.js', 'js/util.js', 'js/cards.js', 'js/mana.js', 'js/engine.js', 'js/ai.js', 'js/deckparse.js',
   'js/scryfall.js', 'js/edhrec.js', 'js/storage.js', 'js/save.js', 'js/analysis.js', 'js/tokens.js', 'js/achievements.js', 'js/starters.js', 'js/devfixes.js', 'js/rulefixes.js', 'js/data/keywords.js', 'js/sim.js', 'js/simworker.js', 'js/ui/lab.js', 'js/theme.js', 'js/quick.js', 'js/gauntlet.js', 'js/recap.js', 'js/ui/fx.js', 'js/ui/dom.js', 'js/ui/hold.js', 'js/ui/board.js', 'js/ui/scanner.js', 'js/ui/devui.js', 'js/ui/report.js', 'js/net.js', 'js/friends.js', 'js/ui/explain.js', 'js/tutorials.js', 'js/tutorial.js', 'js/data/tutorial-cards.js', 'js/data/creature-types.js', 'js/backup.js', 'js/fill.js', 'js/counts.js', 'js/dungeons.js', 'js/custom.js', 'js/faces.js', 'js/art.js', 'js/stepbuild.js', 'js/stats.js', 'js/ui/flipbook.js', 'js/binderstyles.js', 'img/custom/aetheris.png', 'img/custom/aetheris-art.jpg',
 ];
 const IMG = 'img-v1'; // kept across app updates so card art doesn't re-download

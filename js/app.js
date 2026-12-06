@@ -30,6 +30,7 @@ import { installHold, openHold, setArtLookup } from './ui/hold.js';
 import { applyTheme, CUSTOM_DEFAULT, CUSTOM_PRESETS } from './theme.js';
 import { LADDER, currentRun, startRun, abandonRun, recordResult, bestScores, pastRuns } from './gauntlet.js';
 import { TUTORIALS, hasTutorial, learnProgress } from './tutorials.js';
+import { GUIDE } from './guide.js';
 import { startStats, track } from './stats.js';
 import { Tutorial, TutorialPartner, partnerDeck, stackedSettings } from './tutorial.js';
 import { TUTORIAL_CARDS } from './data/tutorial-cards.js';
@@ -83,7 +84,7 @@ function busy(msg) {
 }
 
 // ---------- routing ----------
-const routes = { gauntlet: () => gauntletView(), dev: () => devScreen(app, { screen, go, scanDecks, testCard, decks: deckChecker }), watch: watchSetup, learn: learnView, home, decks, deck: deckView, import: importView, scan, setup, settings: settingsView, online: onlineView, friends: friendsView, deckedit: deckEdit, lab: labView, help: helpView, achievements: achView };
+const routes = { gauntlet: () => gauntletView(), dev: () => devScreen(app, { screen, go, scanDecks, testCard, decks: deckChecker }), watch: watchSetup, learn: learnView, home, decks, deck: deckView, import: importView, scan, setup, settings: settingsView, online: onlineView, friends: friendsView, deckedit: deckEdit, lab: labView, help: guideView, guide: guideView, achievements: achView };
 
 function achView() {
   const have = unlocked(); const n = ACHIEVEMENTS.filter((a) => have[a.id]).length;
@@ -99,12 +100,24 @@ function go(name, arg) {
   clearInterval(friendsTimer); friendsTimer = null;
   const a = active; active = null; if (a) friendsNet()?.setStatus('online');
   if (a) { try { a.destroy ? a.destroy() : a.stop(); } catch (e) { console.error(e); } }
+  curRoute = routes[name] ? name : 'home';
   window.scrollTo(0, 0); (routes[name] || home)(arg);
+}
+// v1.100: bottom navigation tabs on the main screens (not in games, sheets or deep screens).
+let curRoute = 'home';
+const TABS = [['home', '🏠', 'Home'], ['decks', '🃏', 'Decks'], ['setup', '▶', 'Play'], ['guide', '📖', 'Guide'], ['settings', '⚙', 'Settings']];
+const TAB_ROUTES = new Set(['home', 'decks', 'setup', 'guide', 'help', 'settings', 'achievements', 'learn', 'gauntlet', 'watch', 'friends', 'online', 'scan', 'import']);
+const tabOf = (r) => (r === 'help' ? 'guide' : r);
+function tabBar() {
+  if (!TAB_ROUTES.has(curRoute)) return '';
+  const on = tabOf(curRoute);
+  return `<nav class="tabbar" aria-label="Main">${TABS.map(([k, i, l]) => `<button class="tab${on === k ? ' on' : ''}" data-go="${k}"${on === k ? ' aria-current="page"' : ''}><span>${i}</span><small>${l}</small></button>`).join('')}</nav>`;
 }
 window.addEventListener('popstate', () => go('home'));
 
 function screen(title, body, { back = 'home' } = {}) {
-  app.innerHTML = `<div class="screen"><header class="bar">${back ? `<button class="icon" data-go="${back}" aria-label="Back">‹</button>` : '<span></span>'}<h2>${title}</h2><span></span></header>${body}</div>`;
+  const tabs = tabBar();
+  app.innerHTML = `<div class="screen${tabs ? ' hastabs' : ''}"><header class="bar">${back ? `<button class="icon" data-go="${back}" aria-label="Back">‹</button>` : '<span></span>'}<h2>${title}</h2><span></span></header>${body}</div>${tabs}`;
   app.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => go(b.dataset.go, b.dataset.arg)));
 }
 
@@ -115,7 +128,10 @@ function home() {
   const ds = listDecks();
   const sv = readSave();
   const resume = sv && !sv.game?.over ? `<button class="btn go big resume" data-k="resume">Resume game<small>Round ${sv.meta?.round || '?'} · ${h((sv.meta?.players || []).map((p) => `${p.name} ${p.lost ? '✕' : p.life}`).join(' · '))}</small></button>` : '';
-  app.innerHTML = `<div class="screen home">
+  const tile = (go, icon, label, sub, cls = '') => `<button class="tile ${cls}" data-go="${go}"><span class="ti">${icon}</span><b>${label}</b><small>${sub}</small></button>`;
+  const run = currentRun(); const unsent = flags().filter((f) => !f.sent).length;
+  const achN = ACHIEVEMENTS.filter((a) => unlocked()[a.id]).length;
+  app.innerHTML = `<div class="screen home hastabs">
     <div class="hero">
       <svg viewBox="0 0 200 120" class="emblem" aria-hidden="true"><defs><linearGradient id="gg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#f2cf78"/><stop offset="1" stop-color="#a87a22"/></linearGradient></defs>
         ${[-40, -20, 0, 20, 40].map((r, i) => `<rect x="80" y="16" width="40" height="58" rx="4" transform="rotate(${r} 100 125)" fill="${['#e8dcb5', '#2c6a8f', '#4b3768', '#8f3a32', '#2f6b45'][i]}" stroke="url(#gg)" stroke-width="2"/>`).join('')}
@@ -125,23 +141,30 @@ function home() {
     </div>
     <div class="menu">
       ${resume}
-      <button class="btn ${resume ? 'ghost' : 'go'} big" data-go="setup">${resume ? 'New game' : 'Play'}</button>
-      <button class="btn ghost big learnbtn" data-go="learn">Learn <small>starter decks &amp; guides</small></button>
-      <button class="btn ghost big" data-go="online">Play with a friend <small>online · with or without AI</small></button>
-      <button class="btn ghost big" data-go="friends">Friends <small>${readFriends().name ? `find players · invite to a game${friendsCache.active ? ` · <b class="ondot">${friendsCache.active} active</b>` : ''}` : 'find players · invite to a game'}</small></button>
-      <button class="btn ghost big" data-go="gauntlet">Gauntlet <small>${(() => { const r = currentRun(); return r && !r.over ? `round ${r.round + 1} of ${LADDER.length} · ${h(r.deckTitle)}` : 'your deck vs a ladder of precons'; })()}</small></button>
-      <button class="btn ghost big" data-go="watch">Watch <small>two AIs play each other</small></button>
-      <button class="btn ghost big" data-go="decks">My decks <small>${ds.length}</small></button>
-      <button class="btn ghost big" data-go="scan">Search cards</button>
-      ${needsBackupNudge(ds.length) ? '<button class="btn ghost big warnbtn" data-k="backup">⚠ Back up your decks <small>deleting the app deletes them</small></button>' : ''}
-      <button class="btn ghost big" data-go="settings">Settings</button>
-      <button class="btn ghost big" data-k="report">🚩 Report an issue <small>${(() => { const n = flags().filter((f) => !f.sent).length; return n ? `${n} flagged, not sent yet` : 'a card or bug'; })()}</small></button>
-      ${devUnlocked() ? '<button class="btn ghost big devbtn" data-go="dev">🛠 Dev <small>until you close the app</small></button>' : ''}
-      <button class="btn ghost big" data-go="achievements">Achievements <small>${ACHIEVEMENTS.filter((a) => unlocked()[a.id]).length}/${ACHIEVEMENTS.length}</small></button>
-      <button class="btn ghost big" data-go="help">How to play</button>
+      <button class="btn ${resume ? 'ghost' : 'go'} big" data-go="setup">${resume ? 'New game' : '▶ Play'}</button>
+      <button class="btn ghost guidebtn" data-go="guide">📖 Guide <small>how to use every part of the app</small></button>
+      ${needsBackupNudge(ds.length) ? '<button class="btn ghost warnbtn" data-k="backup">⚠ Back up your decks <small>deleting the app deletes them</small></button>' : ''}
     </div>
-    ${ds.length ? `<h3 class="sub">Recent decks</h3><div class="decklist">${ds.slice(0, 3).map(deckRow).join('')}</div>` : `<p class="hint center">Start by building a deck from scratch, importing a list from ManaBox, Moxfield or Archidekt, or scanning your cards.</p>`}
-  </div>`;
+    <h3 class="sub">Game modes</h3>
+    <div class="tiles">
+      ${tile('learn', '🎓', 'Learn', 'starter decks &amp; guides', 'learnbtn')}
+      ${tile('gauntlet', '🏆', 'Gauntlet', run && !run.over ? `round ${run.round + 1} of ${LADDER.length}` : 'climb a ladder of precons')}
+      ${tile('online', '🌐', 'Play a friend', 'online · with or without AI')}
+      ${tile('watch', '👀', 'Watch', 'two AIs play each other')}
+    </div>
+    <h3 class="sub">Your stuff</h3>
+    <div class="tiles">
+      ${tile('decks', '🃏', 'My decks', `${ds.length} deck${ds.length === 1 ? '' : 's'}`)}
+      ${tile('scan', '🔍', 'Search cards', 'by name or camera')}
+      ${tile('friends', '👥', 'Friends', friendsCache.active ? `<b class="ondot">${friendsCache.active} active</b>` : 'find &amp; invite players')}
+      ${tile('achievements', '🏅', 'Achievements', `${achN} / ${ACHIEVEMENTS.length}`)}
+    </div>
+    ${ds.length ? `<h3 class="sub">Recent decks</h3><div class="decklist">${ds.slice(0, 3).map(deckRow).join('')}</div>` : `<p class="hint center">Start by building a deck from scratch, importing a list from ManaBox, Moxfield or Archidekt, or scanning your cards. New to Commander? Try <b>Learn</b>.</p>`}
+    <div class="homefoot">
+      <button class="linkbtn" data-k="report">🚩 Report an issue${unsent ? ` (${unsent} not sent)` : ''}</button>
+      ${devUnlocked() ? '<button class="linkbtn" data-go="dev">🛠 Dev</button>' : ''}
+    </div>
+  </div>${tabBar()}`;
   bindNav();
   app.querySelector('[data-k=resume]')?.addEventListener('click', () => resumeGame(sv));
   app.querySelector('[data-k=report]')?.addEventListener('click', () => (flags().some((f) => !f.sent) ? go('settings', 'reports') : reportIssue({ onDone: () => go('home') })));
@@ -978,6 +1001,7 @@ function learnView(key) {
   if (!st) {
     screen('Learn', `
       <p class="lead">New to Commander? Pick a <b>starter deck</b>. Each is a single colour with one clear plan, so you can learn the rules without a complicated deck.</p>
+      <button class="btn ghost guidebtn" data-go="guide" data-arg="learn">📖 Guide <small>how the app works, plus a glossary of Magic words</small></button>
       <div class="starters">${STARTERS.map((s2) => `<button class="starter" data-starter="${s2.key}" style="--sc:var(--ms-${s2.color.toLowerCase()})">
         ${pips([s2.color])}<span class="sn"><b>${h(s2.deckName)}</b><small>${COLOR_NAME[s2.color]} · ${h(s2.commander)}</small><em>${h(s2.tagline)}</em>${hasTutorial(s2.key) ? (learnProgress()[s2.key]?.done ? '<span class="done">✓ Tutorial done</span>' : '<span class="tutbadge">🎓 Guided tutorial</span>') : ''}</span>
         <span class="diff ${s2.difficulty === 1 ? 'd1' : 'd2'}" title="How easy it is to learn">${s2.difficulty === 1 ? 'Easiest' : 'Easy'}</span></button>`).join('')}</div>
@@ -987,7 +1011,7 @@ function learnView(key) {
         <li>Decks marked <b>🎓 Guided tutorial</b> have a step-by-step lesson: you play the cards yourself, a guide box says what to do and why, and your practice partner is easy to beat.</li>
         <li>You play the starter deck against one <b>Easy</b> AI playing another starter deck.</li>
         <li>The <b>💡 Hint</b> coach is on, the quick tips come back, and your deck's game plan is one tap away in the ☰ menu.</li>
-        <li>New words are explained in <b>How to play</b> and the <b>?</b> button during a game.</li>
+        <li>New words are explained in the <b>📖 Guide</b> and the <b>?</b> button during a game.</li>
       </ul>`);
     app.querySelectorAll('[data-starter]').forEach((b) => (b.onclick = () => go('learn', b.dataset.starter)));
     return;
@@ -1671,58 +1695,24 @@ function opponentSheet(cb, excludeId) {
 }
 
 // ---------- help ----------
-function helpView() {
-  screen('How to play', `<div class="help">
-    <h3>Getting decks in</h3>
-    <p>Import a list from <b>My decks → Import list</b> (ManaBox, Moxfield, Archidekt, Arena, MTGO or CSV), or use <b>Search cards</b> — search any card by name, or tap 📷 to read card names with your camera. If no commander is detected, open the deck and tap <b>Set commander</b>.</p>
-    <h3>Playing</h3>
-    <ul>
-      <li><b>Play a card:</b> drag a glowing card up from your hand onto your board, or tap it and choose an action. Mana is paid automatically.</li>
-      <li><b>Look closer:</b> press and hold any card for 1 second to see it large (✕ closes it). Tap it for its menu: abilities, tapping for mana, counters, tokens, attaching, moving zones and rulings.</li>
-      <li><b>Other art:</b> in a card's preview, tap 🎨 <b>Other art</b> to see every printing (Secret Lair and Universes Beyond too). From a deck's page or ✎ Edit cards, <b>Use this art in my deck</b> keeps the one you picked and <b>Default art</b> undoes it. It's only the picture: the card plays the same.</li>
-      <li><b>Shuffle animation:</b> card backs riffle on a library whenever it's shuffled. Turn it off in Settings → Shuffle animation.</li>
-      <li><b>Combat:</b> tap creatures to attack, and choose which opponent (or planeswalker) at the top. When attacked, tap your creature, then the attacker it blocks.</li>
-      <li><b>Undo:</b> during your main phase, ↶ Undo steps back through what you did.</li>
-      <li><b>Saving:</b> games save automatically. Resume from the home screen.</li>
-      <li><b>Manual steps:</b> when one of your cards does something the engine doesn't automate, the game pauses and shows its text. Apply it with the card menus or ☰ → Tools, then tap Done. Notes from AI cards appear in the log.</li>
-    </ul>
-    <h3>What's automated</h3>
-    <p>Turn structure, mana, the stack and responses, combat keywords (flying, trample, deathtouch, lifelink, first/double strike, menace, vigilance, fear, intimidate, landwalk and more), commander tax and damage, the monarch, planeswalkers and attacking them, cycling, flashback, crew, convoke, cascade, undying and persist, and hundreds of common card effects and triggers.</p>
-    <h3>Testing your deck</h3>
-    <ul>
-      <li><b>Deck Lab</b> (open a deck): mana curve, role counts against a deckbuilding template, colour sources, a bracket estimate, opening-hand statistics, and batch testing.</li>
-      <li><b>Goldfish</b>: see how quickly your deck kills an empty board. Also available as a playable mode in New game.</li>
-      <li><b>Test vs AI</b>: the AI pilots your deck for many games against precons and reports win rate, finishing place, and which cards showed up in wins.</li>
-    </ul>
-    <h3>Ways to play</h3>
-    <ul>
-      <li><b>Against AI</b>: 1–3 opponents playing precons, EDHREC decks or your own decks, on Easy, Normal or Hard.</li>
-      <li><b>Goldfish — Sitting duck</b>: an opponent that does nothing, to see how fast your deck goes.</li>
-      <li><b>Goldfish — Sparring partner</b>: a goldfish that fights back with removal, the odd counterspell, a possible board wipe and a growing clock. Good practice for playing around interaction.</li>
-      <li><b>Coach</b>: tap <b>💡 Hint</b> during your turn, attacks or blocks and a strong AI suggests a play and explains why.</li>
-      <li><b>Achievements</b>: goals like "Kill the goldfish by round 5" or "Create 60 tokens in one game". See them from the home screen.</li>
-    </ul>
-    <h3>Tokens</h3>
-    <p>Cards that make tokens do it automatically, with real token art when it's available. Treasure, Food, Clue, Blood, Map, Powerstone, Junk, Lander, Mutagen, Gold, Shard, Incubator and Role tokens all work, and so do token doublers like Doubling Season, Parallel Lives and Ojer Taq. Identical tokens stack ("Soldier ×12"). To make tokens yourself, open <b>Tools → Make tokens…</b>: it lists the tokens your deck makes, every predefined token, Roles, common creatures, copies and custom tokens.</p>
-    <h3>Words you'll see</h3>
-    <dl class="gloss">
-      <dt>Mana</dt><dd>What you spend to play cards. Lands (and some other cards) make it; the game pays for you.</dd>
-      <dt>Tap / untap</dt><dd>Turning a card sideways to use it. Your cards stand back up at the start of your turn.</dd>
-      <dt>Commander</dt><dd>Your leader card. It waits in the Commander slot, and you can cast it whenever you can afford it. Each time it goes back there, it costs 2 more.</dd>
-      <dt>Power / toughness</dt><dd>On creatures: 4/3 deals 4 damage in combat and is destroyed by 3 damage in one turn.</dd>
-      <dt>Summoning sick</dt><dd>A creature that just arrived can't attack until your next turn (shown with a "z").</dd>
-      <dt>Instant</dt><dd>A spell you can cast on anyone's turn, even in response to another spell.</dd>
-      <dt>Token</dt><dd>A creature or object made by an effect rather than a real card.</dd>
-      <dt>Library / graveyard / exile</dt><dd>Your draw pile / discard pile / removed from the game.</dd>
-      <dt>Sacrifice</dt><dd>Put your own permanent into the graveyard, as a cost or because an effect makes you.</dd>
-      <dt>Flying, trample, haste…</dt><dd>Keywords. Flying can only be blocked by flyers or reach; trample pushes extra damage past blockers; haste can attack straight away.</dd>
-      <dt>Mulligan</dt><dd>Shuffle your opening hand away and draw a new one.</dd>
-      <dt>Goldfish</dt><dd>Practising against an opponent who does nothing, to see how fast your deck works.</dd>
-      <dt>Precon</dt><dd>A ready-made deck sold by Wizards of the Coast.</dd>
-    </dl>
-    <h3>On a computer</h3>
-    <p>Right-click a card for its menu. Press <kbd>?</kbd> during a game for keyboard shortcuts.</p>
-  </div>`);
+// v1.100: the Guide tab (js/guide.js holds the content). Search filters sections; chips jump to one.
+function guideView(from) {
+  const back = from === 'learn' ? 'learn' : 'home'; const open = 'start';
+  screen('Guide', `<div class="guide">
+    <p class="hint">Everything Commander Realms can do, updated for ${APP_VERSION}. Tap a topic to open it.</p>
+    <input type="search" id="gsearch" class="gsearch" placeholder="Search the guide (e.g. binder, undo, backup)" aria-label="Search the guide">
+    <div class="gchips">${GUIDE.map((g) => `<button class="chip" data-jump="${g.id}">${g.icon} ${h(g.title)}</button>`).join('')}</div>
+    <div class="gsecs">${GUIDE.map((g) => `<details class="gsec" id="g-${g.id}"${g.id === (open || 'start') ? ' open' : ''}><summary><span>${g.icon}</span>${h(g.title)}</summary><div class="gbody help">${g.html}</div></details>`).join('')}</div>
+    <p class="empty" id="gnone" hidden>Nothing matches that. Try another word, or report it with 🚩 on the home screen.</p>
+  </div>`, { back });
+  const secs = [...app.querySelectorAll('.gsec')];
+  const text = new Map(GUIDE.map((g, i) => [secs[i], `${g.title} ${g.tags} ${secs[i].textContent}`.toLowerCase()]));
+  app.querySelectorAll('[data-jump]').forEach((b) => (b.onclick = () => { const d = $('#g-' + b.dataset.jump); d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' }); }));
+  $('#gsearch').oninput = (e) => {
+    const q = e.target.value.trim().toLowerCase(); let n = 0;
+    for (const d of secs) { const hit = !q || q.split(/\s+/).every((w) => text.get(d).includes(w)); d.hidden = !hit; if (hit) n++; if (q) d.open = hit; }
+    $('.gchips').hidden = !!q; $('#gnone').hidden = n > 0;
+  };
 }
 
 // ---------- settings ----------
