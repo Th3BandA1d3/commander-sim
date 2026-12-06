@@ -63,7 +63,7 @@ function openEl(el) {
     if (el.dataset.holdImg && showArt) {
       showPreview({ img: el.dataset.holdImg });
       // A double-faced card: look it up so the preview gets its ⟲ flip button.
-      if (el.dataset.holdName) addFaces(el, el.dataset.holdName, el.dataset.holdImg);
+      if (el.dataset.holdName) addFaces(el, el.dataset.holdName, el.dataset.holdImg, +(el.dataset.holdFace || 0));
     } else if (el.dataset.holdName) previewByName(el.dataset.holdName, { showArt });
     else el.dispatchEvent(new CustomEvent('cardhold', { bubbles: true }));
   } finally { navOpening = false; }
@@ -77,10 +77,11 @@ function step(d) {
   openEl(el);
 }
 
-async function addFaces(src, name, img) {
+async function addFaces(src, name, img, face = 0) {
   const c = await getCached(name).catch(() => null) || await fuzzy(name).catch(() => null);
   if (!c || !facesOf(c) || curEl !== src || !document.querySelector('.peek')) return;
-  showPreview({ def: c, img, _keepNav: true });
+  // v1.96: a deck can show a card's back face; the preview opens on the side the deck shows (img is that side).
+  showPreview({ def: c, img: face ? null : img, face, _keepNav: true });
 }
 
 // The card itself: picture (or its text when pictures are off), with the ⟲ flip button for a double-faced card.
@@ -98,7 +99,8 @@ function cardHtml(st) {
       inner = pic ? `<img src="${h(pic)}" alt="${h(f.name)}"${f.rotate ? ' class="rot"' : ''}>`
         : textCard({ name: f.name, cost: f.mana_cost, type: f.type_line, text: f.oracle_text, power: f.power, toughness: f.toughness, loyalty: f.loyalty });
     }
-    return `<div class="peek-card dfc">${inner}<button class="peek-flip" type="button" data-flip aria-label="Flip to the ${face ? 'front' : 'back'} face: ${h(other.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9a8 8 0 0 1 14-3.5"/><path d="M19 2v4h-4"/><path d="M20 15a8 8 0 0 1-14 3.5"/><path d="M5 22v-4h4"/></svg></button></div><p class="peek-face">${face ? 'Back' : 'Front'} · ${h(f.name)}</p>`;
+    const side = st.deckId ? (st.deckFace === face ? '<button class="chip peek-side on" type="button" disabled>✓ Your deck shows this side</button>' : '<button class="chip peek-side" type="button" data-side>Show this side in my deck</button>') : '';
+    return `<div class="peek-card dfc">${inner}<button class="peek-flip" type="button" data-flip aria-label="Flip to the ${face ? 'front' : 'back'} face: ${h(other.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9a8 8 0 0 1 14-3.5"/><path d="M19 2v4h-4"/><path d="M20 15a8 8 0 0 1-14 3.5"/><path d="M5 22v-4h4"/></svg></button></div><p class="peek-face">${face ? 'Back' : 'Front'} · ${h(f.name)}</p>${side}`;
   }
   const pic = showArt === false ? null : img || def?.image?.normal || def?.card_faces?.[0]?.image?.normal;
   const name = def?.name || '';
@@ -140,6 +142,9 @@ export function showPreview({ img, def, showArt = true, face = 0, _keepNav = fal
   const st = { def, img, showArt, faces, face: faces && face === 1 ? 1 : 0 };
   const artName = showArt === false ? null : (curEl?.dataset.holdName || def?.frontName || def?.name || '').split(' // ')[0] || null;
   const deckId = curEl?.closest?.('[data-hold-deck]')?.dataset.holdDeck || null;
+  // v1.96: which side of a double-faced card the deck shows as its picture.
+  const holdName = curEl?.dataset.holdName || def?.name || '';
+  if (faces && deckId) { st.deckId = deckId; st.deckFace = artLookup(deckId, holdName)?.face || 0; }
   const body = cardHtml(st);
   const arrows = nav ? `<button class="peek-nav prev" type="button" data-step="-1" aria-label="Previous card">‹</button><button class="peek-nav next" type="button" data-step="1" aria-label="Next card">›</button>` : '';
   el.innerHTML = `<button class="peek-x" type="button" aria-label="Close">✕</button>${artName ? '<button class="peek-artbtn chip" type="button" data-arts>🎨 Other art</button>' : ''}${arrows}<div class="peek-body">${body}</div>${curEl?.dataset.holdAct ? `<button class="btn peek-act ${h(curEl.dataset.holdActCls || '')}" type="button" data-act>${h(curEl.dataset.holdAct)}</button>` : ''}<span class="peek-hint">${nav ? `${nav.i + 1} of ${nav.els.length} · swipe or tap ‹ › · swipe down or ✕ closes` : 'Swipe down or tap ✕ to close'}</span>`;
@@ -165,6 +170,11 @@ export function showPreview({ img, def, showArt = true, face = 0, _keepNav = fal
     if (b && b.style.transform) { b.style.transition = 'transform .18s, opacity .18s'; b.style.transform = ''; b.style.opacity = ''; }
     if (e.target.closest?.('[data-act]')) { const src = curEl; hidePreview(); src?.dispatchEvent(new CustomEvent('holdaction', { bubbles: true })); return; }
     if (e.target.closest?.('[data-flip]')) { flip(el, st); return; }
+    if (e.target.closest?.('[data-side]')) { // v1.96: show this side of the card in the deck
+      st.deckFace = st.face; paintBody(el, st);
+      (curEl?.isConnected ? curEl : document).dispatchEvent(new CustomEvent('facechoice', { bubbles: true, detail: { deckId: st.deckId, name: holdName, face: st.face } }));
+      return;
+    }
     if (e.target.closest?.('[data-arts]')) { openArts(el, st, artName, deckId); return; }
     if (e.target.closest?.('[data-useart]')) { if (st.pick) chooseArt(st.pick, artName, deckId); return; }
     if (e.target.closest?.('[data-defart]')) { chooseArt(null, artName, deckId); return; }

@@ -10,7 +10,8 @@ import { coverVars, styleColors } from '../binderstyles.js';
 
 const PER_PAGE = 9;
 // v1.95: a card's picture. Double-faced cards (e.g. Nicol Bolas, the Ravager) keep theirs on the faces, not the card.
-export const cardImg = (c) => c?.image?.normal || c?.card_faces?.[0]?.image?.normal || null;
+// face 1 = the back face (v1.96: a deck can show either side of a double-faced card).
+export const cardImg = (c, face = 0) => (face ? c?.imageBack?.normal || c?.card_faces?.[1]?.image?.normal : null) || c?.image?.normal || c?.card_faces?.[0]?.image?.normal || null;
 const OPEN = new Set();
 // Close every open book (the app calls this when it changes screen).
 export function closeBooks() { for (const b of [...OPEN]) b.close(); }
@@ -106,7 +107,7 @@ export function openBook({ title, pages, startAt = 0, animate = true, foot = '',
   };
   book.addEventListener('pointerup', end); book.addEventListener('pointercancel', () => { sx = null; });
   edgeL.onclick = () => turn(-1); edgeR.onclick = () => turn(1);
-  const api = { el: wrap, close, turn, go: (n) => { i = Math.max(0, Math.min(n, pages.length - 1)); show(); }, get page() { return i; } };
+  const api = { el: wrap, close, turn, setPages: (p) => { pages = p; i = Math.min(i, p.length - 1); show(); }, go: (n) => { i = Math.max(0, Math.min(n, pages.length - 1)); show(); }, get page() { return i; } };
   book.addEventListener('click', (e) => { if (Date.now() - swiped < 400) { e.stopPropagation(); e.preventDefault(); return; } onClick?.(e, api); });
   wrap.querySelector('.fb-foot').addEventListener('click', (e) => onClick?.(e, api));
   const key = (e) => {
@@ -143,15 +144,17 @@ const ORDER = ['creature', 'planeswalker', 'instant', 'sorcery', 'artifact', 'en
 const LABEL = { creature: 'Creatures', planeswalker: 'Planeswalkers', instant: 'Instants', sorcery: 'Sorceries', artifact: 'Artifacts', enchantment: 'Enchantments', battle: 'Battles', land: 'Lands', other: 'Other' };
 export function deckPages({ deck, defs, style = 'theme', showArt = true }) {
   const cmds = defs.commanders;
-  const cmdImg = (c) => (showArt && cardImg(c) ? `<img src="${h(cardImg(c))}" alt="${h(c.name)}">` : `<span class="fb-cardname">${h(c.name)}</span>`);
-  const inner = cmds.length ? `<div class="fb-cmdrs n${cmds.length}" data-hold-deck="${h(deck.id)}">${cmds.map((c) => `<div class="fb-cmdcard" data-hold data-hold-name="${h(c.name)}"${cardImg(c) ? ` data-hold-img="${h(cardImg(c))}"` : ''}>${cmdImg(c)}</div>`).join('')}</div>` : EMBLEM;
+  const faceMap = new Map([...(deck.commanders || []), ...(deck.cards || [])].map((e) => [e.name, e.face || 0]));
+  const fc = (n) => faceMap.get(n) || 0; const fattr = (n) => (fc(n) ? ' data-hold-face="1"' : '');
+  const cmdImg = (c) => (showArt && cardImg(c, fc(c.name)) ? `<img src="${h(cardImg(c, fc(c.name)))}" alt="${h(c.name)}">` : `<span class="fb-cardname">${h(c.name)}</span>`);
+  const inner = cmds.length ? `<div class="fb-cmdrs n${cmds.length}" data-hold-deck="${h(deck.id)}">${cmds.map((c) => `<div class="fb-cmdcard" data-hold data-hold-name="${h(c.name)}"${fattr(c.name)}${cardImg(c, fc(c.name)) ? ` data-hold-img="${h(cardImg(c, fc(c.name)))}"` : ''}>${cmdImg(c)}</div>`).join('')}</div>` : EMBLEM;
   const ci = [...new Set(cmds.flatMap((c) => c.ci || []))];
   const total = cmds.length + defs.cards.length;
   const cover = coverHtml({ style, title: deck.title || 'Untitled deck', sub: `${cmds.map((c) => c.name).join(' + ') || 'No commander'} · ${total} cards`, inner, colors: ci.length ? ci : ['C'] });
   // Group by type (same order as the deck page), one pocket per card name with a ×N badge for copies.
   const groups = new Map();
   for (const d of defs.cards) { const t = ORDER.find((o) => d.types?.includes(o)) || 'other'; const g = groups.get(t) || new Map(); groups.set(t, g); const e = g.get(d.name); if (e) e.n++; else g.set(d.name, { d, n: 1 }); }
-  const pocket = ({ d, n }) => `<div class="fb-pocket card" data-hold data-hold-name="${h(d.name)}"${cardImg(d) ? ` data-hold-img="${h(cardImg(d))}"` : ''}>${showArt && cardImg(d) ? `<img src="${h(cardImg(d))}" alt="${h(d.name)}" loading="lazy">` : `<span class="fb-cardname">${h(d.name)}</span>`}${n > 1 ? `<b class="fb-qty">×${n}</b>` : ''}</div>`;
+  const pocket = ({ d, n }) => `<div class="fb-pocket card" data-hold data-hold-name="${h(d.name)}"${fattr(d.name)}${cardImg(d, fc(d.name)) ? ` data-hold-img="${h(cardImg(d, fc(d.name)))}"` : ''}>${showArt && cardImg(d, fc(d.name)) ? `<img src="${h(cardImg(d, fc(d.name)))}" alt="${h(d.name)}" loading="lazy">` : `<span class="fb-cardname">${h(d.name)}</span>`}${n > 1 ? `<b class="fb-qty">×${n}</b>` : ''}</div>`;
   const pages = [cover];
   for (const t of [...ORDER, 'other']) {
     const g = groups.get(t); if (!g) continue;

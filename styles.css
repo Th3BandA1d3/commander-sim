@@ -1124,3 +1124,6 @@ ul.devlist .dt { margin-right: 0; }
 .peek .peek-art.cur::after { content: '✓'; position: absolute; top: 2px; right: 2px; width: 20px; height: 20px; border-radius: 50%; background: var(--ok); color: #fff; font: 700 13px/20px Inter, sans-serif; text-align: center; box-shadow: 0 1px 4px #000a; }
 .peek .peek-art.cur.on { border-color: var(--gold); }
 .peek-body { will-change: transform; }
+/* v1.96: choose which side of a double-faced card the deck shows */
+.peek .peek-side { pointer-events: auto; display: block; margin: 8px auto 0; background: #000c; color: #fff; border: 1px solid var(--gold); cursor: pointer; }
+.peek .peek-side.on { border-color: var(--ok); color: #cfeccf; cursor: default; }

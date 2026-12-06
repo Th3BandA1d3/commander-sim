@@ -327,20 +327,26 @@ async function openBinderBook(binderId) {
   const b = binderId ? listBinders().find((x) => x.id === binderId) : null;
   if (binderId && !b) return;
   const list = sortDecks(listDecks(), getSettings().deckSort || 'recent').filter((d) => (binderOf(d) || null) === (binderId || null));
-  const art = (d) => { const e = d.commanders?.[0]; if (!e) return null; const c = cachedSync(e.name) || cachedSync(e.name.split(' // ')[0]); const card = c ? withArt(c, e.art) : null; return cardImg(card) ? { img: cardImg(card) } : null; };
+  const art = (d0) => { const d = getDeck(d0.id) || d0; const e = d.commanders?.[0]; if (!e) return null; const c = cachedSync(e.name) || cachedSync(e.name.split(' // ')[0]); const card = c ? withArt(c, e.art) : null; return cardImg(card, e.face) ? { img: cardImg(card, e.face) } : null; };
   // Commander pictures: from this phone's card cache first (quick), then Scryfall for any still missing.
   const cmds = list.map((d) => d.commanders?.[0]).filter(Boolean);
   await Promise.all(cmds.map((e) => getCached(e.name).catch(() => null)));
+  const pagesFor = (style) => binderPages({ name: b ? b.name : 'Loose decks', style, decks: list, art, showArt: settings.showArt !== false });
   const book = openBook({
     title: b ? b.name : 'Not in a binder', animate: settings.animations !== false,
-    pages: binderPages({ name: b ? b.name : 'Loose decks', style: b?.style || 'theme', decks: list, art, showArt: settings.showArt !== false }),
-    onClick: (e) => { const p = e.target.closest('[data-deck]'); if (p) openDeckBook(p.dataset.deck, { fromBinder: true }); },
+    pages: pagesFor(b?.style || 'theme'),
+    // v1.96: change the cover from inside the binder; the book redraws with each pick.
+    foot: b ? '<div class="acts"><button class="btn ghost" type="button" data-k="style">🎨 Cover style</button></div>' : '',
+    onClick: (e) => {
+      if (e.target.closest('[data-k=style]')) return binderStyleSheet(b.id, (key) => book.setPages(pagesFor(key)));
+      const p = e.target.closest('[data-deck]'); if (p) openDeckBook(p.dataset.deck, { fromBinder: true, onClose: () => book.go(book.page) });
+    },
   });
   const missing = cmds.filter((e) => !cachedSync(e.name));
   if (missing.length && settings.showArt !== false) fetchCards(missing).then(() => { if (book.el.isConnected) book.go(book.page); }).catch(() => {});
 }
 // A deck as a book: the commander on the cover, then its cards nine to a page. defs: already loaded (deck page) or loaded here.
-async function openDeckBook(id, { defs = null, fromBinder = false } = {}) {
+async function openDeckBook(id, { defs = null, fromBinder = false, onClose } = {}) {
   const deck = getDeck(id); if (!deck) return;
   if (!defs) {
     const b = busy('Opening the deck…');
@@ -350,13 +356,13 @@ async function openDeckBook(id, { defs = null, fromBinder = false } = {}) {
   const style = listBinders().find((x) => x.id === binderOf(deck))?.style || 'theme';
   openBook({
     title: deck.title || 'Deck', animate: settings.animations !== false,
-    pages: deckPages({ deck, defs, style, showArt: settings.showArt !== false }),
+    pages: deckPages({ deck, defs, style, showArt: settings.showArt !== false }), onClose,
     foot: fromBinder ? '<div class="acts"><button class="btn ghost" type="button" data-k="page">Open deck page</button><button class="btn go" type="button" data-k="play">Play this deck</button></div>' : '',
     onClick: (e) => { const card = e.target.closest('.fb-page [data-hold]'); if (card) return pullOut(card, () => openHold(card), { animate: settings.animations !== false }); const k = e.target.closest('[data-k]')?.dataset.k; if (k === 'page') go('deck', id); else if (k === 'play') { const size = sizeCheck(deck, defs); if (size.ok) go('setup', id); else toast(size.msg, 5000); } },
   });
 }
 // Cover style picker: every colour combination, My theme (follows the app theme), or a custom colour.
-function binderStyleSheet(id) {
+function binderStyleSheet(id, onPick) {
   const b = listBinders().find((x) => x.id === id); if (!b) return;
   const cur = b.style || 'theme';
   const btn = (key, name, extra = '') => `<button type="button" class="stylebtn${cur === key ? ' on' : ''}" data-style="${h(key)}">${miniCover(key)}<span>${h(name)}${extra}</span></button>`;
@@ -365,7 +371,7 @@ function binderStyleSheet(id) {
     ${STYLE_GROUPS.map(([g, list]) => `<h4 class="grp">${h(g)}</h4><div class="stylegrid">${list.map(([k, n]) => btn(k, n, `<small>${[...k].map((c) => sym(c)).join('')}</small>`)).join('')}</div>`).join('')}
     <h4 class="grp">Custom colour</h4><label class="field stylecustom">${miniCover(isHex(cur) ? cur : '#6b3fa0')}<input type="color" id="stylecol" value="${isHex(cur) ? cur : '#6b3fa0'}"> Pick any leather colour</label>
     <div class="acts"><button class="btn go" type="button" data-done="1">Done</button></div>`, { tall: true });
-  const pick = (key) => { setBinderStyle(id, key); s.el.querySelectorAll('.stylebtn').forEach((x) => x.classList.toggle('on', x.dataset.style === key)); toast(`${b.name}: ${styleName(key)} cover`); };
+  const pick = (key) => { setBinderStyle(id, key); onPick?.(key); s.el.querySelectorAll('.stylebtn').forEach((x) => x.classList.toggle('on', x.dataset.style === key)); toast(`${b.name}: ${styleName(key)} cover`); };
   s.el.onclick = (e) => { if (e.target.closest('[data-done]')) { s.close(); return decks(); } const x = e.target.closest('[data-style]'); if (x) pick(x.dataset.style); };
   const col = s.el.querySelector('#stylecol');
   col.oninput = () => { const m = s.el.querySelector('.stylecustom .fb-mini'); m.outerHTML = miniCover(col.value); };
@@ -513,16 +519,18 @@ async function deckView(id) {
     if (mates.length) warns.push(`${c.name} can share the command zone: ${mates.slice(0, 4).map((d) => d.name).join(', ')} ${mates.length === 1 ? 'is' : 'are'} in this list. Tap Set commander to add one.`);
   }
   // v1.70: the commander picture and a Commander row at the top of the list open the card preview (tap or hold).
-  const cmdImg = defs.commanders.map((c, i) => settings.showArt !== false && c.image?.normal ? `<img src="${h(c.image.normal)}" alt="${h(c.name)} — tap to see the card" data-hold data-hold-for="cmdrow${i}" role="button" tabindex="0">` : '').join('');
+  // v1.96: a double-faced card shows the side the deck chose (entry face: 1 = back).
+  const faceMap = new Map([...deck.commanders, ...deck.cards].map((e) => [e.name, e.face || 0])); const fc = (n) => faceMap.get(n) || 0;
+  const cmdImg = defs.commanders.map((c, i) => settings.showArt !== false && cardImg(c, fc(c.name)) ? `<img src="${h(cardImg(c, fc(c.name)))}" alt="${h(c.name)} — tap to see the card" data-hold data-hold-for="cmdrow${i}" role="button" tabindex="0">` : '').join('');
   const badge = (d) => (facesOf(d) ? FLIP_BADGE : '');
-  const cmdRows = defs.commanders.length ? `<h4 class="grp">Commander${defs.commanders.length > 1 ? 's' : ''} <small>${defs.commanders.length}</small></h4><ul class="cardlines cmdlines" data-hold-deck="${h(deck.id)}">${defs.commanders.map((d, i) => `<li id="cmdrow${i}" class="cmdrow" data-hold data-hold-name="${h(d.name)}"${d.image?.normal ? ` data-hold-img="${h(d.image.normal)}"` : ''}><span>${h(d.name)}${badge(d)}</span><small>${manaCost(d.manaCostStr)}</small></li>`).join('')}</ul>` : '';
+  const cmdRows = defs.commanders.length ? `<h4 class="grp">Commander${defs.commanders.length > 1 ? 's' : ''} <small>${defs.commanders.length}</small></h4><ul class="cardlines cmdlines" data-hold-deck="${h(deck.id)}">${defs.commanders.map((d, i) => `<li id="cmdrow${i}" class="cmdrow" data-hold data-hold-name="${h(d.name)}"${fc(d.name) ? ' data-hold-face="1"' : ''}${cardImg(d, fc(d.name)) ? ` data-hold-img="${h(cardImg(d, fc(d.name)))}"` : ''}><span>${h(d.name)}${badge(d)}</span><small>${manaCost(d.manaCostStr)}</small></li>`).join('')}</ul>` : '';
   screen(h(deck.title || 'Deck'), `
     <div class="deckhead">${cmdImg ? `<div class="cmdimgs">${cmdImg}</div>` : ''}<div><p class="dc">${h(defs.commanders.map((c) => c.name).join(' + ') || 'No commander')}</p>${pips(ci)}<p>${defs.commanders.length + defs.cards.length} cards</p></div></div>
     ${size.ok ? '' : `<p class="warnline"><b>Can't be played yet.</b> ${h(size.msg)}</p>`}
     ${warns.length ? `<ul class="warns">${warns.map((w) => `<li>${h(w)}</li>`).join('')}</ul>` : '<p class="ok">✓ Looks like a legal Commander deck.</p>'}
     <div class="acts"><button class="btn go" id="play" ${size.ok ? '' : 'disabled'}>Play this deck</button>${settings.flipbook !== false ? '<button class="btn go" id="flip">📖 Flip through</button>' : ''}<button class="btn ${size.ok ? 'ghost' : 'go'}" id="edit">✎ Edit cards</button><button class="btn go" id="lab">Deck Lab</button><button class="btn ghost" id="cmdr">Set commander</button><button class="btn ghost" id="binder">📁 Binder${binderOf(deck) ? `: ${h(listBinders().find((b) => b.id === binderOf(deck))?.name || '')}` : ''}</button><button class="btn ghost" id="dup">Duplicate</button><button class="btn ghost" id="rename">Rename</button><button class="btn ghost" id="export">Export .txt</button><button class="btn ghost" id="copy">Copy list</button><button class="btn ghost" id="sugg">EDHREC ideas</button><button class="btn ghost danger" id="del">Delete</button></div>
     ${cmdRows}
-    ${Object.entries(groups).sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([t, m]) => `<h4 class="grp">${{ creature: 'Creatures', planeswalker: 'Planeswalkers', instant: 'Instants', sorcery: 'Sorceries', artifact: 'Artifacts', enchantment: 'Enchantments', battle: 'Battles', land: 'Lands' }[t] || 'Other'} <small>${[...m.values()].reduce((s, x) => s + x.n, 0)}</small></h4><ul class="cardlines" data-hold-deck="${h(deck.id)}">${[...m.values()].sort((a, b) => a.d.cmc - b.d.cmc).map(({ d, n }) => `<li data-img="${h(d.image?.normal || '')}" data-hold data-hold-name="${h(d.name)}"${d.image?.normal ? ` data-hold-img="${h(d.image.normal)}"` : ''}><span>${n > 1 ? n + '× ' : ''}${h(d.name)}${badge(d)}</span><small>${manaCost(d.manaCostStr)}</small></li>`).join('')}</ul>`).join('')}`, { back: 'decks' });
+    ${Object.entries(groups).sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([t, m]) => `<h4 class="grp">${{ creature: 'Creatures', planeswalker: 'Planeswalkers', instant: 'Instants', sorcery: 'Sorceries', artifact: 'Artifacts', enchantment: 'Enchantments', battle: 'Battles', land: 'Lands' }[t] || 'Other'} <small>${[...m.values()].reduce((s, x) => s + x.n, 0)}</small></h4><ul class="cardlines" data-hold-deck="${h(deck.id)}">${[...m.values()].sort((a, b) => a.d.cmc - b.d.cmc).map(({ d, n }) => `<li data-img="${h(cardImg(d, fc(d.name)) || '')}" data-hold data-hold-name="${h(d.name)}"${fc(d.name) ? ' data-hold-face="1"' : ''}${cardImg(d, fc(d.name)) ? ` data-hold-img="${h(cardImg(d, fc(d.name)))}"` : ''}><span>${n > 1 ? n + '× ' : ''}${h(d.name)}${badge(d)}</span><small>${manaCost(d.manaCostStr)}</small></li>`).join('')}</ul>`).join('')}`, { back: 'decks' });
   $('#play').onclick = () => (size.ok ? go('setup', deck.id) : toast(size.msg, 5000));
   $('#edit').onclick = () => go('deckedit', deck.id);
   $('#lab').onclick = () => go('lab', deck.id);
@@ -611,10 +619,27 @@ setArtLookup((deckId, name) => {
   const deck = deckId === 'edit' ? artEditDeck : getDeck(deckId); if (!deck) return null;
   const e = [...(deck.commanders || []), ...(deck.cards || [])].find((x) => x.name === name);
   const def = cachedSync(name) || cachedSync(name.split(' // ')[0]);
-  const defaultId = def?.id || null;
-  if (e?.art && (e.art.id || e.art.set)) return { id: e.art.id, set: e.art.set, num: e.art.num, defaultId };
-  if (e?.set && e?.num) return { set: e.set, num: e.num, defaultId };
-  return def ? { id: def.id, set: def.set, num: def.collector_number, defaultId } : null;
+  const defaultId = def?.id || null; const face = e?.face || 0;
+  if (e?.art && (e.art.id || e.art.set)) return { id: e.art.id, set: e.art.set, num: e.art.num, defaultId, face };
+  if (e?.set && e?.num) return { set: e.set, num: e.num, defaultId, face };
+  return def ? { id: def.id, set: def.set, num: def.collector_number, defaultId, face } : { face };
+});
+// v1.96: a double-faced card's preview offers "Show this side in my deck" (deck entry face: 1 = back).
+document.addEventListener('facechoice', (e) => {
+  const { deckId, name, face } = e.detail || {};
+  const deck = deckId === 'edit' ? artEditDeck : getDeck(deckId); if (!deck) return;
+  let n = 0;
+  for (const x of [...(deck.commanders || []), ...(deck.cards || [])]) if (x.name === name) { if (face) x.face = 1; else delete x.face; n++; }
+  if (!n) return;
+  if (deckId === 'edit') { toast('Side chosen — tap Save deck to keep it'); return; }
+  saveDeck(deck); const short = name.split(' // ')[0]; toast(face ? `${short}: your deck shows the back side` : `${short}: your deck shows the front side`);
+  const entry = [...deck.commanders, ...deck.cards].find((x) => x.name === name);
+  const c = cachedSync(name) || cachedSync(name.split(' // ')[0]); const img = cardImg(c ? withArt(c, entry?.art) : null, face);
+  if (img) document.querySelectorAll(`.fbook [data-hold-deck="${CSS.escape(deckId)}"] [data-hold-name="${CSS.escape(name)}"]`).forEach((p) => { p.dataset.holdImg = img; if (face) p.dataset.holdFace = '1'; else delete p.dataset.holdFace; const im = p.querySelector('img'); if (im) im.src = img; });
+  if (document.querySelector(`.cardlines[data-hold-deck="${CSS.escape(deckId)}"]`)) {
+    const redraw = () => { if (document.querySelector('.peek')) return setTimeout(redraw, 200); if (document.querySelector(`.cardlines[data-hold-deck="${CSS.escape(deckId)}"]`) && !document.querySelector('.fbook')) deckView(deckId); };
+    redraw();
+  }
 });
 
 function deckEdit(id) {
