@@ -142,7 +142,7 @@ const LABEL = { creature: 'Creatures', planeswalker: 'Planeswalkers', instant: '
 export function deckPages({ deck, defs, style = 'theme', showArt = true }) {
   const cmds = defs.commanders;
   const cmdImg = (c) => (showArt && c.image?.normal ? `<img src="${h(c.image.normal)}" alt="${h(c.name)}">` : `<span class="fb-cardname">${h(c.name)}</span>`);
-  const inner = cmds.length ? `<div class="fb-cmdrs n${cmds.length}">${cmds.map((c) => `<div class="fb-cmdcard" data-hold data-hold-name="${h(c.name)}"${c.image?.normal ? ` data-hold-img="${h(c.image.normal)}"` : ''}>${cmdImg(c)}</div>`).join('')}</div>` : EMBLEM;
+  const inner = cmds.length ? `<div class="fb-cmdrs n${cmds.length}" data-hold-deck="${h(deck.id)}">${cmds.map((c) => `<div class="fb-cmdcard" data-hold data-hold-name="${h(c.name)}"${c.image?.normal ? ` data-hold-img="${h(c.image.normal)}"` : ''}>${cmdImg(c)}</div>`).join('')}</div>` : EMBLEM;
   const ci = [...new Set(cmds.flatMap((c) => c.ci || []))];
   const total = cmds.length + defs.cards.length;
   const cover = coverHtml({ style, title: deck.title || 'Untitled deck', sub: `${cmds.map((c) => c.name).join(' + ') || 'No commander'} · ${total} cards`, inner, colors: ci.length ? ci : ['C'] });
@@ -156,7 +156,7 @@ export function deckPages({ deck, defs, style = 'theme', showArt = true }) {
     const items = [...g.values()].sort((a, b) => (a.d.cmc || 0) - (b.d.cmc || 0) || a.d.name.localeCompare(b.d.name));
     const cnt = items.reduce((s, x) => s + x.n, 0);
     const ps = pocketPages(items, pocket);
-    ps.forEach((p, k) => pages.push({ ...p, html: `<div class="fb-head">${LABEL[t]} <small>${cnt}${ps.length > 1 ? ` · page ${k + 1} of ${ps.length}` : ''}</small></div>${p.html}` }));
+    ps.forEach((p, k) => pages.push({ ...p, html: `<div class="fb-head">${LABEL[t]} <small>${cnt}${ps.length > 1 ? ` · page ${k + 1} of ${ps.length}` : ''}</small></div>${p.html.replace('<div class="fb-grid">', `<div class="fb-grid" data-hold-deck="${h(deck.id)}">`)}` }));
   }
   return pages;
 }

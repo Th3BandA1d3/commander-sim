@@ -17,6 +17,8 @@
 // one shows that art. Inside a container with data-hold-deck="<deck id>" (or "edit" in the deck editor) the preview also
 // offers "Use this art in my deck" and "Default art", which fire a bubbling 'artchoice' event
 // ({ deckId, name, art | null }) on the row (js/app.js saves it on the deck entry; js/art.js).
+// v1.94: the strip marks the art the deck uses now with ✓ (setArtLookup), and double-tapping another art uses it in
+// the deck straight away (the ✓ moves; the preview stays open). Swiping the card down closes the preview.
 import { h, manaCost, manaSymbols } from './dom.js';
 import { getCached, fuzzy, printsFor } from '../scryfall.js';
 import { facesOf } from '../faces.js';
@@ -36,6 +38,9 @@ export function swallowClick(ms = 450) {
 let nav = null; // { els, i }
 let navOpening = false;
 let curEl = null; // the [data-hold] element the preview is showing (for its data-hold-act button)
+// v1.94: which printing a deck uses for a card: fn(deckId, name) → { id?, set?, num? } or null (unknown). Set by app.js.
+let artLookup = () => null;
+export function setArtLookup(fn) { artLookup = fn || (() => null); }
 export function hidePreview() { nav = null; curEl = null; document.querySelectorAll('.peek').forEach((x) => x.remove()); }
 function listFor(el) {
   const group = el.closest('[data-hold-group]');
@@ -137,20 +142,39 @@ export function showPreview({ img, def, showArt = true, face = 0, _keepNav = fal
   const deckId = curEl?.closest?.('[data-hold-deck]')?.dataset.holdDeck || null;
   const body = cardHtml(st);
   const arrows = nav ? `<button class="peek-nav prev" type="button" data-step="-1" aria-label="Previous card">‹</button><button class="peek-nav next" type="button" data-step="1" aria-label="Next card">›</button>` : '';
-  el.innerHTML = `<button class="peek-x" type="button" aria-label="Close">✕</button>${artName ? '<button class="peek-artbtn chip" type="button" data-arts>🎨 Other art</button>' : ''}${arrows}<div class="peek-body">${body}</div>${curEl?.dataset.holdAct ? `<button class="btn peek-act ${h(curEl.dataset.holdActCls || '')}" type="button" data-act>${h(curEl.dataset.holdAct)}</button>` : ''}<span class="peek-hint">${nav ? `${nav.i + 1} of ${nav.els.length} · swipe or tap ‹ › · ✕ closes` : 'Tap ✕ to close'}</span>`;
+  el.innerHTML = `<button class="peek-x" type="button" aria-label="Close">✕</button>${artName ? '<button class="peek-artbtn chip" type="button" data-arts>🎨 Other art</button>' : ''}${arrows}<div class="peek-body">${body}</div>${curEl?.dataset.holdAct ? `<button class="btn peek-act ${h(curEl.dataset.holdActCls || '')}" type="button" data-act>${h(curEl.dataset.holdAct)}</button>` : ''}<span class="peek-hint">${nav ? `${nav.i + 1} of ${nav.els.length} · swipe or tap ‹ › · swipe down or ✕ closes` : 'Swipe down or tap ✕ to close'}</span>`;
   // The finger that opened the preview is still down: only a new touch can close it, so letting go never does.
   let down = null;
-  el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); down = { x: e.clientX, y: e.clientY }; });
+  el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); down = { x: e.clientX, y: e.clientY, strip: !!e.target.closest?.('.peek-arts') }; });
+  // v1.94: the card follows a downward drag; let go far enough down and it drops away (back into its pocket).
+  const bodyEl = () => el.querySelector('.peek-body');
+  el.addEventListener('pointermove', (e) => {
+    if (!down || down.strip) return; const dx = e.clientX - down.x; const dy = e.clientY - down.y; const b = bodyEl();
+    if (b && dy > 0 && dy > Math.abs(dx)) { b.style.transition = 'none'; b.style.transform = `translateY(${dy}px) scale(${Math.max(0.85, 1 - dy / 1200)})`; b.style.opacity = String(Math.max(0.4, 1 - dy / 500)); }
+  });
   el.addEventListener('pointerup', (e) => {
     e.stopPropagation(); if (!down) return;
-    const dx = e.clientX - down.x; const dy = e.clientY - down.y; down = null;
+    const dx = e.clientX - down.x; const dy = e.clientY - down.y; const strip = down.strip; down = null;
     swallowClick();
+    const b = bodyEl();
+    if (!strip && dy > 80 && dy > Math.abs(dx) * 1.3) { // swipe down: put the card away
+      if (b && typeof b.animate === 'function') b.animate([{ transform: b.style.transform || 'none', opacity: b.style.opacity || 1 }, { transform: `translateY(${innerHeight * 0.6}px) scale(.6)`, opacity: 0 }], { duration: 200, easing: 'ease-in', fill: 'forwards' }).finished.then(hidePreview, hidePreview);
+      else hidePreview();
+      return;
+    }
+    if (b && b.style.transform) { b.style.transition = 'transform .18s, opacity .18s'; b.style.transform = ''; b.style.opacity = ''; }
     if (e.target.closest?.('[data-act]')) { const src = curEl; hidePreview(); src?.dispatchEvent(new CustomEvent('holdaction', { bubbles: true })); return; }
     if (e.target.closest?.('[data-flip]')) { flip(el, st); return; }
     if (e.target.closest?.('[data-arts]')) { openArts(el, st, artName, deckId); return; }
     if (e.target.closest?.('[data-useart]')) { if (st.pick) chooseArt(st.pick, artName, deckId); return; }
     if (e.target.closest?.('[data-defart]')) { chooseArt(null, artName, deckId); return; }
-    if (e.target.closest?.('.peek-arts')) { const a = e.target.closest('[data-art]'); if (a && Math.hypot(dx, dy) < 12) pickArt(el, st, +a.dataset.art); return; }
+    if (e.target.closest?.('.peek-arts')) {
+      const a = e.target.closest('[data-art]'); if (!a || Math.hypot(dx, dy) >= 12) return;
+      const i = +a.dataset.art; const now = Date.now();
+      // v1.94: a double tap uses this art in the deck (the ✓ moves to it); a single tap just shows it.
+      if (deckId && st.lastTap && st.lastTap.i === i && now - st.lastTap.t < 400) { st.lastTap = null; useArtHere(el, st, i, artName, deckId); return; }
+      st.lastTap = { i, t: now }; pickArt(el, st, i); return;
+    }
     const arrow = e.target.closest?.('[data-step]');
     if (arrow) { step(+arrow.dataset.step); return; }
     if (nav && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.3) { step(dx < 0 ? 1 : -1); return; } // swipe left = next
@@ -178,9 +202,10 @@ async function openArts(el, st, name, deckId) {
   try { list = await printsFor(name); } catch (e) { box.innerHTML = `<p class="peek-arts-msg">Couldn't load the printings — ${h(e.message)}</p>`; return; }
   if (!el.isConnected) return;
   st.prints = list;
-  const strip = list.map((p, i) => { const im = p.image?.small || p.faces?.[0]?.small; return `<button type="button" class="peek-art" data-art="${i}" aria-label="${h(p.setName)} ${h(p.year)}">${im ? `<img src="${h(im)}" alt="" loading="lazy">` : ''}<small>${h(p.setName)}${p.year ? ` · ${h(p.year)}` : ''}</small></button>`; }).join('');
+  const cur = deckId ? artLookup(deckId, name) : null;
+  const strip = list.map((p, i) => { const im = p.image?.small || p.faces?.[0]?.small; return `<button type="button" class="peek-art${isCur(p, cur) ? ' cur' : ''}" data-art="${i}" aria-label="${h(p.setName)} ${h(p.year)}">${im ? `<img src="${h(im)}" alt="" loading="lazy">` : ''}<small>${h(p.setName)}${p.year ? ` · ${h(p.year)}` : ''}</small></button>`; }).join('');
   const deckBtns = deckId ? '<div class="peek-artacts"><button type="button" class="btn go small" data-useart disabled>Use this art in my deck</button><button type="button" class="btn ghost small" data-defart>Default art</button></div>' : '';
-  box.innerHTML = list.length ? `<p class="peek-arts-msg">${list.length} printing${list.length === 1 ? '' : 's'} — tap one to see it${deckId ? '' : ''}</p><div class="peek-strip">${strip}</div>${deckBtns}` : `<p class="peek-arts-msg">No other printings found.</p>${deckBtns}`;
+  box.innerHTML = list.length ? `<p class="peek-arts-msg">${list.length} printing${list.length === 1 ? '' : 's'} — tap one to see it${deckId ? ' · double-tap to use it in your deck (✓ = in your deck now)' : ''}</p><div class="peek-strip">${strip}</div>${deckBtns}` : `<p class="peek-arts-msg">No other printings found.</p>${deckBtns}`;
 }
 function pickArt(el, st, i) {
   const p = st.prints?.[i]; if (!p) return;
@@ -190,6 +215,18 @@ function pickArt(el, st, i) {
   paintBody(el, st);
   el.querySelectorAll('.peek-art').forEach((b) => b.classList.toggle('on', +b.dataset.art === i));
   const use = el.querySelector('[data-useart]'); if (use) use.disabled = false;
+}
+// The printing the deck uses now: its print id, or set + collector number.
+function isCur(p, cur) { return !!cur && ((cur.id && cur.id === p.id) || (!cur.id && cur.set && String(cur.set).toLowerCase() === p.set && String(cur.num) === p.num)); }
+// v1.94: double tap → save this art to the deck without closing the preview; the ✓ moves to it.
+function useArtHere(el, st, i, name, deckId) {
+  const p = st.prints?.[i]; if (!p) return;
+  pickArt(el, st, i);
+  const cur = artLookup(deckId, name);
+  const isDefault = cur?.defaultId && cur.defaultId === p.id; // the card's default printing → back to default art
+  (curEl?.isConnected ? curEl : document).dispatchEvent(new CustomEvent('artchoice', { bubbles: true, detail: { deckId, name, art: isDefault ? null : p } }));
+  el.querySelectorAll('.peek-art').forEach((x) => x.classList.toggle('cur', +x.dataset.art === i));
+  if (navigator.vibrate) navigator.vibrate(20);
 }
 function chooseArt(art, name, deckId) {
   const src = curEl || document;

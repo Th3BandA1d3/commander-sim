@@ -26,7 +26,7 @@ import { $, h, sheet, toast, pips, download, manaCost, sym } from './ui/dom.js';
 import { GameView, SLEEVES, MATS } from './ui/board.js';
 import { readSave, clearSave } from './save.js';
 import { Scanner } from './ui/scanner.js';
-import { installHold, openHold } from './ui/hold.js';
+import { installHold, openHold, setArtLookup } from './ui/hold.js';
 import { applyTheme, CUSTOM_DEFAULT, CUSTOM_PRESETS } from './theme.js';
 import { LADDER, currentRun, startRun, abandonRun, recordResult, bestScores, pastRuns } from './gauntlet.js';
 import { TUTORIALS, hasTutorial, learnProgress } from './tutorials.js';
@@ -589,7 +589,7 @@ const artImg = (e) => (e.art?.image?.normal || e.art?.faces?.[0]?.normal ? ` dat
 // The card preview's "Use this art in my deck" / "Default art" (js/ui/hold.js) fire 'artchoice' on the row. Rows in the
 // deck editor (data-hold-deck="edit") change the editor's working copy (saved with Save deck); rows on a deck's page
 // save straight away.
-let artEditHook = null;
+let artEditHook = null; let artEditDeck = null;
 document.addEventListener('artchoice', (e) => {
   const { deckId, name, art } = e.detail || {};
   if (deckId === 'edit') { artEditHook?.(name, art); return; }
@@ -597,7 +597,24 @@ document.addEventListener('artchoice', (e) => {
   if (!setArt(deck, name, art)) return;
   saveDeck(deck);
   toast(art ? `${name}: ${art.setName || art.set.toUpperCase()} art saved to this deck` : `${name}: default art`);
-  if (document.querySelector(`.cardlines[data-hold-deck="${CSS.escape(deckId)}"]`)) deckView(deckId);
+  // v1.94: an open flip book shows the new art in the card's pocket straight away.
+  const card = cachedSync(name); const img = (art ? art.image?.normal || art.faces?.[0]?.normal : null) || card?.image?.normal;
+  if (img) document.querySelectorAll(`.fbook [data-hold-deck="${CSS.escape(deckId)}"] [data-hold-name="${CSS.escape(name)}"]`).forEach((p) => { p.dataset.holdImg = img; const im = p.querySelector('img'); if (im) im.src = img; });
+  // The deck page redraws once the card preview is closed (double-tapping arts keeps the preview open).
+  if (document.querySelector(`.cardlines[data-hold-deck="${CSS.escape(deckId)}"]`)) {
+    const redraw = () => { if (document.querySelector('.peek')) return setTimeout(redraw, 200); if (document.querySelector(`.cardlines[data-hold-deck="${CSS.escape(deckId)}"]`) && !document.querySelector('.fbook')) deckView(deckId); };
+    redraw();
+  }
+});
+// v1.94: the card preview's Other art strip marks the art a deck uses now with ✓ (js/ui/hold.js).
+setArtLookup((deckId, name) => {
+  const deck = deckId === 'edit' ? artEditDeck : getDeck(deckId); if (!deck) return null;
+  const e = [...(deck.commanders || []), ...(deck.cards || [])].find((x) => x.name === name);
+  const def = cachedSync(name) || cachedSync(name.split(' // ')[0]);
+  const defaultId = def?.id || null;
+  if (e?.art && (e.art.id || e.art.set)) return { id: e.art.id, set: e.art.set, num: e.art.num, defaultId };
+  if (e?.set && e?.num) return { set: e.set, num: e.num, defaultId };
+  return def ? { id: def.id, set: def.set, num: def.collector_number, defaultId } : null;
 });
 
 function deckEdit(id) {
@@ -620,6 +637,7 @@ function deckEdit(id) {
     if (mode === 'list' && app.querySelector('.addcard')) draw();
   });
   const total = () => deckCount(work);
+  artEditDeck = work;
   artEditHook = (name, art) => { if (setArt(work, name, art)) { toast(art ? `${name}: ${art.setName || art.set.toUpperCase()} art — tap Save deck to keep it` : `${name}: default art — tap Save deck to keep it`); if (mode === 'list') draw(); } };
   const inDeck = (n) => work.cards.find((x) => nameKey(x.name) === nameKey(n))?.qty || (work.commanders.some((x) => nameKey(x.name) === nameKey(n)) ? 1 : 0);
   // Search results: tap a row to add it; hold it to see the card, with "Add to deck" and ✕ in the preview.
