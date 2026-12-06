@@ -785,6 +785,8 @@ rule(/^target player searches their library for a card, then shuffles and puts t
 rule(/^each player puts a creature card from their graveyard onto the battlefield$/, () => ({ type: 'exhume' }));
 rule(/^put your commander into your hand from the command zone$/, () => ({ type: 'commanderToHand' }));
 rule(/^destroy ~$/, () => ({ type: 'destroySelf' }));
+// Liliana, Dreadhorde General −9 (v1.88): each opponent keeps one permanent of each permanent type.
+rule(/^each opponent chooses a permanent they control of each permanent type and sacrifices the rest$/, () => ({ type: 'keepEachType' }));
 rule(/^that player chooses up to (\w+) creatures they control, then sacrifices the rest$/, (m) => ({ type: 'keepN', n: m[1], who: 'that' }));
 rule(/^exile the top (\w+) cards of that player's library, then put a creature card from among them onto the battlefield under your control$/, (m) => ({ type: 'lordVoid', n: m[1] }));
 rule(/^if there are fewer than (\w+) creature cards in your graveyard, sacrifice a creature$/, (m) => ({ type: 'sacIfFewGy', n: m[1] }));
@@ -1480,6 +1482,8 @@ export function parseAbilities(def) {
     if (/^(?:~|this spell) costs \{x\} less to cast, where x is the total mana value of noncreature artifacts you control\.?$/.test(lower)) { def.selfReduceArtifactMv = true; continue; }
     if ((m = /^(?:~|this spell) costs \{(\d+)\} less to cast if it targets a spell or ability that targets a creature you control with power (\d+) or greater\.?$/.exec(lower))) { def.selfReduceBigTarget = { n: +m[1], power: +m[2] }; continue; }
     if ((m = /^~ enters with a number of ([a-z]+) counters on it equal to the greatest number of creatures a player controls\.?$/.exec(lower))) { def.statics.push({ kind: 'etbCounters', n: '@count', count: '@greatestCreatures', counter: m[1], text: raw }); continue; }
+    // Unbreathing Horde (v1.88): "~ enters with a +1/+1 counter on it for each other Zombie you control and each Zombie card in your graveyard."
+    if ((m = /^~ enters (?:the battlefield )?with an? \+1\/\+1 counter on it for each (.+?)\.?$/.exec(lower)) && countable(m[1])) { def.statics.push({ kind: 'etbCounters', n: '@count', count: m[1], counter: 'p1p1', text: raw }); continue; }
     if ((m = /^if ~ was kicked, it enters with a \+1\/\+1 counter on it for each (.+?)\.?$/.exec(lower))) { def.statics.push({ kind: 'etbCounters', n: '@count', count: m[1], counter: 'p1p1', cond: { k: 'kicked' }, text: raw }); continue; }
     if ((m = /^when there are (\w+) or more ([a-z]+) counters on ~, (.+)$/.exec(lower))) { const r = parseEffectText(m[3][0].toUpperCase() + m[3].slice(1)); if (!r.unhandled.length) { def.statics.push({ kind: 'counterThreshold', n: wordToNum(m[1], 1), counter: m[2], effects: r.effects, text: raw }); continue; } }
     if ((m = /^equipped creature gets \+(\d+)\/\+(\d+) and has ([a-z ,]+?),? and "(whenever ~ deals combat damage to a creature, exile that creature)\.?"\.?$/.exec(lower.replace(/\bthis creature\b/g, '~')))) {
@@ -1882,6 +1886,8 @@ function parseStatic(l) {
   if ((m = /^enchanted creature gets ([+-]\d+)\/([+-]\d+) and is goaded$/.exec(l))) return { kind: 'attachedIf', p: +m[1], t: +m[2], keywords: ['goadedAura'] };
   if (/^enchanted creature is goaded$/.test(l)) return { kind: 'attachedIf', p: 0, t: 0, keywords: ['goadedAura'] };
   if (/^prevent all combat damage that would be dealt to and dealt by ~$/.test(l)) return { kind: 'fogBank' };
+  // Unbreathing Horde, Phantom creatures (v1.88): damage to it is prevented and a +1/+1 counter comes off instead.
+  if (/^if ~ would be dealt damage, prevent that damage and remove a \+1\/\+1 counter from (?:it|~)$|^if damage would be dealt to ~, prevent that damage\. remove a \+1\/\+1 counter from ~$/.test(l)) return { kind: 'phantom' };
   // Always-on wording written with "gain": "Zombies you control gain deathtouch" = "have"; "gain +1/+1" = "get +1/+1".
   if (!/until|this turn|for as long|^when|^whenever|^at the beginning|^if /.test(l)) {
     l = l.replace(/ gains? ([+-]\d+\/[+-]\d+)/, ' get $1').replace(/^(~) gains /, '$1 has ').replace(/^((?!~)[a-z ,'-]+?) gains? (?=[a-z])/, '$1 have ');
@@ -1961,6 +1967,8 @@ function parseStatic(l) {
   // Roles and other Auras/Equipment.
   if ((m = /^enchanted creature has base power and toughness (\d+)\/(\d+)$/.exec(l))) return { kind: 'attached', p: 0, t: 0, keywords: [], base: [+m[1], +m[2]] };
   if ((m = /^(?:enchanted|equipped) creature gets \+(\d+)\/\+(\d+) for each (.+)$/.exec(l))) return { kind: 'attached', p: 0, t: 0, keywords: [], perEach: { p: +m[1], t: +m[2], count: m[3] } };
+  // Thornbite Staff (v1.88): two quoted abilities — 'Equipped creature has "…" and "…"'.
+  if ((m = /^(equipped|enchanted) creature (?:gets ([+-]\d+)\/([+-]\d+) and )?has "([^"]+)" and "([^"]+)"$/.exec(l))) { const gr = grantedAbilities(`${m[4].replace(/\.?$/, '.')}\n${m[5].replace(/\.?$/, '.')}`); if (gr) return { kind: 'attached', p: m[2] ? +m[2] : 0, t: m[3] ? +m[3] : 0, keywords: [], abilities: gr }; }
   if ((m = /^(equipped|enchanted) creature (?:gets ([+-]\d+)\/([+-]\d+) and )?has "(.+)"$/.exec(l))) { const tr = parseTrigger(m[4].replace(/\.$/, '').replace(/this creature/g, '~')); return tr ? { kind: 'attached', p: m[2] ? +m[2] : 0, t: m[3] ? +m[3] : 0, keywords: [], grant: tr } : null; }
   if ((m = /^(equipped|enchanted) creature gets ([+-]\d+)\/([+-]\d+) and has ward \{\d+\}$/.exec(l))) return { kind: 'attached', p: +m[2], t: +m[3], keywords: ['ward'] };
   if ((m = /^(equipped|enchanted) creature gets ([+-]\d+)\/([+-]\d+)(?: and has ([a-z ,]+))?$/.exec(l))) return { kind: 'attached', p: +m[2], t: +m[3], keywords: kwList(m[4]) };

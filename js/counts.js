@@ -20,7 +20,9 @@ aura saga shrine curse cartouche class rune room case role background shard
 ajani chandra garruk jace liliana nissa sorin teferi ugin vraska elspeth gideon karn nahiri sarkhan tamiyo tezzeret`;
 const SUBTYPES = new Set([...CREATURE_TYPES, ...OTHER_SUBTYPES.split(/\s+/)].filter(Boolean));
 const IRREGULAR = { elves: 'elf', dwarves: 'dwarf', wolves: 'wolf', mice: 'mouse', men: 'man', oxen: 'ox', leaves: 'leaf', thieves: 'thief', fungi: 'fungus', octopi: 'octopus' };
-export const singular = (w) => IRREGULAR[w] || (SUBTYPES.has(w) || TYPES.includes(w) ? w : w.replace(/ies$/, 'y').replace(/(ch|sh|x|ss)es$/, '$1').replace(/s$/, ''));
+// "zombies" → "zombie" (not "zomby"): a known type with just the s dropped wins (v1.88).
+const known = (w) => SUBTYPES.has(w) || TYPES.includes(w);
+export const singular = (w) => IRREGULAR[w] || (known(w) ? w : /s$/.test(w) && known(w.slice(0, -1)) ? w.slice(0, -1) : w.replace(/ies$/, 'y').replace(/(ch|sh|x|ss)es$/, '$1').replace(/s$/, ''));
 const wordOk = (w) => {
   if (!w) return true;
   const s = singular(w);
@@ -33,6 +35,11 @@ export const filterOk = (f) => String(f || '').replace(/,/g, ' ').split(/\s+/).e
 
 const isLand = (c) => (c.def.types || []).includes('land');
 export const COUNT_RULES = [
+  // Two counts added together (v1.88): Soulless One "Zombies on the battlefield plus the number of Zombie cards in all
+  // graveyards", Unbreathing Horde "other Zombie you control and each Zombie card in your graveyard".
+  { id: 'sum', label: 'two counts added together ("… plus the number of …", "… and each …")', example: 'zombies on the battlefield plus the number of zombie cards in all graveyards',
+    re: /^(.+?) (?:plus (?:the number of )?|and each )(.+)$/, ok: (m) => !!countRule(m[1]) && !!countRule(m[2]),
+    count: (g, pl, m, self) => [m[1], m[2]].reduce((s, part) => { const h = countRule(part); return s + (h ? h.rule.count(g, pl, h.m, self, h.t) : 0); }, 0) },
   { id: 'greatestPower', label: 'the greatest power among your creatures (or all creatures)', example: 'the greatest power among creatures you control',
     re: /^(?:the )?greatest power among (.+)$/, count: (g, pl, m) => {
       const pool = /you control/.test(m[1]) ? pl.battlefield : g.allPerms();

@@ -76,6 +76,8 @@ export class Game {
     this._grantEval = true;
     try {
       for (const src of this.allPerms()) for (const s of src.def.statics) {
+        // Equipment / Auras that give quoted abilities (Thornbite Staff, v1.88).
+        if (s.kind === 'attached' && s.abilities) { if (src.attachedTo === p) out.push(s.abilities); continue; }
         if (s.kind !== 'groupGrant') continue;
         if (s.selfOnly && src !== p) continue;
         if (s.cond && !this.condMet(src.controller, s.cond, src)) continue;
@@ -757,6 +759,11 @@ export class Game {
     if (target.kind === 'perm' && target.perm.zone === 'battlefield' && this.isCreature(target.perm)) {
       const vg = target.perm.controller.battlefield.find((v) => v !== target.perm && v.def.statics.some((st) => st.kind === 'vigor'));
       if (vg) { this.addCounters(target.perm, 'p1p1', n); this.log(`${vg.def.name} prevents ${n} damage to ${target.perm.def.name} and puts +1/+1 counters on it instead.`); return 0; }
+    }
+    // Unbreathing Horde, Phantom creatures (v1.88): prevent the damage and remove a +1/+1 counter instead.
+    if (target.kind === 'perm' && target.perm.zone === 'battlefield' && target.perm.def.statics.some((st) => st.kind === 'phantom') && !target.perm.temp?.some((t) => t.keywords?.includes('noabilities'))) {
+      const ph = target.perm; if (ph.counters.p1p1 > 0) ph.counters.p1p1 -= 1;
+      this.log(`${ph.def.name}: ${n} damage prevented — it loses a +1/+1 counter (${ph.counters.p1p1 || 0} left).`); return 0;
     }
     // Ethereal Haze (v1.84): damage from creatures is prevented this turn.
     if (this.fogCreaturesTurn === this.turn && srcPerm && srcPerm.zone === 'battlefield' && this.isCreature(srcPerm)) return 0;
@@ -2687,6 +2694,28 @@ export class Game {
         const c = pl.command.find((q) => q.isCommander);
         if (!c) return;
         this.remove(c); this.put(c, pl, 'hand'); this.log(`${pl.name} puts ${c.def.name} into their hand from the command zone.`);
+        return;
+      }
+      // Liliana, Dreadhorde General −9 (v1.88): each opponent keeps one permanent of each permanent type, sacrifices the rest.
+      case 'keepEachType': {
+        const TYPES = ['artifact', 'creature', 'enchantment', 'land', 'planeswalker', 'battle'];
+        const has = (c, t) => (t === 'creature' ? this.isCreature(c) : (c.def.types || []).includes(t));
+        for (const p of this.opponents(pl)) {
+          if (p.lost) continue;
+          const keep = new Set();
+          for (const t of TYPES) {
+            const pool = p.battlefield.filter((c) => has(c, t));
+            if (!pool.length) continue;
+            if (pool.some((c) => keep.has(c))) continue; // one already kept covers this type too
+            let pick;
+            if (p.isAI || !p.ctrl.chooseCards) pick = [...pool].sort((a2, b2) => (p.ctrl.permValue ? p.ctrl.permValue(this, b2) - p.ctrl.permValue(this, a2) : (b2.def.cmc || 0) - (a2.def.cmc || 0)))[0];
+            else pick = (await p.ctrl.chooseCards(this, p, { title: `${source?.def?.name || 'An effect'}: choose a ${t} to keep (the rest are sacrificed)`, cards: pool, min: 1, max: 1, purpose: 'keep', source }))?.[0] || pool[0];
+            keep.add(pick);
+          }
+          const gone = p.battlefield.filter((c) => !keep.has(c));
+          if (gone.length) this.log(`${p.name} keeps ${[...keep].map((c) => c.def.name).join(', ') || 'nothing'} and sacrifices ${gone.length} permanent${gone.length === 1 ? '' : 's'}.`);
+          for (const c of gone) if (c.zone === 'battlefield') await this.sacrifice(c);
+        }
         return;
       }
       case 'keepN': {
