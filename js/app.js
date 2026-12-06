@@ -28,6 +28,7 @@ import { installHold, openHold } from './ui/hold.js';
 import { applyTheme, CUSTOM_DEFAULT, CUSTOM_PRESETS } from './theme.js';
 import { LADDER, currentRun, startRun, abandonRun, recordResult, bestScores, pastRuns } from './gauntlet.js';
 import { TUTORIALS, hasTutorial, learnProgress } from './tutorials.js';
+import { startStats, track } from './stats.js';
 import { Tutorial, TutorialPartner, partnerDeck, stackedSettings } from './tutorial.js';
 import { TUTORIAL_CARDS } from './data/tutorial-cards.js';
 import { backupData, backupSummary, parseBackup, restoreBackup, backupToken, setBackupToken, backupMeta, connectGitHub, pushBackup, fetchBackup, startAutoBackup, noteFileBackup, needsBackupNudge, BACKUP_FILE } from './backup.js';
@@ -918,6 +919,7 @@ async function startLearnGame(key, mode) {
     const view = new GameView(app, { players: build(), settings: learnSettings, deckId: null, guide: st, onExit: () => go('learn', key), onRematch: () => startLearnGame(key, mode) });
     setActive(view);
     view.start();
+    track(again ? 'game-rematch' : 'game-start');
   } catch (e) { b.close(); toast(e.message, 6000); console.error(e); }
 }
 
@@ -950,6 +952,7 @@ async function startTutorial(key) {
     const view = new GameView(app, { players, settings: tutSettings, deckId: null, guide: st, tutorial: tut, onExit: () => go('learn', key), onRematch: () => startTutorial(key) });
     setActive(view);
     view.start();
+    track('tutorial-start');
   } catch (e) { b.close(); toast(e.message, 6000); console.error(e); }
 }
 
@@ -1621,7 +1624,8 @@ function settingsView(arg) {
     <div class="reportsec">${reportSettingsHtml()}</div>
     <div class="acts"><button class="btn ghost" id="clearcache">Clear card cache</button></div>
     <p class="hint">Keyboard: press <kbd>?</kbd> during a game for shortcuts.</p>
-    <p class="hint">Card data and images come from Scryfall. Precons, average decks and suggestions come from EDHREC. This is an unofficial fan project, not affiliated with Wizards of the Coast.</p>
+    <p class="hint">Card data and images come from Scryfall. Precons, average decks and suggestions come from EDHREC. Commander Realms is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.</p>
+    <p class="hint">Privacy: the app counts visits and games started with GoatCounter, which uses no cookies and collects no personal details. Your decks and name stay on your device.</p>
     <p class="hint center"><span id="appver">Commander Realms ${APP_VERSION}</span></p>`)
   let taps = 0; let tapT = 0;
   $('#appver').onclick = () => { const now = Date.now(); taps = now - tapT < 800 ? taps + 1 : 1; tapT = now; if (taps >= 7) { taps = 0; if (devUnlocked()) { lockDev(); toast('Dev menu locked'); go('home'); } else devUnlock(checkDevCode, () => go('dev')); } };;
@@ -1754,6 +1758,8 @@ const openReview = () => { (devScreen.state ||= { tab: 'found' }).tab = 'reports
 installHold(() => settings);
 // v1.86: fixes published from the Dev menu reach every phone at start-up (cached for offline use).
 loadPublishedFixes().catch(() => {});
+// v1.89: visitor counter (js/stats.js); off on the owner's phone and outside the live site.
+startStats();
 importFromHash(openReview);
 if (/[#&]join=/.test(location.hash)) go('online');
 addEventListener('hashchange', () => { importFromHash(openReview); if (/[#&]join=/.test(location.hash) && !active) go('online'); });
