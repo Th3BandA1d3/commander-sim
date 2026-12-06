@@ -6,7 +6,7 @@
 // Turn a page by tapping the left or right page edge, swiping, or the arrow keys. Settings → Flip-book view turns
 // the 📖 buttons off. With Animations off, pages change without the turning animation.
 import { h, sym } from './dom.js';
-import { coverVars, styleColors } from '../binderstyles.js';
+import { coverVars, styleColors, pageVars } from '../binderstyles.js';
 
 const PER_PAGE = 9;
 // v1.95: a card's picture. Double-faced cards (e.g. Nicol Bolas, the Ravager) keep theirs on the faces, not the card.
@@ -39,14 +39,16 @@ export function coverHtml({ style = 'theme', title = '', sub = '', inner = EMBLE
     ${sub ? `<p class="fb-csub">${h(sub)}</p>` : ''}</div>` };
 }
 // A mini cover for the style picker and the binder rows.
+// A mini page for the page colour picker.
+export function miniPage(key, cover) { return `<span class="fb-minipage" style="${pageVars(key, cover)}"><i></i></span>`; }
 export function miniCover(style) { return `<span class="fb-mini" style="${coverVars(style)}"><i></i></span>`; }
 
 // Split items into 9-pocket pages; empty pockets are drawn as empty sleeves.
-function pocketPages(items, pocket, head = '') {
+function pocketPages(items, pocket, head = '', style = '') {
   const pages = [];
   for (let i = 0; i < Math.max(items.length, 1); i += PER_PAGE) {
     const slice = items.slice(i, i + PER_PAGE);
-    pages.push({ cls: 'fb-sheet', html: `${head ? `<div class="fb-head">${head}</div>` : ''}<div class="fb-grid">${slice.map(pocket).join('')}${'<div class="fb-pocket empty"></div>'.repeat(PER_PAGE - slice.length)}</div>` });
+    pages.push({ cls: 'fb-sheet', style, html: `${head ? `<div class="fb-head">${head}</div>` : ''}<div class="fb-grid">${slice.map(pocket).join('')}${'<div class="fb-pocket empty"></div>'.repeat(PER_PAGE - slice.length)}</div>` });
   }
   return pages;
 }
@@ -123,7 +125,8 @@ export function openBook({ title, pages, startAt = 0, animate = true, foot = '',
 
 // ---------- binder book ----------
 // decks: the binder's decks in list order. art(deck) → { img, name } for its commander picture (may be null at first).
-export function binderPages({ name, style, decks, art, showArt = true }) {
+export function binderPages({ name, style, pageStyle, decks, art, showArt = true }) {
+  const pv = pageVars(pageStyle, style);
   const n = decks.length;
   const cover = coverHtml({ style, title: name, sub: `${n} deck${n === 1 ? '' : 's'}` });
   const pocket = (d) => {
@@ -132,9 +135,9 @@ export function binderPages({ name, style, decks, art, showArt = true }) {
     return `<button type="button" class="fb-pocket deck" data-deck="${h(d.id)}">${a?.img ? `<img src="${h(a.img)}" alt="" loading="lazy">` : `<span class="fb-noart" style="background:${grad}"></span>`}
       <span class="fb-dlabel"><b>${h(d.title || 'Untitled deck')}</b><small>${h((d.commanders || []).map((c) => c.name.split(',')[0]).join(' + ') || 'No commander')}</small></span></button>`;
   };
-  if (!n) return [cover, { cls: 'fb-sheet', html: '<p class="fb-empty">This binder is empty.<br>Move decks into it from My decks.</p>' }];
+  if (!n) return [cover, { cls: 'fb-sheet', style: pv, html: '<p class="fb-empty">This binder is empty.<br>Move decks into it from My decks.</p>' }];
   // Each page is built when it's shown, so commander pictures that finish loading later still appear.
-  const sheets = Array.from({ length: Math.ceil(n / PER_PAGE) }, (_, k) => () => pocketPages(decks.slice(k * PER_PAGE, (k + 1) * PER_PAGE), pocket)[0]);
+  const sheets = Array.from({ length: Math.ceil(n / PER_PAGE) }, (_, k) => () => pocketPages(decks.slice(k * PER_PAGE, (k + 1) * PER_PAGE), pocket, '', pv)[0]);
   return [cover, ...sheets];
 }
 
@@ -142,7 +145,8 @@ export function binderPages({ name, style, decks, art, showArt = true }) {
 // defs: loadDefs() result (commanders and cards with .image and .types). style: the deck's binder cover style.
 const ORDER = ['creature', 'planeswalker', 'instant', 'sorcery', 'artifact', 'enchantment', 'battle', 'land'];
 const LABEL = { creature: 'Creatures', planeswalker: 'Planeswalkers', instant: 'Instants', sorcery: 'Sorceries', artifact: 'Artifacts', enchantment: 'Enchantments', battle: 'Battles', land: 'Lands', other: 'Other' };
-export function deckPages({ deck, defs, style = 'theme', showArt = true }) {
+export function deckPages({ deck, defs, style = 'theme', pageStyle, showArt = true }) {
+  const pv = pageVars(pageStyle, style);
   const cmds = defs.commanders;
   const faceMap = new Map([...(deck.commanders || []), ...(deck.cards || [])].map((e) => [e.name, e.face || 0]));
   const fc = (n) => faceMap.get(n) || 0; const fattr = (n) => (fc(n) ? ' data-hold-face="1"' : '');
@@ -160,7 +164,7 @@ export function deckPages({ deck, defs, style = 'theme', showArt = true }) {
     const g = groups.get(t); if (!g) continue;
     const items = [...g.values()].sort((a, b) => (a.d.cmc || 0) - (b.d.cmc || 0) || a.d.name.localeCompare(b.d.name));
     const cnt = items.reduce((s, x) => s + x.n, 0);
-    const ps = pocketPages(items, pocket);
+    const ps = pocketPages(items, pocket, '', pv);
     ps.forEach((p, k) => pages.push({ ...p, html: `<div class="fb-head">${LABEL[t]} <small>${cnt}${ps.length > 1 ? ` · page ${k + 1} of ${ps.length}` : ''}</small></div>${p.html.replace('<div class="fb-grid">', `<div class="fb-grid" data-hold-deck="${h(deck.id)}">`)}` }));
   }
   return pages;

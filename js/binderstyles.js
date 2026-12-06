@@ -49,3 +49,21 @@ export function coverVars(key) {
   const lea = `linear-gradient(135deg, ${stops.join(', ')})`;
   return `--lea:${lea};--trim:${trim};--trim2:${mix(trim, '#000000', 0.35)};--cink:${light ? '#3a2a10' : '#f3dfa6'}`;
 }
+
+// ---------- page colours (v1.98) ----------
+// The inside pages of a binder or deck book. 'black' (the default), 'match' = a dark shade of the cover's colours, a preset, or '#rrggbb'.
+export const PAGE_STYLES = [['black', 'Black', '#141217'], ['match', 'Match cover'], ['charcoal', 'Charcoal', '#2a2a30'], ['navy', 'Navy', '#13203a'], ['burgundy', 'Burgundy', '#3a1020'], ['forest', 'Forest', '#12291b'], ['violet', 'Violet', '#251238'], ['parchment', 'Parchment', '#e8dcc0'], ['white', 'White', '#f1efe9']];
+export function pageName(key) { if (isHex(key)) return 'Custom colour'; return (PAGE_STYLES.find((p) => p[0] === (key || 'black')) || PAGE_STYLES[0])[1]; }
+// CSS variables for a page: --pg (background), --pgink (headings), --pgline (pocket edges), --pgempty (empty pockets).
+// '' = the stylesheet's default page (also 'match' with a My theme cover, which follows the app theme).
+export function pageVars(key = 'black', cover) {
+  if (key === 'match') {
+    if (!cover || cover === 'theme' || (!isHex(cover) && !STYLE_NAMES[cover])) return '';
+    const cols = isHex(cover) ? [cover] : [...cover].map((c) => LEATHER[c]);
+    const stops = cols.map((c) => mix(c, '#000000', c === LEATHER.W ? 0.78 : 0.6));
+    return `--pg:linear-gradient(160deg, ${(stops.length > 1 ? stops : [stops[0], stops[0]]).join(', ')});--pgink:#ecd9a4;--pgline:#ffffff24;--pgempty:#ffffff06`;
+  }
+  const base = isHex(key) ? key : PAGE_STYLES.find((p) => p[0] === (key || 'black'))?.[2]; if (!base) return '';
+  const light = luminance(base) > 0.4;
+  return `--pg:${base};--pgink:${light ? '#4a3510' : '#ecd9a4'};--pgline:${light ? '#0000002e' : '#ffffff24'};--pgempty:${light ? '#00000008' : '#ffffff06'}`;
+}

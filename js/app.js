@@ -9,8 +9,8 @@ import { devScreen, devUnlock } from './ui/devui.js';
 import { parseDeckText, deckToText, deckCount } from './deckparse.js';
 import { loadPublishedFixes } from './devfixes.js';
 import { fetchCards, fuzzy, cachedSync, printsByNum, getCached } from './scryfall.js';
-import { openBook, binderPages, deckPages, miniCover, closeBooks, pullOut, cardImg } from './ui/flipbook.js';
-import { STYLE_GROUPS, styleName, isHex, comboKey } from './binderstyles.js';
+import { openBook, binderPages, deckPages, miniCover, miniPage, closeBooks, pullOut, cardImg } from './ui/flipbook.js';
+import { STYLE_GROUPS, styleName, isHex, comboKey, PAGE_STYLES, pageName } from './binderstyles.js';
 import { withArt, hasArt, artChoice, setArt, pendingArtFromImport } from './art.js';
 import { facesOf, FLIP_BADGE } from './faces.js';
 import { makeDef, partnerInfo, pairProblem, canBeSecondCommander, unhandledOf, commanderKind, canLeadDeck } from './cards.js';
@@ -21,7 +21,7 @@ import { commanderOnly, seedCustomDecks } from './custom.js';
 import * as edhrec from './edhrec.js';
 import { AIController, PERSONALITIES, randomPersonality, GoldfishController } from './ai.js';
 import { DeckLab } from './ui/lab.js';
-import { listDecks, getDeck, saveDeck, deleteDeck, getSettings, saveSettings, listHistory, listBinders, addBinder, renameBinder, setBinderOpen, setBinderStyle, setDeckStyle, moveBinder, deleteBinder, binderOf, moveDeckToBinder, duplicateDeck, DECK_SORTS, sortDecks, deckOrder, saveDeckOrder, setDeckBinder, orderBinders, sortBindersAZ } from './storage.js';
+import { listDecks, getDeck, saveDeck, deleteDeck, getSettings, saveSettings, listHistory, listBinders, addBinder, renameBinder, setBinderOpen, setBinderStyle, setDeckStyle, setBinderPages, setDeckPages, moveBinder, deleteBinder, binderOf, moveDeckToBinder, duplicateDeck, DECK_SORTS, sortDecks, deckOrder, saveDeckOrder, setDeckBinder, orderBinders, sortBindersAZ } from './storage.js';
 import { $, h, sheet, toast, pips, download, manaCost, sym } from './ui/dom.js';
 import { GameView, SLEEVES, MATS } from './ui/board.js';
 import { readSave, clearSave } from './save.js';
@@ -331,14 +331,16 @@ async function openBinderBook(binderId) {
   // Commander pictures: from this phone's card cache first (quick), then Scryfall for any still missing.
   const cmds = list.map((d) => d.commanders?.[0]).filter(Boolean);
   await Promise.all(cmds.map((e) => getCached(e.name).catch(() => null)));
-  const pagesFor = (style) => binderPages({ name: b ? b.name : 'Loose decks', style, decks: list, art, showArt: settings.showArt !== false });
+  const fresh = () => (b ? listBinders().find((x) => x.id === b.id) || b : null);
+  const pagesFor = () => binderPages({ name: b ? b.name : 'Loose decks', style: fresh()?.style || 'theme', pageStyle: fresh()?.pages, decks: list, art, showArt: settings.showArt !== false });
   const book = openBook({
     title: b ? b.name : 'Not in a binder', animate: settings.animations !== false,
-    pages: pagesFor(b?.style || 'theme'),
+    pages: pagesFor(),
     // v1.96: change the cover from inside the binder; the book redraws with each pick.
-    foot: b ? '<div class="acts"><button class="btn ghost" type="button" data-k="style">🎨 Cover style</button></div>' : '',
+    foot: b ? '<div class="acts"><button class="btn ghost" type="button" data-k="style">🎨 Cover style</button><button class="btn ghost" type="button" data-k="pages">📄 Page colour</button></div>' : '',
     onClick: (e) => {
-      if (e.target.closest('[data-k=style]')) return binderStyleSheet(b.id, (key) => book.setPages(pagesFor(key)));
+      if (e.target.closest('[data-k=style]')) return binderStyleSheet(b.id, () => book.setPages(pagesFor()));
+      if (e.target.closest('[data-k=pages]')) { const f = fresh(); return pageStyleSheet({ title: `Pages of ${b.name}`, cur: f.pages || 'black', cover: f.style || 'theme', save: (k) => setBinderPages(b.id, k), onPick: () => book.setPages(pagesFor()) }); }
       const p = e.target.closest('[data-deck]'); if (p) openDeckBook(p.dataset.deck, { fromBinder: true, onClose: () => book.go(book.page) });
     },
   });
@@ -354,12 +356,13 @@ async function openDeckBook(id, { defs = null, fromBinder = false, onClose } = {
     b.close();
   }
   const ci = [...new Set(defs.commanders.flatMap((c) => c.ci || []))];
-  const pagesFor = (style) => deckPages({ deck: getDeck(id) || deck, defs, style, showArt: settings.showArt !== false });
+  const pagesFor = (style) => { const d = getDeck(id) || deck; return deckPages({ deck: d, defs, style: style || deckStyleOf(d, ci), pageStyle: d.pages, showArt: settings.showArt !== false }); };
   const book = openBook({
     title: deck.title || 'Deck', animate: settings.animations !== false,
     pages: pagesFor(deckStyleOf(deck, ci)), onClose,
-    foot: `<div class="acts"><button class="btn ghost" type="button" data-k="style">🎨 Cover style</button>${fromBinder ? '<button class="btn ghost" type="button" data-k="page">Open deck page</button><button class="btn go" type="button" data-k="play">Play this deck</button>' : ''}</div>`,
-    onClick: (e) => { if (e.target.closest('[data-k=style]')) return deckStyleSheet(id, ci, (key) => book.setPages(pagesFor(key))); const card = e.target.closest('.fb-page [data-hold]'); if (card) return pullOut(card, () => openHold(card), { animate: settings.animations !== false }); const k = e.target.closest('[data-k]')?.dataset.k; if (k === 'page') go('deck', id); else if (k === 'play') { const size = sizeCheck(deck, defs); if (size.ok) go('setup', id); else toast(size.msg, 5000); } },
+    foot: `<div class="acts"><button class="btn ghost" type="button" data-k="style">🎨 Cover style</button><button class="btn ghost" type="button" data-k="pages">📄 Page colour</button>${fromBinder ? '<button class="btn ghost" type="button" data-k="page">Open deck page</button><button class="btn go" type="button" data-k="play">Play this deck</button>' : ''}</div>`,
+    onClick: (e) => { if (e.target.closest('[data-k=style]')) return deckStyleSheet(id, ci, (key) => book.setPages(pagesFor(key)));
+      if (e.target.closest('[data-k=pages]')) { const d = getDeck(id) || deck; return pageStyleSheet({ title: `Pages of ${d.title || 'this deck'}`, cur: d.pages || 'black', cover: deckStyleOf(d, ci), save: (k) => setDeckPages(id, k), onPick: () => book.setPages(pagesFor()) }); } const card = e.target.closest('.fb-page [data-hold]'); if (card) return pullOut(card, () => openHold(card), { animate: settings.animations !== false }); const k = e.target.closest('[data-k]')?.dataset.k; if (k === 'page') go('deck', id); else if (k === 'play') { const size = sizeCheck(deck, defs); if (size.ok) go('setup', id); else toast(size.msg, 5000); } },
   });
 }
 // Cover style picker: every colour combination, My theme (follows the app theme), or a custom colour.
@@ -375,6 +378,19 @@ function coverStyleSheet({ title, hint, cur, save, onPick, inherit = null, auto 
   s.el.onclick = (e) => { if (e.target.closest('[data-done]')) { s.close(); return after?.(); } const x = e.target.closest('[data-style]'); if (x) pick(x.dataset.style); };
   const col = s.el.querySelector('#stylecol');
   col.oninput = () => { const m = s.el.querySelector('.stylecustom .fb-mini'); m.outerHTML = miniCover(col.value); };
+  col.onchange = () => pick(col.value);
+}
+// v1.98: page colour picker (Match cover, presets, or a custom colour).
+function pageStyleSheet({ title, cur, cover, save, onPick }) {
+  const btn = (key, name) => `<button type="button" class="stylebtn${cur === key ? ' on' : ''}" data-page="${h(key)}">${miniPage(key, cover)}<span>${h(name)}</span></button>`;
+  const s = sheet(`<h3>📄 ${h(title)}</h3><p class="hint">The colour of the pages the cards sit on. Pages start black; Match cover uses a dark shade of the cover's colours.</p>
+    <div class="stylegrid">${PAGE_STYLES.map(([k, n]) => btn(k, n)).join('')}</div>
+    <h4 class="grp">Custom colour</h4><label class="field stylecustom">${miniPage(isHex(cur) ? cur : '#2a2a30', cover)}<input type="color" id="pagecol" value="${isHex(cur) ? cur : '#2a2a30'}"> Pick any page colour</label>
+    <div class="acts"><button class="btn go" type="button" data-done="1">Done</button></div>`, { tall: true });
+  const pick = (key) => { save(key); onPick?.(key); s.el.querySelectorAll('.stylebtn').forEach((x) => x.classList.toggle('on', x.dataset.page === key)); toast(`${pageName(key)} pages`); };
+  s.el.onclick = (e) => { if (e.target.closest('[data-done]')) return s.close(); const x = e.target.closest('[data-page]'); if (x) pick(x.dataset.page); };
+  const col = s.el.querySelector('#pagecol');
+  col.oninput = () => { s.el.querySelector('.stylecustom .fb-minipage').outerHTML = miniPage(col.value, cover); };
   col.onchange = () => pick(col.value);
 }
 function binderStyleSheet(id, onPick) {

@@ -125,6 +125,13 @@ export function setDeckStyle(deckId, style) {
   if (!style || style === 'auto') delete d.style; else d.style = style;
   write(DECKS, all);
 }
+// v1.98: page colours for a binder or a deck ('black' is the default; 'match' = match the cover).
+export function setBinderPages(id, key) { saveBinders(listBinders().map((b) => (b.id === id ? { ...b, pages: key || 'black' } : b))); }
+export function setDeckPages(deckId, key) {
+  const all = read(DECKS, []); const d = all.find((x) => x.id === deckId); if (!d) return;
+  if (!key || key === 'black') delete d.pages; else d.pages = key;
+  write(DECKS, all);
+}
 // Drag and drop: binders in a new order (ids); unknown ids are ignored, missing binders keep their place at the end.
 export function orderBinders(ids) {
   const bs = listBinders(); const by = new Map(bs.map((b) => [b.id, b]));

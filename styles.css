@@ -1087,12 +1087,12 @@ ul.devlist .dt { margin-right: 0; }
 .fb-cmdcard img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
 /* Inside pages: a dark binder sheet with 3×3 clear pockets. */
-.fb-sheet { background: linear-gradient(90deg, #0006, #0000 6%), #17141d; padding: 4% 4% 4% 7%; display: flex; flex-direction: column; gap: 2%; }
-.fb-head { font: 700 13px/1.2 Cinzel, Georgia, serif; color: #e8d39a; letter-spacing: .03em; } .fb-head small { font: 12px Inter, sans-serif; opacity: .7; letter-spacing: 0; margin-left: 4px; }
+.fb-sheet { background: linear-gradient(90deg, #0006, #0000 6%), var(--pg, #17141d); padding: 4% 4% 4% 7%; display: flex; flex-direction: column; gap: 2%; }
+.fb-head { font: 700 13px/1.2 Cinzel, Georgia, serif; color: var(--pgink, #e8d39a); letter-spacing: .03em; } .fb-head small { font: 12px Inter, sans-serif; opacity: .7; letter-spacing: 0; margin-left: 4px; }
 .fb-grid { flex: 1; min-height: 0; display: grid; row-gap: 2.2%; column-gap: 3%; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); gap: 3%; }
-.fb-pocket { position: relative; width: 100%; height: 100%; min-height: 0; border-radius: 5px; overflow: hidden; background: #0d0b11; border: 1px solid #ffffff1f; padding: 0; color: #fff; display: block; }
+.fb-pocket { position: relative; width: 100%; height: 100%; min-height: 0; border-radius: 5px; overflow: hidden; background: #0d0b11; border: 1px solid var(--pgline, #ffffff1f); padding: 0; color: #fff; display: block; }
 .fb-pocket::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(125deg, #ffffff2a 0%, #ffffff00 28%, #ffffff00 62%, #ffffff12 80%, #ffffff00 100%); border-radius: inherit; }
-.fb-pocket.empty { background: #ffffff05; border-style: dashed; border-color: #ffffff14; }
+.fb-pocket.empty { background: var(--pgempty, #ffffff05); border-style: dashed; border-color: var(--pgline, #ffffff14); }
 .fb-page img { -webkit-user-drag: none; -webkit-touch-callout: none; }
 .fb-pocket img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
 .fb-pocket.card, .fb-pocket.deck { cursor: pointer; }
@@ -1103,7 +1103,7 @@ ul.devlist .dt { margin-right: 0; }
 .fb-noart { position: absolute; inset: 0; opacity: .55; }
 .fb-cardname { display: grid; place-items: center; height: 100%; padding: 6px; font-size: 11px; text-align: center; line-height: 1.2; }
 .fb-qty { position: absolute; right: 4px; bottom: 4px; z-index: 1; background: #000c; color: #fff; border: 1px solid #fff5; border-radius: 999px; padding: 1px 7px; font-size: 12px; }
-.fb-empty { margin: auto; text-align: center; opacity: .7; line-height: 1.5; }
+.fb-empty { margin: auto; text-align: center; opacity: .7; color: var(--pgink, inherit); line-height: 1.5; }
 
 /* Mini covers: binder rows and the cover style picker. */
 .fb-mini { --lea: linear-gradient(135deg, var(--panel), var(--bg)); --trim: var(--gold); display: inline-block; vertical-align: -3px; width: 15px; height: 20px; border-radius: 2px 4px 4px 2px; background: var(--lea); box-shadow: inset 0 0 0 1.5px var(--trim), inset 3px 0 0 #0005, 0 1px 2px #0008; position: relative; flex: none; }
@@ -1127,3 +1127,6 @@ ul.devlist .dt { margin-right: 0; }
 /* v1.96: choose which side of a double-faced card the deck shows */
 .peek .peek-side { pointer-events: auto; display: block; margin: 8px auto 0; background: #000c; color: #fff; border: 1px solid var(--gold); cursor: pointer; }
 .peek .peek-side.on { border-color: var(--ok); color: #cfeccf; cursor: default; }
+/* v1.98: mini page swatches for the page colour picker */
+.fb-minipage { display: inline-block; width: 42px; height: 56px; border-radius: 3px; background: var(--pg, #17141d); box-shadow: 0 1px 3px #0008, inset 0 0 0 1px #0004; position: relative; }
+.fb-minipage i { position: absolute; inset: 6px 5px; background: linear-gradient(90deg, transparent 30%, var(--pgline, #ffffff1f) 30% 35%, transparent 35% 65%, var(--pgline, #ffffff1f) 65% 70%, transparent 70%), linear-gradient(transparent 30%, var(--pgline, #ffffff1f) 30% 35%, transparent 35% 65%, var(--pgline, #ffffff1f) 65% 70%, transparent 70%); border: 1px solid var(--pgline, #ffffff1f); border-radius: 2px; }
