@@ -9,6 +9,8 @@ import { h, sym } from './dom.js';
 import { coverVars, styleColors } from '../binderstyles.js';
 
 const PER_PAGE = 9;
+// v1.95: a card's picture. Double-faced cards (e.g. Nicol Bolas, the Ravager) keep theirs on the faces, not the card.
+export const cardImg = (c) => c?.image?.normal || c?.card_faces?.[0]?.image?.normal || null;
 const OPEN = new Set();
 // Close every open book (the app calls this when it changes screen).
 export function closeBooks() { for (const b of [...OPEN]) b.close(); }
@@ -141,15 +143,15 @@ const ORDER = ['creature', 'planeswalker', 'instant', 'sorcery', 'artifact', 'en
 const LABEL = { creature: 'Creatures', planeswalker: 'Planeswalkers', instant: 'Instants', sorcery: 'Sorceries', artifact: 'Artifacts', enchantment: 'Enchantments', battle: 'Battles', land: 'Lands', other: 'Other' };
 export function deckPages({ deck, defs, style = 'theme', showArt = true }) {
   const cmds = defs.commanders;
-  const cmdImg = (c) => (showArt && c.image?.normal ? `<img src="${h(c.image.normal)}" alt="${h(c.name)}">` : `<span class="fb-cardname">${h(c.name)}</span>`);
-  const inner = cmds.length ? `<div class="fb-cmdrs n${cmds.length}" data-hold-deck="${h(deck.id)}">${cmds.map((c) => `<div class="fb-cmdcard" data-hold data-hold-name="${h(c.name)}"${c.image?.normal ? ` data-hold-img="${h(c.image.normal)}"` : ''}>${cmdImg(c)}</div>`).join('')}</div>` : EMBLEM;
+  const cmdImg = (c) => (showArt && cardImg(c) ? `<img src="${h(cardImg(c))}" alt="${h(c.name)}">` : `<span class="fb-cardname">${h(c.name)}</span>`);
+  const inner = cmds.length ? `<div class="fb-cmdrs n${cmds.length}" data-hold-deck="${h(deck.id)}">${cmds.map((c) => `<div class="fb-cmdcard" data-hold data-hold-name="${h(c.name)}"${cardImg(c) ? ` data-hold-img="${h(cardImg(c))}"` : ''}>${cmdImg(c)}</div>`).join('')}</div>` : EMBLEM;
   const ci = [...new Set(cmds.flatMap((c) => c.ci || []))];
   const total = cmds.length + defs.cards.length;
   const cover = coverHtml({ style, title: deck.title || 'Untitled deck', sub: `${cmds.map((c) => c.name).join(' + ') || 'No commander'} · ${total} cards`, inner, colors: ci.length ? ci : ['C'] });
   // Group by type (same order as the deck page), one pocket per card name with a ×N badge for copies.
   const groups = new Map();
   for (const d of defs.cards) { const t = ORDER.find((o) => d.types?.includes(o)) || 'other'; const g = groups.get(t) || new Map(); groups.set(t, g); const e = g.get(d.name); if (e) e.n++; else g.set(d.name, { d, n: 1 }); }
-  const pocket = ({ d, n }) => `<div class="fb-pocket card" data-hold data-hold-name="${h(d.name)}"${d.image?.normal ? ` data-hold-img="${h(d.image.normal)}"` : ''}>${showArt && d.image?.normal ? `<img src="${h(d.image.normal)}" alt="${h(d.name)}" loading="lazy">` : `<span class="fb-cardname">${h(d.name)}</span>`}${n > 1 ? `<b class="fb-qty">×${n}</b>` : ''}</div>`;
+  const pocket = ({ d, n }) => `<div class="fb-pocket card" data-hold data-hold-name="${h(d.name)}"${cardImg(d) ? ` data-hold-img="${h(cardImg(d))}"` : ''}>${showArt && cardImg(d) ? `<img src="${h(cardImg(d))}" alt="${h(d.name)}" loading="lazy">` : `<span class="fb-cardname">${h(d.name)}</span>`}${n > 1 ? `<b class="fb-qty">×${n}</b>` : ''}</div>`;
   const pages = [cover];
   for (const t of [...ORDER, 'other']) {
     const g = groups.get(t); if (!g) continue;

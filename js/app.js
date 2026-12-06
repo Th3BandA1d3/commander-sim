@@ -9,7 +9,7 @@ import { devScreen, devUnlock } from './ui/devui.js';
 import { parseDeckText, deckToText, deckCount } from './deckparse.js';
 import { loadPublishedFixes } from './devfixes.js';
 import { fetchCards, fuzzy, cachedSync, printsByNum, getCached } from './scryfall.js';
-import { openBook, binderPages, deckPages, miniCover, closeBooks, pullOut } from './ui/flipbook.js';
+import { openBook, binderPages, deckPages, miniCover, closeBooks, pullOut, cardImg } from './ui/flipbook.js';
 import { STYLE_GROUPS, styleName, isHex } from './binderstyles.js';
 import { withArt, hasArt, artChoice, setArt, pendingArtFromImport } from './art.js';
 import { facesOf, FLIP_BADGE } from './faces.js';
@@ -327,7 +327,7 @@ async function openBinderBook(binderId) {
   const b = binderId ? listBinders().find((x) => x.id === binderId) : null;
   if (binderId && !b) return;
   const list = sortDecks(listDecks(), getSettings().deckSort || 'recent').filter((d) => (binderOf(d) || null) === (binderId || null));
-  const art = (d) => { const e = d.commanders?.[0]; if (!e) return null; const c = cachedSync(e.name) || cachedSync(e.name.split(' // ')[0]); const card = c ? withArt(c, e.art) : null; return card?.image?.normal ? { img: card.image.normal } : null; };
+  const art = (d) => { const e = d.commanders?.[0]; if (!e) return null; const c = cachedSync(e.name) || cachedSync(e.name.split(' // ')[0]); const card = c ? withArt(c, e.art) : null; return cardImg(card) ? { img: cardImg(card) } : null; };
   // Commander pictures: from this phone's card cache first (quick), then Scryfall for any still missing.
   const cmds = list.map((d) => d.commanders?.[0]).filter(Boolean);
   await Promise.all(cmds.map((e) => getCached(e.name).catch(() => null)));
@@ -598,7 +598,7 @@ document.addEventListener('artchoice', (e) => {
   saveDeck(deck);
   toast(art ? `${name}: ${art.setName || art.set.toUpperCase()} art saved to this deck` : `${name}: default art`);
   // v1.94: an open flip book shows the new art in the card's pocket straight away.
-  const card = cachedSync(name); const img = (art ? art.image?.normal || art.faces?.[0]?.normal : null) || card?.image?.normal;
+  const card = cachedSync(name); const img = (art ? art.image?.normal || art.faces?.[0]?.normal : null) || cardImg(card);
   if (img) document.querySelectorAll(`.fbook [data-hold-deck="${CSS.escape(deckId)}"] [data-hold-name="${CSS.escape(name)}"]`).forEach((p) => { p.dataset.holdImg = img; const im = p.querySelector('img'); if (im) im.src = img; });
   // The deck page redraws once the card preview is closed (double-tapping arts keeps the preview open).
   if (document.querySelector(`.cardlines[data-hold-deck="${CSS.escape(deckId)}"]`)) {
