@@ -44,6 +44,7 @@ export const DEFAULT_SETTINGS = {
   animations: true,
   shuffleAnim: true,       // v1.84: the deck shuffle animation (needs animations on)
   sleeve: 'gold',
+  flipbook: true,         // v1.93: open binders and decks as a flip book (📖 buttons)
   theme: 'custom',         // 'dark' | 'light' | 'custom' — new installs start on the Realms purple custom scheme (customTheme: { accent, bg, panel, ink })
 };
 export function getSettings() { return { ...DEFAULT_SETTINGS, ...read(SETTINGS, {}) }; }
@@ -71,6 +72,8 @@ export function addBinder(name) {
   saveBinders([...listBinders(), b]); return b;
 }
 export function renameBinder(id, name) { saveBinders(listBinders().map((b) => (b.id === id ? { ...b, name: String(name || '').trim() || b.name } : b))); }
+// v1.93: the binder's cover style for the flip-book view ('theme', a colour combination like 'WU', or '#rrggbb').
+export function setBinderStyle(id, style) { saveBinders(listBinders().map((b) => (b.id === id ? { ...b, style: style || 'theme' } : b))); }
 export function setBinderOpen(id, open) { saveBinders(listBinders().map((b) => (b.id === id ? { ...b, open: !!open } : b))); }
 export function moveBinder(id, d) {
   const l = listBinders(); const i = l.findIndex((b) => b.id === id); const j = i + d;

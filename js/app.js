@@ -8,7 +8,9 @@ import { reportIssue, flags, reportSettingsHtml, bindReportSettings, importFromH
 import { devScreen, devUnlock } from './ui/devui.js';
 import { parseDeckText, deckToText, deckCount } from './deckparse.js';
 import { loadPublishedFixes } from './devfixes.js';
-import { fetchCards, fuzzy, cachedSync, printsByNum } from './scryfall.js';
+import { fetchCards, fuzzy, cachedSync, printsByNum, getCached } from './scryfall.js';
+import { openBook, binderPages, deckPages, miniCover, closeBooks, pullOut } from './ui/flipbook.js';
+import { STYLE_GROUPS, styleName, isHex } from './binderstyles.js';
 import { withArt, hasArt, artChoice, setArt, pendingArtFromImport } from './art.js';
 import { facesOf, FLIP_BADGE } from './faces.js';
 import { makeDef, partnerInfo, pairProblem, canBeSecondCommander, unhandledOf, commanderKind, canLeadDeck } from './cards.js';
@@ -19,8 +21,8 @@ import { commanderOnly, seedCustomDecks } from './custom.js';
 import * as edhrec from './edhrec.js';
 import { AIController, PERSONALITIES, randomPersonality, GoldfishController } from './ai.js';
 import { DeckLab } from './ui/lab.js';
-import { listDecks, getDeck, saveDeck, deleteDeck, getSettings, saveSettings, listHistory, listBinders, addBinder, renameBinder, setBinderOpen, moveBinder, deleteBinder, binderOf, moveDeckToBinder, duplicateDeck, DECK_SORTS, sortDecks, deckOrder, saveDeckOrder, setDeckBinder, orderBinders, sortBindersAZ } from './storage.js';
-import { $, h, sheet, toast, pips, download, manaCost } from './ui/dom.js';
+import { listDecks, getDeck, saveDeck, deleteDeck, getSettings, saveSettings, listHistory, listBinders, addBinder, renameBinder, setBinderOpen, setBinderStyle, moveBinder, deleteBinder, binderOf, moveDeckToBinder, duplicateDeck, DECK_SORTS, sortDecks, deckOrder, saveDeckOrder, setDeckBinder, orderBinders, sortBindersAZ } from './storage.js';
+import { $, h, sheet, toast, pips, download, manaCost, sym } from './ui/dom.js';
 import { GameView, SLEEVES, MATS } from './ui/board.js';
 import { readSave, clearSave } from './save.js';
 import { Scanner } from './ui/scanner.js';
@@ -92,7 +94,7 @@ function achView() {
 let active = null;
 function setActive(x) { active = x; globalThis.__activeView = x; friendsNet()?.setStatus(x && x.game ? 'playing' : 'online'); }
 function go(name, arg) {
-  app.onclick = null;
+  app.onclick = null; closeBooks();
   if (online && name !== 'online') closeOnline();
   clearInterval(friendsTimer); friendsTimer = null;
   const a = active; active = null; if (a) friendsNet()?.setStatus('online');
@@ -278,18 +280,18 @@ function bindDeckDrag(list, sortBy) {
   }
 }
 function decks() {
-  const sortBy = getSettings().deckSort || 'recent';
+  const sortBy = getSettings().deckSort || 'recent'; const fb = settings.flipbook !== false;
   const ds = sortDecks(listDecks(), sortBy); const bs = listBinders();
   // v1.86 binders: named, collapsible sections; each deck sits in one binder or outside them all.
   // v1.87: sort menu, and drag the ⠿ handle to reorder decks, move them between binders, or reorder binders.
   const rows = (list) => list.map((d) => `<div class="swiperow" data-id="${h(d.id)}"><button class="swipe-del" data-del="${h(d.id)}" tabindex="-1">Delete</button>${deckRow(d, true)}</div>`).join('');
   const loose = ds.filter((d) => !binderOf(d));
-  const binderHtml = bs.map((b, i) => { const mine = ds.filter((d) => d.binder === b.id); return `<details class="binder" data-binder="${h(b.id)}"${b.open !== false ? ' open' : ''}><summary><span class="bhandle" aria-label="Drag to move binder" title="Drag to move binder">⠿</span><span class="bn">📁 ${h(b.name)}</span><small>${mine.length} deck${mine.length === 1 ? '' : 's'}</small><button type="button" class="icon bmenu" data-bmenu="${h(b.id)}" data-i="${i}" aria-label="Binder options">⋯</button></summary><div class="bdecks">${rows(mine) || '<p class="empty small">Empty. Drag a deck here by its ⠿ handle.</p>'}</div></details>`; }).join('');
+  const binderHtml = bs.map((b, i) => { const mine = ds.filter((d) => d.binder === b.id); return `<details class="binder" data-binder="${h(b.id)}"${b.open !== false ? ' open' : ''}><summary><span class="bhandle" aria-label="Drag to move binder" title="Drag to move binder">⠿</span><span class="bn">${fb ? miniCover(b.style) : '📁'} ${h(b.name)}</span><small>${mine.length} deck${mine.length === 1 ? '' : 's'}</small>${fb ? `<button type="button" class="icon bbook" data-book="${h(b.id)}" aria-label="Open as a book" title="Open as a book">📖</button>` : ''}<button type="button" class="icon bmenu" data-bmenu="${h(b.id)}" data-i="${i}" aria-label="Binder options">⋯</button></summary><div class="bdecks">${rows(mine) || '<p class="empty small">Empty. Drag a deck here by its ⠿ handle.</p>'}</div></details>`; }).join('');
   screen('My decks', `
     <div class="acts"><button class="btn go" id="scratch">From scratch</button><button class="btn ghost" data-go="import">Import list</button><button class="btn ghost" data-go="scan">Search / scan</button><button class="btn ghost" id="avg">From EDHREC</button><button class="btn ghost" id="newbinder">＋ New binder</button></div>
     ${ds.length ? `<label class="sortbar">Sort decks <select id="dsort">${DECK_SORTS.map(([k, t]) => `<option value="${k}"${k === sortBy ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
     <p class="hint">Drag ⠿ to move a deck or binder. Swipe a deck to the left to delete it.</p>` : ''}
-    <div class="decklist">${binderHtml}${bs.length ? `<div class="loose" data-loose="1"><h4 class="grp loosehead">Not in a binder</h4>${rows(loose) || '<p class="empty small">Drag a deck here to take it out of its binder.</p>'}</div>` : rows(loose)}${ds.length ? '' : '<p class="empty">No decks yet.</p>'}</div>`);
+    <div class="decklist">${binderHtml}${bs.length ? `<div class="loose" data-loose="1"><h4 class="grp loosehead">Not in a binder${fb && loose.length ? ' <button type="button" class="icon bbook" data-book="" aria-label="Open as a book" title="Open as a book">📖</button>' : ''}</h4>${rows(loose) || '<p class="empty small">Drag a deck here to take it out of its binder.</p>'}</div>` : rows(loose)}${ds.length ? '' : '<p class="empty">No decks yet.</p>'}</div>`);
   bindSwipeDelete($('.decklist'));
   bindDeckDrag($('.decklist'), sortBy);
   const sel = $('#dsort'); if (sel) sel.onchange = () => { saveSettings({ ...getSettings(), deckSort: sel.value }); decks(); };
@@ -298,6 +300,7 @@ function decks() {
   $('#newbinder').onclick = () => binderNameSheet('New binder', '', (n) => { addBinder(n); decks(); });
   app.querySelectorAll('details.binder').forEach((el) => el.addEventListener('toggle', () => setBinderOpen(el.dataset.binder, el.open)));
   app.querySelectorAll('[data-bmenu]').forEach((btn) => btn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); binderMenu(btn.dataset.bmenu); }));
+  app.querySelectorAll('[data-book]').forEach((btn) => btn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); openBinderBook(btn.dataset.book || null); }));
 }
 function binderNameSheet(title, cur, done) {
   const s = sheet(`<h3>${h(title)}</h3><form><input name="n" value="${h(cur)}" placeholder="Binder name, e.g. Tested decks" maxlength="40" autocomplete="off" required><button class="btn go">Save</button></form>`);
@@ -307,14 +310,66 @@ function binderNameSheet(title, cur, done) {
 function binderMenu(id) {
   const bs = listBinders(); const i = bs.findIndex((b) => b.id === id); const b = bs[i]; if (!b) return;
   const n = listDecks().filter((d) => d.binder === id).length;
-  const s = sheet(`<h3>📁 ${h(b.name)}</h3><p class="hint">${n} deck${n === 1 ? '' : 's'}</p><div class="acts col"><button class="btn ghost" data-k="rename">Rename</button>${i > 0 ? '<button class="btn ghost" data-k="up">Move up</button>' : ''}${i < bs.length - 1 ? '<button class="btn ghost" data-k="down">Move down</button>' : ''}${bs.length > 1 ? '<button class="btn ghost" data-k="az">Sort all binders A–Z</button>' : ''}<button class="btn ghost danger" data-k="del">Delete binder</button></div><p class="hint">Tip: drag a binder by its ⠿ handle to move it. Deleting a binder keeps its decks: they move out of the binders.</p>`);
+  const s = sheet(`<h3>📁 ${h(b.name)}</h3><p class="hint">${n} deck${n === 1 ? '' : 's'}</p><div class="acts col">${settings.flipbook !== false ? `<button class="btn go" data-k="book">📖 Open as a book</button><button class="btn ghost" data-k="style">🎨 Cover style: ${h(styleName(b.style))}</button>` : ''}<button class="btn ghost" data-k="rename">Rename</button>${i > 0 ? '<button class="btn ghost" data-k="up">Move up</button>' : ''}${i < bs.length - 1 ? '<button class="btn ghost" data-k="down">Move down</button>' : ''}${bs.length > 1 ? '<button class="btn ghost" data-k="az">Sort all binders A–Z</button>' : ''}<button class="btn ghost danger" data-k="del">Delete binder</button></div><p class="hint">Tip: drag a binder by its ⠿ handle to move it. Deleting a binder keeps its decks: they move out of the binders.</p>`);
   s.el.onclick = (e) => {
     const k = e.target.closest('[data-k]')?.dataset.k; if (!k) return; s.close();
+    if (k === 'book') return openBinderBook(id);
+    if (k === 'style') return binderStyleSheet(id);
     if (k === 'rename') return binderNameSheet('Rename binder', b.name, (nm) => { renameBinder(id, nm); decks(); });
     if (k === 'up' || k === 'down') { moveBinder(id, k === 'up' ? -1 : 1); return decks(); }
     if (k === 'az') { sortBindersAZ(); toast('Binders sorted A–Z'); return decks(); }
     if (k === 'del') { deleteBinder(id); toast(n ? `Deleted ${b.name}; its ${n} deck${n === 1 ? '' : 's'} moved out of the binders` : `Deleted ${b.name}`, 4000); decks(); }
   };
+}
+// ---------- flip-book view (v1.93, js/ui/flipbook.js) ----------
+// A binder as a book: its cover, then 9-pocket pages of its decks (commander pictures). binderId null = decks outside the binders.
+async function openBinderBook(binderId) {
+  const b = binderId ? listBinders().find((x) => x.id === binderId) : null;
+  if (binderId && !b) return;
+  const list = sortDecks(listDecks(), getSettings().deckSort || 'recent').filter((d) => (binderOf(d) || null) === (binderId || null));
+  const art = (d) => { const e = d.commanders?.[0]; if (!e) return null; const c = cachedSync(e.name) || cachedSync(e.name.split(' // ')[0]); const card = c ? withArt(c, e.art) : null; return card?.image?.normal ? { img: card.image.normal } : null; };
+  // Commander pictures: from this phone's card cache first (quick), then Scryfall for any still missing.
+  const cmds = list.map((d) => d.commanders?.[0]).filter(Boolean);
+  await Promise.all(cmds.map((e) => getCached(e.name).catch(() => null)));
+  const book = openBook({
+    title: b ? b.name : 'Not in a binder', animate: settings.animations !== false,
+    pages: binderPages({ name: b ? b.name : 'Loose decks', style: b?.style || 'theme', decks: list, art, showArt: settings.showArt !== false }),
+    onClick: (e) => { const p = e.target.closest('[data-deck]'); if (p) openDeckBook(p.dataset.deck, { fromBinder: true }); },
+  });
+  const missing = cmds.filter((e) => !cachedSync(e.name));
+  if (missing.length && settings.showArt !== false) fetchCards(missing).then(() => { if (book.el.isConnected) book.go(book.page); }).catch(() => {});
+}
+// A deck as a book: the commander on the cover, then its cards nine to a page. defs: already loaded (deck page) or loaded here.
+async function openDeckBook(id, { defs = null, fromBinder = false } = {}) {
+  const deck = getDeck(id); if (!deck) return;
+  if (!defs) {
+    const b = busy('Opening the deck…');
+    try { defs = await loadDefs(deck, (d, t) => b.set(`Opening the deck… ${d}/${t}`, d / t)); } catch (e) { b.close(); return toast(`Couldn't load the cards: ${e.message}`, 5000); }
+    b.close();
+  }
+  const style = listBinders().find((x) => x.id === binderOf(deck))?.style || 'theme';
+  openBook({
+    title: deck.title || 'Deck', animate: settings.animations !== false,
+    pages: deckPages({ deck, defs, style, showArt: settings.showArt !== false }),
+    foot: fromBinder ? '<div class="acts"><button class="btn ghost" type="button" data-k="page">Open deck page</button><button class="btn go" type="button" data-k="play">Play this deck</button></div>' : '',
+    onClick: (e) => { const card = e.target.closest('.fb-page [data-hold]'); if (card) return pullOut(card, () => openHold(card), { animate: settings.animations !== false }); const k = e.target.closest('[data-k]')?.dataset.k; if (k === 'page') go('deck', id); else if (k === 'play') { const size = sizeCheck(deck, defs); if (size.ok) go('setup', id); else toast(size.msg, 5000); } },
+  });
+}
+// Cover style picker: every colour combination, My theme (follows the app theme), or a custom colour.
+function binderStyleSheet(id) {
+  const b = listBinders().find((x) => x.id === id); if (!b) return;
+  const cur = b.style || 'theme';
+  const btn = (key, name, extra = '') => `<button type="button" class="stylebtn${cur === key ? ' on' : ''}" data-style="${h(key)}">${miniCover(key)}<span>${h(name)}${extra}</span></button>`;
+  const s = sheet(`<h3>🎨 Cover for ${h(b.name)}</h3><p class="hint">How this binder and its decks look in the flip-book view.</p>
+    <div class="stylegrid">${btn('theme', 'My theme')}</div>
+    ${STYLE_GROUPS.map(([g, list]) => `<h4 class="grp">${h(g)}</h4><div class="stylegrid">${list.map(([k, n]) => btn(k, n, `<small>${[...k].map((c) => sym(c)).join('')}</small>`)).join('')}</div>`).join('')}
+    <h4 class="grp">Custom colour</h4><label class="field stylecustom">${miniCover(isHex(cur) ? cur : '#6b3fa0')}<input type="color" id="stylecol" value="${isHex(cur) ? cur : '#6b3fa0'}"> Pick any leather colour</label>
+    <div class="acts"><button class="btn go" type="button" data-done="1">Done</button></div>`, { tall: true });
+  const pick = (key) => { setBinderStyle(id, key); s.el.querySelectorAll('.stylebtn').forEach((x) => x.classList.toggle('on', x.dataset.style === key)); toast(`${b.name}: ${styleName(key)} cover`); };
+  s.el.onclick = (e) => { if (e.target.closest('[data-done]')) { s.close(); return decks(); } const x = e.target.closest('[data-style]'); if (x) pick(x.dataset.style); };
+  const col = s.el.querySelector('#stylecol');
+  col.oninput = () => { const m = s.el.querySelector('.stylecustom .fb-mini'); m.outerHTML = miniCover(col.value); };
+  col.onchange = () => pick(col.value);
 }
 // Deck page: put the deck in a binder (or take it out). A deck is in one place at a time.
 function binderPicker(deck, after) {
@@ -465,12 +520,13 @@ async function deckView(id) {
     <div class="deckhead">${cmdImg ? `<div class="cmdimgs">${cmdImg}</div>` : ''}<div><p class="dc">${h(defs.commanders.map((c) => c.name).join(' + ') || 'No commander')}</p>${pips(ci)}<p>${defs.commanders.length + defs.cards.length} cards</p></div></div>
     ${size.ok ? '' : `<p class="warnline"><b>Can't be played yet.</b> ${h(size.msg)}</p>`}
     ${warns.length ? `<ul class="warns">${warns.map((w) => `<li>${h(w)}</li>`).join('')}</ul>` : '<p class="ok">✓ Looks like a legal Commander deck.</p>'}
-    <div class="acts"><button class="btn go" id="play" ${size.ok ? '' : 'disabled'}>Play this deck</button><button class="btn ${size.ok ? 'ghost' : 'go'}" id="edit">✎ Edit cards</button><button class="btn go" id="lab">Deck Lab</button><button class="btn ghost" id="cmdr">Set commander</button><button class="btn ghost" id="binder">📁 Binder${binderOf(deck) ? `: ${h(listBinders().find((b) => b.id === binderOf(deck))?.name || '')}` : ''}</button><button class="btn ghost" id="dup">Duplicate</button><button class="btn ghost" id="rename">Rename</button><button class="btn ghost" id="export">Export .txt</button><button class="btn ghost" id="copy">Copy list</button><button class="btn ghost" id="sugg">EDHREC ideas</button><button class="btn ghost danger" id="del">Delete</button></div>
+    <div class="acts"><button class="btn go" id="play" ${size.ok ? '' : 'disabled'}>Play this deck</button>${settings.flipbook !== false ? '<button class="btn go" id="flip">📖 Flip through</button>' : ''}<button class="btn ${size.ok ? 'ghost' : 'go'}" id="edit">✎ Edit cards</button><button class="btn go" id="lab">Deck Lab</button><button class="btn ghost" id="cmdr">Set commander</button><button class="btn ghost" id="binder">📁 Binder${binderOf(deck) ? `: ${h(listBinders().find((b) => b.id === binderOf(deck))?.name || '')}` : ''}</button><button class="btn ghost" id="dup">Duplicate</button><button class="btn ghost" id="rename">Rename</button><button class="btn ghost" id="export">Export .txt</button><button class="btn ghost" id="copy">Copy list</button><button class="btn ghost" id="sugg">EDHREC ideas</button><button class="btn ghost danger" id="del">Delete</button></div>
     ${cmdRows}
     ${Object.entries(groups).sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([t, m]) => `<h4 class="grp">${{ creature: 'Creatures', planeswalker: 'Planeswalkers', instant: 'Instants', sorcery: 'Sorceries', artifact: 'Artifacts', enchantment: 'Enchantments', battle: 'Battles', land: 'Lands' }[t] || 'Other'} <small>${[...m.values()].reduce((s, x) => s + x.n, 0)}</small></h4><ul class="cardlines" data-hold-deck="${h(deck.id)}">${[...m.values()].sort((a, b) => a.d.cmc - b.d.cmc).map(({ d, n }) => `<li data-img="${h(d.image?.normal || '')}" data-hold data-hold-name="${h(d.name)}"${d.image?.normal ? ` data-hold-img="${h(d.image.normal)}"` : ''}><span>${n > 1 ? n + '× ' : ''}${h(d.name)}${badge(d)}</span><small>${manaCost(d.manaCostStr)}</small></li>`).join('')}</ul>`).join('')}`, { back: 'decks' });
   $('#play').onclick = () => (size.ok ? go('setup', deck.id) : toast(size.msg, 5000));
   $('#edit').onclick = () => go('deckedit', deck.id);
   $('#lab').onclick = () => go('lab', deck.id);
+  $('#flip')?.addEventListener('click', () => openDeckBook(deck.id, { defs }));
   const hist = listHistory(deck.id).filter((x) => x.kind === 'game');
   if (hist.length) { const w = hist.filter((x) => x.won).length; $('.deckhead p:last-child').insertAdjacentHTML('afterend', `<p class="hint">Record: ${w}–${hist.length - w}</p>`); }
   $('#binder').onclick = () => binderPicker(deck, () => deckView(id));
@@ -1609,6 +1665,7 @@ function settingsView(arg) {
       <label class="check"><input type="checkbox" name="shuffleAnim" ${s.shuffleAnim !== false ? 'checked' : ''}> Shuffle animation (when a library is shuffled; off when Animations are off)</label>
       <label class="check"><input type="checkbox" name="coach" ${s.coach !== false ? 'checked' : ''}> Coach: show the 💡 Hint button</label>
       <label class="check"><input type="checkbox" name="chatter" ${s.chatter !== false ? 'checked' : ''}> AI table talk (short reactions from opponents)</label>
+      <label class="check"><input type="checkbox" name="flipbook" ${s.flipbook !== false ? 'checked' : ''}> Flip-book view (📖 open binders and decks like a real binder)</label>
       <label class="check"><input type="checkbox" name="showArt" ${s.showArt !== false ? 'checked' : ''}> Show card art (turn off to save mobile data)</label>
       <label class="check"><input type="checkbox" name="stopForInstants" ${s.stopForInstants ? 'checked' : ''}> Stop so I can respond when I hold an instant</label>
       <label class="check"><input type="checkbox" name="autoCommandZone" ${s.autoCommandZone ? 'checked' : ''}> Send my commander to the command zone automatically</label>
@@ -1634,7 +1691,7 @@ function settingsView(arg) {
   $('form.settings').onsubmit = (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
-    settings = { ...settings, name: f.get('name') || 'You', aiSpeed: +f.get('aiSpeed'), showArt: !!f.get('showArt'), animations: !!f.get('animations'), shuffleAnim: !!f.get('shuffleAnim'), coach: !!f.get('coach'), chatter: !!f.get('chatter'), stopForInstants: !!f.get('stopForInstants'), autoCommandZone: !!f.get('autoCommandZone'), aiAssist: f.get('aiAssist'), payChoice: f.get('payChoice') || 'always', myAssist: f.get('myAssist'), playmat: f.get('playmat') || 'felt', sleeve: f.get('sleeve') || 'gold', edhrecProxy: String(f.get('edhrecProxy') || '').trim() };
+    settings = { ...settings, name: f.get('name') || 'You', aiSpeed: +f.get('aiSpeed'), showArt: !!f.get('showArt'), flipbook: !!f.get('flipbook'), animations: !!f.get('animations'), shuffleAnim: !!f.get('shuffleAnim'), coach: !!f.get('coach'), chatter: !!f.get('chatter'), stopForInstants: !!f.get('stopForInstants'), autoCommandZone: !!f.get('autoCommandZone'), aiAssist: f.get('aiAssist'), payChoice: f.get('payChoice') || 'always', myAssist: f.get('myAssist'), playmat: f.get('playmat') || 'felt', sleeve: f.get('sleeve') || 'gold', edhrecProxy: String(f.get('edhrecProxy') || '').trim() };
     saveSettings(settings); edhrec.setProxy(settings.edhrecProxy); toast('Saved');
   };
   bindThemePicker($('.themepick'));

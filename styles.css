@@ -1041,3 +1041,81 @@ ul.devlist .dt { margin-right: 0; }
 .deckghost { position: fixed; z-index: 60; pointer-events: none; margin: 0; list-style: none; background: var(--panel); border: 1px solid var(--gold); border-radius: var(--r); box-shadow: 0 10px 28px #0009; transform: scale(1.03); opacity: .95; }
 .dropmark { position: fixed; z-index: 59; height: 4px; border-radius: 2px; background: var(--gold); pointer-events: none; box-shadow: 0 0 8px var(--gold); }
 .deckdrop { outline: 2px dashed var(--gold); outline-offset: 2px; }
+
+/* ---------- v1.93 flip-book view (js/ui/flipbook.js) ---------- */
+.fbook { position: fixed; inset: 0; z-index: 45; display: flex; flex-direction: column; align-items: center; background: radial-gradient(120% 80% at 50% 30%, #2a2135 0%, #0b090f 75%); color: #f3ead4; padding: calc(var(--safe-t) + 6px) 0 calc(var(--safe-b) + 8px); opacity: 0; transition: opacity .18s; -webkit-user-select: none; user-select: none; }
+.fbook.open { opacity: 1; }
+.fb-top { width: 100%; max-width: 640px; display: flex; align-items: center; gap: 10px; padding: 4px 12px 8px; }
+.fb-title { flex: 1; font: 700 18px/1.2 Cinzel, Georgia, serif; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
+.fb-count { min-width: 52px; text-align: right; font-size: 13px; opacity: .75; font-variant-numeric: tabular-nums; }
+.fb-x { width: 40px; height: 40px; border-radius: 50%; background: #0008; border: 1px solid #fff3; color: #fff; font-size: 18px; cursor: pointer; flex: none; }
+.fb-stage { flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; }
+.fb-book { --w: min(calc(100vw - 72px), calc((100dvh - var(--safe-t) - var(--safe-b) - 150px) * .714), 560px); position: relative; width: var(--w); aspect-ratio: 5 / 7; touch-action: none; }
+.fb-page { position: absolute; inset: 0; border-radius: 6px 12px 12px 6px; overflow: hidden; transform-origin: left center; backface-visibility: hidden; -webkit-backface-visibility: hidden; box-shadow: 0 18px 40px #000a, 0 2px 6px #0008; }
+.fb-page.leaf { z-index: 2; }
+/* Page edges: tap to turn. The right edge shows the stacked pages of the rest of the book. */
+.fb-edge { flex: none; width: 36px; align-self: stretch; margin: 14% 0; background: none; border: 0; color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0; touch-action: manipulation; }
+.fb-edge span { font-size: 30px; line-height: 1; opacity: .55; transition: opacity .15s, transform .15s; }
+.fb-edge.r { background: repeating-linear-gradient(90deg, #e9e2cf 0 1px, #b9b19c 1px 3px) left / 6px 100% no-repeat; }
+.fb-edge.l { background: repeating-linear-gradient(90deg, #b9b19c 0 2px, #e9e2cf 2px 3px) right / 4px 100% no-repeat; }
+.fb-edge:active span { opacity: 1; transform: scale(1.2); }
+.fb-edge:disabled { cursor: default; background: none; } .fb-edge:disabled span { opacity: .12; }
+.fb-foot { width: 100%; max-width: 560px; padding: 8px 16px 0; text-align: center; }
+.fb-foot .acts { justify-content: center; margin: 0 0 4px; }
+.fb-tip { margin: 2px 0 0; font-size: 12px; opacity: .6; visibility: hidden; }
+.fbook.atstart .fb-tip { visibility: visible; }
+
+/* Cover: leather, a gold double frame with corner pieces, a stitched spine. --lea / --trim come from js/binderstyles.js;
+   "My theme" covers use the app theme's panel and background with the accent as trim. */
+.fb-cover { --lea: linear-gradient(135deg, var(--panel), var(--bg)); --trim: var(--gold); --trim2: var(--gold2); --cink: var(--gold2);
+  background: radial-gradient(circle at 30% 20%, #ffffff1c, transparent 55%), radial-gradient(#0000 60%, #0006), repeating-radial-gradient(circle at 37% 61%, #ffffff06 0 1px, #0000 1px 3px), var(--lea); color: var(--trim); }
+.fb-spine { position: absolute; left: 0; top: 0; bottom: 0; width: 7%; background: linear-gradient(90deg, #0008, #0002 70%, #0000); border-right: 1px dashed color-mix(in srgb, var(--trim) 60%, transparent); }
+.fb-frame { position: absolute; inset: 6% 6% 6% 12%; border: 2px solid var(--trim); border-radius: 6px; outline: 1px solid var(--trim2); outline-offset: 5px; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 9% 6% 7%; text-align: center; box-shadow: inset 0 0 0 1px #0004, 0 0 0 1px #0004; }
+.fb-corner { position: absolute; width: 16%; aspect-ratio: 1; border: 2px solid var(--trim); border-radius: 50%; background: radial-gradient(circle, var(--trim) 0 12%, transparent 13%); }
+.fb-corner.tl { top: -8%; left: -8%; clip-path: inset(50% 0 0 50%); } .fb-corner.tr { top: -8%; right: -8%; clip-path: inset(50% 50% 0 0); }
+.fb-corner.bl { bottom: -8%; left: -8%; clip-path: inset(0 0 50% 50%); } .fb-corner.br { bottom: -8%; right: -8%; clip-path: inset(0 50% 50% 0); }
+.fb-ctitle { margin: 0; color: var(--cink); font: 700 clamp(17px, calc(var(--w, 300px) * .075), 30px)/1.15 Cinzel, Georgia, serif; text-shadow: 0 1px 0 #0009, 0 0 12px #0006; overflow-wrap: anywhere; }
+.fb-cmid { flex: 1; min-height: 0; width: 100%; position: relative; margin: 5% 0; }
+.fb-cmid > .fb-emblem { position: absolute; inset: 0; margin: auto; }
+.fb-emblem { width: 78%; height: 100%; max-height: 100%; filter: drop-shadow(0 1px 0 #0009); }
+.fb-gems { display: flex; gap: 8px; justify-content: center; }
+.fb-gems .ms { --sz: clamp(20px, calc(var(--w, 300px) * .075), 30px); box-shadow: 0 0 0 2px var(--trim), 0 2px 6px #000a; }
+.fb-csub { margin: 8px 0 0; color: var(--cink); opacity: .85; font-size: 13px; line-height: 1.3; }
+.fb-cmdrs { position: absolute; inset: 0; display: flex; gap: 4%; justify-content: center; align-items: center; }
+.fb-cmdcard { height: 100%; max-width: 100%; aspect-ratio: 63 / 88; border-radius: 5%; overflow: hidden; box-shadow: 0 0 0 2px var(--trim), 0 6px 18px #000c; background: #111; display: grid; place-items: center; cursor: pointer; }
+.fb-cmdrs.n2 .fb-cmdcard { height: auto; width: 48%; }
+.fb-cmdcard img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* Inside pages: a dark binder sheet with 3×3 clear pockets. */
+.fb-sheet { background: linear-gradient(90deg, #0006, #0000 6%), #17141d; padding: 4% 4% 4% 7%; display: flex; flex-direction: column; gap: 2%; }
+.fb-head { font: 700 13px/1.2 Cinzel, Georgia, serif; color: #e8d39a; letter-spacing: .03em; } .fb-head small { font: 12px Inter, sans-serif; opacity: .7; letter-spacing: 0; margin-left: 4px; }
+.fb-grid { flex: 1; min-height: 0; display: grid; row-gap: 2.2%; column-gap: 3%; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); gap: 3%; }
+.fb-pocket { position: relative; width: 100%; height: 100%; min-height: 0; border-radius: 5px; overflow: hidden; background: #0d0b11; border: 1px solid #ffffff1f; padding: 0; color: #fff; display: block; }
+.fb-pocket::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(125deg, #ffffff2a 0%, #ffffff00 28%, #ffffff00 62%, #ffffff12 80%, #ffffff00 100%); border-radius: inherit; }
+.fb-pocket.empty { background: #ffffff05; border-style: dashed; border-color: #ffffff14; }
+.fb-page img { -webkit-user-drag: none; -webkit-touch-callout: none; }
+.fb-pocket img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
+.fb-pocket.card, .fb-pocket.deck { cursor: pointer; }
+.fb-pocket.deck img { object-fit: cover; }
+.fb-dlabel { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 5px 4px; background: linear-gradient(#0000, #000d 45%); text-align: left; line-height: 1.15; }
+.fb-dlabel b { display: block; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fb-dlabel small { display: block; font-size: 9.5px; opacity: .75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fb-noart { position: absolute; inset: 0; opacity: .55; }
+.fb-cardname { display: grid; place-items: center; height: 100%; padding: 6px; font-size: 11px; text-align: center; line-height: 1.2; }
+.fb-qty { position: absolute; right: 4px; bottom: 4px; z-index: 1; background: #000c; color: #fff; border: 1px solid #fff5; border-radius: 999px; padding: 1px 7px; font-size: 12px; }
+.fb-empty { margin: auto; text-align: center; opacity: .7; line-height: 1.5; }
+
+/* Mini covers: binder rows and the cover style picker. */
+.fb-mini { --lea: linear-gradient(135deg, var(--panel), var(--bg)); --trim: var(--gold); display: inline-block; vertical-align: -3px; width: 15px; height: 20px; border-radius: 2px 4px 4px 2px; background: var(--lea); box-shadow: inset 0 0 0 1.5px var(--trim), inset 3px 0 0 #0005, 0 1px 2px #0008; position: relative; flex: none; }
+.binder .bbook, .loosehead .bbook { min-width: 36px; min-height: 36px; font-size: 18px; }
+.loosehead .bbook { min-height: 30px; vertical-align: middle; }
+.stylegrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); gap: 8px; margin-bottom: 8px; }
+.stylebtn { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 8px 4px; border-radius: var(--r); border: 2px solid transparent; background: rgb(var(--tint) / 4%); color: var(--ink); cursor: pointer; font-size: 13px; }
+.stylebtn.on { border-color: var(--gold); background: rgb(var(--tint) / 9%); }
+.stylebtn .fb-mini, .stylecustom .fb-mini { width: 42px; height: 56px; }
+.stylebtn span { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
+.stylebtn small .ms { --sz: 14px; }
+.stylecustom { display: flex; align-items: center; gap: 12px; }
+.stylecustom input[type=color] { width: 56px; height: 40px; padding: 0; border-radius: 8px; }
+.fb-fly { position: fixed; z-index: 96; border-radius: 5%; object-fit: cover; pointer-events: none; transform-origin: center; }
+.fb-pocket.out img { visibility: hidden; }
