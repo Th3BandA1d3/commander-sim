@@ -19,7 +19,7 @@ import { commanderOnly, seedCustomDecks } from './custom.js';
 import * as edhrec from './edhrec.js';
 import { AIController, PERSONALITIES, randomPersonality, GoldfishController } from './ai.js';
 import { DeckLab } from './ui/lab.js';
-import { listDecks, getDeck, saveDeck, deleteDeck, getSettings, saveSettings, listHistory, listBinders, addBinder, renameBinder, setBinderOpen, moveBinder, deleteBinder, binderOf, moveDeckToBinder, duplicateDeck } from './storage.js';
+import { listDecks, getDeck, saveDeck, deleteDeck, getSettings, saveSettings, listHistory, listBinders, addBinder, renameBinder, setBinderOpen, moveBinder, deleteBinder, binderOf, moveDeckToBinder, duplicateDeck, DECK_SORTS, sortDecks, deckOrder, saveDeckOrder, setDeckBinder, orderBinders, sortBindersAZ } from './storage.js';
 import { $, h, sheet, toast, pips, download, manaCost } from './ui/dom.js';
 import { GameView, SLEEVES, MATS } from './ui/board.js';
 import { readSave, clearSave } from './save.js';
@@ -156,8 +156,8 @@ function resumeGame(snap) {
 function bindNav() {
   app.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => go(b.dataset.go, b.dataset.arg)));
 }
-function deckRow(d) {
-  return `<button class="deckrow" data-go="deck" data-arg="${d.id}"><span class="dn">${h(d.title || 'Untitled deck')}</span><span class="dc">${h(d.commanders.map((c) => c.name).join(' + ') || 'No commander')}</span>${pips(d.ci || [])}<span class="cnt ${deckCount(d) === 100 ? '' : 'bad'}" title="${deckCount(d) === 100 ? '' : 'Not 100 cards'}">${deckCount(d)}</span></button>`;
+function deckRow(d, drag = false) {
+  return `<button class="deckrow${drag ? ' hasdrag' : ''}" data-go="deck" data-arg="${d.id}">${drag ? '<span class="dhandle" aria-label="Drag to move" title="Drag to move">⠿</span>' : ''}<span class="dn">${h(d.title || 'Untitled deck')}</span><span class="dc">${h(d.commanders.map((c) => c.name).join(' + ') || 'No commander')}</span>${pips(d.ci || [])}<span class="cnt ${deckCount(d) === 100 ? '' : 'bad'}" title="${deckCount(d) === 100 ? '' : 'Not 100 cards'}">${deckCount(d)}</span></button>`;
 }
 
 // ---------- deck library ----------
@@ -170,7 +170,7 @@ function bindSwipeDelete(list) {
   const W = 96; let cur = null; let open = null;
   const shut = (row) => { if (row) { row.style.transform = ''; row.closest('.swiperow')?.classList.remove('open'); } };
   list.addEventListener('pointerdown', (e) => {
-    const row = e.target.closest('.deckrow'); if (!row || e.button > 0) return;
+    const row = e.target.closest('.deckrow'); if (!row || e.button > 0 || e.target.closest('.dhandle')) return;
     if (open && open !== row) { shut(open); open = null; }
     cur = { row, x: e.clientX, y: e.clientY, base: open === row ? -W : 0, dx: 0, horiz: null };
   });
@@ -200,17 +200,98 @@ function bindSwipeDelete(list) {
     confirmDeleteDeck(d, (gone) => { if (gone) { const r = b.closest('.swiperow'); r.style.height = r.offsetHeight + 'px'; requestAnimationFrame(() => { r.classList.add('gone'); setTimeout(() => decks(), 220); }); } else { shut(open); open = null; } });
   });
 }
+// v1.87 drag and drop on My decks. Press the ⠿ handle and drag:
+//  • a deck onto another deck → it goes there (sort switches to "My order" if it stayed in the same place group)
+//  • a deck onto a binder (even a closed one) → it moves into that binder; onto "Not in a binder" → it moves out
+//  • a binder onto another binder → the binders swap order
+// The handle has touch-action: none, so dragging it doesn't scroll the page; the page scrolls when you drag near the top or bottom.
+function bindDeckDrag(list, sortBy) {
+  let d = null;
+  // A tap on a handle shouldn't open the deck or fold the binder.
+  list.addEventListener('click', (e) => { if (e.target.closest('.dhandle, .bhandle')) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  list.addEventListener('pointerdown', (e) => {
+    const hd = e.target.closest('.dhandle, .bhandle'); if (!hd || e.button > 0) return;
+    e.preventDefault(); e.stopPropagation();
+    const kind = hd.classList.contains('dhandle') ? 'deck' : 'binder';
+    const item = kind === 'deck' ? hd.closest('.swiperow') : hd.closest('.binder');
+    const r = item.getBoundingClientRect();
+    const ghost = (kind === 'deck' ? item.querySelector('.deckrow') : item.querySelector('summary')).cloneNode(true);
+    ghost.classList.add('deckghost');
+    Object.assign(ghost.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px' });
+    const mark = document.createElement('div'); mark.className = 'dropmark'; mark.hidden = true;
+    document.body.append(ghost, mark); item.classList.add('deckdragging');
+    try { hd.setPointerCapture(e.pointerId); } catch {}
+    d = { kind, item, id: kind === 'deck' ? item.dataset.id : item.dataset.binder, ghost, mark, offY: e.clientY - r.top, x: e.clientX, y: e.clientY, drop: null, raf: 0 };
+    navigator.vibrate?.(8);
+    const tick = () => { if (!d) return; const edge = 70; const v = d.y < edge ? -(edge - d.y) / 5 : d.y > innerHeight - edge ? (d.y - innerHeight + edge) / 5 : 0; if (v) { scrollBy(0, v); aim(); } d.raf = requestAnimationFrame(tick); };
+    d.raf = requestAnimationFrame(tick);
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', cancel);
+  });
+  const line = (r, top) => { Object.assign(d.mark.style, { left: r.left + 'px', width: r.width + 'px', top: (top - 2) + 'px' }); d.mark.hidden = false; };
+  const lit = (el) => { list.querySelectorAll('.deckdrop').forEach((x) => x !== el && x.classList.remove('deckdrop')); el?.classList.add('deckdrop'); if (el) d.mark.hidden = true; };
+  // Work out where the item would land under the finger.
+  function aim() {
+    d.ghost.style.top = (d.y - d.offY) + 'px';
+    const el = document.elementFromPoint(Math.min(Math.max(d.x, 4), innerWidth - 4), d.y);
+    d.drop = null; d.mark.hidden = true; lit(null);
+    if (!el || !list.contains(el)) return;
+    if (d.kind === 'binder') {
+      const b = el.closest('.binder'); const bs = [...list.querySelectorAll('.binder')];
+      if (b && b !== d.item) { const r = b.getBoundingClientRect(); const before = d.y < r.top + r.height / 2; d.drop = { before: before ? b.dataset.binder : bs[bs.indexOf(b) + 1]?.dataset.binder || null }; line(r, before ? r.top - 4 : r.bottom + 4); }
+      else if (!b && bs.length) { const last = bs[bs.length - 1]; if (last !== d.item) { const r = last.getBoundingClientRect(); if (d.y > r.bottom - 4) { d.drop = { before: null }; line(r, r.bottom + 4); } } }
+      return;
+    }
+    const row = el.closest('.swiperow');
+    const box = el.closest('.binder, .loose');
+    const binder = box?.classList.contains('binder') ? box.dataset.binder : null;
+    if (row && row !== d.item) {
+      const r = row.getBoundingClientRect(); const before = d.y < r.top + r.height / 2;
+      let next = row; if (!before) { next = row.nextElementSibling; while (next && (!next.classList.contains('swiperow') || next === d.item)) next = next.nextElementSibling; }
+      d.drop = { binder, before: next?.dataset.id || null, place: true };
+      line(r, before ? r.top - 4 : r.bottom + 4);
+    } else if (box && !row) { d.drop = { binder, before: null, place: false }; lit(box); }
+    else if (!row && !list.querySelector('.binder')) { d.drop = { binder: null, before: null, place: false }; }
+  }
+  function move(e) { if (!d) return; d.x = e.clientX; d.y = e.clientY; aim(); }
+  function stop() { removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', cancel); cancelAnimationFrame(d.raf); d.ghost.remove(); d.mark.remove(); d.item.classList.remove('deckdragging'); lit(null); const x = d; d = null; return x; }
+  function cancel() { if (d) stop(); }
+  function up() {
+    if (!d) return; const { kind, id, drop } = stop(); if (!drop) return;
+    if (kind === 'binder') {
+      const ids = [...list.querySelectorAll('.binder')].map((b) => b.dataset.binder).filter((x) => x !== id);
+      const at = drop.before ? ids.indexOf(drop.before) : ids.length; ids.splice(at < 0 ? ids.length : at, 0, id);
+      orderBinders(ids); return decks();
+    }
+    const deck = getDeck(id); if (!deck) return;
+    const from = binderOf(deck) || null; const to = drop.binder || null;
+    // Save what's on screen as "My order", with the dragged deck in its new place.
+    const ids = [...list.querySelectorAll('.swiperow[data-id]')].map((r) => r.dataset.id).filter((x) => x !== id);
+    let at = drop.before ? ids.indexOf(drop.before) : -1;
+    if (at < 0) { const inBox = ids.filter((x) => (binderOf(getDeck(x)) || null) === to); at = inBox.length ? ids.indexOf(inBox[inBox.length - 1]) + 1 : ids.length; }
+    ids.splice(at, 0, id); saveDeckOrder(ids);
+    if (from !== to) setDeckBinder(id, to);
+    const bname = to ? listBinders().find((b) => b.id === to)?.name : null;
+    if (sortBy !== 'custom' && (from === to || drop.place)) { saveSettings({ ...getSettings(), deckSort: 'custom' }); toast(from === to ? 'Sorted by My order — your drag order is saved' : `Moved to ${bname || 'Not in a binder'} · sorted by My order`, 3500); }
+    else if (from !== to) toast(bname ? `Moved to ${bname}` : 'Moved out of the binders');
+    decks();
+  }
+}
 function decks() {
-  const ds = listDecks(); const bs = listBinders();
+  const sortBy = getSettings().deckSort || 'recent';
+  const ds = sortDecks(listDecks(), sortBy); const bs = listBinders();
   // v1.86 binders: named, collapsible sections; each deck sits in one binder or outside them all.
-  const rows = (list) => list.map((d) => `<div class="swiperow"><button class="swipe-del" data-del="${h(d.id)}" tabindex="-1">Delete</button>${deckRow(d)}</div>`).join('');
+  // v1.87: sort menu, and drag the ⠿ handle to reorder decks, move them between binders, or reorder binders.
+  const rows = (list) => list.map((d) => `<div class="swiperow" data-id="${h(d.id)}"><button class="swipe-del" data-del="${h(d.id)}" tabindex="-1">Delete</button>${deckRow(d, true)}</div>`).join('');
   const loose = ds.filter((d) => !binderOf(d));
-  const binderHtml = bs.map((b, i) => { const mine = ds.filter((d) => d.binder === b.id); return `<details class="binder" data-binder="${h(b.id)}"${b.open !== false ? ' open' : ''}><summary><span class="bn">📁 ${h(b.name)}</span><small>${mine.length} deck${mine.length === 1 ? '' : 's'}</small><button type="button" class="icon bmenu" data-bmenu="${h(b.id)}" data-i="${i}" aria-label="Binder options">⋯</button></summary><div class="bdecks">${rows(mine) || '<p class="empty small">Empty. Open a deck and tap 📁 Binder to put it here.</p>'}</div></details>`; }).join('');
+  const binderHtml = bs.map((b, i) => { const mine = ds.filter((d) => d.binder === b.id); return `<details class="binder" data-binder="${h(b.id)}"${b.open !== false ? ' open' : ''}><summary><span class="bhandle" aria-label="Drag to move binder" title="Drag to move binder">⠿</span><span class="bn">📁 ${h(b.name)}</span><small>${mine.length} deck${mine.length === 1 ? '' : 's'}</small><button type="button" class="icon bmenu" data-bmenu="${h(b.id)}" data-i="${i}" aria-label="Binder options">⋯</button></summary><div class="bdecks">${rows(mine) || '<p class="empty small">Empty. Drag a deck here by its ⠿ handle.</p>'}</div></details>`; }).join('');
   screen('My decks', `
     <div class="acts"><button class="btn go" id="scratch">From scratch</button><button class="btn ghost" data-go="import">Import list</button><button class="btn ghost" data-go="scan">Search / scan</button><button class="btn ghost" id="avg">From EDHREC</button><button class="btn ghost" id="newbinder">＋ New binder</button></div>
-    ${ds.length ? '<p class="hint">Swipe a deck to the left to delete it. Open a deck and tap 📁 Binder to move it.</p>' : ''}
-    <div class="decklist">${binderHtml}${bs.length && loose.length ? '<h4 class="grp loosehead">Not in a binder</h4>' : ''}${rows(loose)}${ds.length ? '' : '<p class="empty">No decks yet.</p>'}</div>`);
+    ${ds.length ? `<label class="sortbar">Sort decks <select id="dsort">${DECK_SORTS.map(([k, t]) => `<option value="${k}"${k === sortBy ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+    <p class="hint">Drag ⠿ to move a deck or binder. Swipe a deck to the left to delete it.</p>` : ''}
+    <div class="decklist">${binderHtml}${bs.length ? `<div class="loose" data-loose="1"><h4 class="grp loosehead">Not in a binder</h4>${rows(loose) || '<p class="empty small">Drag a deck here to take it out of its binder.</p>'}</div>` : rows(loose)}${ds.length ? '' : '<p class="empty">No decks yet.</p>'}</div>`);
   bindSwipeDelete($('.decklist'));
+  bindDeckDrag($('.decklist'), sortBy);
+  const sel = $('#dsort'); if (sel) sel.onchange = () => { saveSettings({ ...getSettings(), deckSort: sel.value }); decks(); };
   $('#avg').onclick = () => edhrecAverageSheet(async (deck) => { const d = saveDeck({ ...deck, source: 'edhrec' }); go('deck', d.id); });
   $('#scratch').onclick = () => scratchSheet();
   $('#newbinder').onclick = () => binderNameSheet('New binder', '', (n) => { addBinder(n); decks(); });
@@ -225,11 +306,12 @@ function binderNameSheet(title, cur, done) {
 function binderMenu(id) {
   const bs = listBinders(); const i = bs.findIndex((b) => b.id === id); const b = bs[i]; if (!b) return;
   const n = listDecks().filter((d) => d.binder === id).length;
-  const s = sheet(`<h3>📁 ${h(b.name)}</h3><p class="hint">${n} deck${n === 1 ? '' : 's'}</p><div class="acts col"><button class="btn ghost" data-k="rename">Rename</button>${i > 0 ? '<button class="btn ghost" data-k="up">Move up</button>' : ''}${i < bs.length - 1 ? '<button class="btn ghost" data-k="down">Move down</button>' : ''}<button class="btn ghost danger" data-k="del">Delete binder</button></div><p class="hint">Deleting a binder keeps its decks: they move out of the binders.</p>`);
+  const s = sheet(`<h3>📁 ${h(b.name)}</h3><p class="hint">${n} deck${n === 1 ? '' : 's'}</p><div class="acts col"><button class="btn ghost" data-k="rename">Rename</button>${i > 0 ? '<button class="btn ghost" data-k="up">Move up</button>' : ''}${i < bs.length - 1 ? '<button class="btn ghost" data-k="down">Move down</button>' : ''}${bs.length > 1 ? '<button class="btn ghost" data-k="az">Sort all binders A–Z</button>' : ''}<button class="btn ghost danger" data-k="del">Delete binder</button></div><p class="hint">Tip: drag a binder by its ⠿ handle to move it. Deleting a binder keeps its decks: they move out of the binders.</p>`);
   s.el.onclick = (e) => {
     const k = e.target.closest('[data-k]')?.dataset.k; if (!k) return; s.close();
     if (k === 'rename') return binderNameSheet('Rename binder', b.name, (nm) => { renameBinder(id, nm); decks(); });
     if (k === 'up' || k === 'down') { moveBinder(id, k === 'up' ? -1 : 1); return decks(); }
+    if (k === 'az') { sortBindersAZ(); toast('Binders sorted A–Z'); return decks(); }
     if (k === 'del') { deleteBinder(id); toast(n ? `Deleted ${b.name}; its ${n} deck${n === 1 ? '' : 's'} moved out of the binders` : `Deleted ${b.name}`, 4000); decks(); }
   };
 }

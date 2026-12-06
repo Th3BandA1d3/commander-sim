@@ -89,6 +89,41 @@ export function moveDeckToBinder(deckId, binderId) {
   if (binderId) d.binder = binderId; else delete d.binder;
   return saveDeck(d);
 }
+// ---------- deck sorting and drag & drop (v1.87) ----------
+// "My order" is a list of deck ids saved by drag and drop. Decks not in it yet (new ones) come first, newest first.
+const ORDER = 'edhsim.deckorder.v1';
+export const DECK_SORTS = [['recent', 'Last edited'], ['name', 'Name A–Z'], ['commander', 'Commander A–Z'], ['colour', 'Colours (WUBRG)'], ['size', 'Card count'], ['custom', 'My order (drag)']];
+export function deckOrder() { return read(ORDER, []); }
+export function saveDeckOrder(ids) { write(ORDER, ids); }
+const WUBRG = 'WUBRG';
+export function sortDecks(list, mode = 'recent') {
+  const l = [...list]; // listDecks() is already newest first
+  const nm = (d) => (d.title || 'Untitled deck').toLowerCase();
+  const byName = (a, b) => nm(a).localeCompare(nm(b), undefined, { numeric: true });
+  const cmd = (d) => (d.commanders || []).map((c) => c.name).join(' + ').toLowerCase() || '￿'; // no commander → last
+  const col = (d) => { const ci = [...(d.ci || [])].map((c) => WUBRG.indexOf(c)).filter((i) => i >= 0).sort(); return `${ci.length}${ci.join('')}`; };
+  const size = (d) => [...(d.commanders || []), ...(d.cards || [])].reduce((n, c) => n + (c.qty || 1), 0);
+  if (mode === 'name') return l.sort(byName);
+  if (mode === 'commander') return l.sort((a, b) => cmd(a).localeCompare(cmd(b)) || byName(a, b));
+  if (mode === 'colour') return l.sort((a, b) => col(a).localeCompare(col(b)) || byName(a, b));
+  if (mode === 'size') return l.sort((a, b) => size(b) - size(a) || byName(a, b));
+  if (mode === 'custom') { const pos = new Map(deckOrder().map((id, i) => [id, i])); return l.sort((a, b) => (pos.get(a.id) ?? -1) - (pos.get(b.id) ?? -1)); }
+  return l;
+}
+// Drag and drop: put a deck in a binder (null = outside) without changing its "last edited" time.
+export function setDeckBinder(deckId, binderId) {
+  const all = read(DECKS, []); const d = all.find((x) => x.id === deckId); if (!d) return;
+  if (binderId && listBinders().some((b) => b.id === binderId)) d.binder = binderId; else delete d.binder;
+  write(DECKS, all);
+}
+// Drag and drop: binders in a new order (ids); unknown ids are ignored, missing binders keep their place at the end.
+export function orderBinders(ids) {
+  const bs = listBinders(); const by = new Map(bs.map((b) => [b.id, b]));
+  const out = ids.map((id) => by.get(id)).filter(Boolean);
+  saveBinders([...out, ...bs.filter((b) => !ids.includes(b.id))]);
+}
+export function sortBindersAZ() { saveBinders(listBinders().sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))); }
+
 export function duplicateDeck(id) {
   const d = getDeck(id); if (!d) return null;
   const copy = JSON.parse(JSON.stringify(d));
