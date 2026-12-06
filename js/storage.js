@@ -41,6 +41,7 @@ export const DEFAULT_SETTINGS = {
   playmat: 'felt',
   showArt: true,
   animations: true,
+  shuffleAnim: true,       // v1.84: the deck shuffle animation (needs animations on)
   sleeve: 'gold',
   theme: 'custom',         // 'dark' | 'light' | 'custom' — new installs start on the Realms purple custom scheme (customTheme: { accent, bg, panel, ink })
 };

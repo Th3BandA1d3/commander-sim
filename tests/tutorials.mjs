@@ -15,8 +15,8 @@ const test = async (name, fn) => { try { await fn(); pass++; console.log('  ✓'
 
 const BY = new Map(TUTORIAL_CARDS.map((c) => [c.name, c]));
 const defOf = (n) => { const c = BY.get(n); if (!c) throw new Error('no card data: ' + n); return makeDef(c); };
-const BASIC = { black: 'Swamp', red: 'Mountain', green: 'Forest' };
-const GOLDEN = { black: { 4: 40, 5: 38, 6: 6 }, red: { 3: 40, 4: 17 }, green: { 3: 40, 4: 35, 5: 19 } };
+const BASIC = { white: 'Plains', black: 'Swamp', red: 'Mountain', green: 'Forest' };
+const GOLDEN = { white: { 1: 40, 2: 39, 3: 36, 4: 31, 5: 19 }, black: { 4: 40, 5: 38, 6: 6 }, red: { 3: 40, 4: 17 }, green: { 3: 40, 4: 35, 5: 19 } };
 
 function myDeck(key) {
   const t = TUTORIALS[key]; const st = STARTERS.find((s) => s.key === key);
@@ -57,7 +57,16 @@ class Autopilot extends AIController {
     const pick = a === 'all' ? can.filter((c) => !(cur.step.act.not || []).includes(c.def.name)) : can.filter((c) => a.includes(c.def.name));
     return pick.map((c) => ({ attacker: c, defender: opp }));
   }
-  async declareBlockers() { return []; }
+  async declareBlockers(g, pl, attackers) {
+    const cur = this.tut.current(g, pl, 'block');
+    const out = [];
+    for (const [b, a] of cur?.step?.act?.block || []) {
+      const bl = pl.battlefield.find((c) => c.def.name === b && !c.tapped); const at = attackers.find((x) => x.attacker.def.name === a);
+      if (bl && at) out.push({ blocker: bl, attacker: at.attacker });
+    }
+    if (cur?.step) this.blocked = (this.blocked || 0) + out.length;
+    return out;
+  }
   async chooseTargets(g, pl, spec, cands, effect, source) {
     const want = this.targets.shift();
     const opp = g.players.find((p) => p !== pl);
@@ -157,6 +166,18 @@ await test('green: the partner chump-blocks Ghalta (trample) and Ghalta deals 21
   assert.ok(g.logLines.some((l) => /Typhoid Rats/.test(l.msg) && /block/i.test(l.msg)), 'Typhoid Rats blocked on the last turn');
   assert.ok(Math.max(0, ...Object.values(opp.commanderDamage)) >= 21, 'Ghalta dealt 21+ commander damage');
   assert.equal(ctrl.partnerLife[5], 19);
+});
+
+await test('white: the partner attacks with Grizzly Bears, you block with Youthful Valkyrie, and Giada grows each Angel', async () => {
+  const { g, ctrl } = tutorialGame('white', (tut) => new Autopilot(tut));
+  await g.run();
+  const opp = g.players[1]; const me = g.players[0];
+  assert.equal(ctrl.blocked, 1, 'one guided block');
+  assert.ok(opp.graveyard.some((c) => c.def.name === 'Grizzly Bears'), 'the Bears died blocked');
+  assert.ok(opp.exile.some((c) => c.def.name === 'Giant Spider'), 'Swords exiled the Spider');
+  const lyra = me.battlefield.find((c) => c.def.name === 'Lyra Dawnbringer');
+  assert.equal(lyra?.counters?.p1p1, 4, 'Lyra entered with four counters');
+  assert.ok(me.life > 40, 'lifelink');
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

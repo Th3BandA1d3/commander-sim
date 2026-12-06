@@ -33,7 +33,7 @@ export const maxBy = (a, f) => a.reduce((b, x) => (b === undefined || f(x) > f(b
 export const minBy = (a, f) => a.reduce((b, x) => (b === undefined || f(x) < f(b) ? x : b), undefined);
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const WORD_NUM = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twenty: 20 };
+const WORD_NUM = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20 };
 export function wordToNum(w, x = 0) {
   if (w == null) return 1;
   const s = String(w).toLowerCase().trim();

@@ -60,6 +60,7 @@ export class GameView {
       gameOver: (w) => { clearSave(); if (this.online?.role === 'host') this.online.link.send({ t: 'over', w: w ? w.index : null, snap: this.netSnap() }); this.gameOver(w); },
       checkpoint: (g) => this.autosave(g),
       fx: (type, data) => this.playFx(type, data),
+      shuffled: (pl) => this.shuffleFx(pl),
       firstRoll: (info) => this.firstRoll(info),
       fetchToken: (id) => (TOKEN_CACHE.has(id) ? TOKEN_CACHE.get(id) : TOKEN_CACHE.set(id, tokenById(id).catch(() => null)).get(id)),
     };
@@ -112,6 +113,7 @@ export class GameView {
       this.netTick();
     });
     L.on('snap', (m) => this.applySnap(m.snap));
+    L.on('fx', (m) => { if (m.k === 'shuffle') this.shuffleFx(this.game.players[m.p]); }); // the host's shuffles (v1.84)
     L.on('over', (m) => { this.applySnap(m.snap, true); this.game.over = true; this.gameOver(m.w != null ? this.game.players[m.w] : null); });
     L.on('close', () => { if (!this.dead && !this.game.over) toast('The host left — the game has ended.', 6000); });
   }
@@ -331,7 +333,7 @@ export class GameView {
           ${p.dungeon ? `<span class="stat" title="Dungeon: ${h(p.dungeon.name)} — in ${h(p.dungeon.room)}">🏰</span>` : ''}${p.emblems?.length ? `<span class="stat" title="Emblem${p.emblems.length > 1 ? 's' : ''}: ${h(p.emblems.map((z) => z.text).join(' · '))}">✦${p.emblems.length > 1 ? p.emblems.length : ''}</span>` : ''}
           ${cmdDmg ? `<span class="stat" title="Most commander damage taken">⚔${cmdDmg}</span>` : ''}
           ${p.goldfish ? `<span class="stat">${p.sparring ? 'fights back' : 'target dummy'}</span>` : `${fan}
-          <span class="stat" title="Library${g.canSeeTop(this.me, p) && p !== this.me ? ` — top card revealed: ${h(p.library[p.library.length - 1].def.name)}` : ''}">📚${p.library.length}${g.canSeeTop(this.me, p) && p !== this.me ? ' 👁' : ''}</span>`}
+          <span class="stat" data-lib="${p.id}" title="Library${g.canSeeTop(this.me, p) && p !== this.me ? ` — top card revealed: ${h(p.library[p.library.length - 1].def.name)}` : ''}">📚${p.library.length}${g.canSeeTop(this.me, p) && p !== this.me ? ' 👁' : ''}</span>`}
           <span class="life">${p.lost ? '✕' : lifeTxt(p.life)}</span>
         </span>
       </header>
@@ -439,7 +441,7 @@ export class GameView {
             <button class="zbtn" data-zone="graveyard">GY ${me.graveyard.length}</button>
             <button class="zbtn" data-zone="exile">Exile ${me.exile.length}</button>
             ${g.canSeeTop(me, me) ? `<span class="peektop${acts.some((a) => a.card === me.library[me.library.length - 1]) ? ' castable' : ''}" title="${g.topRevealed(me) ? 'Top of your library (revealed to everyone)' : 'Top of your library (only you can see it)'}"><small>${acts.some((a) => a.card === me.library[me.library.length - 1]) ? 'Cast from library' : g.topRevealed(me) ? 'Top · revealed' : 'Top card'}</small>${this.cardHtml(me.library[me.library.length - 1], { mini: true })}</span>` : ''}
-            <button class="zbtn lib" data-zone="library" style="--sl:${me.sleeve || SLEEVES.gold}"><i></i>Library ${me.library.length}</button>
+            <button class="zbtn lib" data-zone="library" data-lib="${me.id}" style="--sl:${me.sleeve || SLEEVES.gold}"><i></i>Library ${me.library.length}</button>
             ${me.command.length ? `<span class="czlbl">Commander${g.commanderTax(me.command[0]) ? `<b>+${g.commanderTax(me.command[0])} tax</b>` : ''}</span>${me.command.map((c) => this.cardHtml(c, { mini: true, extra: `data-tax="${g.commanderTax(c)}"` })).join('')}` : ''}
             ${pool}
           </div>
@@ -556,6 +558,24 @@ export class GameView {
     } finally {
       wrap.classList.remove('open'); setTimeout(() => wrap.remove(), 220);
     }
+  }
+
+  // Deck shuffle animation (v1.84): card backs split and riffle back together on that player's library, ~0.75 s
+  // (~0.4 s in fast play). Several shuffles in a row for one player (a fetch land, then a tutor) play once. Never
+  // blocks the game. Off with Settings → Shuffle animation, with Animations off, or with reduced motion.
+  shuffleFx(pl) {
+    const o = this.online;
+    if (o?.role === 'host' && o.link?.open) { try { o.link.send({ t: 'fx', k: 'shuffle', p: pl.index }); } catch { /* offline */ } }
+    if (this.dead || !fx.fxOn() || this.settings.shuffleAnim === false || !pl) return;
+    const now = performance.now(); this.shufAt ||= new Map();
+    if (now - (this.shufAt.get(pl.id) ?? -1e9) < 1500) return;
+    this.shufAt.set(pl.id, now);
+    const fast = this.settings.aiSpeed < 300 || (this.watch && this.settings.aiSpeed < 500);
+    requestAnimationFrame(() => {
+      if (this.dead) return;
+      const el = [...this.root.querySelectorAll(`.zbtn[data-lib="${pl.id}"]`), ...this.root.querySelectorAll(`[data-lib="${pl.id}"]`)].find((x) => x.getClientRects().length) || this.root.querySelector(`[data-seat="${pl.id}"] header`);
+      fx.shuffle(el, { ms: fast ? 420 : 760, sleeve: pl.sleeve });
+    });
   }
 
   async playFx(type, data) {

@@ -893,7 +893,7 @@ await test('every effect, condition, trigger event and always-on ability has a p
   assert.deepEqual(types.filter((t) => !explained(t)), [], 'effect types without words');
   const conds = all(/\{ k: '([a-zA-Z0-9]+)'/g).filter((k) => !/^[A-Z]$|^merfolk$/.test(k));
   assert.deepEqual(conds.filter((k) => explainCond({ k }) === k), [], 'conditions without words');
-  const statics = all(/kind: '([a-zA-Z0-9]+)'/g).filter((k) => !['ability', 'clue', 'equip', 'p1p1', 'pressure'].includes(k));
+  const statics = all(/kind: '([a-zA-Z0-9]+)'/g).filter((k) => !['ability', 'clue', 'equip', 'p1p1', 'm1m1', 'pressure'].includes(k));
   assert.deepEqual(statics.filter((k) => explainStatic({ kind: k }) === k), [], 'always-on kinds without words');
   assert.deepEqual(all(/event: '([a-zA-Z0-9]+)'/g).filter((ev) => !EVENTS[ev]), [], 'trigger events without words');
   assert.match(explainEffect({ type: 'draw', n: 'a', who: 'you', cond: { k: 'attacked' } }), /^only if you attacked this turn: you draw a card$/);
@@ -2924,6 +2924,164 @@ await test('v1.64: domain — basic land types among lands you control', async (
     const t = trim(half); assert.deepEqual(t.meld, { id: 'r', name: 'Brisela, Voice of Nightmares' });
     const fs = facesOf(t); assert.equal(fs[1].name, 'Brisela, Voice of Nightmares'); assert.equal(fs[1].lazy, true);
     assert.equal(facesOf(trim({ ...half, name: 'Brisela, Voice of Nightmares', image_uris: iu('bri') })), null, 'the melded card itself has no flip');
+  });
+}
+
+console.log('v1.84 deck fixes (Gisa, Tiamat, O-Kagachi, Sliver Hivelord)');
+{
+  const zombie = (n, extra = {}) => card(n, 'Creature — Zombie', '', { power: '2', toughness: '2', ...extra });
+  const T = (d) => d.triggers[0];
+  await test('v1.84 Army of the Damned: number words up to twenty ("thirteen tapped 2/2 Zombies")', async () => {
+    const g = game(); await g.start(); const [a] = g.players; const before = a.battlefield.length;
+    await run(g, a, 'Create thirteen tapped 2/2 black Zombie creature tokens.');
+    const z = a.battlefield.slice(before); assert.equal(z.length, 13); assert.ok(z.every((c) => c.tapped && c.isToken));
+  });
+  await test('v1.84 Plague Belcher: "put two -1/-1 counters on target creature you control"', async () => {
+    const d = card('Plague Belcher', 'Creature — Zombie Beast', 'Menace\nWhen Plague Belcher enters, put two -1/-1 counters on target creature you control.\nWhenever another Zombie you control dies, each opponent loses 1 life.', { power: '5', toughness: '4' });
+    assert.deepEqual(unh(d), []);
+    const e = T(d).effects[0]; assert.equal(e.kind, 'm1m1'); assert.equal(e.target.controller, 'you');
+    const g = game(); await g.start(); const [a] = g.players; const b = await onField(g, a, bear());
+    await g.runEffects([e], { source: { def: d }, controller: a, targets: [[{ kind: 'perm', perm: b }]] });
+    assert.equal(b.counters.m1m1, 2); await g.checkSBA(); assert.equal(b.zone, 'graveyard', 'a 2/2 with two -1/-1 counters dies');
+  });
+  await test('v1.84 Zombie Master: other Zombies have swampwalk (landwalk, rule 702.14)', async () => {
+    const d = card('Zombie Master', 'Creature — Zombie', 'Other Zombie creatures have swampwalk. (They can\'t be blocked as long as defending player controls a Swamp.)\nOther Zombies have "{B}: Regenerate this permanent."');
+    assert.deepEqual(unh(d), []);
+    const g = game(); await g.start(); const [a, b] = g.players;
+    await onField(g, a, d); const z = await onField(g, a, zombie('Walker')); const blk = await onField(g, b, bear());
+    assert.ok(g.canBlock(blk, z), 'no Swamp: can block');
+    await onField(g, b, land('Swamp', 'B'));
+    assert.ok(!g.canBlock(blk, z), 'the defender controls a Swamp: swampwalk');
+  });
+  await test('v1.84 Tragic Slip: -1/-1, or -13/-13 instead if a creature died this turn (morbid)', async () => {
+    const d = card('Tragic Slip', 'Instant', 'Target creature gets -1/-1 until end of turn.\nMorbid — That creature gets -13/-13 until end of turn instead if a creature died this turn.', { mana_cost: '{B}', cmc: 1 });
+    assert.deepEqual(unh(d), []);
+    const g = game(); await g.start(); const [a, b] = g.players;
+    const t1 = await onField(g, b, card('Big', 'Creature — Giant', '', { power: '6', toughness: '6' }));
+    await g.runEffects(d.spell.effects, { source: { def: d }, controller: a, targets: [[{ kind: 'perm', perm: t1 }]] });
+    assert.equal(g.toughness(t1), 5, 'no death yet: -1/-1 only');
+    const t2 = await onField(g, b, card('Big2', 'Creature — Giant', '', { power: '6', toughness: '6' }));
+    const victim = await onField(g, a, bear()); await g.moveCard(victim, 'graveyard');
+    await g.runEffects(d.spell.effects, { source: { def: d }, controller: a, targets: [[{ kind: 'perm', perm: t2 }]] });
+    assert.equal(g.toughness(t2), -7, 'morbid: -13/-13 instead');
+  });
+  await test('v1.84 Goldspan Dragon: attacks OR becomes the target of a spell → Treasure', async () => {
+    const d = card('Goldspan Dragon', 'Creature — Dragon', 'Flying, haste\nWhenever Goldspan Dragon attacks or becomes the target of a spell, create a Treasure token.\nTreasures you control have "{T}, Sacrifice this artifact: Add two mana of any one color."', { power: '4', toughness: '4' });
+    assert.deepEqual(unh(d), []);
+    assert.deepEqual(d.triggers.flatMap((t) => [t.on].flat().map((o) => o.event)).sort(), ['attacks', 'becameTargetSpell']);
+  });
+  await test('v1.84 Old Gnawbone: "create that many Treasure tokens" uses the damage dealt', async () => {
+    const d = card('Old Gnawbone', 'Legendary Creature — Dragon', 'Flying\nWhenever a creature you control deals combat damage to a player, create that many Treasure tokens.', { power: '7', toughness: '7' });
+    assert.deepEqual(unh(d), []);
+    const g = game(); await g.start(); const [a, b] = g.players; await onField(g, a, d); const atk = await onField(g, a, bear());
+    await g.fireTriggers('combatDamage', { subject: atk, player: a, that: b, amount: 3 });
+    assert.equal(named(a, 'Treasure').length, 3);
+  });
+  await test('v1.84 Thrakkus the Butcher: double the power of each Dragon you control (only Dragons)', async () => {
+    const d = card('Thrakkus the Butcher', 'Legendary Creature — Dragon Peasant', 'Trample\nWhenever Thrakkus the Butcher attacks, double the power of each Dragon you control until end of turn.', { power: '5', toughness: '5' });
+    assert.deepEqual(unh(d), []);
+    const g = game(); await g.start(); const [a] = g.players; const dr = await onField(g, a, dragon('Shivan')); const br = await onField(g, a, bear());
+    await g.runEffects(T(d).effects, { source: { def: d }, controller: a, targets: [] });
+    assert.equal(g.power(dr), 8); assert.equal(g.power(br), 2);
+  });
+  await test('v1.84 Rhythm of the Wild: creature spells you control can\'t be countered', async () => {
+    const d = card('Rhythm of the Wild', 'Enchantment', 'Creature spells you control can\'t be countered.\nNontoken creatures you control have riot. (They enter with your choice of a +1/+1 counter or haste.)');
+    assert.deepEqual(unh(d), []);
+    const g = game(); await g.start(); const [a] = g.players; await onField(g, a, d);
+    assert.ok(g.uncounterable({ card: { def: bear() }, controller: a }));
+    assert.ok(!g.uncounterable({ card: { def: card('Shock', 'Instant', 'Shock deals 2 damage to any target.') }, controller: a }));
+  });
+  await test('v1.84 Terashi\'s Grasp and Bounteous Kirin: life equal to a mana value', async () => {
+    const tg = card('Terashi\'s Grasp', 'Sorcery — Arcane', 'Destroy target artifact or enchantment. You gain life equal to its mana value.');
+    const kirin = card('Bounteous Kirin', 'Legendary Creature — Kirin Spirit', 'Flying\nWhenever you cast a Spirit or Arcane spell, you may gain life equal to that spell\'s mana value.', { power: '4', toughness: '4' });
+    assert.deepEqual(unh(tg), []); assert.deepEqual(unh(kirin), []);
+    const g = game(); await g.start(); const [a, b] = g.players;
+    const art = await onField(g, b, card('Monolith', 'Artifact', '', { cmc: 3, mana_cost: '{3}' }));
+    const l0 = a.life; await g.runEffects(tg.spell.effects, { source: { def: tg }, controller: a, targets: [[{ kind: 'perm', perm: art }]] });
+    assert.equal(art.zone, 'graveyard'); assert.equal(a.life, l0 + 3);
+    const l1 = a.life; await g.runEffects(T(kirin).effects, { source: { def: kirin }, controller: a, targets: [], subject: { def: { cmc: 5 } } });
+    assert.equal(a.life, l1 + 5);
+  });
+  await test('v1.84 Kyodai: another target permanent gains indestructible for as long as you control Kyodai', async () => {
+    const d = card('Kyodai, Soul of Kamigawa', 'Legendary Creature — Dragon Spirit', 'Flash\nFlying\nWhen Kyodai, Soul of Kamigawa enters, another target permanent gains indestructible for as long as you control Kyodai.\n{W}{U}{B}{R}{G}: Kyodai gets +5/+5 until end of turn.', { power: '3', toughness: '3' });
+    assert.deepEqual(unh(d), []);
+    const g = game(); await g.start(); const [a] = g.players; const ky = await onField(g, a, d); const b = await onField(g, a, bear());
+    await g.runEffects(T(d).effects, { source: ky, controller: a, targets: [[{ kind: 'perm', perm: b }]] });
+    assert.ok(g.hasKw(b, 'indestructible'));
+    b.temp = b.temp.filter((t) => t.until); // end of turn cleanup keeps it
+    assert.ok(g.hasKw(b, 'indestructible'), 'lasts past end of turn');
+    await g.moveCard(ky, 'graveyard'); await g.checkSBA();
+    assert.ok(!g.hasKw(b, 'indestructible'), 'ends when you no longer control Kyodai');
+  });
+  await test('v1.84 Ethereal Haze: prevents all damage creatures would deal this turn; Twinflame Tyrant doubles damage to opponents', async () => {
+    const haze = card('Ethereal Haze', 'Instant — Arcane', 'Prevent all damage that would be dealt by creatures this turn.', { cmc: 1, mana_cost: '{W}' });
+    const tyrant = card('Twinflame Tyrant', 'Creature — Dragon', 'Flying\nIf a source you control would deal damage to an opponent or a permanent an opponent controls, it deals double that damage instead.', { power: '3', toughness: '6' });
+    assert.deepEqual(unh(haze), []); assert.deepEqual(unh(tyrant), []);
+    const g = game(); await g.start(); const [a, b] = g.players; const br = await onField(g, a, bear());
+    await onField(g, a, tyrant);
+    const l0 = b.life; g.dealDamage(br, { kind: 'player', player: b }, 2); assert.equal(b.life, l0 - 4, 'doubled to an opponent');
+    const ping = g.makeCard(card('Ping', 'Instant', 'Ping deals 1 damage to any target.'), a); const l1 = a.life; g.dealDamage(ping, { kind: 'player', player: a }, 1); assert.equal(a.life, l1 - 1, 'not doubled to yourself');
+    await g.runEffects(haze.spell.effects, { source: { def: haze }, controller: b, targets: [] });
+    const l2 = b.life; g.dealDamage(br, { kind: 'player', player: b }, 2); assert.equal(b.life, l2, 'creature damage prevented');
+    g.dealDamage(g.makeCard(card('Shock', 'Instant', 'Shock deals 2 damage to any target.'), a), { kind: 'player', player: b }, 2); assert.equal(b.life, l2 - 4, 'a spell still deals damage (doubled)');
+  });
+  await test('v1.84 Smothering Tithe: an opponent who draws may pay {2}; if not, you create a Treasure', async () => {
+    const d = card('Smothering Tithe', 'Enchantment', 'Whenever an opponent draws a card, that player may pay {2}. If the player doesn\'t, you create a Treasure token. (It\'s an artifact with "{T}, Sacrifice this token: Add one mana of any color.")');
+    assert.deepEqual(unh(d), []);
+    const g = game(); await g.start(); const [a, b] = g.players; g.active = 0; g.turn = Math.max(1, g.turn); await onField(g, a, d);
+    await g.draw(b, 1); assert.equal(named(a, 'Treasure').length, 1, 'the AI opponent kept its mana on your turn');
+    await g.draw(a, 1); assert.equal(named(a, 'Treasure').length, 1, 'your own draws don\'t trigger it');
+  });
+  await test('v1.84 Ancient Silver Dragon: draw cards equal to the d20 roll; no maximum hand size for the rest of the game', async () => {
+    const d = card('Ancient Silver Dragon', 'Creature — Elder Dragon', 'Flying\nWhenever Ancient Silver Dragon deals combat damage to a player, roll a d20. Draw cards equal to the result. You have no maximum hand size for the rest of the game.', { power: '8', toughness: '8' });
+    assert.deepEqual(unh(d), []);
+    const g = game(); await g.start(); const [a] = g.players; const h0 = a.hand.length;
+    await g.runEffects(T(d).effects, { source: { def: d }, controller: a, targets: [] });
+    assert.ok(a.hand.length > h0 && a.hand.length - h0 <= 20); assert.ok(a.noMaxHand);
+  });
+  await test('v1.84 Mirkwood Bats: whenever you create or sacrifice a token, each opponent loses 1 life', async () => {
+    const d = card('Mirkwood Bats', 'Creature — Bat', 'Flying\nWhenever you create or sacrifice a token, each opponent loses 1 life.', { power: '2', toughness: '3' });
+    assert.deepEqual(unh(d), []);
+    const g = game(); await g.start(); const [a, b] = g.players; await onField(g, a, d);
+    const l0 = b.life; await run(g, a, 'Create a Treasure token.'); await g.checkSBA(); assert.equal(b.life, l0 - 1);
+    await g.sacrifice(named(a, 'Treasure')[0]); assert.equal(b.life, l0 - 2);
+  });
+  await test('v1.84 Distant Melody: draw a card for each permanent you control of the chosen type', async () => {
+    const d = card('Distant Melody', 'Sorcery', 'Choose a creature type. Draw a card for each permanent you control of that type.', { cmc: 4, mana_cost: '{3}{U}' });
+    assert.deepEqual(unh(d), []);
+    const g = game(); await g.start(); const [a] = g.players; for (const n of ['Z1', 'Z2', 'Z3']) await onField(g, a, zombie(n));
+    g.pickCreatureType = async () => 'zombie';
+    const h0 = a.hand.length; await g.runEffects(d.spell.effects, { source: { def: d }, controller: a, targets: [] });
+    assert.equal(a.hand.length, h0 + 3);
+  });
+  await test('v1.84 Guardian Project: draws only for a creature with a new name', async () => {
+    const d = card('Guardian Project', 'Enchantment', 'Whenever a nontoken creature you control enters, if it doesn\'t have the same name as another creature you control or a creature card in your graveyard, draw a card.', { cmc: 4, mana_cost: '{3}{G}' });
+    assert.deepEqual(unh(d), []);
+    const g = game(); await g.start(); const [a] = g.players; await onField(g, a, d);
+    const h0 = a.hand.length; await onField(g, a, zombie('Unique One')); assert.equal(a.hand.length, h0 + 1);
+    await onField(g, a, zombie('Unique One')); assert.equal(a.hand.length, h0 + 1, 'same name as another creature you control: no draw');
+  });
+  await test('v1.84 Descendants\' Path: a top card sharing a creature type is cast free; otherwise it goes to the bottom', async () => {
+    const d = card('Descendants\' Path', 'Enchantment', 'At the beginning of your upkeep, reveal the top card of your library. If it\'s a creature card that shares a creature type with a creature you control, you may cast it without paying its mana cost. If you don\'t cast it, put it on the bottom of your library.', { cmc: 3, mana_cost: '{2}{G}' });
+    assert.deepEqual(unh(d), []);
+    const g = game(); await g.start(); const [a] = g.players; g.active = 0; await onField(g, a, zombie('Old Zombie'));
+    libOf(g, a, [land('Forest', 'G'), zombie('New Zombie', { mana_cost: '{5}{B}', cmc: 6 })]);
+    await g.runEffects(T(d).effects, { source: { def: d }, controller: a, targets: [] });
+    await g.resolveStack?.();
+    assert.ok(named(a, 'New Zombie').length || g.stack.some((s) => s.card.def.name === 'New Zombie'), 'cast for free');
+    libOf(g, a, [zombie('Bottom'), land('Forest', 'G')]);
+    await g.runEffects(T(d).effects, { source: { def: d }, controller: a, targets: [] });
+    assert.equal(a.library[0].def.name, 'Forest', 'a land goes to the bottom');
+  });
+  await test('v1.84 Victimize: sacrifice a creature, then two creature cards return tapped', async () => {
+    const d = card('Victimize', 'Sorcery', 'Choose two target creature cards in your graveyard. Sacrifice a creature. If you do, return the chosen cards to the battlefield tapped.', { cmc: 3, mana_cost: '{2}{B}' });
+    assert.deepEqual(unh(d), []);
+    const g = game(); await g.start(); const [a] = g.players;
+    for (const n of ['Dead A', 'Dead B']) { const c = g.makeCard(zombie(n), a); g.put(c, a, 'graveyard'); }
+    const fodder = await onField(g, a, bear());
+    await g.runEffects(d.spell.effects, { source: { def: d }, controller: a, targets: [] });
+    assert.equal(fodder.zone, 'graveyard');
+    assert.ok(['Dead A', 'Dead B'].every((n) => named(a, n).length === 1 && named(a, n)[0].tapped));
   });
 }
 

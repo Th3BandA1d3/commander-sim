@@ -164,7 +164,8 @@ function finish(res) {
 
 // Serialise back to the standard text format (also what the camera scanner writes).
 export function deckToText(deck) {
-  const line = (e) => `${e.qty} ${e.name}${e.set ? ` (${e.set.toUpperCase()})${e.num ? ' ' + e.num : ''}` : ''}`;
+  // A chosen printing (alternate art, v1.84) is written as "1 Card Name (SET) 123".
+  const line = (e) => { const set = e.art?.set || e.set; const num = e.art?.set ? e.art.num : e.num; return `${e.qty} ${e.name}${set ? ` (${set.toUpperCase()})${num ? ' ' + num : ''}` : ''}`; };
   const out = [];
   if (deck.title) out.push(`Name ${deck.title}`, '');
   if (deck.commanders?.length) out.push('Commander', ...deck.commanders.map(line), '');

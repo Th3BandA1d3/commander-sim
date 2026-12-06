@@ -60,7 +60,7 @@ export function countText(x) {
   return {
     '@sacPower': "the sacrificed creature's power", '@hand': 'cards in your hand', '@life': 'your life total', '@amount': 'that much', '@prevCmc': "its mana value",
     '@destroyed': 'creatures destroyed this way', '@selfP1P1': '+1/+1 counters on this card', '@damagedCount': 'creatures dealt damage this way',
-    '@attackingSubtype': 'the attacking creatures of that type', '@spellColors': "that spell's colours", '@discardedMv': "the discarded card's mana value", '@targetPower': "that creature's power", '@spellMv': "that spell's mana value", '@oppsAttacked': 'opponents you attacked this combat',
+    '@attackingSubtype': 'the attacking creatures of that type', '@spellColors': "that spell's colours", '@discardedMv': "the discarded card's mana value", '@prevMv': "its mana value", '@chosenTypeCount': 'your permanents of the chosen type', '@targetPower': "that creature's power", '@spellMv': "that spell's mana value", '@oppsAttacked': 'opponents you attacked this combat',
   }[x] || String(x || '').replace(/^the number of /, '');
 }
 
@@ -85,6 +85,7 @@ export function explainCond(c) {
     castFromHandCrowd: `you cast it from your hand and there are ${c.min}+ other creatures on the battlefield`, thatAttackedYou: 'that player attacked you during their last turn',
     gift: 'the gift was promised', spentAtLeast: `at least ${c.n} ${c.color === 'C' ? 'colorless' : COLOR[c.color]} mana was spent to cast it`, attackPower: `you attacked with total power ${c.min} or more`, oppCount: `an opponent controls ${c.min} or more ${c.what}s`,
     lifeAboveStart: `you have at least ${c.n} life more than your starting life total`,
+    uniqueName: "it doesn't share a name with another creature you control or a creature card in your graveyard",
     diedThisTurn: `a ${c.what} died under ${c.any ? 'anyone\'s' : 'your'} control this turn`,
     evolve: 'the entering creature has more power or more toughness than this card (evolve)', training: 'it attacks with another creature with greater power (training)',
     dethrone: 'it attacks the player with the most life or tied for most (dethrone)',
@@ -132,7 +133,7 @@ const E = {
   draw: (e) => { const n = many(e); const c = n === '1' ? 'a card' : `${n} cards`; return `${e.who === 'you' || !e.who ? 'you draw' : whoText(e) + ' draws'} ${c}`; },
   damage: (e) => `${many(e)} damage to ${whoText(e) || 'the target'}${e.fromSubject ? ' (dealt by that creature)' : ''}`,
   destroy: (e) => `destroy ${whoText(e)}`, exile: (e) => `exile ${whoText(e)}`, bounce: (e) => `return ${whoText(e)} to its owner's hand`,
-  counters: (e) => `put ${many(e)} +1/+1 counter(s) on ${whoText(e)}`,
+  counters: (e) => `put ${many(e)} ${e.kind === 'm1m1' ? '-1/-1' : '+1/+1'} counter(s) on ${whoText(e)}`,
   token: (e) => `create ${many(e)} ${e.p ? `${e.p}/${e.t} ` : ''}${e.name || e.kind || ''} token(s)${(e.keywords || []).length ? ` with ${e.keywords.join(', ')}` : ''}${e.tapped ? ', tapped' : ''}${e.attacking ? ' and attacking' : ''}`,
   gainLife: (e) => `${whoText(e) || 'you'} gain ${/^@subject/.test(e.n) ? "life equal to that creature's " + (e.n === '@subjectToughness' ? 'toughness' : 'power') : many(e) + ' life'}`,
   loseLife: (e) => `${whoText(e) || 'you'} lose ${many(e)} life`, poison: (e) => `${whoText(e) || 'that player'} gets ${many(e)} poison counter${e.n === 1 || e.n === '1' ? '' : 's'} (10 poison counters and a player loses)`, loseHalf: (e) => `${whoText(e)} loses half their life, rounded up`,
@@ -144,7 +145,7 @@ const E = {
     if (kws.length) bits.push(kws.join(', '));
     if (e.choice) bits.push(`one of ${e.choice.join(' / ')} (chosen on resolution)`);
     if (e.protChoice) bits.push('protection from a colour chosen on resolution');
-    return `${whoText(e)}: ${bits.join(' + ') || 'nothing'} ${e.dur === 'next' ? 'until your next turn' : 'until end of turn'}`;
+    return `${whoText(e)}: ${bits.join(' + ') || 'nothing'} ${e.whileSrc ? 'for as long as you control this permanent' : e.dur === 'next' ? 'until your next turn' : 'until end of turn'}`;
   },
   pumpAll: (e) => `all creatures get ${e.p}/${e.t} until end of turn`, pumpOpp: (e) => `creatures your opponents control get ${e.p}/${e.t} until end of turn`,
   pumpChosen: (e) => `creatures you control of the chosen type get ${e.p}/${e.t}${(e.keywords || []).length ? ` and ${e.keywords.join(', ')}` : ''} until end of turn`,
@@ -160,7 +161,7 @@ const E = {
   lookTop: (e) => `look at the top ${num(e.n)} cards of your library`,
   counterPerColor: (e) => `for each color, put a +1/+1 counter on a ${e.subtype} you control of that color`, winIfFive: () => 'if five different ones got counters this way, you win the game',
   manaShortDrain: () => 'if less mana was spent on that spell than its mana value, the target opponent loses the difference', doubleCounters: () => 'double the number of +1/+1 counters on each of those creatures', doubleCountersAll: () => 'double the number of +1/+1 counters on each creature you control',
-  doublePT: (e) => `double the power${e.both ? ' and toughness' : ''} of ${e.who === 'yours' ? 'each creature you control' : e.who === 'self' ? 'this creature' : 'the target creature'} until end of turn`,
+  doublePT: (e) => `double the power${e.both ? ' and toughness' : ''} of ${e.who === 'yours' ? `each ${e.subtype ? cap(e.subtype) + ' ' : ''}creature you control` : e.who === 'self' ? 'this creature' : 'the target creature'} until end of turn`,
   nextUncounterable: () => "the next spell you cast this turn can't be countered", rollDie: (e) => `roll a d${e.sides}`,
   sacAnyLands: () => 'sacrifice any number of lands', searchLandsN: () => 'search your library for that many land cards and put them onto the battlefield tapped',
   commanderToBf: () => 'you may put your commander from the command zone onto the battlefield (it has haste and goes back at the next end step)',
@@ -195,7 +196,7 @@ const E = {
   exileSelf: () => 'exile this card', exileSelfNow: () => 'exile this card', sacSelfNow: () => 'sacrifice this card', shuffleSelf: () => 'shuffle this card into its owner\'s library', shuffleSelfIntoLibrary: () => 'shuffle this card into its owner\'s library',
   flicker: (e) => `exile ${whoText(e)}, then return it to the battlefield`, chaosWarp: (e) => `${whoText(e)}'s owner shuffles it into their library and reveals the top card; a permanent card goes onto the battlefield`,
   destroyAll: (e) => `destroy all ${describeFilter(e.filter)}`, destroyNotChosen: () => "destroy all creatures that aren't of a chosen type", bounceAll: (e) => `return all ${describeFilter(e.filter)} to their owners' hands`,
-  bounceOwn: (e) => `return a ${e.filter} you control to its owner's hand`, tapAllOpp: () => 'tap all creatures your opponents control', fog: () => 'prevent all combat damage this turn',
+  bounceOwn: (e) => `return a ${e.filter} you control to its owner's hand`, tapAllOpp: () => 'tap all creatures your opponents control', sacThenReanimate: (e) => `choose ${e.n} creature cards in your graveyard, sacrifice a creature, and if you do, return them to the battlefield${e.tapped ? ' tapped' : ''}`, revealCastShared: () => "reveal the top card of your library; if it's a creature card that shares a creature type with a creature you control, you may cast it for free, otherwise put it on the bottom", noMaxHandGame: () => 'you have no maximum hand size for the rest of the game', fog: (e) => (e.creatures ? 'prevent all damage creatures would deal this turn' : 'prevent all combat damage this turn'),
   edict: (e) => `${whoText(e) || 'each opponent'} sacrifice${e.who === 'you' ? '' : 's'} a ${describeFilter(e.filter).replace(/s$/, '')}`, sacOwn: (e) => `sacrifice a ${e.filter}`,
   sacIt: () => 'sacrifice it', sacSubject: () => 'sacrifice that creature', sacSubjectDraw: () => "sacrifice that creature and draw cards equal to its power",
   discard: (e) => `${whoText(e) || 'you'} discard${e.who === 'you' || !e.who ? '' : 's'} ${many(e)} card(s)`, discardUnless: (e) => `discard ${e.n} cards unless you discard a ${e.filter} card`,
@@ -231,6 +232,7 @@ const E = {
   attachEquip: (e) => `attach ${e.which === 'self' ? 'this Equipment' : 'an Equipment you control'} to ${e.to === 'target' ? whoText(e) : 'it'}`, exploreEach: (e) => `each ${cap(e.filter)} you control explores`,
   mentor: () => 'put a +1/+1 counter on an attacking creature with less power than this one (mentor)',
   returnAllGy: (e) => `return all ${e.filter} cards from your graveyard to the battlefield${e.tapped ? ' tapped' : ''}`, drawUpTo: (e) => `draw until you have ${e.n} cards in hand`,
+  unlessPays: (e) => `that player may pay {${e.n}}; if they don't: ${(e.effects || []).map((x) => explainEffect(x)).join(', then ')}`,
   drawUnlessPays: (e) => `you may draw a card unless that player pays {${e.n}}`, extraTurn: (e) => `${e.target ? 'target player takes' : 'take'} an extra turn after this one`,
   randomOpp: () => 'choose an opponent at random ("that player" afterwards)', addCounter: (e) => `put ${num(e.n)} ${e.kind} counter(s) on ${whoText(e)}`,
   gainPerHand: (e) => `gain ${e.n} life for each card in ${describeTarget(e.target)}'s hand`, winGame: () => 'you win the game', subjectBitesSelf: () => 'that creature deals damage equal to its power to this card',
@@ -332,6 +334,7 @@ export function explainStatic(st) {
     spendAny: () => `you may spend mana as though it were mana of any ${st.anyType ? 'type' : 'color'}${st.spells ? ` to cast ${st.spells} spells` : ''}`,
     plusTokens: () => `whenever you create tokens, also create ${st.thatMany ? 'that many' : 'one'} ${st.token?.name || ''} token(s)`, noOppCastMyTurn: () => "your opponents can't cast spells during your turn",
     castSelfFromGy: () => `you may cast this card from your graveyard while ${explainCond(st.cond)}`,
+    dmgToOppMult: () => `damage your sources would deal to opponents and their permanents is ${st.mult === 3 ? 'tripled' : 'doubled'}`,
     uncounterable: () => `your ${(st.filter || []).map(typeName).join(', ')} spells can't be countered`, noteOnly: () => 'reminder only (no effect of its own)',
   };
   return (S[st.kind] ? S[st.kind]() : st.kind) + cond;

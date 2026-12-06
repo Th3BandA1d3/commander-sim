@@ -99,6 +99,31 @@ export async function castReveal(imgUrl, html, fromEl, hold = 650) {
   g.remove();
 }
 
+// Deck shuffle (v1.84): a small pile of card backs over the library splits in two, riffles and squares up again.
+// Doesn't return a promise to wait on: the game never waits for a shuffle.
+export function shuffle(el, { ms = 760, sleeve } = {}) {
+  if (!fxOn() || !el) return;
+  const r = el.getBoundingClientRect(); if (!visible(r)) return;
+  const w = 30; const hgt = 42; const c = center(r);
+  const box = document.createElement('div'); box.className = 'fx-shuffle';
+  Object.assign(box.style, { left: `${c.x - w / 2}px`, top: `${c.y - hgt / 2}px`, width: `${w}px`, height: `${hgt}px` });
+  if (sleeve) box.style.setProperty('--sl', sleeve);
+  const N = 6; const cards = [];
+  for (let i = 0; i < N; i++) { const b = document.createElement('i'); b.style.zIndex = String(i); box.appendChild(b); cards.push(b); }
+  layer().appendChild(box);
+  const t = ms; const ease = 'cubic-bezier(.4,0,.2,1)';
+  cards.forEach((b, i) => {
+    const left = i % 2 === 0; const dx = (left ? -1 : 1) * 17; const rot = (left ? -1 : 1) * 12;
+    b.animate([
+      { transform: `translateY(${-i}px)`, offset: 0 },
+      { transform: `translate(${dx}px, ${-i - 4}px) rotate(${rot}deg)`, offset: 0.35 },
+      { transform: `translate(${dx * 0.4}px, ${-((i * 3) % N) - 6}px) rotate(${rot / 3}deg)`, offset: 0.65 },
+      { transform: `translateY(${-((i * 3) % N)}px)`, offset: 1 },
+    ], { duration: t, easing: ease, delay: i * 18 });
+  });
+  box.animate([{ opacity: 0 }, { opacity: 1, offset: 0.12 }, { opacity: 1, offset: 0.85 }, { opacity: 0 }], { duration: t + N * 18, easing: 'linear' }).finished.catch(() => {}).then(() => box.remove());
+}
+
 // A card leaving the battlefield flies from where it was to its new zone.
 export function leave(rect, html, toEl, kind = 'graveyard') {
   if (!fxOn() || !visible(rect)) return;

@@ -6,7 +6,7 @@ import { bumpIds } from './util.js';
 import { Game } from './engine.js';
 
 const ZONES = ['library', 'hand', 'graveyard', 'exile', 'command', 'battlefield'];
-const PLAYER_FIELDS = ['name', 'isAI', 'deckName', 'color', 'life', 'poison', 'lost', 'lostReason', 'commanderDamage', 'commanderCasts', 'landsPlayed', 'landLimit', 'drewEmpty', 'mulligans', 'pool', 'turnsTaken', 'sleeve', 'energy', 'goldfish', 'sparring', 'spar', 'ringLevel', 'ringTempts', 'dungeon', 'dungeonsDone', 'emblems', 'extraManaEot'];
+const PLAYER_FIELDS = ['name', 'isAI', 'deckName', 'color', 'life', 'poison', 'lost', 'lostReason', 'commanderDamage', 'commanderCasts', 'landsPlayed', 'landLimit', 'drewEmpty', 'mulligans', 'pool', 'turnsTaken', 'sleeve', 'energy', 'goldfish', 'sparring', 'spar', 'ringLevel', 'ringTempts', 'dungeon', 'dungeonsDone', 'emblems', 'extraManaEot', 'noMaxHand'];
 const clone = (o) => JSON.parse(JSON.stringify(o ?? null));
 // Card flags and temp effects can hold live players or cards (e.g. "may play it" exile sets flags.playBy to a
 // player). Those are cyclic, so they're written as {$p: index} / {$c: id} and turned back into objects on load.
@@ -34,7 +34,7 @@ function decodeRefs(v, players, byId) {
 
 // opts.known (online play): a Set of def keys the other side already has — those defs are sent without their
 // Scryfall data, and the keys sent are added to it.
-export function defKey(def) { return (def.sf?.oracle_id || def.name) + '|' + def.name + '|' + (def.isTokenDef ? 't' : ''); }
+export function defKey(def) { return (def.sf?.oracle_id || def.name) + "|" + def.name + "|" + (def.isTokenDef ? "t" : "") + (def.sf?.artId ? "|" + def.sf.artId : ""); }
 export function snapshot(game, extra = {}, opts = {}) {
   const defs = []; const defIdx = new Map();
   const defRef = (def) => {

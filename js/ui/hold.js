@@ -13,8 +13,12 @@
 //   data-hold-for="id" (v1.70) opens the element with that id instead and isn't a step of its own (the deck
 //   screen's commander picture opens the Commander row, so ‹ › doesn't show the commander twice).
 // Double-faced cards (v1.70) get a ⟲ button on the card that flips the preview to the back face and back again.
+// Other art (v1.84): "🎨 Other art" lists every printing of the card (Scryfall, cached) as a strip of thumbnails; tapping
+// one shows that art. Inside a container with data-hold-deck="<deck id>" (or "edit" in the deck editor) the preview also
+// offers "Use this art in my deck" and "Default art", which fire a bubbling 'artchoice' event
+// ({ deckId, name, art | null }) on the row (js/app.js saves it on the deck entry; js/art.js).
 import { h, manaCost, manaSymbols } from './dom.js';
-import { getCached, fuzzy } from '../scryfall.js';
+import { getCached, fuzzy, printsFor } from '../scryfall.js';
 import { facesOf } from '../faces.js';
 
 export const HOLD_MS = 1000;
@@ -129,9 +133,11 @@ export function showPreview({ img, def, showArt = true, face = 0, _keepNav = fal
   el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true');
   const faces = def ? facesOf(def) : null;
   const st = { def, img, showArt, faces, face: faces && face === 1 ? 1 : 0 };
+  const artName = showArt === false ? null : (curEl?.dataset.holdName || def?.frontName || def?.name || '').split(' // ')[0] || null;
+  const deckId = curEl?.closest?.('[data-hold-deck]')?.dataset.holdDeck || null;
   const body = cardHtml(st);
   const arrows = nav ? `<button class="peek-nav prev" type="button" data-step="-1" aria-label="Previous card">‹</button><button class="peek-nav next" type="button" data-step="1" aria-label="Next card">›</button>` : '';
-  el.innerHTML = `<button class="peek-x" type="button" aria-label="Close">✕</button>${arrows}<div class="peek-body">${body}</div>${curEl?.dataset.holdAct ? `<button class="btn peek-act ${h(curEl.dataset.holdActCls || '')}" type="button" data-act>${h(curEl.dataset.holdAct)}</button>` : ''}<span class="peek-hint">${nav ? `${nav.i + 1} of ${nav.els.length} · swipe or tap ‹ › · ✕ closes` : 'Tap ✕ to close'}</span>`;
+  el.innerHTML = `<button class="peek-x" type="button" aria-label="Close">✕</button>${artName ? '<button class="peek-artbtn chip" type="button" data-arts>🎨 Other art</button>' : ''}${arrows}<div class="peek-body">${body}</div>${curEl?.dataset.holdAct ? `<button class="btn peek-act ${h(curEl.dataset.holdActCls || '')}" type="button" data-act>${h(curEl.dataset.holdAct)}</button>` : ''}<span class="peek-hint">${nav ? `${nav.i + 1} of ${nav.els.length} · swipe or tap ‹ › · ✕ closes` : 'Tap ✕ to close'}</span>`;
   // The finger that opened the preview is still down: only a new touch can close it, so letting go never does.
   let down = null;
   el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); down = { x: e.clientX, y: e.clientY }; });
@@ -141,6 +147,10 @@ export function showPreview({ img, def, showArt = true, face = 0, _keepNav = fal
     swallowClick();
     if (e.target.closest?.('[data-act]')) { const src = curEl; hidePreview(); src?.dispatchEvent(new CustomEvent('holdaction', { bubbles: true })); return; }
     if (e.target.closest?.('[data-flip]')) { flip(el, st); return; }
+    if (e.target.closest?.('[data-arts]')) { openArts(el, st, artName, deckId); return; }
+    if (e.target.closest?.('[data-useart]')) { if (st.pick) chooseArt(st.pick, artName, deckId); return; }
+    if (e.target.closest?.('[data-defart]')) { chooseArt(null, artName, deckId); return; }
+    if (e.target.closest?.('.peek-arts')) { const a = e.target.closest('[data-art]'); if (a && Math.hypot(dx, dy) < 12) pickArt(el, st, +a.dataset.art); return; }
     const arrow = e.target.closest?.('[data-step]');
     if (arrow) { step(+arrow.dataset.step); return; }
     if (nav && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.3) { step(dx < 0 ? 1 : -1); return; } // swipe left = next
@@ -154,6 +164,37 @@ export function showPreview({ img, def, showArt = true, face = 0, _keepNav = fal
   document.body.appendChild(el);
   if (navigator.vibrate) navigator.vibrate(15);
   return el;
+}
+
+// ---------- other art (v1.84) ----------
+function paintBody(el, st) { const body = el.querySelector('.peek-body'); if (body) body.innerHTML = cardHtml(st); }
+async function openArts(el, st, name, deckId) {
+  let box = el.querySelector('.peek-arts');
+  if (box) { box.remove(); el.classList.remove('arts-open'); return; }
+  box = document.createElement('div'); box.className = 'peek-arts';
+  box.innerHTML = '<p class="peek-arts-msg">Loading printings…</p>';
+  el.appendChild(box); el.classList.add('arts-open');
+  let list = [];
+  try { list = await printsFor(name); } catch (e) { box.innerHTML = `<p class="peek-arts-msg">Couldn't load the printings — ${h(e.message)}</p>`; return; }
+  if (!el.isConnected) return;
+  st.prints = list;
+  const strip = list.map((p, i) => { const im = p.image?.small || p.faces?.[0]?.small; return `<button type="button" class="peek-art" data-art="${i}" aria-label="${h(p.setName)} ${h(p.year)}">${im ? `<img src="${h(im)}" alt="" loading="lazy">` : ''}<small>${h(p.setName)}${p.year ? ` · ${h(p.year)}` : ''}</small></button>`; }).join('');
+  const deckBtns = deckId ? '<div class="peek-artacts"><button type="button" class="btn go small" data-useart disabled>Use this art in my deck</button><button type="button" class="btn ghost small" data-defart>Default art</button></div>' : '';
+  box.innerHTML = list.length ? `<p class="peek-arts-msg">${list.length} printing${list.length === 1 ? '' : 's'} — tap one to see it${deckId ? '' : ''}</p><div class="peek-strip">${strip}</div>${deckBtns}` : `<p class="peek-arts-msg">No other printings found.</p>${deckBtns}`;
+}
+function pickArt(el, st, i) {
+  const p = st.prints?.[i]; if (!p) return;
+  st.pick = p;
+  if (st.faces) { st.faces = st.faces.map((f, k) => ({ ...f, image: p.faces?.[k] || (k === 0 ? p.image : null) || f.image })); st.img = p.faces?.[0]?.normal || p.image?.normal || st.img; }
+  else st.img = p.image?.normal || p.faces?.[0]?.normal || st.img;
+  paintBody(el, st);
+  el.querySelectorAll('.peek-art').forEach((b) => b.classList.toggle('on', +b.dataset.art === i));
+  const use = el.querySelector('[data-useart]'); if (use) use.disabled = false;
+}
+function chooseArt(art, name, deckId) {
+  const src = curEl || document;
+  hidePreview();
+  src.dispatchEvent(new CustomEvent('artchoice', { bubbles: true, detail: { deckId, name, art } }));
 }
 
 // Preview a card by name: show what's cached straight away, otherwise ask Scryfall.

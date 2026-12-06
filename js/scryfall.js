@@ -3,6 +3,7 @@
 // (including spoilers) within hours of release. Docs: https://scryfall.com/docs/api
 import { normName, sleep } from './util.js';
 import { customCard, customCommanders } from './custom.js';
+import { printRow } from './art.js';
 
 const API = 'https://api.scryfall.com';
 const mem = new Map(); // normName -> trimmed card
@@ -187,6 +188,54 @@ export async function tokenById(id) {
 export async function rulings(id) {
   const j = await call(`/cards/${id}/rulings`);
   return (j.data || []).map((r) => ({ published_at: r.published_at, comment: r.comment }));
+}
+
+// ---------- printings (alternate art, v1.84) ----------
+// Every printing of a card with a picture (the card's prints_search_uri: oracleid search, unique=prints,
+// order=released, following has_more), Secret Lair and Universes Beyond included. Cached for a week.
+const printsMem = new Map();
+const WEEK = 7 * 864e5;
+export async function printsFor(name) {
+  const cc = customCard(name); if (cc) return [];
+  const k = 'prints:' + normName(name);
+  if (printsMem.has(k)) return printsMem.get(k);
+  const v = await idbGet(k);
+  if (v && Date.now() - v.at < WEEK) { printsMem.set(k, v.list); return v.list; }
+  const c = (await getCached(name)) || (await fuzzy(name));
+  if (!c) return [];
+  const oid = c.oracle_id && !String(c.oracle_id).includes(':') ? c.oracle_id : null;
+  const q = oid ? `oracleid:${oid}` : `!"${c.name.split(' // ')[0]}"`;
+  let path = '/cards/search?' + new URLSearchParams({ order: 'released', q, unique: 'prints' }).toString();
+  const list = [];
+  for (let page = 0; path && page < 10; page++) {
+    const j = await call(path);
+    for (const x of j.data || []) { const p = printRow(x); if (p) list.push(p); }
+    path = j.has_more && j.next_page ? j.next_page.replace(API, '') : null;
+  }
+  printsMem.set(k, list); await idbPut(k, { at: Date.now(), list });
+  return list;
+}
+
+// Printings by set code + collector number (imported "1 Card Name (SET) 123" lines), batched. Map "set:num" → printing.
+export async function printsByNum(pairs) {
+  const out = new Map(); const need = [];
+  for (const { set, num } of pairs) {
+    const k = `print:${String(set).toLowerCase()}:${num}`;
+    if (printsMem.has(k)) { out.set(`${set}:${num}`, printsMem.get(k)); continue; }
+    const v = await idbGet(k); if (v !== undefined) { printsMem.set(k, v); out.set(`${set}:${num}`, v); continue; }
+    need.push({ set: String(set).toLowerCase(), num: String(num) });
+  }
+  for (let i = 0; i < need.length; i += 75) {
+    const batch = need.slice(i, i + 75);
+    const j = await call('/cards/collection', { method: 'POST', body: JSON.stringify({ identifiers: batch.map((x) => ({ set: x.set, collector_number: x.num })) }) });
+    for (const x of batch) {
+      const c = (j.data || []).find((g) => g.set === x.set && String(g.collector_number) === x.num);
+      const p = c ? { ...printRow(c), name: c.name } : null;
+      printsMem.set(`print:${x.set}:${x.num}`, p); await idbPut(`print:${x.set}:${x.num}`, p);
+      out.set(`${x.set}:${x.num}`, p);
+    }
+  }
+  return out;
 }
 
 // Used by tests to preload fixture cards without network.

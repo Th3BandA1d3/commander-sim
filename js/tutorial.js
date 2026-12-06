@@ -88,13 +88,18 @@ export class Tutorial {
       const ts = this.lastStep?.act?.targets || (this.lastStep?.act?.respond ? [] : []);
       return { hint: ts.length ? (ts[0] === 'partner' ? 'Choose your partner as the target: tap their life total or seat.' : `Choose ${ts[0]} as the target.`) : 'Choose a target.', hl: ts.map((x) => (x === 'partner' ? 'player:partner' : `opp:${x}`)) };
     }
-    if (kind === 'block') return { hint: 'You\'re being attacked. Choose blockers, or tap Done blocking.', hl: [] };
+    if (kind === 'block') {
+      // Your partner's turn N comes right after your turn N, so the block step is keyed by your round.
+      const st = steps.find((x) => x.ph === 'block' && (x.act?.block || []).every(([b, a]) => me.battlefield.some((c) => c.def.name === b && !c.tapped) && (g.combat?.attackers || []).some((y) => y.attacker.def.name === a)));
+      if (st) { this.lastStep = st; return { step: st, hint: st.hint, why: st.why, hl: st.hl || [] }; }
+      return { hint: 'You\'re being attacked. Choose blockers, or tap Done blocking.', hl: [] };
+    }
     return null;
   }
 }
 
 // The Practice partner: plays only its script for its turn number (skipping anything illegal), then lands only.
-// It never attacks, never counters, never targets your commander, and only makes the blocks its script names.
+// It attacks only as scripted, never counters, never targets your commander, and only makes the blocks its script names.
 export class TutorialPartner extends AIController {
   constructor(tut) {
     super('easy');
@@ -107,7 +112,18 @@ export class TutorialPartner extends AIController {
   async yesNo() { return false; }
   async commanderToCommandZone() { return true; }
   async respond() { return { type: 'pass' }; }
-  async declareAttackers() { return []; }
+  // Only the scripted attacks (keyed by the partner's round), and never one that could threaten lethal.
+  async declareAttackers(g, pl) {
+    const me = this.opp(g, pl); const r = pl.turnsTaken || 0;
+    const x = (this.script.attacks || []).find((y) => y.round === r);
+    if (!x || !me || me.life <= 15) return [];
+    const picks = x.attackers.map((nm) => pl.battlefield.find((c) => c.def.name === nm && g.canAttack(c))).filter(Boolean);
+    if (!picks.length || picks.reduce((t, c) => t + g.power(c), 0) >= me.life - 10) return [];
+    // A blocking lesson: attack only when you have an untapped creature that can block every attacker.
+    if (!picks.every((a) => me.battlefield.some((c) => g.isCreature(c) && !c.tapped && g.canBlock(c, a)))) return [];
+    if (x.say) this.tut.say = x.say;
+    return picks.map((c) => ({ attacker: c, defender: me }));
+  }
   // Only the scripted blocks (keyed by YOUR round), and only when they're legal.
   async declareBlockers(g, pl, attackers) {
     const me = this.opp(g, pl); const r = me?.turnsTaken || 0; const out = []; const used = new Set();

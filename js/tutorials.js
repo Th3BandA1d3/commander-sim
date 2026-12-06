@@ -1,5 +1,5 @@
 // Guided Learn tutorials: data only. The plan for all five starters is docs/learn-tutorials.md.
-// Built so far: black (Wretched Ranks), red (Reign of Dragons) and green (Tramplesaurus Rex).
+// Built so far: black (Wretched Ranks), red (Reign of Dragons), green (Tramplesaurus Rex) and white (Calling All Angels).
 //
 // A tutorial is a real 1v1 game against a scripted "Practice partner". Both libraries are stacked (top card first;
 // the first 7 are the opening hand) and you go first. "round" is your turn number (your turnsTaken); the partner's
@@ -13,13 +13,71 @@
 //   hl:   highlights — 'hand:Name', 'cz:Name', 'bf:Name', 'opp:Name', 'player:partner', 'btn:pass|attack|attackall'
 //   done: (s) => true when the step is met (main-phase steps only; checked against the game state, not your clicks)
 // Partner script: partner[round] = [{ land | cast, target, say }], plus instants: [{ round, when: 'combat', cast, target, say }]
-// keyed by YOUR round (they happen on your turn), and blocks: [{ round, blocker, attacker, say }] keyed by YOUR round.
+// keyed by YOUR round (they happen on your turn), blocks: [{ round, blocker, attacker, say }] keyed by YOUR round, and
+// attacks: [{ round, attackers: [names], say }] keyed by the PARTNER's round (dropped if they could threaten lethal).
+// A 'block' step (ph: 'block', act: { block: [[blocker, attacker]] }) guides your blocks on the partner's turn N (round N).
 
 const n = (s, name, who = s.me) => who.battlefield.filter((c) => c.def.name === name).length;
 const lands = (s, who = s.me) => who.battlefield.filter((c) => s.g.isLand(c)).length;
 const inHand = (s, name) => s.me.hand.some((c) => c.def.name === name);
 
 export const TUTORIALS = {
+  white: {
+    key: 'white', title: 'Angels in the air', winRound: 6,
+    player: {
+      hand: ['Plains', 'Plains', 'Plains', 'Segovian Angel', 'Youthful Valkyrie', 'Dazzling Angel', 'Swords to Plowshares'],
+      top: ['Plains', 'Plains', 'Lyra Dawnbringer', 'Plains', 'Plains', 'Plains'],
+    },
+    partner: {
+      name: 'Practice partner', deckName: 'Grove Guardians', commander: null, basic: 'Forest',
+      hand: ['Forest', 'Forest', 'Forest', 'Llanowar Elves', 'Grizzly Bears', 'Giant Spider', 'Centaur Courser'],
+      script: {
+        1: [{ land: 'Forest' }, { cast: 'Llanowar Elves', say: 'Your partner played a Forest and Llanowar Elves, a creature that makes mana.' }],
+        2: [{ land: 'Forest' }, { cast: 'Grizzly Bears', say: 'Your partner cast Grizzly Bears, a 2/2. It can\'t block flyers.' }],
+        3: [{ land: 'Forest' }, { cast: 'Giant Spider', say: 'Your partner cast Giant Spider, a 2/4 with reach: it can block flyers.' }],
+        4: [{ land: 'Forest' }, { cast: 'Centaur Courser', say: 'Your partner cast Centaur Courser, a 3/3.' }],
+        5: [{ land: 'Forest' }],
+      },
+      instants: [],
+      // Scripted attacks, keyed by the PARTNER's round.
+      attacks: [{ round: 3, attackers: ['Grizzly Bears'], say: 'Your partner is attacking with Grizzly Bears.' }],
+    },
+    intro: {
+      plan: 'Your deck is full of flying Angels. Your commander Giada makes every new Angel enter bigger: one extra +1/+1 counter for each Angel you already have. Play an Angel almost every turn, attack in the air where ground creatures can\'t block, and finish with Lyra Dawnbringer.',
+      learn: ['Lands, mana and casting spells', 'Your commander and the command zone', 'Summoning sickness, phases and attacking', 'Flying, vigilance and blocking', 'Triggered abilities and removal'],
+    },
+    steps: [
+      { round: 1, ph: 'main1', act: { land: 'Plains' }, hint: 'Play a land — tap the Plains in your hand. You can play one land each turn.', why: 'Lands make mana, and mana pays for spells. Most turns you\'ll want to play a land first, so you have as much mana as possible.', hl: ['hand:Plains'], done: (s) => lands(s) >= 1 },
+      { round: 1, ph: 'main1', act: { cast: 'Segovian Angel' }, hint: 'Now cast Segovian Angel. It costs {W}: one white mana from your Plains.', why: 'The symbols in the top corner are the cost. {W} means one white mana. A Plains makes exactly that. The game taps the land for you.', hl: ['hand:Segovian Angel'], done: (s) => n(s, 'Segovian Angel') >= 1 || !inHand(s, 'Segovian Angel') },
+      { round: 2, ph: 'main1', act: { land: 'Plains' }, hint: 'Play your Plains.', why: 'One land a turn, every turn you can.', hl: ['hand:Plains'], done: (s) => lands(s) >= 2 },
+      { round: 2, ph: 'main1', act: { cast: 'Giada, Font of Hope' }, hint: 'Your commander, Giada, waits in the Commander slot. Tap her to cast her for {1}{W}.', why: 'Your commander starts in the command zone, not your deck, so you can always cast it. If it ever dies or is exiled, you may put it back there and cast it again for {2} more each time (commander tax).', hl: ['cz:Giada, Font of Hope'], done: (s) => n(s, 'Giada, Font of Hope') >= 1 },
+      { round: 2, ph: 'attack', act: { attack: ['Segovian Angel'] }, hint: 'Choose Segovian Angel to attack. Giada just arrived, so she waits.', why: 'A new creature can\'t attack the turn it arrives (summoning sickness), but it can block. Segovian Angel has been here since your last turn, so it can attack. It has flying: only creatures with flying or reach can block it.', hl: ['bf:Segovian Angel', 'btn:attack'] },
+      { round: 3, ph: 'main1', act: { land: 'Plains' }, hint: 'Play a Plains.', why: 'Three lands: enough for Youthful Valkyrie with mana to spare.', hl: ['hand:Plains'], done: (s) => lands(s) >= 3 },
+      { round: 3, ph: 'main1', act: { cast: 'Youthful Valkyrie' }, hint: 'Cast Youthful Valkyrie. Watch Giada: it enters with 2 extra +1/+1 counters.', why: 'Giada gives each new Angel one +1/+1 counter for each Angel you already control. You have two (Segovian Angel and Giada), so Valkyrie enters as a 3/5.', hl: ['hand:Youthful Valkyrie'], done: (s) => n(s, 'Youthful Valkyrie') >= 1 || !inHand(s, 'Youthful Valkyrie') },
+      { round: 3, ph: 'attack', act: { attack: ['Segovian Angel', 'Giada, Font of Hope'] }, hint: 'Attack with Segovian Angel and Giada. Vigilance means they don\'t tap.', why: 'Vigilance: attacking doesn\'t tap this creature, so it can still block on your partner\'s turn. Your partner has no flyers or reach, so nothing can block them.', hl: ['bf:Segovian Angel', 'bf:Giada, Font of Hope', 'btn:attack'] },
+      { round: 3, ph: 'block', act: { block: [['Youthful Valkyrie', 'Grizzly Bears']] }, hint: 'Block! Tap Youthful Valkyrie, then Grizzly Bears, then Done blocking.', why: 'Valkyrie is a 3/5. It deals 3 damage to the 2/2 Bears (enough to destroy them) and takes only 2. A creature can block even on the turn it arrived.', hl: ['bf:Youthful Valkyrie', 'opp:Grizzly Bears', 'btn:block'] },
+      { round: 4, ph: 'main1', act: { land: 'Plains' }, hint: 'Play a Plains.', why: 'Four lands: {W} for Swords and {2}{W} for Dazzling Angel.', hl: ['hand:Plains'], done: (s) => lands(s) >= 4 },
+      { round: 4, ph: 'main1', act: { cast: 'Swords to Plowshares', targets: ['Giant Spider'] }, hint: 'Giant Spider has reach, so it can block your flyers. Cast Swords to Plowshares on it.', why: 'Reach lets a creature block flyers. Swords exiles it for just {W}; your partner gains 2 life (its power). That\'s a small price for clearing the way. This is removal: cards that deal with an opponent\'s creature.', hl: ['hand:Swords to Plowshares', 'opp:Giant Spider'], done: (s) => !n(s, 'Giant Spider', s.opp) || !inHand(s, 'Swords to Plowshares') },
+      { round: 4, ph: 'main1', act: { cast: 'Dazzling Angel' }, hint: 'Cast Dazzling Angel. Three Angels already, so it gets three counters, and Valkyrie grows too.', why: 'Dazzling Angel enters as a 5/6 (2/3 + 3 counters). Youthful Valkyrie\'s ability triggers: another Angel entered, so it gets a +1/+1 counter (4/6). A triggered ability starts with "Whenever…".', hl: ['hand:Dazzling Angel'], done: (s) => n(s, 'Dazzling Angel') >= 1 || !inHand(s, 'Dazzling Angel') },
+      { round: 4, ph: 'attack', act: { attack: ['Segovian Angel', 'Giada, Font of Hope', 'Youthful Valkyrie'] }, hint: 'Attack with your three flyers that have been here since last turn.', why: 'Dazzling Angel is new this turn (summoning sick). 1 + 2 + 4 = 7 damage.', hl: ['bf:Segovian Angel', 'bf:Giada, Font of Hope', 'bf:Youthful Valkyrie', 'btn:attack'] },
+      { round: 5, ph: 'main1', act: { land: 'Plains' }, hint: 'Play a Plains, then tap Go to combat: attack first this turn.', why: 'There are two main phases: one before combat and one after. You\'ll cast Lyra in the second one.', hl: ['hand:Plains'], done: (s) => lands(s) >= 5 },
+      { round: 5, ph: 'attack', act: { attack: 'all' }, hint: 'Attack with all four Angels (tap All). You\'ll cast Lyra after combat.', why: 'Giada has vigilance, so she stays untapped after attacking. 1 + 2 + 4 + 5 = 12 damage.', hl: ['btn:attackall', 'btn:attack'] },
+      { round: 5, ph: 'main2', act: { cast: 'Lyra Dawnbringer' }, hint: 'Now cast Lyra Dawnbringer. She enters with 4 counters and makes every other Angel bigger.', why: 'Lyra enters as a 9/9 (four Angels already). Valkyrie triggers again (+1 counter), and Dazzling Angel gains you 1 life. Lyra gives your other Angels +1/+1 and lifelink: damage they deal also gains you that much life.', hl: ['hand:Lyra Dawnbringer'], done: (s) => n(s, 'Lyra Dawnbringer') >= 1 || !inHand(s, 'Lyra Dawnbringer') },
+      { round: 6, ph: 'main1', act: { land: 'Plains' }, hint: 'Play a Plains.', why: 'One land a turn, every turn you can.', hl: ['hand:Plains'], done: (s) => lands(s) >= 6 },
+      { round: 6, ph: 'attack', act: { attack: 'all' }, hint: 'Attack with every Angel. Your partner can\'t block flyers — this is the winning attack.', why: 'Segovian 2 + Giada 3 + Valkyrie 6 + Dazzling 6 + Lyra 9 = 26 damage, and lifelink gains you 26.', hl: ['btn:attackall', 'btn:attack'] },
+    ],
+    recap: {
+      title: 'You won! Angels in the air.',
+      points: [
+        'You played a land each turn and used it to cast spells. {W} needs white mana, {1} can be any mana.',
+        'Your commander lives in the command zone. Recasting it costs {2} more each time.',
+        'New creatures can\'t attack right away (summoning sickness), but they can block.',
+        'Flyers can only be blocked by flying or reach creatures, so you removed the Spider with Swords to Plowshares.',
+        'Giada made each new Angel bigger, and Lyra turned your team into a lifelinking air force.',
+      ],
+      plan: 'Cast Giada early, add an Angel every turn, attack in the air, and keep removal for blockers that can reach your flyers. Board wipes like Day of Judgment hit your Angels too, so only use them when you\'re behind.',
+    },
+  },
   black: {
     key: 'black', title: 'The horde rises', winRound: 7,
     player: {

@@ -7,7 +7,8 @@ import { readFriends, writeFriends, addFriend, removeFriend, isFriend, isActive,
 import { reportIssue, flags, reportSettingsHtml, bindReportSettings, importFromHash } from './ui/report.js';
 import { devScreen, devUnlock } from './ui/devui.js';
 import { parseDeckText, deckToText, deckCount } from './deckparse.js';
-import { fetchCards, fuzzy, cachedSync } from './scryfall.js';
+import { fetchCards, fuzzy, cachedSync, printsByNum } from './scryfall.js';
+import { withArt, hasArt, artChoice, setArt, pendingArtFromImport } from './art.js';
 import { facesOf, FLIP_BADGE } from './faces.js';
 import { makeDef, partnerInfo, pairProblem, canBeSecondCommander, unhandledOf, commanderKind, canLeadDeck } from './cards.js';
 import { validateDeck, deckSizeRule } from './engine.js';
@@ -57,8 +58,18 @@ async function loadDefs(deck, progress) {
     const real = cleanName(c.name);
     if (real !== e.name && nameKey(real) === nameKey(e.name)) { found.set(real, c); e.name = real; deck.renamed = true; }
   }
-  const toDefs = (list) => list.flatMap((e) => { const c = found.get(e.name); return c ? Array.from({ length: e.qty }, () => makeDef(c)) : []; });
-  const toSf = (list) => list.flatMap((e) => { const c = found.get(e.name); return c ? Array.from({ length: e.qty }, () => c) : []; });
+  // v1.84: imported "(SET) 123" printings are looked up once (unknown ones keep the default art, no error).
+  const pending = entries.filter((e) => e.art && !hasArt(e.art) && !e.art.missing);
+  if (pending.length) {
+    try {
+      const got = await printsByNum(pending.map((e) => e.art));
+      for (const e of pending) { const p = got.get(`${e.art.set}:${e.art.num}`); if (p && hasArt(p) && nameKey(cleanName(p.name || '')) === nameKey(e.name)) { e.art = artChoice(p); deck.artResolved = true; } else if (got.has(`${e.art.set}:${e.art.num}`)) { e.art.missing = true; } }
+    } catch { /* offline: default art for now */ }
+  }
+  // Alternate art is cosmetic: the same card data with another printing's pictures (js/art.js).
+  const sfOf = (e) => { const c = found.get(e.name); return c ? withArt(c, e.art) : null; };
+  const toDefs = (list) => list.flatMap((e) => { const c = sfOf(e); return c ? Array.from({ length: e.qty }, () => makeDef(c)) : []; });
+  const toSf = (list) => list.flatMap((e) => { const c = sfOf(e); return c ? Array.from({ length: e.qty }, () => c) : []; });
   return { commanders: toDefs(deck.commanders), cards: toDefs(deck.cards), missing, sf: { commanders: toSf(deck.commanders), cards: toSf(deck.cards) } };
 }
 
@@ -283,6 +294,7 @@ function importView() {
   $('#save').onclick = () => {
     const d = parseDeckText(ta.value);
     if (!d.cards.length && !d.commanders.length) return toast('No cards found in that list.');
+    pendingArtFromImport([...d.commanders, ...d.cards]);
     const saved = saveDeck({ title: $('#dname').value.trim() || d.title || (d.commanders[0] ? `${d.commanders[0].name.split(',')[0]} deck` : 'Imported deck'), commanders: d.commanders, cards: d.cards, source: 'import', ...(d.commanders.length ? {} : { pickCommander: true }) });
     go('deck', saved.id);
   };
@@ -299,6 +311,7 @@ async function deckView(id) {
   try {
     defs = await loadDefs(deck, (d, t) => { const p = $('.busy p'); if (p) p.textContent = `Loading cards… ${d}/${t}`; });
     if (deck.renamed) { delete deck.renamed; const gone = mergeNameVariants(deck); saveDeck(deck); if (gone) { toast(`Removed ${gone} extra cop${gone === 1 ? 'y' : 'ies'} of cards already in this deck — it now has ${deckCount(deck)} cards.`, 5000); return deckView(id); } }
+    if (deck.artResolved) { delete deck.artResolved; saveDeck(deck); }
   }
   catch (e) {
     // Card data couldn't load. The deck itself is fine: show the list from what's saved and offer to retry.
@@ -329,14 +342,14 @@ async function deckView(id) {
   // v1.70: the commander picture and a Commander row at the top of the list open the card preview (tap or hold).
   const cmdImg = defs.commanders.map((c, i) => settings.showArt !== false && c.image?.normal ? `<img src="${h(c.image.normal)}" alt="${h(c.name)} — tap to see the card" data-hold data-hold-for="cmdrow${i}" role="button" tabindex="0">` : '').join('');
   const badge = (d) => (facesOf(d) ? FLIP_BADGE : '');
-  const cmdRows = defs.commanders.length ? `<h4 class="grp">Commander${defs.commanders.length > 1 ? 's' : ''} <small>${defs.commanders.length}</small></h4><ul class="cardlines cmdlines">${defs.commanders.map((d, i) => `<li id="cmdrow${i}" class="cmdrow" data-hold data-hold-name="${h(d.name)}"${d.image?.normal ? ` data-hold-img="${h(d.image.normal)}"` : ''}><span>${h(d.name)}${badge(d)}</span><small>${manaCost(d.manaCostStr)}</small></li>`).join('')}</ul>` : '';
+  const cmdRows = defs.commanders.length ? `<h4 class="grp">Commander${defs.commanders.length > 1 ? 's' : ''} <small>${defs.commanders.length}</small></h4><ul class="cardlines cmdlines" data-hold-deck="${h(deck.id)}">${defs.commanders.map((d, i) => `<li id="cmdrow${i}" class="cmdrow" data-hold data-hold-name="${h(d.name)}"${d.image?.normal ? ` data-hold-img="${h(d.image.normal)}"` : ''}><span>${h(d.name)}${badge(d)}</span><small>${manaCost(d.manaCostStr)}</small></li>`).join('')}</ul>` : '';
   screen(h(deck.title || 'Deck'), `
     <div class="deckhead">${cmdImg ? `<div class="cmdimgs">${cmdImg}</div>` : ''}<div><p class="dc">${h(defs.commanders.map((c) => c.name).join(' + ') || 'No commander')}</p>${pips(ci)}<p>${defs.commanders.length + defs.cards.length} cards</p></div></div>
     ${size.ok ? '' : `<p class="warnline"><b>Can't be played yet.</b> ${h(size.msg)}</p>`}
     ${warns.length ? `<ul class="warns">${warns.map((w) => `<li>${h(w)}</li>`).join('')}</ul>` : '<p class="ok">✓ Looks like a legal Commander deck.</p>'}
     <div class="acts"><button class="btn go" id="play" ${size.ok ? '' : 'disabled'}>Play this deck</button><button class="btn ${size.ok ? 'ghost' : 'go'}" id="edit">✎ Edit cards</button><button class="btn go" id="lab">Deck Lab</button><button class="btn ghost" id="cmdr">Set commander</button><button class="btn ghost" id="rename">Rename</button><button class="btn ghost" id="export">Export .txt</button><button class="btn ghost" id="copy">Copy list</button><button class="btn ghost" id="sugg">EDHREC ideas</button><button class="btn ghost danger" id="del">Delete</button></div>
     ${cmdRows}
-    ${Object.entries(groups).sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([t, m]) => `<h4 class="grp">${{ creature: 'Creatures', planeswalker: 'Planeswalkers', instant: 'Instants', sorcery: 'Sorceries', artifact: 'Artifacts', enchantment: 'Enchantments', battle: 'Battles', land: 'Lands' }[t] || 'Other'} <small>${[...m.values()].reduce((s, x) => s + x.n, 0)}</small></h4><ul class="cardlines">${[...m.values()].sort((a, b) => a.d.cmc - b.d.cmc).map(({ d, n }) => `<li data-img="${h(d.image?.normal || '')}" data-hold data-hold-name="${h(d.name)}"${d.image?.normal ? ` data-hold-img="${h(d.image.normal)}"` : ''}><span>${n > 1 ? n + '× ' : ''}${h(d.name)}${badge(d)}</span><small>${manaCost(d.manaCostStr)}</small></li>`).join('')}</ul>`).join('')}`, { back: 'decks' });
+    ${Object.entries(groups).sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([t, m]) => `<h4 class="grp">${{ creature: 'Creatures', planeswalker: 'Planeswalkers', instant: 'Instants', sorcery: 'Sorceries', artifact: 'Artifacts', enchantment: 'Enchantments', battle: 'Battles', land: 'Lands' }[t] || 'Other'} <small>${[...m.values()].reduce((s, x) => s + x.n, 0)}</small></h4><ul class="cardlines" data-hold-deck="${h(deck.id)}">${[...m.values()].sort((a, b) => a.d.cmc - b.d.cmc).map(({ d, n }) => `<li data-img="${h(d.image?.normal || '')}" data-hold data-hold-name="${h(d.name)}"${d.image?.normal ? ` data-hold-img="${h(d.image.normal)}"` : ''}><span>${n > 1 ? n + '× ' : ''}${h(d.name)}${badge(d)}</span><small>${manaCost(d.manaCostStr)}</small></li>`).join('')}</ul>`).join('')}`, { back: 'decks' });
   $('#play').onclick = () => (size.ok ? go('setup', deck.id) : toast(size.msg, 5000));
   $('#edit').onclick = () => go('deckedit', deck.id);
   $('#lab').onclick = () => go('lab', deck.id);
@@ -394,6 +407,23 @@ async function deckView(id) {
 }
 
 // ---------- deck editor: take cards out, add cards ----------
+// ---------- alternate art (v1.84) ----------
+// A chosen printing's picture for a deck entry's hold preview.
+const artImg = (e) => (e.art?.image?.normal || e.art?.faces?.[0]?.normal ? ` data-hold-img="${h(e.art.image?.normal || e.art.faces[0].normal)}"` : '');
+// The card preview's "Use this art in my deck" / "Default art" (js/ui/hold.js) fire 'artchoice' on the row. Rows in the
+// deck editor (data-hold-deck="edit") change the editor's working copy (saved with Save deck); rows on a deck's page
+// save straight away.
+let artEditHook = null;
+document.addEventListener('artchoice', (e) => {
+  const { deckId, name, art } = e.detail || {};
+  if (deckId === 'edit') { artEditHook?.(name, art); return; }
+  const deck = getDeck(deckId); if (!deck) return;
+  if (!setArt(deck, name, art)) return;
+  saveDeck(deck);
+  toast(art ? `${name}: ${art.setName || art.set.toUpperCase()} art saved to this deck` : `${name}: default art`);
+  if (document.querySelector(`.cardlines[data-hold-deck="${CSS.escape(deckId)}"]`)) deckView(deckId);
+});
+
 function deckEdit(id) {
   const deck = getDeck(id); if (!deck) return go('decks');
   const work = { commanders: deck.commanders.map((c) => ({ ...c })), cards: deck.cards.map((c) => ({ ...c })) };
@@ -414,6 +444,7 @@ function deckEdit(id) {
     if (mode === 'list' && app.querySelector('.addcard')) draw();
   });
   const total = () => deckCount(work);
+  artEditHook = (name, art) => { if (setArt(work, name, art)) { toast(art ? `${name}: ${art.setName || art.set.toUpperCase()} art — tap Save deck to keep it` : `${name}: default art — tap Save deck to keep it`); if (mode === 'list') draw(); } };
   const inDeck = (n) => work.cards.find((x) => nameKey(x.name) === nameKey(n))?.qty || (work.commanders.some((x) => nameKey(x.name) === nameKey(n)) ? 1 : 0);
   // Search results: tap a row to add it; hold it to see the card, with "Add to deck" and ✕ in the preview.
   const sugHtml = () => {
@@ -507,9 +538,9 @@ function deckEdit(id) {
       ${n < 100 && work.commanders.length ? `<button class="btn ghost fillbtn" data-k="fill">✨ Fill the rest <small>${100 - n} card${100 - n === 1 ? '' : 's'} that suit ${h(work.commanders[0].name.split(',')[0])}, from EDHREC</small></button>` : ''}
       <p class="hint">Press and hold a card's name for 1 second to see it — you can take it out from there.</p>
       <h4 class="grp">Commander${work.commanders.length > 1 ? 's' : ''} <small>${work.commanders.length}</small></h4>
-      <ul class="editlines cmdlines">${work.commanders.map((c) => `<li class="cmdrow" role="button" tabindex="0" data-hold data-hold-name="${h(c.name)}"><span>${h(c.name)}${dfc(c.name)}</span><small>tap to see · change with Set commander</small></li>`).join('') || '<li><span>None yet</span></li>'}</ul>
+      <ul class="editlines cmdlines" data-hold-deck="edit">${work.commanders.map((c) => `<li class="cmdrow" role="button" tabindex="0" data-hold data-hold-name="${h(c.name)}"${artImg(c)}><span>${h(c.name)}${dfc(c.name)}</span><small>tap to see · change with Set commander</small></li>`).join('') || '<li><span>None yet</span></li>'}</ul>
       <h4 class="grp">Deck <small>${n - work.commanders.reduce((s2, c) => s2 + c.qty, 0)}</small></h4>
-      <ul class="editlines">${sorted.map((c) => `<li data-n="${h(c.name)}" data-hold data-hold-name="${h(c.name)}" data-hold-act="${c.qty > 1 ? `Remove one (${c.qty} in deck)` : 'Remove from deck'}" data-hold-act-cls="danger"><span>${h(c.name)}${dfc(c.name)}</span><span class="qty"><button class="btn ghost small" data-d="-1" aria-label="One fewer">−</button><b>${c.qty}</b><button class="btn ghost small" data-d="1" aria-label="One more">+</button><button class="btn ghost small" data-d="x" aria-label="Remove">✕</button></span></li>`).join('')}</ul>
+      <ul class="editlines" data-hold-deck="edit">${sorted.map((c) => `<li data-n="${h(c.name)}" data-hold data-hold-name="${h(c.name)}"${artImg(c)} data-hold-act="${c.qty > 1 ? `Remove one (${c.qty} in deck)` : 'Remove from deck'}" data-hold-act-cls="danger"><span>${h(c.name)}${dfc(c.name)}</span><span class="qty"><button class="btn ghost small" data-d="-1" aria-label="One fewer">−</button><b>${c.qty}</b><button class="btn ghost small" data-d="1" aria-label="One more">+</button><button class="btn ghost small" data-d="x" aria-label="Remove">✕</button></span></li>`).join('')}</ul>
       ${removed.size ? `<h4 class="grp">Taken out <small>tap to put back</small></h4><ul class="editlines out">${[...removed.values()].map((c) => `<li data-back="${h(c.name)}" data-hold data-hold-name="${h(c.name)}" data-hold-act="Put back in deck" data-hold-act-cls="go"><span>${h(c.name)}</span><small>${c.qty}×</small></li>`).join('')}</ul>` : ''}` : `
       <p class="hint">One card per line, like <code>1 Sol Ring</code>. Keep the commander under a "Commander" line.</p>
       <textarea id="dtext" rows="16">${h(deckToText({ ...deck, ...work }))}</textarea>
@@ -558,11 +589,11 @@ function deckEdit(id) {
     if (k === 'apply') {
       const p = parseDeckText($('#dtext').value);
       if (!p.cards.length && !p.commanders.length) { toast('No cards found in that list'); return; }
-      work.cards = p.cards; if (p.commanders.length) work.commanders = p.commanders; mode = 'list'; removed.clear(); toast(`${deckCount(work)} cards`); return draw();
+      pendingArtFromImport([...p.commanders, ...p.cards]); work.cards = p.cards; if (p.commanders.length) work.commanders = p.commanders; mode = 'list'; removed.clear(); toast(`${deckCount(work)} cards`); return draw();
     }
     if (k === 'cancel') { app.onclick = null; go('deck', id); return; }
     if (k === 'save') {
-      if (mode === 'text') { const p = parseDeckText($('#dtext').value); if (p.cards.length || p.commanders.length) { work.cards = p.cards; if (p.commanders.length) work.commanders = p.commanders; } }
+      if (mode === 'text') { const p = parseDeckText($('#dtext').value); pendingArtFromImport([...p.commanders, ...p.cards]); if (p.cards.length || p.commanders.length) { work.cards = p.cards; if (p.commanders.length) work.commanders = p.commanders; } }
       deck.commanders = work.commanders; deck.cards = work.cards; saveDeck(deck);
       const n = deckCount(deck);
       toast(n === 100 ? 'Saved — 100 cards ✓' : `Saved with ${n} cards. It needs exactly 100 to be played (unless a card in it allows more).`, 4500);
@@ -1355,6 +1386,7 @@ async function labView(id) {
   try {
     defs = await loadDefs(deck, (d, t) => { const p = $('.busy p'); if (p) p.textContent = `Loading cards… ${d}/${t}`; });
     if (deck.renamed) { delete deck.renamed; const gone = mergeNameVariants(deck); saveDeck(deck); if (gone) { toast(`Removed ${gone} extra cop${gone === 1 ? 'y' : 'ies'} of cards already in this deck — it now has ${deckCount(deck)} cards.`, 5000); return deckView(id); } }
+    if (deck.artResolved) { delete deck.artResolved; saveDeck(deck); }
   }
   catch (e) { toast("Couldn't reach Scryfall: " + e.message, 5000); return go('deck', id); }
   if (!defs.commanders.length) { toast('Set a commander first.'); return go('deck', id); }
@@ -1397,6 +1429,8 @@ function helpView() {
     <ul>
       <li><b>Play a card:</b> drag a glowing card up from your hand onto your board, or tap it and choose an action. Mana is paid automatically.</li>
       <li><b>Look closer:</b> press and hold any card for 1 second to see it large (✕ closes it). Tap it for its menu: abilities, tapping for mana, counters, tokens, attaching, moving zones and rulings.</li>
+      <li><b>Other art:</b> in a card's preview, tap 🎨 <b>Other art</b> to see every printing (Secret Lair and Universes Beyond too). From a deck's page or ✎ Edit cards, <b>Use this art in my deck</b> keeps the one you picked and <b>Default art</b> undoes it. It's only the picture: the card plays the same.</li>
+      <li><b>Shuffle animation:</b> card backs riffle on a library whenever it's shuffled. Turn it off in Settings → Shuffle animation.</li>
       <li><b>Combat:</b> tap creatures to attack, and choose which opponent (or planeswalker) at the top. When attacked, tap your creature, then the attacker it blocks.</li>
       <li><b>Undo:</b> during your main phase, ↶ Undo steps back through what you did.</li>
       <li><b>Saving:</b> games save automatically. Resume from the home screen.</li>
@@ -1450,6 +1484,7 @@ function settingsView(arg) {
       ${themePickerHtml(s)}
       <label class="field">AI speed<select name="aiSpeed">${[[150, 'Fast'], [650, 'Normal'], [1200, 'Slow']].map(([v, l]) => `<option value="${v}" ${+s.aiSpeed === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="check"><input type="checkbox" name="animations" ${s.animations !== false ? 'checked' : ''}> Animations (attacks, tokens, counters, spells)</label>
+      <label class="check"><input type="checkbox" name="shuffleAnim" ${s.shuffleAnim !== false ? 'checked' : ''}> Shuffle animation (when a library is shuffled; off when Animations are off)</label>
       <label class="check"><input type="checkbox" name="coach" ${s.coach !== false ? 'checked' : ''}> Coach: show the 💡 Hint button</label>
       <label class="check"><input type="checkbox" name="chatter" ${s.chatter !== false ? 'checked' : ''}> AI table talk (short reactions from opponents)</label>
       <label class="check"><input type="checkbox" name="showArt" ${s.showArt !== false ? 'checked' : ''}> Show card art (turn off to save mobile data)</label>
@@ -1474,7 +1509,7 @@ function settingsView(arg) {
   $('form.settings').onsubmit = (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
-    settings = { ...settings, name: f.get('name') || 'You', aiSpeed: +f.get('aiSpeed'), showArt: !!f.get('showArt'), animations: !!f.get('animations'), coach: !!f.get('coach'), chatter: !!f.get('chatter'), stopForInstants: !!f.get('stopForInstants'), autoCommandZone: !!f.get('autoCommandZone'), aiAssist: f.get('aiAssist'), payChoice: f.get('payChoice') || 'always', myAssist: f.get('myAssist'), playmat: f.get('playmat') || 'felt', sleeve: f.get('sleeve') || 'gold', edhrecProxy: String(f.get('edhrecProxy') || '').trim() };
+    settings = { ...settings, name: f.get('name') || 'You', aiSpeed: +f.get('aiSpeed'), showArt: !!f.get('showArt'), animations: !!f.get('animations'), shuffleAnim: !!f.get('shuffleAnim'), coach: !!f.get('coach'), chatter: !!f.get('chatter'), stopForInstants: !!f.get('stopForInstants'), autoCommandZone: !!f.get('autoCommandZone'), aiAssist: f.get('aiAssist'), payChoice: f.get('payChoice') || 'always', myAssist: f.get('myAssist'), playmat: f.get('playmat') || 'felt', sleeve: f.get('sleeve') || 'gold', edhrecProxy: String(f.get('edhrecProxy') || '').trim() };
     saveSettings(settings); edhrec.setProxy(settings.edhrecProxy); toast('Saved');
   };
   bindThemePicker($('.themepick'));

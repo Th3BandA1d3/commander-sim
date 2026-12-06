@@ -6,7 +6,9 @@ import { trim } from '../js/scryfall.js';
 import { Game } from '../js/engine.js';
 import { AIController } from '../js/ai.js';
 import { planPayment } from '../js/mana.js';
-import { snapshot, restoreInto, gameFromSnapshot } from '../js/save.js';
+import { snapshot, restoreInto, gameFromSnapshot, defKey } from '../js/save.js';
+import { withArt, printRow, setArt, pendingArtFromImport, hasArt } from '../js/art.js';
+import { unhandledOf } from '../js/cards.js';
 import { CARDS, byName, monoDeck } from './fixtures.mjs';
 import { FriendsNet, mergePlayers, sortPlayers, isActive, agoText, cleanName as cleanPlayerName, writeFriends, readFriends } from '../js/friends.js';
 
@@ -334,6 +336,83 @@ const fakeRelay = () => {
     for (const k of Object.keys(phones)) phones[k].net.stop(false);
   });
   delete globalThis.localStorage;
+}
+
+// ---------- deck shuffle animation (v1.84) ----------
+await test('shuffle: every library shuffle goes through shuffleLibrary (no direct shuffles of a library in the engine)', async () => {
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../js/engine.js', import.meta.url), 'utf8');
+  const bad = src.split('\n').filter((l) => /shuffle\([^)]*library/.test(l) && !/shuffleLibrary\(pl\) \{|^\s*shuffle\(pl\.library, this\.rng\);$/.test(l));
+  assert.deepEqual(bad, []);
+});
+await test('shuffle: the io.shuffled hook fires once per shuffle (opening shuffles, tutors, manual), and headless games never wait on it', async () => {
+  const seen = [];
+  const g = new Game({ players: [mkP('A', monoDeck('Goreclaw, Terror of Qal Sisma', 'G', ['Grizzly Bears'])), mkP('B', monoDeck('Isamaru, Hound of Konda', 'W', ['Grizzly Bears']))], seed: 5, io: { shuffled: (pl) => seen.push(pl.name) }, settings: { maxTurns: 30 } });
+  await g.start();
+  assert.deepEqual(seen.slice(0, 2).sort(), ['A', 'B'], 'one opening shuffle per player');
+  const n0 = seen.length;
+  g.shuffleLibrary(g.players[0]);
+  assert.equal(seen.length, n0 + 1);
+  await g.run();
+  assert.equal(seen.length, g.shuffleCount, 'every shuffleLibrary call fired the hook exactly once');
+  // No hook at all (tests, tools/daily.mjs, js/sim.js): the default is a no-op and nothing waits.
+  const h = new Game({ players: [mkP('A', monoDeck('Goreclaw, Terror of Qal Sisma', 'G', ['Grizzly Bears'])), mkP('B', monoDeck('Isamaru, Hound of Konda', 'W', ['Grizzly Bears']))], seed: 5, settings: { maxTurns: 30 } });
+  const t0 = Date.now(); await h.run();
+  assert.ok(h.shuffleCount >= 2 && Date.now() - t0 < 20000);
+  // A hook that throws never breaks the game.
+  const k = new Game({ players: [mkP('A', monoDeck('Goreclaw, Terror of Qal Sisma', 'G', ['Grizzly Bears'])), mkP('B', monoDeck('Isamaru, Hound of Konda', 'W', ['Grizzly Bears']))], seed: 6, io: { shuffled: () => { throw new Error('boom'); } }, settings: { maxTurns: 10 } });
+  await k.run(); assert.ok(k.shuffleCount >= 2);
+});
+
+// ---------- alternate card art (v1.84) ----------
+{
+  const sol = trim({ object: 'card', id: 'sol-default', oracle_id: 'o-sol', name: 'Sol Ring', layout: 'normal', mana_cost: '{1}', cmc: 1, type_line: 'Artifact', oracle_text: '{T}: Add {C}{C}.', colors: [], color_identity: [], keywords: [], legalities: { commander: 'legal' }, set: 'cmr', collector_number: '472', image_uris: { small: 's-default', normal: 'n-default', art_crop: 'a-default' } });
+  const sldRaw = { object: 'card', id: 'sol-sld', oracle_id: 'o-sol', name: 'Sol Ring', set: 'sld', set_name: 'Secret Lair Drop', collector_number: '1512', released_at: '2023-08-01', image_uris: { small: 's-sld', normal: 'n-sld', art_crop: 'a-sld' } };
+  const sld = printRow(sldRaw);
+  await test('alt art: a printing row keeps id, set, number, set name, year and pictures; no picture → skipped', async () => {
+    assert.deepEqual([sld.id, sld.set, sld.num, sld.setName, sld.year, sld.image.normal], ['sol-sld', 'sld', '1512', 'Secret Lair Drop', '2023', 'n-sld']);
+    assert.equal(printRow({ ...sldRaw, image_uris: undefined }), null);
+    const dfc = printRow({ id: 'x', set: 'mid', collector_number: '1', card_faces: [{ image_uris: { small: 'f1s', normal: 'f1n', art_crop: 'f1a' } }, { image_uris: { small: 'f2s', normal: 'f2n', art_crop: 'f2a' } }] });
+    assert.deepEqual(dfc.faces.map((f) => f.normal), ['f1n', 'f2n']);
+  });
+  await test('alt art: a deck with another printing gets the same Oracle text and automation, only the picture changes', async () => {
+    const a = makeDef(sol); const b = makeDef(withArt(sol, sld));
+    assert.equal(b.name, a.name); assert.equal(b.oracle, a.oracle);
+    assert.deepEqual(unhandledOf(b), unhandledOf(a));
+    assert.deepEqual(JSON.stringify(b.abilities || b.activated || null), JSON.stringify(a.abilities || a.activated || null));
+    assert.equal(a.image.normal, 'n-default'); assert.equal(b.image.normal, 'n-sld');
+    assert.notEqual(defKey(a), defKey(b), 'saved games keep the two pictures apart');
+    assert.equal(withArt(sol, null), sol, 'no choice = the default card, untouched');
+    assert.equal(withArt(sol, { set: 'zzz', num: '9' }), sol, 'a pending (unknown) printing keeps the default art');
+  });
+  await test('alt art: the choice survives save/load, and decks saved without one load unchanged', async () => {
+    const mem = {}; globalThis.localStorage = { getItem: (k) => mem[k] ?? null, setItem: (k, v) => { mem[k] = String(v); }, removeItem: (k) => { delete mem[k]; } };
+    const { saveDeck, getDeck } = await import('../js/storage.js');
+    const old = saveDeck({ title: 'Old', commanders: [{ name: 'Isamaru, Hound of Konda', qty: 1 }], cards: [{ name: 'Sol Ring', qty: 1, set: 'cmr', num: '472' }] });
+    const before = JSON.stringify(getDeck(old.id).cards);
+    const d = saveDeck({ title: 'Art', commanders: [{ name: 'Isamaru, Hound of Konda', qty: 1 }], cards: [{ name: 'Sol Ring', qty: 1 }, { name: 'Plains', qty: 10 }] });
+    assert.equal(setArt(d, 'Sol Ring', sld), 1); saveDeck(d);
+    const back = getDeck(d.id);
+    assert.deepEqual(back.cards[0].art, { id: 'sol-sld', set: 'sld', num: '1512', image: sld.image });
+    assert.equal(back.cards[1].art, undefined, 'an untouched card keeps the default art');
+    assert.equal(JSON.stringify(getDeck(old.id).cards), before, 'an old deck loads unchanged');
+    assert.ok(!hasArt(getDeck(old.id).cards[0].art));
+    setArt(back, 'Sol Ring', null);
+    assert.deepEqual(back.cards[0], { name: 'Sol Ring', qty: 1 }, 'Default art undoes the choice');
+    delete globalThis.localStorage;
+  });
+  await test('alt art: export writes "1 Card Name (SET) 123" and import reads it back as the chosen printing', async () => {
+    const deck = { title: 'Art', commanders: [{ name: 'Isamaru, Hound of Konda', qty: 1 }], cards: [{ name: 'Sol Ring', qty: 1 }, { name: 'Plains', qty: 10 }] };
+    setArt(deck, 'Sol Ring', sld);
+    const txt = deckToText(deck);
+    assert.match(txt, /^1 Sol Ring \(SLD\) 1512$/m); assert.match(txt, /^10 Plains$/m);
+    const p = parseDeckText(txt); pendingArtFromImport([...p.commanders, ...p.cards]);
+    const s = p.cards.find((c) => c.name === 'Sol Ring');
+    assert.deepEqual(s.art, { set: 'sld', num: '1512' });
+    assert.equal(p.cards.find((c) => c.name === 'Plains').art, undefined, 'plain "1 Card Name" lines keep working');
+    assert.equal(withArt(sol, s.art), sol, 'until it is looked up, the default art shows (no error)');
+    assert.match(deckToText(p), /^1 Sol Ring \(SLD\) 1512$/m, 'the round trip keeps the printing');
+  });
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
