@@ -23,7 +23,7 @@ GitHub Pages hosts it for free. You can do this from a phone browser.
 2. Tap **Add file → Upload files**, upload everything in this folder (keep the `js/` folder structure), and commit.
 3. Go to **Settings → Pages**. Set Source to **Deploy from a branch** and Branch to **main / (root)**, then save.
 4. After a minute your app is live at `https://<your-username>.github.io/commander-sim/`.
-5. Open that link on your phone and add it to your home screen: on iPhone, Share → **Add to Home Screen**; on Android, ⋮ → **Install app**.
+5. Open that link on your phone and add it to your home screen: on iPhone, Share → **Add to Home Screen**; on Android, ⋮ → **Install app**. The in-app Guide has step-by-step help for every phone and computer (Guide → **Add the app to your phone**).
 
 Any static host works too (Netlify Drop, Cloudflare Pages). The camera only works over `https://`, and every one of these hosts uses https.
 

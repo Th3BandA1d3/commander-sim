@@ -15,7 +15,35 @@ export const GUIDE = [
       <li><b>Pay for it:</b> the app shows which lands it will use. Tap <b>Pay</b> to accept, or tap different lands first. (To skip this step, go to Settings → <b>Choose what taps for mana</b>.)</li>
       <li><b>Stop any time.</b> Games save themselves. Tap <b>Resume game</b> on the home screen to carry on.</li>
       <li><b>Back up your decks:</b> Settings → Backup. Deleting the app deletes your decks.</li>
+      <li><b>Want it on your phone like an app?</b> See <b>Add the app to your phone</b> just below.</li>
     </ol>`,
+  },
+  {
+    // v1.108: how to put the app on a phone, tablet or computer.
+    id: 'install', icon: '📲', title: 'Add the app to your phone', tags: 'install home screen iphone ipad ios android samsung chrome safari firefox edge computer mac windows desktop app icon pwa offline',
+    html: `<p>Commander Realms runs in your web browser, but you can add it to your phone like a normal app. It then opens full screen from its own icon, and works without internet once it has loaded once. (A few things still need internet, like finding new cards and online play.) There's nothing to download from an app store.</p>
+      <h4>iPhone or iPad</h4><ol>
+      <li>Open the app's web address in <b>Safari</b>. (On newer iPhones, Chrome works too.)</li>
+      <li>Tap the <b>Share</b> button: the square with an arrow pointing up. In Safari it's at the bottom of the screen; on an iPad, at the top.</li>
+      <li>Scroll down and tap <b>Add to Home Screen</b>. If you don't see it, tap <b>Edit Actions</b> at the bottom of the list to add it.</li>
+      <li>Leave <b>Open as Web App</b> on if you see it, then tap <b>Add</b>. The icon appears on your home screen.</li>
+      </ol>
+      <p class="hint"><b>Important on iPhone and iPad:</b> the home-screen app keeps its own decks, separate from Safari. If you already made decks in Safari, first go to Settings → Backup and save a backup file there. Then open the new icon and restore it in Settings → Backup.</p>
+      <h4>Android</h4><ol>
+      <li>Open the app's web address in <b>Chrome</b>.</li>
+      <li>Tap <b>⋮</b> (top right), then <b>Add to Home screen</b> or <b>Install app</b>. Chrome may also offer it by itself in a banner at the bottom.</li>
+      <li>Tap <b>Install</b> (or <b>Add</b>). The icon appears on your home screen and in your app list.</li>
+      </ol>
+      <p class="hint"><b>Samsung Internet:</b> tap ☰ (bottom right), then <b>Add page to</b> → <b>Home screen</b>. <b>Firefox:</b> tap ⋮, then <b>Add to Home screen</b>.</p>
+      <h4>Computer</h4><ul>
+      <li><b>Chrome or Edge (Windows, Mac, Chromebook):</b> click the install icon at the right end of the address bar (a small screen with a down arrow), or open the ⋮ / … menu and choose <b>Install</b>. It opens in its own window.</li>
+      <li><b>Safari on a Mac:</b> choose <b>File → Add to Dock</b>.</li>
+      </ul>
+      <h4>Good to know</h4><ul>
+      <li><b>Updates are automatic.</b> If a change doesn't show up, close the app completely and open it again.</li>
+      <li><b>Removing the icon deletes the decks inside it.</b> Back them up first: Settings → Backup.</li>
+      <li><b>Each phone has its own decks.</b> To move decks to another phone or browser, save a backup on one and restore it on the other.</li>
+      </ul>`,
   },
   {
     id: 'card', icon: '🔎', title: 'How to read a card', tags: 'card parts name cost type text power toughness legendary colour identity example',
@@ -266,7 +294,7 @@ export const GUIDE = [
   {
     id: 'backup', icon: '💾', title: 'Backup & installing', tags: 'save restore gist github file install home screen phone',
     html: `<ul>
-      <li><b>Put it on your home screen:</b> on iPhone, open the app in Safari, tap Share, then <b>Add to Home Screen</b>. On Android, open it in Chrome, tap ⋮, then <b>Install app</b>.</li>
+      <li><b>Put it on your home screen:</b> see <b>Add the app to your phone</b> near the top of this Guide for step-by-step help for iPhone, Android and computers.</li>
       <li><b>Your decks live only on this phone.</b> Deleting the app deletes them, so back them up.</li>
       <li><b>Back up:</b> go to Settings → Backup. Save a backup file to keep somewhere safe, or, if you have a GitHub account, connect it so <b>Back up now</b> saves a private copy you can restore later.</li>
       <li><b>App won't start?</b> Tap <b>Repair and reload</b> on the loading screen. Your decks are kept.</li>
