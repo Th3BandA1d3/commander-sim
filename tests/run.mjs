@@ -419,6 +419,15 @@ await test('binders: a deck is in one binder at a time; duplicates start outside
     assert.deepEqual(back.cards[0], { name: 'Sol Ring', qty: 1 }, 'Default art undoes the choice');
     delete globalThis.localStorage;
   });
+  await test('alt art: a flip card saves its art whether named "Front // Back" or by its front face (v1.104)', () => {
+    const deck = { commanders: [{ name: 'Etali, Primal Conqueror // Etali, Primal Annihilator', qty: 1, face: 0 }], cards: [{ name: 'Sol Ring', qty: 1 }] };
+    const p = { id: 'etali-alt', set: 'mom', num: '137b', faces: [{ normal: 'f0' }, { normal: 'f1' }] };
+    assert.equal(setArt(deck, 'Etali, Primal Conqueror', p), 1, 'the front-face name finds the deck entry');
+    assert.equal(deck.commanders[0].art.id, 'etali-alt');
+    assert.equal(setArt(deck, 'Etali, Primal Conqueror // Etali, Primal Annihilator', null), 1, 'the full name clears it');
+    assert.equal(deck.commanders[0].art, undefined);
+    assert.equal(setArt(deck, 'Etali', p), 0, 'a different name matches nothing');
+  });
   await test('alt art: export writes "1 Card Name (SET) 123" and import reads it back as the chosen printing', async () => {
     const deck = { title: 'Art', commanders: [{ name: 'Isamaru, Hound of Konda', qty: 1 }], cards: [{ name: 'Sol Ring', qty: 1 }, { name: 'Plains', qty: 10 }] };
     setArt(deck, 'Sol Ring', sld);

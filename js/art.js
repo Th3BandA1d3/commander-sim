@@ -48,11 +48,15 @@ export function artChoice(p) {
   return a;
 }
 
+// v1.104: a double-faced card can be named by its full "Front // Back" name or by its front face alone; both match.
+const front = (n) => String(n || '').split(' // ')[0];
+export const sameCard = (a, b) => a === b || front(a) === front(b);
+
 // Set (or with art = null, clear) the art of every entry named `name` in a deck ({ commanders, cards }). Returns how many changed.
 export function setArt(deck, name, art) {
   let n = 0;
   for (const e of [...(deck.commanders || []), ...(deck.cards || [])]) {
-    if (e.name !== name) continue;
+    if (!sameCard(e.name, name)) continue;
     n++;
     if (art) { e.art = artChoice(art); e.set = art.set; e.num = art.num; }
     else { delete e.art; delete e.set; delete e.num; }

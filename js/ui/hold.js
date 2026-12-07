@@ -175,14 +175,14 @@ export function showPreview({ img, def, showArt = true, face = 0, _keepNav = fal
       (curEl?.isConnected ? curEl : document).dispatchEvent(new CustomEvent('facechoice', { bubbles: true, detail: { deckId: st.deckId, name: holdName, face: st.face } }));
       return;
     }
-    if (e.target.closest?.('[data-arts]')) { openArts(el, st, artName, deckId); return; }
-    if (e.target.closest?.('[data-useart]')) { if (st.pick) chooseArt(st.pick, artName, deckId); return; }
-    if (e.target.closest?.('[data-defart]')) { chooseArt(null, artName, deckId); return; }
+    if (e.target.closest?.('[data-arts]')) { openArts(el, st, artName, deckId, holdName); return; }
+    if (e.target.closest?.('[data-useart]')) { if (st.pick) chooseArt(st.pick, holdName || artName, deckId); return; }
+    if (e.target.closest?.('[data-defart]')) { chooseArt(null, holdName || artName, deckId); return; }
     if (e.target.closest?.('.peek-arts')) {
       const a = e.target.closest('[data-art]'); if (!a || Math.hypot(dx, dy) >= 12) return;
       const i = +a.dataset.art; const now = Date.now();
       // v1.94: a double tap uses this art in the deck (the ✓ moves to it); a single tap just shows it.
-      if (deckId && st.lastTap && st.lastTap.i === i && now - st.lastTap.t < 400) { st.lastTap = null; useArtHere(el, st, i, artName, deckId); return; }
+      if (deckId && st.lastTap && st.lastTap.i === i && now - st.lastTap.t < 400) { st.lastTap = null; useArtHere(el, st, i, holdName || artName, deckId); return; }
       st.lastTap = { i, t: now }; pickArt(el, st, i); return;
     }
     const arrow = e.target.closest?.('[data-step]');
@@ -202,7 +202,9 @@ export function showPreview({ img, def, showArt = true, face = 0, _keepNav = fal
 
 // ---------- other art (v1.84) ----------
 function paintBody(el, st) { const body = el.querySelector('.peek-body'); if (body) body.innerHTML = cardHtml(st); }
-async function openArts(el, st, name, deckId) {
+// v1.104: name finds the printings (front face of a flip card); deckName is the deck's own name for the card
+// ("Front // Back"), so the ✓ and the saved choice land on the right deck entry.
+async function openArts(el, st, name, deckId, deckName = name) {
   let box = el.querySelector('.peek-arts');
   if (box) { box.remove(); el.classList.remove('arts-open'); return; }
   box = document.createElement('div'); box.className = 'peek-arts';
@@ -212,7 +214,7 @@ async function openArts(el, st, name, deckId) {
   try { list = await printsFor(name); } catch (e) { box.innerHTML = `<p class="peek-arts-msg">Couldn't load the printings — ${h(e.message)}</p>`; return; }
   if (!el.isConnected) return;
   st.prints = list;
-  const cur = deckId ? artLookup(deckId, name) : null;
+  const cur = deckId ? artLookup(deckId, deckName || name) : null;
   const strip = list.map((p, i) => { const im = p.image?.small || p.faces?.[0]?.small; return `<button type="button" class="peek-art${isCur(p, cur) ? ' cur' : ''}" data-art="${i}" aria-label="${h(p.setName)} ${h(p.year)}">${im ? `<img src="${h(im)}" alt="" loading="lazy">` : ''}<small>${h(p.setName)}${p.year ? ` · ${h(p.year)}` : ''}</small></button>`; }).join('');
   const deckBtns = deckId ? '<div class="peek-artacts"><button type="button" class="btn go small" data-useart disabled>Use this art in my deck</button><button type="button" class="btn ghost small" data-defart>Default art</button></div>' : '';
   box.innerHTML = list.length ? `<p class="peek-arts-msg">${list.length} printing${list.length === 1 ? '' : 's'} — tap one to see it${deckId ? ' · double-tap to use it in your deck (✓ = in your deck now)' : ''}</p><div class="peek-strip">${strip}</div>${deckBtns}` : `<p class="peek-arts-msg">No other printings found.</p>${deckBtns}`;

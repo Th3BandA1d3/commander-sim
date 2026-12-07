@@ -11,7 +11,7 @@ import { loadPublishedFixes } from './devfixes.js';
 import { fetchCards, fuzzy, cachedSync, printsByNum, getCached } from './scryfall.js';
 import { openBook, binderPages, deckPages, miniCover, miniPage, closeBooks, pullOut, cardImg } from './ui/flipbook.js';
 import { STYLE_GROUPS, styleName, isHex, comboKey, PAGE_STYLES, pageName } from './binderstyles.js';
-import { withArt, hasArt, artChoice, setArt, pendingArtFromImport } from './art.js';
+import { withArt, hasArt, artChoice, setArt, sameCard, pendingArtFromImport } from './art.js';
 import { facesOf, FLIP_BADGE } from './faces.js';
 import { makeDef, partnerInfo, pairProblem, canBeSecondCommander, unhandledOf, commanderKind, canLeadDeck } from './cards.js';
 import { validateDeck, deckSizeRule } from './engine.js';
@@ -656,10 +656,12 @@ document.addEventListener('artchoice', (e) => {
   const deck = getDeck(deckId); if (!deck) return;
   if (!setArt(deck, name, art)) return;
   saveDeck(deck);
-  toast(art ? `${name}: ${art.setName || art.set.toUpperCase()} art saved to this deck` : `${name}: default art`);
+  toast(art ? `${name.split(' // ')[0]}: ${art.setName || art.set.toUpperCase()} art saved to this deck` : `${name.split(' // ')[0]}: default art`);
   // v1.94: an open flip book shows the new art in the card's pocket straight away.
-  const card = cachedSync(name); const img = (art ? art.image?.normal || art.faces?.[0]?.normal : null) || cardImg(card);
-  if (img) document.querySelectorAll(`.fbook [data-hold-deck="${CSS.escape(deckId)}"] [data-hold-name="${CSS.escape(name)}"]`).forEach((p) => { p.dataset.holdImg = img; const im = p.querySelector('img'); if (im) im.src = img; });
+  // v1.104: a flip card shows the new art on the side the deck shows (front or back).
+  const entry = [...deck.commanders, ...deck.cards].find((x) => sameCard(x.name, name));
+  const card = cachedSync(name) || cachedSync(name.split(' // ')[0]); const img = cardImg(card ? withArt(card, entry?.art) : null, entry?.face || 0) || (art ? art.image?.normal || art.faces?.[0]?.normal : null);
+  if (img) document.querySelectorAll(`.fbook [data-hold-deck="${CSS.escape(deckId)}"] [data-hold-name="${CSS.escape(entry?.name || name)}"]`).forEach((p) => { p.dataset.holdImg = img; const im = p.querySelector('img'); if (im) im.src = img; });
   // The deck page redraws once the card preview is closed (double-tapping arts keeps the preview open).
   if (document.querySelector(`.cardlines[data-hold-deck="${CSS.escape(deckId)}"]`)) {
     const redraw = () => { if (document.querySelector('.peek')) return setTimeout(redraw, 200); if (document.querySelector(`.cardlines[data-hold-deck="${CSS.escape(deckId)}"]`) && !document.querySelector('.fbook')) deckView(deckId); };
@@ -669,7 +671,7 @@ document.addEventListener('artchoice', (e) => {
 // v1.94: the card preview's Other art strip marks the art a deck uses now with ✓ (js/ui/hold.js).
 setArtLookup((deckId, name) => {
   const deck = deckId === 'edit' ? artEditDeck : getDeck(deckId); if (!deck) return null;
-  const e = [...(deck.commanders || []), ...(deck.cards || [])].find((x) => x.name === name);
+  const e = [...(deck.commanders || []), ...(deck.cards || [])].find((x) => sameCard(x.name, name));
   const def = cachedSync(name) || cachedSync(name.split(' // ')[0]);
   const defaultId = def?.id || null; const face = e?.face || 0;
   if (e?.art && (e.art.id || e.art.set)) return { id: e.art.id, set: e.art.set, num: e.art.num, defaultId, face };
@@ -715,7 +717,7 @@ function deckEdit(id) {
   });
   const total = () => deckCount(work);
   artEditDeck = work;
-  artEditHook = (name, art) => { if (setArt(work, name, art)) { toast(art ? `${name}: ${art.setName || art.set.toUpperCase()} art — tap Save deck to keep it` : `${name}: default art — tap Save deck to keep it`); if (mode === 'list') draw(); } };
+  artEditHook = (name, art) => { if (setArt(work, name, art)) { toast(art ? `${name.split(' // ')[0]}: ${art.setName || art.set.toUpperCase()} art — tap Save deck to keep it` : `${name}: default art — tap Save deck to keep it`); if (mode === 'list') draw(); } };
   const inDeck = (n) => work.cards.find((x) => nameKey(x.name) === nameKey(n))?.qty || (work.commanders.some((x) => nameKey(x.name) === nameKey(n)) ? 1 : 0);
   // Search results: tap a row to add it; hold it to see the card, with "Add to deck" and ✕ in the preview.
   const sugHtml = () => {
