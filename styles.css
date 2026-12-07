@@ -1171,3 +1171,14 @@ ul.devlist .dt { margin-right: 0; }
 .gchips[hidden] { display: none; }
 .btn.guidebtn { flex-direction: column; gap: 2px; } .btn.guidebtn small { font-size: 12px; opacity: .8; }
 .screen > .guidebtn { width: 100%; margin: 4px 0 14px; }
+.cardex { display: grid; gap: 14px; align-items: start; }
+@media (min-width: 560px) { .cardex { grid-template-columns: 220px 1fr; } }
+.cardsvg { width: 100%; max-width: 240px; margin: 0 auto; display: block; filter: drop-shadow(0 6px 14px #0006); }
+.cardkey { margin: 0; padding-left: 0 !important; list-style: none; counter-reset: k; }
+.cardkey li { counter-increment: k; position: relative; padding-left: 30px; }
+.cardkey li::before { content: counter(k); position: absolute; left: 0; top: 1px; width: 21px; height: 21px; border-radius: 50%; background: #d8a842; color: #151515; font-weight: 700; font-size: 12px; display: grid; place-items: center; }
+.gbody h4 { margin: 14px 0 4px; color: var(--gold); font-size: 14px; }
+.glinks { display: grid; gap: 8px; margin-top: 8px; }
+.glinks a { display: grid; gap: 2px; padding: 11px 13px; border-radius: var(--r); background: var(--panel2); border: 1px solid var(--line); color: var(--ink); text-decoration: none; }
+.glinks a b::after { content: ' ↗'; color: var(--gold); }
+.glinks a small { color: var(--muted); }

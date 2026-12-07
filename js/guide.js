@@ -155,20 +155,90 @@ export const GUIDE = [
       <tr><td><kbd>G</kbd> / <kbd>X</kbd></td><td>Graveyard / exile</td><td><kbd>L</kbd></td><td>Log</td></tr></table>`,
   },
   {
+    id: 'card', icon: '🔎', title: 'How to read a card', tags: 'card parts name cost type text power toughness legendary colour identity example',
+    html: `<div class="cardex">
+      <svg viewBox="0 0 250 350" class="cardsvg" role="img" aria-label="An example card, Thessa, Realm Warden, with its six parts numbered">
+        <defs><linearGradient id="cf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4ecd2"/><stop offset="1" stop-color="#d9cba3"/></linearGradient>
+          <linearGradient id="ca" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f6d98a"/><stop offset=".55" stop-color="#7fb0d6"/><stop offset="1" stop-color="#3d5f8c"/></linearGradient></defs>
+        <rect x="2" y="2" width="246" height="346" rx="14" fill="#151515"/>
+        <rect x="12" y="12" width="226" height="326" rx="8" fill="url(#cf)"/>
+        <rect x="18" y="18" width="214" height="26" rx="5" fill="#fbf6e6" stroke="#b9a777"/>
+        <text x="26" y="36" font-family="Georgia,serif" font-size="13" font-weight="700" fill="#222">Thessa, Realm Warden</text>
+        <g font-family="Georgia,serif" font-size="11" font-weight="700" text-anchor="middle">
+          <circle cx="184" cy="31" r="8" fill="#cfc8c2"/><text x="184" y="35" fill="#222">2</text>
+          <circle cx="203" cy="31" r="8" fill="#f8f2cf" stroke="#c9b97a"/><text x="203" y="35" fill="#8a6d10">☀</text>
+          <circle cx="222" cy="31" r="8" fill="#f8f2cf" stroke="#c9b97a"/><text x="222" y="35" fill="#8a6d10">☀</text></g>
+        <rect x="20" y="48" width="210" height="140" fill="url(#ca)" stroke="#b9a777"/>
+        <path d="M60 188 L125 92 L190 188 Z" fill="#ffffff55"/><circle cx="125" cy="84" r="16" fill="#fff6d0"/>
+        <path d="M95 188 q30 -60 60 0" fill="#2c4a6e99"/>
+        <rect x="18" y="192" width="214" height="22" rx="5" fill="#fbf6e6" stroke="#b9a777"/>
+        <text x="26" y="207" font-family="Georgia,serif" font-size="10.5" font-weight="700" fill="#222">Legendary Creature — Human Knight</text>
+        <rect x="22" y="218" width="206" height="96" fill="#fbf6e6" stroke="#cdbf96"/>
+        <text font-family="Georgia,serif" font-size="10" fill="#222"><tspan x="30" y="236" font-weight="700">Flying</tspan>
+          <tspan x="30" y="254">Whenever another creature you</tspan><tspan x="30" y="267">control enters, put a +1/+1</tspan><tspan x="30" y="280">counter on it.</tspan>
+          <tspan x="30" y="301" font-style="italic" fill="#666">"No one enters the realm unseen."</tspan></text>
+        <rect x="182" y="304" width="50" height="26" rx="6" fill="#fbf6e6" stroke="#b9a777"/>
+        <text x="207" y="322" font-family="Georgia,serif" font-size="14" font-weight="700" text-anchor="middle" fill="#222">3/4</text>
+        <g font-family="Inter,sans-serif" font-size="11" font-weight="700" text-anchor="middle">
+          ${[[14, 31, 1], [238, 14, 2], [100, 120, 3], [14, 203, 4], [14, 260, 5], [238, 304, 6]].map(([x, y, n]) => `<circle cx="${x}" cy="${y}" r="10" fill="#d8a842" stroke="#151515" stroke-width="2"/><text x="${x}" y="${y + 4}" fill="#151515">${n}</text>`).join('')}</g>
+      </svg>
+      <ol class="cardkey">
+        <li><b>Name.</b> Two cards with the same name are the same card. A Commander deck can only have one of each (except basic lands).</li>
+        <li><b>Mana cost.</b> What it costs to cast. This one needs 4 mana: any 2, plus 2 white (☀). The game pays it for you.</li>
+        <li><b>Art.</b> Just the picture. Other printings of a card play exactly the same.</li>
+        <li><b>Type line.</b> What kind of card it is. <b>Legendary Creature</b> means it can be your commander.</li>
+        <li><b>Rules text.</b> What it does. Words in bold, like <b>Flying</b>, are keywords. Italic text at the bottom is just story.</li>
+        <li><b>Power / toughness.</b> 3/4 deals 3 damage in a fight and is destroyed once it takes 4 damage in one turn.</li>
+      </ol>
+    </div>
+    <p class="hint">This is a made-up card, drawn for this guide. Press and hold any real card in the app to see it up close.</p>`,
+  },
+  {
     id: 'words', icon: '📖', title: "Words you'll see", tags: 'glossary terms definitions',
-    html: `<dl class="gloss">
-      <dt>Commander</dt><dd>Your leader card. Cast it from the command zone; it costs 2 more each time it returns there.</dd>
-      <dt>Mana</dt><dd>What you spend to play cards. The game pays for you.</dd>
-      <dt>Tap / untap</dt><dd>Turning a card sideways to use it. Your cards untap at the start of your turn.</dd>
-      <dt>Power / toughness</dt><dd>4/3 deals 4 damage in combat and dies to 3 damage in one turn.</dd>
-      <dt>Summoning sick</dt><dd>A new creature can't attack until your next turn (shown with a "z").</dd>
-      <dt>Instant</dt><dd>A spell you can cast on anyone's turn.</dd>
-      <dt>Token</dt><dd>A creature or object made by an effect, not a real card.</dd>
-      <dt>Library / graveyard / exile</dt><dd>Draw pile / discard pile / removed from the game.</dd>
-      <dt>Sacrifice</dt><dd>Put your own permanent into the graveyard.</dd>
-      <dt>Mulligan</dt><dd>Shuffle your opening hand away and draw a new one.</dd>
-      <dt>Goldfish</dt><dd>Practising against an opponent who does nothing.</dd>
-      <dt>Precon</dt><dd>A ready-made deck sold by Wizards of the Coast.</dd>
+    html: `<h4>The basics</h4><dl class="gloss">
+      <dt>Mana</dt><dd>The energy you spend to cast cards. It mostly comes from lands. Each turn you can play one land.</dd>
+      <dt>Colours</dt><dd>White, blue, black, red and green. Each colour has its own style, and its own mana symbol in card costs.</dd>
+      <dt>Spell</dt><dd>Any card you cast. Lands aren't spells: you just play them.</dd>
+      <dt>Permanent</dt><dd>A card that stays on the table after it's played: creatures, lands, artifacts, enchantments and planeswalkers.</dd>
+      <dt>Instant</dt><dd>A spell you can cast at almost any time, even on an opponent's turn or in reply to their spell.</dd>
+      <dt>Sorcery</dt><dd>A one-time spell you can only cast during your own turn, when nothing else is happening.</dd>
+      <dt>Token</dt><dd>A creature or object an effect creates. It isn't a real card, and it disappears if it leaves the table.</dd>
+    </dl>
+    <h4>Your turn &amp; combat</h4><dl class="gloss">
+      <dt>Tap / untap</dt><dd>Turning a card sideways shows it has been used this turn (to attack, or to make mana). All your cards turn back upright at the start of your turn.</dd>
+      <dt>Summoning sickness</dt><dd>A creature can't attack or tap on the turn it arrives. The app marks it with a "z".</dd>
+      <dt>Attack / block</dt><dd>You send creatures at an opponent. They can put their own creatures in the way to block.</dd>
+      <dt>Keywords</dt><dd>Short names for common abilities. <b>Flying</b> can only be blocked by flying or reach creatures. <b>Trample</b> pushes extra damage through a blocker. <b>Haste</b> can attack straight away. Search the guide or hold a card to see more.</dd>
+      <dt>Sacrifice</dt><dd>Putting one of your own permanents into your graveyard, usually to pay for something.</dd>
+    </dl>
+    <h4>Where cards go</h4><dl class="gloss">
+      <dt>Library</dt><dd>Your face-down draw pile.</dd>
+      <dt>Hand</dt><dd>The cards you've drawn and can cast.</dd>
+      <dt>Battlefield</dt><dd>The table, where your permanents are.</dd>
+      <dt>Graveyard</dt><dd>Your discard pile, face up. Used spells and destroyed cards go here.</dd>
+      <dt>Exile</dt><dd>Removed from the game. Cards here usually don't come back.</dd>
+      <dt>Command zone</dt><dd>Where your commander waits until you cast it.</dd>
+    </dl>
+    <h4>Commander rules</h4><dl class="gloss">
+      <dt>Commander</dt><dd>The legendary creature your deck is built around. You can cast it from the command zone whenever you can afford it.</dd>
+      <dt>Commander tax</dt><dd>Each time your commander goes back to the command zone, it costs 2 more to cast again.</dd>
+      <dt>Colour identity</dt><dd>Every mana symbol on your commander. Your other 99 cards can only use those colours.</dd>
+      <dt>Commander damage</dt><dd>A player who takes 21 combat damage from one commander loses, even with life left.</dd>
+      <dt>Singleton</dt><dd>Only one copy of each card in your deck, apart from basic lands.</dd>
+      <dt>Life</dt><dd>Everyone starts at 40. Drop to 0 and you're out.</dd>
+      <dt>Mulligan</dt><dd>Don't like your starting hand? Shuffle it back and draw a new one. Under Commander rules your first one is free.</dd>
+      <dt>Precon</dt><dd>A ready-to-play Commander deck sold by Wizards of the Coast.</dd>
+      <dt>Goldfish</dt><dd>Practising against an opponent who does nothing, to see how fast your deck works.</dd>
     </dl>`,
+  },
+  {
+    id: 'more', icon: '🔗', title: 'Learn more about Magic', tags: 'links rules website wizards edhrec wiki official tutorial',
+    html: `<p>These sites explain Magic and Commander in full. They open in your browser.</p>
+      <div class="glinks">
+        <a href="https://magic.wizards.com/en/how-to-play" target="_blank" rel="noopener"><b>How to Play Magic</b><small>Wizards of the Coast · official beginner guide: reading cards, card types, turns, combat and every keyword</small></a>
+        <a href="https://magic.wizards.com/en/formats/commander" target="_blank" rel="noopener"><b>The Commander format</b><small>Wizards of the Coast · official Commander rules and the power-level brackets</small></a>
+        <a href="https://edhrec.com/articles/how-to-build-a-commander-deck" target="_blank" rel="noopener"><b>How to build a Commander deck</b><small>EDHREC · lands, ramp, card draw and removal explained for new deckbuilders</small></a>
+        <a href="https://mtg.wiki/page/Commander_(format)" target="_blank" rel="noopener"><b>Commander on the MTG Wiki</b><small>MTG Wiki · the format's full rules, history and banned list in detail</small></a>
+      </div>`,
   },
 ];
