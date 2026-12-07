@@ -3167,5 +3167,109 @@ console.log('v1.86 Dev tools: step builder and publishing');
   });
 }
 
+console.log('Keen Engineering starter (v1.102)');
+{
+  const isl = () => card('Island', 'Basic Land — Island', '({T}: Add {U}.)');
+  const bears = (n = 'Grizzly Bears') => card(n, 'Creature — Bear', '', { power: '2', toughness: '2' });
+  await test('Ichor Wellspring draws when it enters and when it goes to the graveyard from the battlefield', async () => {
+    const g = game(); const a = g.players[0]; const h = a.hand.length;
+    const w = await onField(g, a, card('Ichor Wellspring', 'Artifact', 'When Ichor Wellspring enters or is put into a graveyard from the battlefield, draw a card.'));
+    assert.equal(a.hand.length, h + 1, 'enters');
+    await g.sacrifice(w); assert.equal(w.zone, 'graveyard'); assert.equal(a.hand.length, h + 2, 'put into the graveyard');
+  });
+  await test('Soul-Guide Lantern exiles each opponent\'s graveyard; Bojuka Bog wording targets a player', async () => {
+    const g = game(); const [a, b] = g.players;
+    for (const pl of [a, b]) for (let i = 0; i < 3; i++) g.put(g.makeCard(bears(), pl), pl, 'graveyard');
+    const lan = await onField(g, a, card('Soul-Guide Lantern', 'Artifact', 'When Soul-Guide Lantern enters, exile target card from a graveyard.\n{T}, Sacrifice Soul-Guide Lantern: Exile each opponent\'s graveyard.\n{1}, {T}, Sacrifice Soul-Guide Lantern: Draw a card.'));
+    assert.deepEqual(unhandledOf(lan.def), []);
+    const bGy = b.graveyard.length; const aGy = a.graveyard.length;
+    assert.ok(await g.activate(a, lan, 0));
+    assert.equal(b.graveyard.length, 0, "opponent's graveyard exiled"); assert.equal(a.graveyard.length, aGy + 1, 'own graveyard kept (plus the Lantern)');
+    assert.ok(b.exile.length >= bGy);
+    const bog = parseEffectText("Exile target player's graveyard."); assert.equal(bog.effects[0].type, 'exileWholeGy'); assert.ok(bog.effects[0].target.playersOnly);
+  });
+  await test('Myr Retriever returns another artifact card, never itself', async () => {
+    const g = game(); const a = g.players[0];
+    const mr = card('Myr Retriever', 'Artifact Creature — Myr', 'When Myr Retriever dies, return another target artifact card from your graveyard to your hand.', { power: '1', toughness: '1' });
+    const r1 = await onField(g, a, mr); await g.sacrifice(r1);
+    assert.equal(r1.zone, 'graveyard', 'alone in the graveyard: it stays');
+    await g.moveCard(r1, 'exile');
+    const rock = g.makeCard(card('Mind Stone', 'Artifact', '{T}: Add {C}.'), a); g.put(rock, a, 'graveyard');
+    const r2 = await onField(g, a, mr); await g.sacrifice(r2);
+    assert.equal(rock.zone, 'hand'); assert.equal(r2.zone, 'graveyard');
+  });
+  await test('Master Transmuter returns an artifact as a cost and puts an artifact from hand onto the battlefield', async () => {
+    const g = game(); const a = g.players[0];
+    const mt = await onField(g, a, card('Master Transmuter', 'Artifact Creature — Human Artificer', "{U}, {T}, Return an artifact you control to its owner's hand: You may put an artifact card from your hand onto the battlefield.", { power: '1', toughness: '2' }));
+    assert.deepEqual(unhandledOf(mt.def), []); assert.deepEqual(mt.def.activated[0].cost.bounce, { filter: 'artifact' });
+    await onField(g, a, isl()); mt.sick = false;
+    const rock = await onField(g, a, card('Mind Stone', 'Artifact', '{T}: Add {C}.'));
+    const big = g.makeCard(card('Myr Battlesphere', 'Artifact Creature — Myr Construct', '', { power: '4', toughness: '7', cmc: 7 }), a); g.put(big, a, 'hand');
+    const bear = g.makeCard(bears(), a); g.put(bear, a, 'hand');
+    assert.ok(await g.activate(a, mt, 0));
+    assert.equal(rock.zone, 'hand', 'the cheap artifact went back'); assert.equal(big.zone, 'battlefield'); assert.equal(bear.zone, 'hand', 'not a non-artifact');
+    assert.ok(mt.tapped);
+    const g2 = game(); const a2 = g2.players[0];
+    const mt2 = await onField(g2, a2, mt.def); mt2.sick = false; await onField(g2, a2, isl());
+    assert.ok(g2.canPayAbility(a2, mt2, mt2.def.activated[0]), 'it can return itself');
+  });
+  await test('Fall from Favor taps the creature, makes you monarch, and keeps it tapped unless its controller is the monarch', async () => {
+    const g = game(); const [a, b] = g.players;
+    const bear = await onField(g, b, bears());
+    const ff = g.makeCard(card('Fall from Favor', 'Enchantment — Aura', "Enchant creature\nWhen Fall from Favor enters, tap enchanted creature and you become the monarch.\nEnchanted creature doesn't untap during its controller's untap step unless that player is the monarch."), a);
+    assert.deepEqual(unhandledOf(ff.def), []);
+    ff.attachedTo = bear; g.put(ff, a, 'battlefield'); await g.enterBattlefield(ff, {});
+    assert.ok(bear.tapped); assert.equal(g.monarch, a);
+    await g.runPhase(b, 'untap'); assert.ok(bear.tapped, 'stays tapped');
+    g.monarch = b; await g.runPhase(b, 'untap'); assert.ok(!bear.tapped, 'untaps while its controller is the monarch');
+  });
+  await test('Graaz: others are 5/3 Juggernauts, Juggernauts must attack and can\'t be blocked by Walls', async () => {
+    const g = game(); const [a, b] = g.players;
+    const gz = await onField(g, a, card('Graaz, Unstoppable Juggernaut', 'Legendary Artifact Creature — Juggernaut', 'Juggernauts you control attack each combat if able.\nJuggernauts you control can\'t be blocked by Walls.\nOther creatures you control have base power and toughness 5/3 and are Juggernauts in addition to their other creature types.', { power: '7', toughness: '5' }));
+    assert.deepEqual(unhandledOf(gz.def), []);
+    const bear = await onField(g, a, bears());
+    assert.equal(g.power(bear), 5); assert.equal(g.toughness(bear), 3); assert.ok(g.hasSubtype(bear, 'juggernaut'));
+    assert.equal(g.power(gz), 7, 'Graaz keeps its own size');
+    const theirs = await onField(g, b, bears('Their Bears')); assert.equal(g.power(theirs), 2, "opponents' creatures unchanged");
+    bear.counters.p1p1 = 1; assert.equal(g.power(bear), 6, 'counters still apply'); bear.counters.p1p1 = 0;
+    const wall = await onField(g, b, card('Wall of Stone', 'Creature — Wall', 'Defender', { power: '0', toughness: '8' }));
+    assert.ok(!g.canBlock(wall, bear), 'no Walls'); assert.ok(g.canBlock(theirs, bear), 'other creatures can block');
+    assert.ok(g.mustAttackEach(bear)); assert.ok(!g.mustAttackEach(theirs));
+    g.sacrifice(wall); g.sacrifice(theirs);
+    bear.sick = false; g.active = 0; a.ctrl.declareAttackers = async () => [];
+    const life = b.life; await g.combatPhase(a);
+    assert.equal(b.life, life - 5, 'the Juggernaut attacked even though none were declared');
+  });
+  await test('Myr Battlesphere makes four Myr and taps X of them for +X/+0 and X damage to the defender', async () => {
+    const g = game(); const [a, b] = g.players;
+    const bs = await onField(g, a, card('Myr Battlesphere', 'Artifact Creature — Myr Construct', "When Myr Battlesphere enters, create four 1/1 colorless Myr artifact creature tokens.\nWhenever Myr Battlesphere attacks, you may tap X untapped Myr you control. If you do, Myr Battlesphere gets +X/+0 until end of turn and deals X damage to the player or planeswalker it's attacking.", { power: '4', toughness: '7' }));
+    assert.deepEqual(unhandledOf(bs.def), []);
+    const myr = a.battlefield.filter((c) => c.isToken && g.hasSubtype(c, 'myr')); assert.equal(myr.length, 4);
+    bs.tapped = true; g.combat = { attacker: a, attackers: [{ attacker: bs, defender: b, pw: null, blockers: [] }] };
+    const life = b.life;
+    await g.fireTriggers('attacks', { subject: bs, player: a, defender: b, that: b });
+    assert.ok(myr.every((c) => c.tapped)); assert.equal(g.power(bs), 8); assert.equal(b.life, life - 4);
+    g.combat = null;
+  });
+  await test('Misleading Signpost redirects an attacker only in the declare attackers step', async () => {
+    const g = new Game({ players: ['A', 'B', 'C'].map((n) => mkP(n, monoDeck('Isamaru, Hound of Konda', 'W', ['Grizzly Bears']))), seed: 3, io: { assist: async () => {} } });
+    const [a, b, c] = g.players; c.life = 60;
+    const sp = card('Misleading Signpost', 'Artifact', 'Flash\nWhen Misleading Signpost enters during the declare attackers step, you may reselect which player or permanent target attacking creature is attacking. (It can\'t attack its controller or their permanents.)\n{T}: Add {U}.', { mana_cost: '{2}{U}{U}', cmc: 4 });
+    assert.deepEqual(unhandledOf(sp), []);
+    const big = await onField(g, a, card('Big Beast', 'Creature — Beast', '', { power: '6', toughness: '6' }));
+    g.combat = { attacker: a, attackers: [{ attacker: big, defender: b, pw: null, blockers: [] }], step: 'blockers' };
+    await onField(g, b, sp); assert.equal(g.combat.attackers[0].defender, b, 'not in the declare blockers step');
+    g.combat.step = 'attackers'; await onField(g, b, sp);
+    assert.equal(g.combat.attackers[0].defender, c, 'sent to the other opponent');
+    // The window after attackers are declared: B casts it from hand with flash.
+    g.combat = { attacker: a, attackers: [{ attacker: big, defender: b, pw: null, blockers: [] }] }; g.active = 0;
+    for (let i = 0; i < 4; i++) await onField(g, b, isl());
+    const inHand = g.makeCard(sp, b); g.put(inHand, b, 'hand');
+    await g.attackersWindow(a);
+    assert.equal(inHand.zone, 'battlefield'); assert.equal(g.combat.attackers[0].defender, c);
+    g.combat = null;
+  });
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -99,6 +99,9 @@ export function manaSources(game, player, opts = {}) {
     let pref = 0;
     if (game.isLand(p)) pref = flex === 1 ? 0 : 1;
     else if (game.isCreature(p)) pref = 3;
+    // v1.102: a rock that only makes {C} (Sol Ring, Mind Stone) pays generic costs before your coloured lands,
+    // so coloured mana stays open (e.g. {U}{U} for Counterspell). Treasures etc. stay last (sacSelf below).
+    else if (!best.a.cost.mana && best.units.every((u) => u.length === 1 && u[0] === 'C')) pref = -0.5;
     else pref = 2;
     if (best.a.cost.sacSelf) pref = 5;
     if (best.a.cost.removeCounter) pref = 6; // spend Ramos's counters last

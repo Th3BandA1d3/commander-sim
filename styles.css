@@ -1182,3 +1182,25 @@ ul.devlist .dt { margin-right: 0; }
 .glinks a { display: grid; gap: 2px; padding: 11px 13px; border-radius: var(--r); background: var(--panel2); border: 1px solid var(--line); color: var(--ink); text-decoration: none; }
 .glinks a b::after { content: ' ↗'; color: var(--gold); }
 .glinks a small { color: var(--muted); }
+
+/* v1.102: Dev home page — "what needs you" tiles and one button per job */
+.devtiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 6px 0 12px; }
+.devtile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 10px 12px; border-radius: 12px; border: 1px solid rgb(var(--tint) / 10%); background: rgb(var(--tint) / 4%); color: inherit; font: inherit; cursor: pointer; }
+.devtile b { font-size: 24px; line-height: 1; }
+.devtile span { font-size: 12.5px; color: var(--muted); }
+.devtile.todo { border-color: #d8a84280; background: #d8a84218; }
+.devtile.mine { border-color: #6a9fd880; background: #6a9fd818; }
+.devjobs { display: grid; gap: 8px; margin: 6px 0 10px; }
+.devjob { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 12px; border-radius: 12px; border: 1px solid rgb(var(--tint) / 10%); background: rgb(var(--tint) / 4%); color: inherit; font: inherit; cursor: pointer; }
+.devjob .ji { font-size: 24px; flex: none; }
+.devjob .jt { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.devjob .jt small { color: var(--muted); font-size: 12.5px; line-height: 1.35; }
+.devjob .jgo { font-size: 22px; color: var(--muted); flex: none; }
+/* v1.102: fix editor — two numbered paths */
+.fxpath, details.fxself { border: 1px solid rgb(var(--tint) / 10%); border-radius: 12px; padding: 8px 12px; margin: 10px 0; }
+.fxpath h4, details.fxself > summary { margin: 2px 0 6px; font-size: 15px; font-weight: 700; cursor: pointer; }
+details.fxself > summary small { font-weight: 400; color: var(--muted); }
+.fxn { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--gold); color: #151515; font-size: 13px; font-weight: 800; margin-right: 6px; }
+.builder .tabwhat { margin: 4px 0 6px; }
+details.builder > .tabs.small { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+details.builder > .tabs.small button { padding: 8px 4px; }

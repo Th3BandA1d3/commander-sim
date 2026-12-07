@@ -2,7 +2,7 @@
 
 Guided, scripted tutorials, one per starter deck, built into the **Learn** tab.
 
-**Status (v1.84, Dec 6):** black (Wretched Ranks) and red (Reign of Dragons) are built and live (v1.47), with the shared tutorial engine; green (Tramplesaurus Rex) is live from v1.53, with scripted partner blocks; white (Calling All Angels) is live from v1.84, with a scripted partner attack and a guided block. Blue is still to build from this plan (it needs engine gaps 1 and 4 below fixed first).
+**Status (v1.102, Dec 6):** all five are built and live. Black and red from v1.47 (with the shared tutorial engine), green from v1.53, white from v1.84, and blue (Keen Engineering) from v1.102. Blue needed engine gaps 1 and 4 fixed first; both are fixed in v1.102. In the game the tokens are named "Thopter Token".
 
 Each tutorial is a real 1v1 game against a scripted **Practice partner**. You go first, the cards are stacked so the lesson happens on the right turn, and a guide box tells you what to do and why. You can always play something else. The guide adjusts, and the partner stays weak.
 
@@ -562,10 +562,10 @@ Add `tests/tutorials.mjs` (run like the others: `node tests/tutorials.mjs`). It 
 
 ## Engine gaps found while verifying
 
-1. **Artifact-creature "lords" also pump non-artifact creatures.** Master of Etherium's and Chief of the Foundry's "Other artifact creatures you control get +1/+1" parse to `filter.types: ['artifact','creature']`, which matches **any** creature. In the blue tutorial Sai shows 3/6 instead of 1/4. Combat totals in the script are unaffected because Sai never attacks, but the shown P/T is wrong. Fix it before shipping the blue tutorial (the type list must be AND, not OR).
+1. **(Fixed v1.102: `parseGroup` sets `allTypes` for "artifact creatures"; `matchesFilter` then needs every type.)** **Artifact-creature "lords" also pump non-artifact creatures.** Master of Etherium's and Chief of the Foundry's "Other artifact creatures you control get +1/+1" parse to `filter.types: ['artifact','creature']`, which matches **any** creature. In the blue tutorial Sai shows 3/6 instead of 1/4. Combat totals in the script are unaffected because Sai never attacks, but the shown P/T is wrong. Fix it before shipping the blue tutorial (the type list must be AND, not OR).
 2. **Steel Overseer does nothing.** Its effect is `{ type: 'counters', who: 'allYours', subtype: 'artifact' }`, and `hasSubtype(p, 'artifact')` (`engine.js:1885`) checks creature subtypes, so no artifact creature gets a counter. The blue script avoids Steel Overseer for this reason.
 3. **Can't respond with an activated ability.** `HumanController.respond` (`board.js:1606`) only stops for castable spells, so Gisa's response in the black tutorial is impossible today.
-4. **The autopayer taps coloured lands before rocks** for generic costs (`mana.js` `pref`), which can tap you out of Counterspell. Blue works around it with manual tapping; a smarter payer would help everyone.
+4. **(Fixed v1.102: rocks that only make {C} get pref −0.5 in `mana.js`.)** **The autopayer taps coloured lands before rocks** for generic costs (`mana.js` `pref`), which can tap you out of Counterspell. Blue works around it with manual tapping; a smarter payer would help everyone.
 5. **Two fallback names are wrong:** `Emeria, Shepherd`, `Utvara, Hellkite`.
 6. **The black guide text is wrong** about Gisa being sorcery-speed.
 7. **Cards in the starter lists the engine doesn't fully automate** (`unhandledOf(makeDef(card))` non-empty; these become manual "assist" steps). None of them are used in the scripts:

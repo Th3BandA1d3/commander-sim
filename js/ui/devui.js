@@ -270,7 +270,12 @@ export function fixEditor(texts, info = {}, onSaved) {
     ${info.card ? `<p class="hint"><b>${h(info.card)}</b>${info.typeLine ? ` · ${h(info.typeLine)}` : ''}${info.oracle ? `<br><small class="oracle">${h(info.oracle)}</small>` : ''}</p>` : ''}
     ${info.hint ? `<p class="hint">Simple version: ${h(info.hint)}</p>` : ''}
     ${texts.length > 1 ? `<label class="field">Which text<select name="which">${texts.map((t, i) => `<option value="${i}">${h(t.slice(0, 90))}</option>`).join('')}</select></label>` : ''}
-    <div class="devorig"><small>Not automated</small><p class="orig"></p><p class="hint followhint" hidden></p><a class="simlink" target="_blank" rel="noopener">Find similar cards on Scryfall ↗</a></div>
+    <div class="devorig"><small>The game can't do this yet</small><p class="orig"></p><p class="hint followhint" hidden></p><a class="simlink" target="_blank" rel="noopener">Find similar cards on Scryfall ↗</a></div>
+    <section class="fxpath"><h4><span class="fxn">1</span> Easiest: tell Claude what it should do</h4>
+      <label class="field">What should this card really do? <small>Write it in your own words. Claude builds it into the app for everyone in the weekly run (Sundays).</small><textarea name="notes" rows="3" placeholder="e.g. Only modified creatures should get flying, not all of them"></textarea></label>
+      <div class="acts"><button class="btn go" data-k="claude">📤 Send to Claude</button></div>
+      <p class="hint">Sending doesn't change your games yet. To make it work on this phone today, use step 2.</p></section>
+    <details class="fxself"><summary><span class="fxn">2</span> Or fix it yourself <small>(works on this phone right away)</small></summary>
     <div class="sugg"></div>
     <div class="field">Fix<div class="seg"><button data-lv="sentence">This sentence</button><button data-lv="paragraph">Whole ability</button></div></div>
     <p class="hint lvhint"></p>
@@ -279,15 +284,17 @@ export function fixEditor(texts, info = {}, onSaved) {
     <details class="chips"><summary>Words the game knows — tap to insert</summary>${WORD_CHIPS.map(([g, list]) => `<div class="chipgrp"><small>${h(g)}</small>${list.map((c) => `<button type="button" class="chip" data-chip="${h(c)}">${h(c.length > 46 ? c.slice(0, 44) + '…' : c)}</button>`).join('')}</div>`).join('')}</details>
     <div class="devcheck"></div>
     <p class="hint cardpv"></p>
-    <details class="builder" open><summary>Build it</summary>
-      <div class="tabs small">${[['steps', 'Step by step'], ['effect', 'Effect'], ['grant', 'Grant'], ['ability', 'Triggered'], ['static', 'Static'], ['activated', 'Activated']].map(([k, l]) => `<button data-tab="${k}">${l}</button>`).join('')}</div>
+    <details class="builder" open><summary>Build it with menus <small>(no typing needed)</small></summary>
+      <div class="tabs small">${[['steps', '⭐ Step by step'], ['effect', 'Effect'], ['grant', 'Grant'], ['ability', 'Triggered'], ['static', 'Static'], ['activated', 'Activated']].map(([k, l]) => `<button data-tab="${k}">${l}</button>`).join('')}</div>
+      <p class="hint tabwhat"></p>
       <div class="bpanel"></div>
       <div class="bxbox"><label class="field">Check it <small>(type what the card should do — game words or your own. The app shows what it understands, and this also goes into the note for Claude.)</small><textarea name="bx" rows="4" spellcheck="false" style="font-family:ui-monospace,Menlo,Consolas,monospace" placeholder="e.g. When this enters, search your library for a basic land, put it into your hand&#10;&#10;…or Python style:&#10;when this enters:&#10;    draw 2&#10;    if you control a Zombie:&#10;        gain 3 life"></textarea></label>
         <details class="scripthelp"><summary>Script mode (Python-style) — how it works</summary>${SCRIPT_HELP}</details><div class="bxout"></div></div>
     </details>
     <label class="check"><input type="checkbox" name="wild"> Also fix the same wording with <b>any numbers</b> <small class="wildpv"></small></label>
-    <label class="field">Notes for Claude <small>(what it should really do — if you write a note, saving also <b>sends this fix to Claude</b> to build in properly)</small><textarea name="notes" rows="2" placeholder="e.g. Only modified creatures should get flying, not all of them"></textarea></label>
-    <div class="acts"><button class="btn go" data-k="save">Save fix</button><button class="btn go" data-k="publish">Save and publish to the app</button><button class="btn ghost" data-k="del">Delete fix</button></div><p class="hint">Publish sends the fix to every phone right away (needs a GitHub token with Contents access, Dev → Send). Claude checks each published fix in the weekly report.</p>`, { tall: true });
+    <div class="acts"><button class="btn go" data-k="save">Save fix</button><button class="btn go" data-k="publish">Save and publish to the app</button><button class="btn ghost" data-k="del">Delete fix</button></div>
+    <p class="hint"><b>Save fix:</b> works on this phone now (if you wrote something in step 1, it's sent to Claude too). <b>Publish:</b> sends it to every phone right away (needs a GitHub token, Dev → Sending). Claude checks published fixes in the weekly run.</p>
+    </details>`, { tall: true });
   const el = s.el; const rep = el.querySelector('[name=rep]'); const notes = el.querySelector('[name=notes]'); const wild = el.querySelector('[name=wild]'); const bx = el.querySelector('[name=bx]');
   // Tab indents by 4 spaces (like a Python editor) instead of leaving the box.
   bx.addEventListener('keydown', (ev) => { if (ev.key !== 'Tab') return; ev.preventDefault(); const a = bx.selectionStart; bx.value = bx.value.slice(0, a) + '    ' + bx.value.slice(bx.selectionEnd); bx.selectionStart = bx.selectionEnd = a + 4; bx.dispatchEvent(new Event('input')); });
@@ -421,8 +428,11 @@ export function fixEditor(texts, info = {}, onSaved) {
       <div class="brow"><select data-b="restr"><option value="">Any time</option><option>Activate only as a sorcery.</option><option>Activate only once each turn.</option></select></div>
       <div class="acts"><button class="btn ghost" data-k="addact">Add ability</button><button class="btn ghost" data-k="clear">Clear text</button></div>`,
   };
+  // v1.102: one line under the builder tabs saying what each one is for.
+  const TAB_WHAT = { steps: '', effect: 'One thing that happens, like "draw a card" or "destroy target creature".', grant: 'Give creatures a keyword or a boost, like "creatures you control get +1/+1".', ability: 'Something that happens on its own: "When…", "Whenever…" or "At the beginning of…".', static: 'A rule that is always on while the card is out.', activated: 'Something you pay to use, like "{T}: Draw a card."' };
   const renderPanel = () => {
     el.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+    { const tw = el.querySelector('.tabwhat'); if (tw) { tw.textContent = TAB_WHAT[tab] || ''; tw.hidden = !TAB_WHAT[tab]; } }
     el.querySelector('.bpanel').innerHTML = panels[tab]();
     grantPreview();
     if (tab === 'steps') sbPreview();
@@ -470,6 +480,7 @@ export function fixEditor(texts, info = {}, onSaved) {
     rep.value = f ? f.replace : ''; notes.value = f?.notes || ''; wild.checked = false;
     const bm = BX.exec(notes.value); bx.value = bm ? bm[0].replace(/^Build it: /, '').replace(/ \(app: .*\)$/, '').replace(/ \/ /g, '\n') : ''; el.querySelector('.bxout').innerHTML = '';
     el.querySelector('[data-k=del]').style.display = f ? '' : 'none';
+    el.querySelector('.fxself').open = !!(f && f.enabled !== false);
     setLevel(f?.level || (/^(when|whenever|at the beginning)/i.test(t) || /^[^.]*:/.test(t) ? 'paragraph' : 'sentence'));
   };
   const grantText = () => {
@@ -572,6 +583,24 @@ export function fixEditor(texts, info = {}, onSaved) {
     if (k === 'clear') { rep.value = ''; upd(); return; }
     if (k === 'bxuse') { const r = bxResult(); if (!r?.ok) return; if (r.whole !== (level === 'paragraph')) setLevel(r.whole ? 'paragraph' : 'sentence', true); rep.value = r.lines.map((l) => l.gw).join(r.whole ? '\n' : ' '); upd(); toast('Copied into "Replace with"'); return; }
     if (k === 'del') { saveLocalFixes(localFixes().filter((f) => normRule(f.match) !== normRule(texts[idx]))); toast('Fix deleted'); s.close(); onSaved?.(); return; }
+    // v1.102: "Send to Claude" — sends the note only. It is kept in My fixes (turned off, so it changes nothing on this
+    // phone) so you can see when it's been sent and built in. An existing working fix of yours is kept as it is.
+    if (k === 'claude') {
+      const note = notes.value.trim();
+      if (!note) { toast('First write what the card should do.'); notes.focus(); return; }
+      const match = texts[idx]; const prev = localFixes().find((f) => normRule(f.match) === normRule(match));
+      const fix = prev ? { ...prev, notes: note } : { match, replace: '', level, card: info.card || '', oracle: info.oracle || '', typeLine: info.typeLine || '', notes: note, enabled: false, wildcard: false, noteOnly: true };
+      upsertFix(fix);
+      if (!ghToken()) { window.open(manualIssueUrl(fix), '_blank'); upsertFix({ ...fix, sent: { manual: true, at: Date.now() } }); toast('GitHub opened with it filled in — tap Submit there to send it. (Add a GitHub token under Dev → Sending to skip this step.)', 6000); }
+      else {
+        const r = await sendFixToClaude(fix);
+        if (r.ok && !r.manual) { upsertFix({ ...fix, sent: { n: r.number, at: Date.now() } }); toast(`Sent to Claude (#${r.number}). It's built in by the weekly run on Sunday.`, 4500); }
+        else if (r.ok) { upsertFix({ ...fix, sent: { manual: true, at: Date.now() } }); window.open(r.url, '_blank'); toast('GitHub opened with it filled in — tap Submit there to send it.', 6000); }
+        else { toast(`Not sent: ${r.error}. Try again from Dev → Fixes.`, 5000); return; }
+      }
+      if (texts.length > 1 && idx < texts.length - 1) { idx++; const w = el.querySelector('[name=which]'); if (w) w.value = idx; load(); onSaved?.(); return; }
+      s.close(); onSaved?.(); return;
+    }
     if (k === 'publish') {
       const c = check(rep.value, level);
       if (!c.ok) { toast('Only a fix the game fully understands (✓) can be published. Finish it, or save it with a note for Claude.', 4500); return; }
@@ -657,7 +686,7 @@ async function scanCounts(progress) {
 export function devScreen(app, { screen, go, scanDecks, testCard, decks }) {
   if (!devOn()) { go('settings'); return; }
   if (!devUnlocked()) { app.innerHTML = '<div class="screen"><p class="hint center">The Dev menu is locked.</p></div>'; devUnlock(checkDevCode, () => devScreen(app, { screen, go, scanDecks, testCard, decks }), () => go('home')); return; }
-  const state = devScreen.state ||= { tab: 'found' };
+  const state = devScreen.state ||= { tab: 'home' }; // v1.102: opens on the Dev home page
   const render = () => {
     const found = listFound().sort((a, b) => b.count - a.count);
     const fixes = localFixes();
@@ -667,7 +696,36 @@ export function devScreen(app, { screen, go, scanDecks, testCard, decks }) {
     const q = (state.q || '').toLowerCase();
     const shown = found.filter((f) => (!state.onlyTodo || (fixFor(f.text) == null && !nowAutomated(f))) && (!q || (f.text + ' ' + f.cards.join(' ')).toLowerCase().includes(q)));
     let body = '';
-    if (state.tab === 'found') {
+    if (state.tab === 'home') {
+      // v1.102: Dev home — what needs you, and one clear button per job. Each button opens the tab that does it.
+      const newReports = inbox().filter((r) => r.status === 'new').length;
+      const unsent = fixes.filter((f) => !f.sent?.n).length; // same rule as "Send all unsent fixes"
+      const waiting = fixes.filter((f) => f.sent?.n && !shipped.some((x) => normRule(x.match) === normRule(f.match))).length;
+      const tile = (n, label, tab, tone) => `<button class="devtile ${n ? tone : ''}" data-tab="${tab}"><b>${n}</b><span>${label}</span></button>`;
+      const job = (icon, title, what, tab, extra = '') => `<button class="devjob" data-tab="${tab}"><span class="ji">${icon}</span><span class="jt"><b>${title}</b><small>${what}</small></span>${extra}<span class="jgo">›</span></button>`;
+      body = `<p class="lead">What needs you</p>
+        <div class="devtiles">${tile(todo, 'card texts to fix', 'found', 'todo')}${tile(newReports, 'new player reports', 'reports', 'todo')}${tile(unsent, 'fixes not sent to Claude', 'fixes', 'todo')}${tile(waiting, 'sent, waiting for the weekly run', 'fixes', 'mine')}</div>
+        <h3 class="sub">Fix cards</h3>
+        <div class="devjobs">
+          ${job('🔎', 'Fix text the game couldn\'t do', 'Lines from your games and deck scans that became a Manual step. Tap one to fix it or send it to Claude.', 'found')}
+          ${job('🗂️', 'Check a whole deck', 'Pick a deck and see which of its cards still need work.', 'decks')}
+          ${job('🃏', 'Look up any card', 'See exactly how the game reads a card, edit it and test it on a practice table.', 'cards')}
+          ${job('🚩', 'Player reports', 'Problems your playtesters flagged and sent you.', 'reports')}
+        </div>
+        <h3 class="sub">Hand it to Claude</h3>
+        <p class="hint">Claude's <b>weekly run</b> (Sunday mornings) builds your notes and fixes into the app for everyone. It also fixes up to 20 unfinished cards on its own: your decks first, then the starter decks.</p>
+        <div class="devjobs">
+          ${job('📋', 'My fixes', `${fixes.length} saved on this phone${unsent ? ` · ${unsent} not sent yet` : ''}.`, 'fixes')}
+          ${job('⚙️', 'GitHub token & sending', 'Set up once so "Send to Claude" works with one tap.', 'send')}
+        </div>
+        ${unsent > 1 ? `<div class="acts"><button class="btn go" data-k="sendallfixes">📤 Send all ${unsent} unsent fixes to Claude</button></div>` : ''}
+        <h3 class="sub">Help &amp; reference</h3>
+        <div class="chipgrp">
+          <button class="chip" data-tab="syntax">✍️ How to write a fix</button>
+          <button class="chip" data-tab="keywords">🏷️ Keywords the game knows</button>
+          <button class="chip" data-tab="counts">🔢 "For each…" counts</button>
+        </div>`;
+    } else if (state.tab === 'found') {
       body = `<p class="hint">Rules text the game couldn't automate, from your games (manual steps) and deck scans. Tap one to fix it.</p>
         <div class="acts"><button class="btn ghost" data-k="scan">Scan my decks</button><button class="btn ghost" data-k="clearfound">Clear fixed ones</button></div>
         <div class="devfilter"><input class="search" placeholder="Search text or card" value="${h(state.q || '')}"><label class="check"><input type="checkbox" data-k="todo" ${state.onlyTodo ? 'checked' : ''}> Needs fix only</label></div>
@@ -689,7 +747,7 @@ export function devScreen(app, { screen, go, scanDecks, testCard, decks }) {
         ${r ? `<p class="lead">${h(r.title)}: <b>${r.rows.length - bad.length} of ${r.rows.length}</b> cards fully automated${bad.length ? ` · <b>${bad.length}</b> with ⚠ text` : ' — nothing left to fix'}.</p>
           ${r.missing?.length ? `<p class="hint">Not found on Scryfall (left out): ${h(r.missing.join(', '))}</p>` : ''}${r.count && r.count !== 100 ? `<p class="hint">This list has ${r.count} cards; a game needs exactly 100.</p>` : ''}
           <div class="acts"><button class="btn go small" data-k="dtest">▶ Practice table</button><button class="btn ghost small" data-k="dtestai">▶ Quick game vs AI</button>${bad.length ? '<button class="btn ghost small" data-k="dsend">Send all to Claude</button><button class="btn ghost small" data-k="dcopy">Copy list</button>' : '<button class="btn ghost small" data-k="dsend">Send deck to Claude</button>'}</div>
-          ${bad.length ? `<p class="hint"><b>Send all to Claude</b> posts one GitHub issue listing every ⚠ card, with your whole list attached. Your decks come first in the morning run, before anything else, and it keeps playing them in test games. It isn't sent to a chat: the morning run (Claude's daily scheduled task, when it's turned on) picks it up, builds the fixes in and closes the issue. To get it done sooner, open a chat with Claude and ask it to fix the open "Deck check" issue, or use <b>Copy list</b> and paste it in.</p>` : ''}
+          ${bad.length ? `<p class="hint"><b>Send all to Claude</b> posts one GitHub issue listing every ⚠ card, with your whole list attached. Your decks come first in Claude's weekly run (Sunday mornings), before anything else, and it keeps playing them in test games. It isn't sent to a chat: the weekly run picks it up, builds the fixes in and closes the issue. To get it done sooner, open a chat with Claude and ask it to fix the open "Deck check" issue, or use <b>Copy list</b> and paste it in.</p>` : ''}
           ${bad.length ? `<label class="field">Note for Claude <small>(optional, sent with “Send all”)</small><textarea data-dnote rows="2" placeholder="e.g. Hatchery Sliver copies should be tokens">${h(state.dnote || '')}</textarea></label>` : ''}
           <label class="check"><input type="checkbox" data-k="donly" ${state.donly ? 'checked' : ''}> ⚠ only</label>
           <ul class="devlist decklist">${rows.map((x) => `<li data-drow="${h(x.name)}"><div class="dt"><b>${h(x.name)}</b>${x.qty > 1 ? ` <small>×${x.qty}</small>` : ''}${x.commander ? ' <small>commander</small>' : ''}</div>
@@ -707,7 +765,7 @@ export function devScreen(app, { screen, go, scanDecks, testCard, decks }) {
       if (!state.ghr && !state.ghrLoading) { state.ghrLoading = true; githubReports().then((l) => { state.ghr = l || []; state.ghrLoading = false; if (state.tab === 'reports') render(); }); }
       const kl = (k) => (KINDS.find((x) => x[0] === k) || KINDS[2])[1];
       const st = { new: ['todo', 'to review'], claude: ['mine', 'sent to Claude'], fixed: ['ok', 'fixed'], dismissed: ['', 'dismissed'] };
-      body = `<p class="hint">Issues your playtesters flagged. They arrive when you tap the link they send you (or paste it below). Review each one: <b>Fix it</b> yourself in the card editor, <b>Send to Claude</b> with your note (built in by the morning run), or dismiss it. Nothing goes to Claude unless you send it.</p>
+      body = `<p class="hint">Issues your playtesters flagged. They arrive when you tap the link they send you (or paste it below). Review each one: <b>Fix it</b> yourself in the card editor, <b>Send to Claude</b> with your note (built in by the weekly run on Sunday), or dismiss it. Nothing goes to Claude unless you send it.</p>
         ${show.length ? `<ul class="devlist rlist">${show.map((r) => `<li data-rid="${h(r.id)}"><div class="dt"><b>${h(r.card || kl(r.kind))}</b> <small>${h(r.from || 'someone')} · ${new Date(r.at).toLocaleDateString()} · ${h(r.app || '')}</small></div>
           <small>${h(r.what)}${r.should ? ` <br><i>Should:</i> ${h(r.should)}` : ''}</small>${r.texts?.length ? `<small class="oracle">Not automated: ${h(r.texts.join(' '))}</small>` : ''}<span class="tag ${st[r.status]?.[0] || ''}">${st[r.status]?.[1] || r.status}${r.issue ? ` #${r.issue}` : ''}</span>
           ${state.ropen === r.id ? `${r.log?.length ? `<details><summary>Game log</summary><pre class="rlog">${h(r.log.join('\n'))}</pre></details>` : ''}<label class="field">Your note for Claude <small>(optional)</small><textarea data-rnote rows="2" placeholder="What should it really do?">${h(r.note || '')}</textarea></label>` : ''}
@@ -715,7 +773,7 @@ export function devScreen(app, { screen, go, scanDecks, testCard, decks }) {
         <div class="acts"><button class="btn ghost small" data-k="rall">${state.rAll ? 'Hide fixed & dismissed' : `Show all (${all.length})`}</button></div>
         <h4>Add a report link</h4><p class="hint">If tapping the link opened a different browser than your app, paste the link or message here.</p>
         <textarea class="rpaste" rows="2" placeholder="https://…#report=…"></textarea><div class="acts"><button class="btn ghost" data-k="rpaste">Add</button></div>
-        <h4>Posted on GitHub</h4>${state.ghrLoading ? '<p class="hint">Loading…</p>' : state.ghr?.length ? `<ul class="devlist">${state.ghr.map((i) => `<li><div class="dt"><a href="${h(i.url)}" target="_blank" rel="noopener">#${i.n} ${h(i.title)}</a></div><small>${h(i.at.slice(0, 10))} · the morning run lists these for you to review with Claude</small></li>`).join('')}</ul>` : '<p class="hint">None open.</p>'}`;
+        <h4>Posted on GitHub</h4>${state.ghrLoading ? '<p class="hint">Loading…</p>' : state.ghr?.length ? `<ul class="devlist">${state.ghr.map((i) => `<li><div class="dt"><a href="${h(i.url)}" target="_blank" rel="noopener">#${i.n} ${h(i.title)}</a></div><small>${h(i.at.slice(0, 10))} · the weekly run lists these for you to review with Claude</small></li>`).join('')}</ul>` : '<p class="hint">None open.</p>'}`;
     } else if (state.tab === 'counts') {
       const res = state.cres; const t = state.ctest || '';
       const hit = t.trim() ? countRule(t) : null;
@@ -756,7 +814,7 @@ export function devScreen(app, { screen, go, scanDecks, testCard, decks }) {
       const nums = fixes.map((f) => f.sent?.n).filter(Boolean);
       if (nums.length && !state.issueState && !state.loadingIssues) { state.loadingIssues = true; sentStatus(nums).then((st) => { state.issueState = st; state.loadingIssues = false; if (state.tab === 'fixes') render(); }); }
       body = `<p class="hint">Fixes saved on this device. They apply to your games right away. ${shipped.length} fix${shipped.length === 1 ? '' : 'es'} already ship with the app.</p>
-        ${fixes.length ? `<ul class="devlist">${fixes.map((f, i) => `<li data-fx="${i}" class="${f.enabled === false ? 'off' : ''}"><div class="dt">${h(f.match)}</div><div class="arrow">→ ${f.replace ? h(f.replace) : '<i>ignored</i>'}</div><small>${h(f.card || '')} · ${f.level === 'paragraph' ? 'whole ability' : 'sentence'}${f.notes ? ' · note' : ''}</small>${f.sent ? (f.sent.n ? `<span class="tag ${state.issueState?.[f.sent.n] === 'closed' ? 'ok' : 'mine'}">${state.issueState?.[f.sent.n] === 'closed' ? 'built in ✓' : `sent #${f.sent.n}`}</span>` : '<span class="tag mine">sent via GitHub</span>') : '<span class="tag todo">not sent</span>'}${pubTag(f)}
+        ${fixes.length ? `<ul class="devlist">${fixes.map((f, i) => `<li data-fx="${i}" class="${f.enabled === false ? 'off' : ''}"><div class="dt">${h(f.match)}</div><div class="arrow">${f.noteOnly ? `<i>Note for Claude:</i> ${h(f.notes || '')}` : `→ ${f.replace ? h(f.replace) : '<i>ignored</i>'}`}</div><small>${h(f.card || '')} · ${f.level === 'paragraph' ? 'whole ability' : 'sentence'}${f.notes ? ' · note' : ''}</small>${f.sent ? (f.sent.n ? `<span class="tag ${state.issueState?.[f.sent.n] === 'closed' ? 'ok' : 'mine'}">${state.issueState?.[f.sent.n] === 'closed' ? 'built in ✓' : `sent #${f.sent.n}`}</span>` : '<span class="tag mine">sent via GitHub</span>') : '<span class="tag todo">not sent</span>'}${pubTag(f)}
           <span class="rowbtns"><button class="btn ghost small" data-pub="${i}">${isPublished(f) ? 'Unpublish' : 'Publish to the app'}</button><button class="btn ghost small" data-tog="${i}">${f.enabled === false ? 'Turn on' : 'Turn off'}</button>${!f.sent?.n ? `<button class="btn ghost small" data-resend="${i}">${f.sent ? 'Send again' : 'Send to Claude'}</button>` : ''}</span></li>`).join('')}</ul>` : '<p class="hint">No fixes yet.</p>'}
         ${fixes.filter((f) => !f.sent?.n).length > 1 ? `<div class="acts"><button class="btn" data-k="sendallfixes">Send all ${fixes.filter((f) => !f.sent?.n).length} unsent fixes to Claude</button></div><p class="hint">Sends every fix that hasn't gone to GitHub yet in one issue, so the morning run can build them all in.</p>` : ''}
         ${fixes.some((f) => shipped.some((x) => normRule(x.match) === normRule(f.match))) ? '<div class="acts"><button class="btn ghost" data-k="pruneshipped">Remove fixes that now ship with the app</button></div>' : ''}`;
@@ -769,13 +827,13 @@ export function devScreen(app, { screen, go, scanDecks, testCard, decks }) {
         <p class="hint">${n} fix${n === 1 ? '' : 'es'} ready · ${todo} text${todo === 1 ? '' : 's'} still unfixed (sent too, so they can be automated).</p>
         <div class="acts col"><button class="btn go" data-k="copy">Copy for Claude</button><button class="btn ghost" data-k="file">Download fixes file</button><button class="btn ghost" data-k="issue">Open a GitHub issue</button></div>
         <h4>Send fixes to Claude automatically</h4>
-        <p class="hint">When you save a fix with a <b>note for Claude</b>, it's sent as a GitHub issue. Claude's daily scheduled task checks for new ones every morning around 7:30 AM (Eastern) while it's turned on, builds the fix in properly and pushes an update (or ask Claude in a chat to handle open rule-fix issues); the fix then shows <b>built in ✓</b> under Fixes. Without a token, GitHub opens with the fix filled in and you tap Submit. With a token it's sent silently. To make one: GitHub → Settings → Developer settings → Fine-grained tokens → only this repository → Issues: Read and write.</p>
+        <p class="hint">When you save a fix with a <b>note for Claude</b>, it's sent as a GitHub issue. Claude's weekly run checks for new ones every Sunday morning, builds the fix in properly and pushes an update (or ask Claude in a chat to handle open rule-fix issues); the fix then shows <b>built in ✓</b> under Fixes. Without a token, GitHub opens with the fix filled in and you tap Submit. With a token it's sent silently. To make one: GitHub → Settings → Developer settings → Fine-grained tokens → only this repository → Issues: Read and write.</p>
         <p class="hint"><b>Publishing fixes (v1.86):</b> "Publish to the app" writes the fix into the app itself (data/published-fixes.json), so every phone gets it on its next start. For that, the token needs <b>Contents: Read and write</b> on the commander-sim repo, as well as <b>Issues: Read and write</b> for sending to Claude. Make one at github.com → Settings → Developer settings → Fine-grained tokens.</p>
         <label class="field">GitHub token <small>(kept on this device only)</small><input name="ghtoken" type="password" placeholder="github_pat_…" value="${h(ghToken())}"></label>
         <div class="acts"><button class="btn ghost" data-k="savetoken">Save token</button>${ghToken() ? '<button class="btn ghost" data-k="cleartoken">Remove token</button>' : ''}</div>
         <h4>Developer mode</h4><p class="hint">The Dev menu locks every time the app is reopened; enter the passcode again to come back.</p><div class="acts"><button class="btn ghost" data-k="relock">Lock now</button><button class="btn ghost" data-k="lock">Turn off Dev menu on this device</button></div>`;
     }
-    screen('Dev', `<div class="tabs devtabs">${[['found', `Found${todo ? ` (${todo})` : ''}`], ['decks', 'Decks'], ['reports', `Reports${inbox().filter((r) => r.status === 'new').length ? ` (${inbox().filter((r) => r.status === 'new').length})` : ''}`], ['cards', 'Cards'], ['fixes', `Fixes (${fixes.length})`], ['counts', 'Counts'], ['keywords', 'Keywords'], ['syntax', 'Syntax'], ['send', 'Send']].map(([k, l]) => `<button class="${state.tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>${body}`);
+    screen('Dev', `<div class="tabs devtabs">${[['home', '🏠 Home'], ['found', `To fix${todo ? ` (${todo})` : ''}`], ['decks', 'Decks'], ['reports', `Reports${inbox().filter((r) => r.status === 'new').length ? ` (${inbox().filter((r) => r.status === 'new').length})` : ''}`], ['cards', 'Cards'], ['fixes', `Fixes (${fixes.length})`], ['counts', 'Counts'], ['keywords', 'Keywords'], ['syntax', 'Fix help'], ['send', 'Sending']].map(([k, l]) => `<button class="${state.tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>${body}`);
     { const row = document.querySelector('.tabs.devtabs'); const on = row?.querySelector('.on'); if (row && on) row.scrollLeft = Math.max(0, on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2); }
     const ks = app.querySelector('.ksearch');
     if (ks) { ks.oninput = () => { state.kq = ks.value; const pos = ks.selectionStart; render(); const nb = app.querySelector('.ksearch'); nb.focus(); nb.setSelectionRange(pos, pos); }; }
@@ -809,7 +867,7 @@ export function devScreen(app, { screen, go, scanDecks, testCard, decks }) {
         if (a === 'claude') {
           const res = await sendReportToClaude(r, note);
           if (res.ok && res.manual) { window.open(res.url, '_blank'); r.status = 'claude'; toast('GitHub opened with it filled in — tap Submit. (A token under Send skips this.)', 5000); }
-          else if (res.ok) { r.status = 'claude'; r.issue = res.number; toast(`Sent to Claude (#${res.number}) — built in by the morning run.`, 4000); }
+          else if (res.ok) { r.status = 'claude'; r.issue = res.number; toast(`Sent to Claude (#${res.number}) — built in by Claude's weekly run on Sunday.`, 4000); }
           else { toast(res.error, 4000); }
           state.ropen = null; saveInbox(list); return render();
         }
@@ -867,7 +925,7 @@ export function devScreen(app, { screen, go, scanDecks, testCard, decks }) {
         if (k === 'dcopy') { try { await navigator.clipboard.writeText(`${issue.title}\n\n${issue.body}`); toast('Copied — paste it into your chat with Claude'); } catch { download('deck-check.md', `${issue.title}\n\n${issue.body}`); toast('Clipboard blocked — downloaded it instead'); } return; }
         const res = await sendIssue(issue);
         if (res.ok && res.manual) { if (res.cut) { try { await navigator.clipboard.writeText(issue.body); } catch { /* ignore */ } } window.open(res.url, '_blank'); toast(res.cut ? 'The list is long: GitHub has the start of it, and the whole list is on your clipboard — paste it in before Submit.' : 'GitHub opened with it filled in — tap Submit. (A token under Send skips this.)', 6000); }
-        else if (res.ok) toast(`Sent to Claude (#${res.number}) — built in by the morning run.`, 4000);
+        else if (res.ok) toast(`Sent to Claude (#${res.number}) — built in by Claude's weekly run on Sunday.`, 4000);
         else toast(res.error, 4000);
         return;
       }

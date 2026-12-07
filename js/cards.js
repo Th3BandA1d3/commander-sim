@@ -120,6 +120,8 @@ const rule = (re, fn) => R.push([re, fn]);
 // ---- common precon wordings (v27) ----
 rule(/^exile (?:up to (one|two|three) )?target (.*?)cards? from (?:a|any|an opponent's|your) graveyards?$/, (m) => ({ type: 'exileGy', n: m[1] ? wordToNum(m[1]) : 1, upTo: !!m[1], filter: m[2].trim(), opp: /opponent/.test(m[0]) }));
 rule(/^if it was (?:an? )?([a-z ]+?)(?: card)?, (.+)$/, (m) => { const r = parseEffectText(m[2][0].toUpperCase() + m[2].slice(1) + '.', 2); if (r.unhandled.length || !r.effects.length) return null; return r.effects.map((e) => ({ ...e, cond: { k: 'lastExiledType', what: m[1] } })); });
+// Soul-Guide Lantern / Bojuka Bog / Tormod's Crypt: exile whole graveyards.
+rule(/^exile (each opponent's graveyard|all graveyards|each player's graveyard|target player's graveyard|target opponent's graveyard)$/, (m) => (/^target/.test(m[1]) ? { type: 'exileWholeGy', who: 'target', target: { playersOnly: true, count: 1, ...(/opponent/.test(m[1]) ? { opponentOnly: true } : {}) } } : { type: 'exileWholeGy', who: /opponent/.test(m[1]) ? 'eachOpponent' : 'each' }));
 rule(/^sacrifice it$/, () => ({ type: 'sacIt' }));
 rule(/^sacrifice (?:it|~) unless you exile another (.+?) you control$/, (m) => ({ type: 'champion', filter: m[1] }));
 rule(/^return (?:a|an) ([a-z ]+?) you control to its owner's hand$/, (m) => ({ type: 'bounceOwn', filter: m[1] }));
@@ -219,6 +221,8 @@ export function parseGroup(phrase) {
   const NONCREATURE_SUB = { food: 'artifact', treasure: 'artifact', clue: 'artifact', blood: 'artifact', equipment: 'artifact', vehicle: 'artifact', aura: 'enchantment', saga: 'enchantment', shrine: 'enchantment' };
   if (!f.types.length && !f.anyType && NONCREATURE_SUB[f.subtype]) f.types = [NONCREATURE_SUB[f.subtype]];
   if (!f.types.length && !f.anyType) f.types = ['creature'];
+  // v1.102: "artifact creatures" / "enchantment creatures" (type words side by side, no "or") means BOTH types.
+  if (f.types.length > 1 && /\b(artifact|enchantment|land|legendary) (creature|land|artifact|enchantment)s?\b/.test(phrase.toLowerCase()) && !/\b(artifact|creature|enchantment|land|planeswalker)s?,? (or|and\/or) /.test(phrase.toLowerCase())) f.allTypes = true;
   delete f.anyType;
   if (f.nonland) delete f.nonland, f.nonland = true;
   if (!f.subtype && !f.controller && f.types.length === 1 && f.types[0] === 'creature' && !Object.keys(f).some((k) => !['types', 'other'].includes(k)) && !/creature/.test(phrase)) return null;
@@ -332,7 +336,8 @@ rule(/^if you put \+1\/\+1 counters on five ([a-z]+?)s? this way, you win the ga
 rule(/^the next spell you cast this turn can't be countered$/, () => ({ type: 'nextUncounterable' }));
 rule(/^after this main phase, there is an additional combat phase followed by an additional main phase$/, () => ({ type: 'extraCombat' }));
 rule(/^search your library for (?:a|an) ([a-z ]+?) card, reveal it, then shuffle and put (?:the|that) card on top$/, (m) => ({ type: 'tutor', filter: m[1].trim(), dest: 'top' }));
-rule(/^(?:you may )?put a creature card from your hand onto the battlefield$/, () => ({ type: 'putFromHand', filter: 'creature' }));
+// Master Transmuter: "put an artifact card from your hand onto the battlefield" (also enchantment).
+rule(/^(?:you may )?put (?:a|an) (creature|artifact|enchantment) card from your hand onto the battlefield$/, (m) => ({ type: 'putFromHand', filter: m[1] }));
 rule(/^~ deals damage equal to that creature's power to any target$/, () => ({ type: 'damage', n: 'x', xCount: '@subjectPower', target: parseTarget('any target') }));
 rule(/^sacrifice a (creature or land|land or creature)$/, () => ({ type: 'sacOwn', filter: 'creature or land' }));
 rule(/^sacrifice any number of lands$/, () => ({ type: 'sacAnyLands' }));
@@ -516,7 +521,8 @@ rule(/^((?:another )?target (?:permanent|creature|artifact|enchantment|land)(?: 
 rule(/^(target creature|~|target creature you control) gains ([a-z ,]+?) until end of turn$/, (m) => ({ type: 'pump', p: '+0', t: '+0', keywords: kwList(m[2]), ...(m[1] === '~' ? { who: 'self' } : { target: parseTarget(m[1]) }) }));
 rule(/^(?:other )?creatures you control get ([+-]\d+|[+-]x)\/([+-]\d+|[+-]x)(?: and gain ([a-z ,]+?))? until end of turn$/, (m) => ({ type: 'pump', p: m[1], t: m[2], keywords: kwList(m[3]), who: 'allYours' }));
 rule(/^(?:other )?creatures you control gain ([a-z ,]+?) until end of turn$/, (m) => ({ type: 'pump', p: '+0', t: '+0', keywords: kwList(m[1]), who: 'allYours' }));
-rule(/^return target (.*?)card from your graveyard to (your hand|the battlefield)(?: tapped)?(?: under your control)?$/, (m) => ({ type: 'reanimate', filter: m[1].trim(), dest: m[2].includes('hand') ? 'hand' : 'battlefield', from: 'you' }));
+// Myr Retriever: "return another target artifact card …" (not the source itself, rule 109.1 'another').
+rule(/^return (another )?target (.*?)card from your graveyard to (your hand|the battlefield)(?: tapped)?(?: under your control)?$/, (m) => ({ type: 'reanimate', filter: m[2].trim(), dest: m[3].includes('hand') ? 'hand' : 'battlefield', from: 'you', ...(m[1] ? { other: true } : {}) }));
 rule(/^return target (.*?)card from a graveyard to the battlefield under your control$/, (m) => ({ type: 'reanimate', filter: m[1].trim(), dest: 'battlefield', from: 'any' }));
 rule(new RegExp(`^scry ${NUM}$`), (m) => ({ type: 'scry', n: m[1] }));
 rule(new RegExp(`^surveil ${NUM}$`), (m) => ({ type: 'scry', n: m[1], surveil: true }));
@@ -525,6 +531,10 @@ rule(new RegExp(`^each opponent mills ${NUM} cards?$`), (m) => ({ type: 'mill', 
 rule(new RegExp(`^(?:target (player|opponent)|each opponent) discards ${NUM} cards?$`), (m) => ({ type: 'discard', n: m[2], who: m[1] ? 'target' : 'eachOpponent', target: m[1] ? { playersOnly: true, opponentOnly: m[1] === 'opponent', count: 1 } : undefined }));
 rule(/^each (opponent|player) sacrifices (?:a|an) ((?:nontoken |other |non-?[a-z]+ |attacking |tapped |untapped )*(?:creature|artifact|enchantment|permanent|land|planeswalker|nonland permanent|creature or planeswalker|artifact or creature|creature or enchantment))(?: of their choice)?$/, (m) => ({ type: 'edict', who: m[1], filter: filterAll(m[2]) }));
 rule(/^target (player|opponent) sacrifices (?:a|an) (creature|artifact|enchantment|permanent)(?: of their choice)?$/, (m) => ({ type: 'edict', who: 'target', filter: filterAll(m[2]), target: { playersOnly: true, opponentOnly: m[1] === 'opponent', count: 1 } }));
+// Fall from Favor / Claustrophobia: "tap enchanted creature" (the permanent this Aura is attached to).
+// Misleading Signpost: "you may reselect which player or permanent target attacking creature is attacking"
+rule(/^(?:you may )?reselect which player or permanent (target attacking creature) is attacking$/, (m) => ({ type: 'reselectAttack', target: parseTarget(m[1]) }));
+rule(/^tap (?:enchanted|equipped) creature$/, () => ({ type: 'tap', who: 'attached' }));
 rule(/^tap (target .+|up to .+)$/, (m) => { const t = parseTarget(m[1]); return t && { type: 'tap', target: t }; });
 rule(/^untap each (creature|permanent|enchanted permanent|artifact|land) you control( with a counter on it)?$/, (m) => ({ type: 'untap', who: 'each', filter: m[1] === 'enchanted permanent' || m[1] === 'permanent' ? null : m[1], enchanted: m[1] === 'enchanted permanent', withCounter: !!m[2] }));
 rule(/^(?:you may have |have )?(target attacking creature|target blocking creature|target creature) gains? ([a-z ,]+?) until end of turn$/, (m) => (kwList(m[2]).length ? { type: 'pump', p: '+0', t: '+0', keywords: kwList(m[2]), target: parseTarget(m[1]) } : null));
@@ -626,6 +636,8 @@ export function parseEffectText(text, depth = 0) {
   // Malakir Rebirth: "Choose target creature. You lose 2 life. Until end of turn, that creature gains 'When this creature dies, return it to the battlefield tapped under its owner's control.'"
   if ((fm = /^choose target creature\. you lose (\d+) life\. until end of turn, that creature gains "when (?:this creature|~) dies, return it to the battlefield tapped under its owner's control\.?"\.?$/i.exec(t))) return { effects: [{ type: 'rebirth', target: parseTarget('target creature') }, { type: 'loseLife', n: +fm[1], who: 'you' }], unhandled: [] };
   // Burning-Rune Demon: two different cards, an opponent picks which one goes to your hand (the other to the graveyard).
+  // Myr Battlesphere: "You may tap X untapped Myr you control. If you do, ~ gets +X/+0 until end of turn and deals X damage to the player or planeswalker it's attacking."
+  if ((fm = /^you may tap x untapped ([a-z]+?)s? you control\. if you do, ~ gets \+x\/\+0 until end of turn and deals x damage to the player or planeswalker it's attacking\.?$/i.exec(t))) return { effects: [{ type: 'tapXBoost', subtype: fm[1].toLowerCase() }], unhandled: [] };
   // Sarkhan, Fireblood +1: the draw only happens if a card was discarded.
   if (/^you may discard a card\. if you do, draw a card\.?$/i.test(t)) return { effects: [{ type: 'loot', draw: 1, discard: 1, discardFirst: true, may: true }], unhandled: [] };
   if (/^you may search your library for exactly two cards not named ~ that have different names\. if you do, reveal those cards\. an opponent chooses one of them\. put the chosen card into your hand and the other into your graveyard, then shuffle\.?$/i.test(t)) return { effects: [{ type: 'gifted2' }], unhandled: [] };
@@ -1221,6 +1233,8 @@ function parseActivatedCost(costStr) {
     else if ((m2 = /^put (?:a|an) ([a-z]+) counter on ~$/i.exec(part))) c.addCounter = m2[1].toLowerCase();
     else if ((m2 = /^sacrifice (a|an|another|two|three) ([a-z ]+?)$/i.exec(part))) c.sac = { n: wordToNum(m2[1] === 'another' ? 'a' : m2[1]), another: m2[1] === 'another', filter: m2[2].toLowerCase().replace(/s$/, '') };
     else if ((m2 = /^tap (an|two|three|\w+) untapped ([a-z ]+?) you control$/i.exec(part))) c.tapOthers = { n: wordToNum(m2[1]), filter: m2[2].toLowerCase().replace(/s$/, '') };
+    // Master Transmuter: "Return an artifact you control to its owner's hand" (may be this permanent itself).
+    else if ((m2 = /^return (?:a|an) ([a-z ]+?) you control to its owner's hand$/i.exec(part))) c.bounce = { filter: m2[1].toLowerCase() };
     else if (/^exile ~ from your graveyard$/i.test(part)) c.fromGraveyard = true;
     else if (/^exile ~$/i.test(part)) c.exileSelf = true;
     // The Book of Vile Darkness: "Exile ~ and artifacts you control named Eye of Vecna and Hand of Vecna" (v1.71).
@@ -1639,10 +1653,15 @@ function parseTrigger(p) {
   if (/^when (?:a|an|another|one or more) /.test(l) && !/^when (?:a|an|another|one or more) [^,]*\b(?:~|this (?:creature|permanent|enchantment|artifact|spell))\b/.test(l)) l = l.replace(/^when /, 'whenever ');
   // ---- this permanent ----
   if ((m = new RegExp(`^when ${SELF} is put into a graveyard from anywhere, (.+)$`).exec(l))) return trig({ event: 'dies', self: true }, m[1]);
-  if ((m = new RegExp(`^when(?:ever)? ${SELF} enters(?: the battlefield)?(?: under your control)?(?: or (attacks|dies))?, (.+)$`).exec(l))) {
+  // Misleading Signpost (v1.87): "When ~ enters during the declare attackers step, …" — the game gives a short window after
+  // attackers are declared to cast a card with this trigger (Game.attackersWindow); the condition is checked as it resolves.
+  if ((m = /^when ~ enters during the declare attackers step, (.+)$/.exec(l))) { const t = trig({ event: 'etb', self: true }, m[1]); t.duringAttackers = true; t.effects.forEach((e) => { e.cond = { k: 'declareAttackersStep' }; }); return t; }
+  if ((m = new RegExp(`^when(?:ever)? ${SELF} enters(?: the battlefield)?(?: under your control)?(?: or (attacks|dies|is put into a graveyard from the battlefield))?, (.+)$`).exec(l))) {
     const on = [{ event: 'etb', self: true }];
     if (m[1] === 'attacks') on.push({ event: 'attacks', self: true });
     if (m[1] === 'dies') on.push({ event: 'dies', self: true });
+    // Ichor Wellspring: "enters or is put into a graveyard from the battlefield" (also for noncreature permanents).
+    if (m[1]?.startsWith('is put')) on.push({ event: 'toGy', self: true });
     return trig(on, m[2]);
   }
   if ((m = new RegExp(`^when(?:ever)? ${SELF} (dies|leaves the battlefield|is put into a graveyard from the battlefield), (.+)$`).exec(l))) return trig({ event: m[1] === 'dies' ? 'dies' : m[1].startsWith('leaves') ? 'leaves' : 'toGy', self: true }, m[2]);
@@ -1819,6 +1838,11 @@ function parseStatic(l) {
   if (/^slivers you control and nontoken creatures you control are the chosen type in addition to their other (?:creature )?types/.test(l)) return { kind: 'typeAdd', chosen: true };
   if (/^the same is true for (?:sliver spells you control and nontoken creature spells you control|creature spells you control and creature cards you own that aren't on the battlefield)$/.test(l)) return { kind: 'noteOnly' };
   if (/^~ is the chosen type in addition to its other types$/.test(l)) return { kind: 'selfChosenType' };
+  // Graaz, Unstoppable Juggernaut (v1.87): group "attack each combat if able", "can't be blocked by Walls",
+  // and "Other creatures you control have base power and toughness 5/3 and are Juggernauts in addition to their other creature types."
+  if ((m = /^(.+?) attack each combat if able$/.exec(l)) && !/\b(?:have|has|gets?|and)\b/.test(m[1])) { const f = parseGroup(m[1]); if (f) return { kind: 'groupMustAttack', filter: f }; }
+  if ((m = /^(.+? you control) can't be blocked by ([a-z]+?)s$/.exec(l))) { const f = parseGroup(m[1]); if (f) return { kind: 'groupEvadeBy', filter: f, by: m[2] }; }
+  if ((m = /^other creatures you control have base power and toughness (\d+)\/(\d+)(?: and are ([a-z]+?)s in addition to their other creature types)?$/.exec(l))) return { kind: 'groupBase', base: [+m[1], +m[2]], ...(m[3] ? { addSub: m[3] } : {}) };
   if ((m = /^(\w+?)s can't be blocked except by (\w+?)s$/.exec(l))) return { kind: 'blockOnlyBy', subtype: m[1], by: m[2] };
   if (/^if one or more tokens would be created under your control, those tokens plus (?:an additional|a|an) mutagen token are created instead$/.test(l)) return { kind: 'plusMutagen' };
   // ---- v1.38 ----
@@ -1959,6 +1983,8 @@ function parseStatic(l) {
   if ((m = /^~'s power is equal to (?:the number of )?(.+)$/.exec(l))) return countable(m[1]) ? { kind: 'cdaPT', count: m[1], which: 'power' } : { kind: 'ptManual', count: m[1], unhandled: true };
   if ((m = /^~ gets \+(\d+)\/\+(\d+) for each (.+)$/.exec(l))) return countable(m[3]) ? { kind: 'perEach', p: +m[1], t: +m[2], count: m[3] } : { kind: 'ptManual', count: m[3], unhandled: true };
   if (/^~ doesn't untap during your untap step$/.test(l)) return { kind: 'noUntap' };
+  // Claustrophobia / Fall from Favor: "Enchanted creature doesn't untap during its controller's untap step [unless that player is the monarch]."
+  if ((m = /^(enchanted|equipped) creature doesn't untap during its controller's untap step( unless that player is the monarch)?$/.exec(l))) return { kind: 'attachedNoUntap', ...(m[2] ? { unlessMonarch: true } : {}) };
   // Deck-building rules (Nazgûl, Relentless Rats): nothing to do in a game.
   if (/^a deck can have (?:any number of|up to \w+) cards named ~$/.test(l)) return { kind: 'deckRule' };
   if ((m = /^~ enters (?:the battlefield )?with (?:a|an|one) (\+1\/\+1|charge) counter on it for each time it was kicked$/.exec(l))) return { kind: 'etbCounters', n: '@kicks', counter: m[1] === 'charge' ? 'charge' : 'p1p1' };

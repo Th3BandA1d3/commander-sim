@@ -43,6 +43,7 @@ export class Tutorial {
     if (a.land) return acts.find((x) => x.type === 'land' && nameOf(x) === a.land);
     if (a.cast) return acts.find((x) => x.type === 'cast' && nameOf(x) === a.cast);
     if (a.activate) return acts.find((x) => x.type === 'activate' && nameOf(x) === a.activate);
+    if (a.respond?.pass) return { type: 'pass' }; // "let this one through" (blue: Volcanic Hammer)
     if (a.respond) return acts.find((x) => (x.type === 'activate' || x.type === 'cast') && nameOf(x) === (a.respond.activate || a.respond.cast));
     return null;
   }
@@ -85,8 +86,11 @@ export class Tutorial {
       return { hint: 'Tap Continue.', hl: ['btn:pass'] };
     }
     if (kind === 'target') {
-      const ts = this.lastStep?.act?.targets || (this.lastStep?.act?.respond ? [] : []);
-      return { hint: ts.length ? (ts[0] === 'partner' ? 'Choose your partner as the target: tap their life total or seat.' : `Choose ${ts[0]} as the target.`) : 'Choose a target.', hl: ts.map((x) => (x === 'partner' ? 'player:partner' : `opp:${x}`)) };
+      // v1.102: a Counterspell-style response targets the spell on the stack.
+      const ls = this.lastStep;
+      if (ls?.ph === 'respond' && ls.act?.respond?.cast && ls.to && g.stack.some((y) => y.card?.def?.name === ls.to)) return { hint: `Choose ${ls.to} as the target: tap it in the Stack row (the middle of the row, not the card's name).`, hl: [`stack:${ls.to}`] };
+      const ts = ls?.act?.targets || [];
+      return { hint: ts.length ? (ts[0] === 'partner' ? 'Choose your partner as the target: tap their life total or seat.' : `Choose ${ts[0]} as the target.`) : 'Choose a target.', hl: ts.map((x) => (x === 'partner' ? 'player:partner' : me.battlefield.some((c) => c.def.name === x) ? `bf:${x}` : `opp:${x}`)) };
     }
     if (kind === 'block') {
       // Your partner's turn N comes right after your turn N, so the block step is keyed by your round.

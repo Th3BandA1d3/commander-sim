@@ -15,8 +15,8 @@ const test = async (name, fn) => { try { await fn(); pass++; console.log('  ✓'
 
 const BY = new Map(TUTORIAL_CARDS.map((c) => [c.name, c]));
 const defOf = (n) => { const c = BY.get(n); if (!c) throw new Error('no card data: ' + n); return makeDef(c); };
-const BASIC = { white: 'Plains', black: 'Swamp', red: 'Mountain', green: 'Forest' };
-const GOLDEN = { white: { 1: 40, 2: 39, 3: 36, 4: 31, 5: 19 }, black: { 4: 40, 5: 38, 6: 6 }, red: { 3: 40, 4: 17 }, green: { 3: 40, 4: 35, 5: 19 } };
+const BASIC = { white: 'Plains', blue: 'Island', black: 'Swamp', red: 'Mountain', green: 'Forest' };
+const GOLDEN = { blue: { 1: 40, 2: 40, 3: 38, 4: 35, 5: 21, 6: 5 }, white: { 1: 40, 2: 39, 3: 36, 4: 31, 5: 19 }, black: { 4: 40, 5: 38, 6: 6 }, red: { 3: 40, 4: 17 }, green: { 3: 40, 4: 35, 5: 19 } };
 
 function myDeck(key) {
   const t = TUTORIALS[key]; const st = STARTERS.find((s) => s.key === key);
@@ -38,7 +38,7 @@ class Autopilot extends AIController {
     if (cur?.off) this.misses.push(`round ${pl.turnsTaken} ${g.phase}: ${cur.hint}`);
     if (!cur?.step) return { type: 'pass' };
     const a = this.tut.legalFor(cur.step, acts);
-    this.targets = [...(cur.step.act.targets || [])]; this.sac = cur.step.act.sac || null;
+    this.targets = [...(cur.step.act.targets || [])]; this.sac = cur.step.act.sac || null; this.tapPick = cur.step.act.tap || null;
     return a;
   }
   async instantAction() { return { type: 'pass' }; }
@@ -76,6 +76,7 @@ class Autopilot extends AIController {
     return super.chooseTargets(g, pl, spec, cands, effect, source);
   }
   async chooseCards(g, pl, opts) {
+    if (opts.purpose === 'tapCost' && this.tapPick) { const pick = this.tapPick.map((nm) => opts.cards.find((x) => x.def.name === nm)).filter(Boolean); this.tapPick = null; if (pick.length === opts.min) return pick; }
     if (opts.purpose === 'sacrifice' && this.sac) { const c = opts.cards.find((x) => x.def.name === this.sac); this.sac = null; if (c) return [c]; }
     return super.chooseCards(g, pl, opts);
   }
@@ -166,6 +167,32 @@ await test('green: the partner chump-blocks Ghalta (trample) and Ghalta deals 21
   assert.ok(g.logLines.some((l) => /Typhoid Rats/.test(l.msg) && /block/i.test(l.msg)), 'Typhoid Rats blocked on the last turn');
   assert.ok(Math.max(0, ...Object.values(opp.commanderDamage)) >= 21, 'Ghalta dealt 21+ commander damage');
   assert.equal(ctrl.partnerLife[5], 19);
+});
+
+await test('blue: Sai makes Thopters, you let Volcanic Hammer through, Counterspell stops Flametongue Kavu, and Islands stay open', async () => {
+  const { g, ctrl } = tutorialGame('blue', (tut) => new Autopilot(tut));
+  const islandsOpen = {};
+  const pa = g.players[1].ctrl.mainAction.bind(g.players[1].ctrl);
+  g.players[1].ctrl.mainAction = async (gg, pl, acts) => { const me = gg.players[0]; islandsOpen[pl.turnsTaken] ??= me.battlefield.filter((c) => c.def.name === 'Island' && !c.tapped).length; return pa(gg, pl, acts); };
+  await g.run();
+  const opp = g.players[1]; const me = g.players[0];
+  assert.ok(opp.graveyard.some((c) => c.def.name === 'Volcanic Hammer'), 'Volcanic Hammer resolved');
+  assert.ok(opp.graveyard.some((c) => c.def.name === 'Flametongue Kavu'), 'Flametongue Kavu was countered (in the graveyard, never entered)');
+  assert.ok(me.graveyard.some((c) => c.def.name === 'Counterspell'), 'Counterspell was cast');
+  assert.ok(islandsOpen[4] >= 2, `Islands open on the partner's turn 4: ${islandsOpen[4]}`);
+  assert.ok(islandsOpen[3] >= 2, `Islands open on the partner's turn 3: ${islandsOpen[3]}`);
+  assert.equal(ctrl.partnerLife[5], 21);
+});
+
+await test('blue: "Other artifact creatures you control get +1/+1" pumps artifact creatures only (Sai stays 1/4)', async () => {
+  const { g } = tutorialGame('blue', (tut) => new Autopilot(tut));
+  const me = g.players[0]; let seen = null;
+  const ma = me.ctrl.mainAction.bind(me.ctrl);
+  me.ctrl.mainAction = async (gg, pl, acts) => { if (pl.turnsTaken === 5 && !seen) { const sai = pl.battlefield.find((c) => c.def.name === 'Sai, Master Thopterist'); const th = pl.battlefield.find((c) => c.def.name === 'Thopter Token'); const m = pl.battlefield.find((c) => c.def.name === 'Master of Etherium'); seen = { sai: [gg.power(sai), gg.toughness(sai)], th: [gg.power(th), gg.toughness(th)], m: gg.power(m) }; } return ma(gg, pl, acts); };
+  await g.run();
+  assert.deepEqual(seen.sai, [1, 4], 'Sai is not an artifact, so no bonus');
+  assert.deepEqual(seen.th, [3, 3], 'Thopters get +1/+1 from Master and from Chief');
+  assert.equal(seen.m, 8, 'Master: 7 artifacts + Chief');
 });
 
 await test('white: the partner attacks with Grizzly Bears, you block with Youthful Valkyrie, and Giada grows each Angel', async () => {

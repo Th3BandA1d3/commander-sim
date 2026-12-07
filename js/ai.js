@@ -124,7 +124,7 @@ export class AIController {
     return v;
   }
 
-  isNegative(e) { return ['damage', 'destroy', 'exile', 'bounce', 'tap', 'loseLife', 'discard', 'mill', 'edict', 'fight', 'bite', 'counter'].includes(e.type) || (e.type === 'aura' && e.negative) || (e.type === 'pump' && (String(e.p).startsWith('-'))) || (e.type === 'counters' && e.kind === 'm1m1'); }
+  isNegative(e) { return ['damage', 'destroy', 'exile', 'bounce', 'tap', 'loseLife', 'discard', 'mill', 'edict', 'fight', 'bite', 'counter', 'exileWholeGy'].includes(e.type) || (e.type === 'aura' && e.negative) || (e.type === 'pump' && (String(e.p).startsWith('-'))) || (e.type === 'counters' && e.kind === 'm1m1'); }
 
   bestTargetScore(g, me, e, source) {
     const cands = g.legalTargets(e.target, me, source);
@@ -165,7 +165,7 @@ export class AIController {
   }
   landProduces(def) { return new Set(def.mana.flatMap((m) => m.produce.flat())); }
 
-  async chooseCards(g, pl, { cards, min, max, purpose }) {
+  async chooseCards(g, pl, { cards, min, max, purpose, source }) {
     const lands = pl.battlefield.filter((p) => g.isLand(p)).length;
     let ranked;
     const val = (c) => this.defValue(g, c.def);
@@ -202,6 +202,8 @@ export class AIController {
       const ok = [...cards].filter((c) => sc(c) > -50).sort((a, b) => sc(b) - sc(a));
       return ok.slice(0, Math.max(min, Math.min(max, ok.length)));
     }
+    // A permanent returned to hand as a cost: the cheapest one, never a token (it would vanish), best one with an enters trigger.
+    if (purpose === 'bounceCost') return [...cards].sort((a, b) => (this.permValue(g, a) + (a.isToken ? 50 : 0) + (a === source ? 30 : 0) - (a.def.triggers.some((t) => t.on?.some((o) => o.event === 'etb' && o.self)) ? 2 : 0)) - (this.permValue(g, b) + (b.isToken ? 50 : 0) + (b === source ? 30 : 0) - (b.def.triggers.some((t) => t.on?.some((o) => o.event === 'etb' && o.self)) ? 2 : 0))).slice(0, Math.max(min, 1));
     if (purpose === 'tapCost') return [...cards].sort((a, b) => this.permValue(g, a) - this.permValue(g, b)).slice(0, min);
     if (purpose === 'tutor' && max > 1) return [...cards].sort((a, b) => val(b) - val(a)).slice(0, max);
     if (purpose === 'sacPower') return [...cards].filter((c) => !c.isCommander).sort((a, b) => (g.power(b) * 2 - this.permValue(g, b)) - (g.power(a) * 2 - this.permValue(g, a))).slice(0, Math.max(min, 1));
@@ -288,7 +290,7 @@ export class AIController {
         if (d.mana.length && !d.isLand) v += pl.battlefield.filter((p) => g.isLand(p)).length < 7 ? 3 : 0.5;
         if (a.card.zone === 'command') v += 3;
         if (d.statics.some((s) => s.kind === 'anthem')) v += pl.battlefield.filter((p) => g.isCreature(p)).length * 0.7;
-        if (d.enchant && d.statics.some((s) => s.kind === 'pacifism')) { const b = this.bestTargetScore(g, pl, { type: 'destroy', target: { types: ['creature'], count: 1 } }, a.card); if (b.score < 2.5) return -1; v = b.score; }
+        if (d.enchant && d.statics.some((s) => s.kind === 'pacifism' || s.kind === 'attachedNoUntap')) { const b = this.bestTargetScore(g, pl, { type: 'destroy', target: { types: ['creature'], count: 1 } }, a.card); if (b.score < 2.5) return -1; v = b.score; }
         if (d.isLegendary && pl.battlefield.some((p) => p.def.name === d.name)) return -1;
         if (d.keywords.has('flash') && !instant && this.profile.holdInstants && d.isCreature) v -= 0.5;
       }
@@ -305,6 +307,8 @@ export class AIController {
       let v = this.effectsValue(g, pl, ab.effects, a.perm, { combat }) + (ab.unhandled.length ? 0.5 : 0);
       if (ab.cost.sacSelf) v -= this.permValue(g, a.perm) * 0.8;
       if (ab.cost.life) v -= ab.cost.life * 0.2;
+      // Master Transmuter: returning a permanent is only worth it when there's something to put down instead.
+      if (ab.cost.bounce) { const put = ab.effects.find((e) => e.type === 'putFromHand'); if (put && !pl.hand.some((c) => g.cardMatchesText(c.def, put.filter))) return -1; v -= put ? 0.5 : 1.5; }
       if (ab.cost.mana) v -= 0.3;
       return v + rnd;
     }
@@ -388,6 +392,12 @@ export class AIController {
   async instantAction(g, pl, acts, when) {
     this.newTurnCheck(g);
     const combat = when === 'combat';
+    // Declare attackers step (only offered for Misleading Signpost-style cards): use it when a real attack is coming at me
+    // and there's another opponent to send it to.
+    if (when === 'attackers') {
+      const hit = (g.combat?.attackers || []).filter((x) => x.defender === pl && !x.pw).reduce((n, x) => n + Math.max(0, g.power(x.attacker)), 0);
+      return hit >= 3 && g.opponents(pl).length > 1 && acts[0] ? acts[0] : { type: 'pass' };
+    }
     // End step: use instants on the turn of the player before me (or any end step with spare mana).
     const nextIsMe = g.turnOrderFrom(g.activePlayer())[1] === pl;
     if (when === 'end' && !nextIsMe && g.activePlayer() !== pl && this.profile.holdInstants) {
@@ -462,7 +472,7 @@ export class AIController {
     const defenders = sortedMine.filter((p) => !g.hasKw(p, 'vigilance'));
     const reserved = new Set(keepBack ? defenders.slice(-keepBack) : []);
     for (const p of mine) {
-      if (p.def.flags?.mustAttack || g.goader(p)) { const gb = g.goader(p); const opts = g.opponents(pl).filter((o) => o.id !== gb); const o = opts.length ? opts.sort((a, b) => a.life - b.life)[0] : this.mostThreatening(g, pl); if (o) { out.push({ attacker: p, defender: o }); continue; } }
+      if (g.mustAttackEach(p) || g.goader(p)) { const gb = g.goader(p); const opts = g.opponents(pl).filter((o) => o.id !== gb); const o = opts.length ? opts.sort((a, b) => a.life - b.life)[0] : this.mostThreatening(g, pl); if (o) { out.push({ attacker: p, defender: o }); continue; } }
       if (reserved.has(p)) continue;
       if (g.power(p) <= 0) continue;
       // Pick the opponent where this creature is safest / most useful.

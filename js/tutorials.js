@@ -1,5 +1,6 @@
 // Guided Learn tutorials: data only. The plan for all five starters is docs/learn-tutorials.md.
-// Built so far: black (Wretched Ranks), red (Reign of Dragons), green (Tramplesaurus Rex) and white (Calling All Angels).
+// All five are built: white (Calling All Angels), blue (Keen Engineering, v1.102), black (Wretched Ranks), red (Reign of Dragons)
+// and green (Tramplesaurus Rex).
 //
 // A tutorial is a real 1v1 game against a scripted "Practice partner". Both libraries are stacked (top card first;
 // the first 7 are the opening hand) and you go first. "round" is your turn number (your turnsTaken); the partner's
@@ -9,7 +10,8 @@
 //   ph:   'main1' | 'main2' (your main phases) | 'attack' | 'respond' (an opponent's spell is on the stack)
 //   act:  what the step suggests, used for highlights, targets and the test autopilot:
 //         { land }, { cast, targets: [name | 'partner'] }, { activate, sac, targets }, { attack: [names] | 'all', not: [names] },
-//         { respond: { activate, sac }, to: spellName }, { pass: true }
+//         { respond: { activate, sac } | { cast } | { pass: true }, to: spellName }, { pass: true };
+//         { activate, tap: [names] } picks which artifacts pay a "tap N untapped artifacts" cost (Whirler Rogue)
 //   hl:   highlights — 'hand:Name', 'cz:Name', 'bf:Name', 'opp:Name', 'player:partner', 'btn:pass|attack|attackall'
 //   done: (s) => true when the step is met (main-phase steps only; checked against the game state, not your clicks)
 // Partner script: partner[round] = [{ land | cast, target, say }], plus instants: [{ round, when: 'combat', cast, target, say }]
@@ -76,6 +78,63 @@ export const TUTORIALS = {
         'Giada made each new Angel bigger, and Lyra turned your team into a lifelinking air force.',
       ],
       plan: 'Cast Giada early, add an Angel every turn, attack in the air, and keep removal for blockers that can reach your flyers. Board wipes like Day of Judgment hit your Angels too, so only use them when you\'re behind.',
+    },
+  },
+  blue: {
+    key: 'blue', title: 'Thopter swarm', winRound: 7,
+    player: {
+      hand: ['Island', 'Island', 'Sol Ring', 'Mind Stone', 'Silver Myr', 'Master of Etherium', 'Counterspell'],
+      top: ['Island', 'Island', 'Chief of the Foundry', 'Island', 'Whirler Rogue', 'Island', 'Island'],
+    },
+    partner: {
+      name: 'Practice partner', deckName: 'Goblin Gang', commander: null, basic: 'Mountain',
+      hand: ['Mountain', 'Mountain', 'Mountain', 'Goblin Piker', 'Volcanic Hammer', 'Flametongue Kavu', 'Hill Giant'],
+      script: {
+        1: [{ land: 'Mountain', say: 'Your partner played a Mountain.' }],
+        2: [{ land: 'Mountain' }, { cast: 'Goblin Piker', say: 'Your partner is casting Goblin Piker, a 2/1 that can\'t block.' }],
+        3: [{ land: 'Mountain' }, { cast: 'Volcanic Hammer', target: 'Thopter Token', say: 'Your partner is casting Volcanic Hammer at one of your Thopters.' }],
+        4: [{ land: 'Mountain' }, { cast: 'Flametongue Kavu', say: 'Your partner is casting Flametongue Kavu. When it enters, it deals 4 damage to one of your creatures!' }],
+        5: [{ land: 'Mountain' }, { cast: 'Hill Giant', say: 'Your partner is casting Hill Giant, a 3/3. It can\'t block flyers.' }],
+      },
+      instants: [],
+    },
+    intro: {
+      plan: 'Your commander Sai makes a 1/1 flying Thopter every time you cast an artifact. Cheap artifacts build your army, and Master of Etherium grows with every artifact you have. Blue also has counterspells: keep mana open on your partner\'s turn to stop the one spell that would hurt you.',
+      learn: ['Mana rocks: artifacts that make mana', 'Triggered abilities and the stack', 'Responding to your partner\'s spells (and when not to)', 'Counterspell and keeping mana open', 'Activated abilities and artifact synergy'],
+    },
+    steps: [
+      { round: 1, ph: 'main1', act: { land: 'Island' }, hint: 'Play an Island — tap it in your hand. You can play one land each turn.', why: 'Lands make mana, and mana pays for spells. {U} is blue mana, and an Island makes one.', hl: ['hand:Island'], done: (s) => lands(s) >= 1 },
+      { round: 1, ph: 'main1', act: { cast: 'Sol Ring' }, hint: 'Cast Sol Ring. It costs {1}, so your Island pays for it.', why: 'A number in a cost, like {1}, can be paid with any kind of mana. Sol Ring is a "mana rock": an artifact that makes mana. It adds two colourless mana ({C}{C}) every turn.', hl: ['hand:Sol Ring'], done: (s) => n(s, 'Sol Ring') >= 1 || !inHand(s, 'Sol Ring') },
+      { round: 1, ph: 'main1', act: { cast: 'Mind Stone' }, hint: 'Now cast Mind Stone. Sol Ring pays for it straight away.', why: 'Creatures have "summoning sickness": they can\'t attack or tap until your next turn. Artifacts that aren\'t creatures don\'t, so a mana rock can make mana the turn it arrives. One land on turn 1, and you already have four mana for next turn.', hl: ['hand:Mind Stone'], done: (s) => n(s, 'Mind Stone') >= 1 || !inHand(s, 'Mind Stone') },
+      { round: 2, ph: 'main1', act: { land: 'Island' }, hint: 'Play your Island.', why: 'One land a turn, every turn you can.', hl: ['hand:Island'], done: (s) => lands(s) >= 2 },
+      { round: 2, ph: 'main1', act: { cast: 'Sai, Master Thopterist' }, hint: 'Cast your commander, Sai, from the Commander slot. It costs {2}{U}.', why: 'Your commander starts in the command zone, so you can always cast it. Sai makes a 1/1 flying Thopter whenever you cast an artifact, so cast Sai first, then your artifacts.', hl: ['cz:Sai, Master Thopterist'], done: (s) => n(s, 'Sai, Master Thopterist') >= 1 },
+      { round: 2, ph: 'main1', act: { cast: 'Silver Myr' }, hint: 'Cast Silver Myr. Sai\'s trigger happens first: you get a Thopter, then Silver Myr arrives.', why: 'Casting an artifact triggers Sai. The trigger goes on "the stack" on top of Silver Myr. The stack works like a pile of plates: the top one happens first, so you get the Thopter, then Silver Myr arrives.', hl: ['hand:Silver Myr'], done: (s) => n(s, 'Silver Myr') >= 1 || !inHand(s, 'Silver Myr') },
+      { round: 3, ph: 'main1', act: { land: 'Island' }, hint: 'Play an Island.', why: 'Three Islands: enough blue to keep Counterspell ready.', hl: ['hand:Island'], done: (s) => lands(s) >= 3 },
+      { round: 3, ph: 'main1', act: { cast: 'Master of Etherium' }, hint: 'Cast Master of Etherium. The game pays with Sol Ring first, so two Islands stay free for Counterspell.', why: 'Counterspell costs {U}{U}: you need two untapped Islands on your partner\'s turn. Sol Ring only makes colourless mana, so it pays the {2} and one Island pays the {U}. Master counts your artifacts (it\'s 6/6 now, with another Thopter from Sai) and makes your other artifact creatures +1/+1.', hl: ['hand:Master of Etherium'], done: (s) => n(s, 'Master of Etherium') >= 1 || !inHand(s, 'Master of Etherium') },
+      { round: 3, ph: 'attack', act: { attack: ['Thopter Token'] }, hint: 'Attack with the glowing Thopter: it\'s been here since last turn. Master makes it a 2/2.', why: 'Goblins can\'t block flyers. The new Thopter and Master just arrived, so they wait (summoning sickness). Master stays home this turn anyway.', hl: ['bf:Thopter Token', 'btn:attack'] },
+      { round: 3, ph: 'respond', to: 'Volcanic Hammer', act: { respond: { pass: true } }, hint: 'You could counter this — but don\'t. Tap Continue and let it happen.', why: 'When your partner casts a spell, you get a chance to respond. Continue lets it resolve. A Thopter is easy to replace, and you only have one Counterspell. Save it for a spell that really hurts.', hl: ['btn:pass'] },
+      { round: 4, ph: 'main1', act: { land: 'Island' }, hint: 'Play an Island.', why: 'Four Islands. You\'ll keep them all untapped this turn.', hl: ['hand:Island'], done: (s) => lands(s) >= 4 },
+      { round: 4, ph: 'main1', act: { cast: 'Chief of the Foundry' }, hint: 'Cast Chief of the Foundry. It costs {3}, so Sol Ring and Mind Stone pay and all four Islands stay open.', why: 'Chief is an artifact, so Sai makes another Thopter. Chief also gives your other artifact creatures +1/+1: your Thopters are 3/3 now.', hl: ['hand:Chief of the Foundry'], done: (s) => n(s, 'Chief of the Foundry') >= 1 || !inHand(s, 'Chief of the Foundry') },
+      { round: 4, ph: 'attack', act: { attack: ['Thopter Token'] }, hint: 'Attack with the glowing Thopter: it\'s been here since last turn.', why: 'The new Thopter is summoning sick. Master stays home: it\'s your biggest creature, and next turn your whole team attacks together. 3 damage in the air.', hl: ['bf:Thopter Token', 'btn:attack'] },
+      { round: 4, ph: 'respond', to: 'Flametongue Kavu', act: { respond: { cast: 'Counterspell' } }, hint: 'This one matters! Tap Counterspell to stop Flametongue Kavu.', why: 'Right now Kavu is only a spell on the stack. Counterspell goes on top, happens first, and Kavu goes to the graveyard without ever entering, so its 4 damage never happens. Once it has entered, it\'s too late.', hl: ['hand:Counterspell'] },
+      { round: 5, ph: 'main1', act: { land: 'Island' }, hint: 'Play an Island, then go to combat.', why: 'One land a turn, every turn you can.', hl: ['hand:Island'], done: (s) => lands(s) >= 5 },
+      { round: 5, ph: 'attack', act: { attack: ['Thopter Token', 'Master of Etherium'] }, hint: 'Attack with your two Thopters and Master of Etherium.', why: 'Thopters 3 + 3, and Master is 8/8 (7 artifacts, plus Chief\'s +1/+1). That\'s 14 damage.', hl: ['bf:Thopter Token', 'bf:Master of Etherium', 'btn:attack'] },
+      { round: 6, ph: 'main1', act: { cast: 'Whirler Rogue' }, hint: 'No land this turn — that\'s fine. Cast Whirler Rogue for two more Thopters.', why: 'Whirler Rogue isn\'t an artifact, so Sai doesn\'t trigger, but its own "when it enters" ability makes two Thopters. Two more artifacts: Master is 10/10.', hl: ['hand:Whirler Rogue'], done: (s) => n(s, 'Whirler Rogue') >= 1 || !inHand(s, 'Whirler Rogue') },
+      { round: 6, ph: 'attack', act: { attack: ['Thopter Token', 'Master of Etherium'] }, hint: 'Attack with the two older Thopters (the glowing ones) and Master again.', why: 'The two new Thopters just arrived (they show a "z"). 3 + 3 + 10 = 16: your partner is almost out.', hl: ['bf:Thopter Token', 'bf:Master of Etherium', 'btn:attack'] },
+      { round: 7, ph: 'main1', act: { land: 'Island' }, hint: 'Play an Island.', why: 'One land a turn, every turn you can.', hl: ['hand:Island'], done: (s) => lands(s) >= 6 },
+      { round: 7, ph: 'main1', act: { activate: 'Whirler Rogue', targets: ['Master of Etherium'], tap: ['Sol Ring', 'Mind Stone'] }, hint: 'Tap Whirler Rogue and use its ability. Choose Master of Etherium as the target, then tap Sol Ring and Mind Stone to pay. Master can\'t be blocked this turn.', why: 'That\'s an activated ability: cost, colon, effect. The cost is tapping two artifacts, not Whirler itself, so summoning sickness doesn\'t matter. Tap the rocks, not your Thopters, so the Thopters can still attack.', hl: ['bf:Whirler Rogue'], done: (s) => { const m = s.me.battlefield.find((c) => c.def.name === 'Master of Etherium'); return !m || s.g.hasKw(m, 'unblockable') || !s.canActivate('Whirler Rogue'); } },
+      { round: 7, ph: 'attack', act: { attack: 'all' }, hint: 'Attack with everything (tap All) — this wins.', why: 'Four 3/3 Thopters, Master of Etherium and the rest of your team against 5 life.', hl: ['btn:attackall', 'btn:attack'] },
+    ],
+    recap: {
+      title: 'You won! Thopter swarm.',
+      points: [
+        'Mana rocks are artifacts: they make mana the turn they arrive. Creatures, even ones that make mana, must wait a turn.',
+        'Sai\'s trigger went on the stack above your artifact and happened first.',
+        'When your partner cast a spell, you could respond. Continue lets it happen; an instant like Counterspell answers it.',
+        'You let a small spell through and saved Counterspell for the one that mattered.',
+        'Paying with your rocks kept your Islands open. Whirler Rogue\'s ability cost two artifacts, not a tap of itself.',
+      ],
+      plan: 'Cast Sai, then cheap artifacts every turn. Each one makes a flying Thopter. Grow the team with Master of Etherium and Chief of the Foundry, and keep {U}{U} open for the spell that would ruin your plan.',
     },
   },
   black: {

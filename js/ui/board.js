@@ -1066,7 +1066,9 @@ export class GameView {
       for (const x of cur.hl) {
         const i = x.indexOf(':'); const k = x.slice(0, i); const name = x.slice(i + 1);
         const zone = { hand: me.hand, cz: me.command, bf: me.battlefield, opp: opp?.battlefield }[k];
-        if (zone) { for (const c of zone.filter((y) => y.def.name === name)) this.root.querySelectorAll(`[data-card="${c.id}"]`).forEach((el) => el.classList.add('tut-glow')); continue; }
+        // v1.102: while choosing attackers, only glow the ones that can attack (e.g. the older of two Thopters).
+        if (zone) { for (const c of zone.filter((y) => y.def.name === name && !(k === 'bf' && this.mode?.kind === 'attack' && !g.canAttack(y)))) this.root.querySelectorAll(`[data-card="${c.id}"]`).forEach((el) => el.classList.add('tut-glow')); continue; }
+        if (k === 'stack') for (const it of g.stack.filter((y) => y.card?.def?.name === name)) this.root.querySelectorAll(`[data-stack="${it.id}"]`).forEach((el) => el.classList.add('tut-glow'));
         if (k === 'btn') this.root.querySelectorAll(`[data-ui="${name}"]`).forEach((el) => el.classList.add('tut-glow'));
         if (k === 'player' && opp) this.root.querySelectorAll(`[data-seat="${opp.id}"] > header, [data-def="${opp.id}"], [data-zoomto="${opp.id}"]`).forEach((el) => el.classList.add('tut-glow'));
       }
@@ -1718,9 +1720,12 @@ export class HumanController {
         <div class="cardgrid pick">${groups.map((gr, i) => `<div class="pickwrap" data-g="${i}" data-hold>${this.view.cardHtml(gr.cards[0])}${gr.cards.length > 1 ? `<span class="gcount">×${gr.cards.length}</span>` : ''}<span class="gsel"></span></div>`).join('')}</div>
         <div class="acts pinned"><button class="btn go" data-k="ok">Confirm</button></div>`, { dismissable: false, tall: true });
       // Guided tutorial: glow on the card the guide suggests (e.g. the creature to sacrifice to Gisa).
-      { const tu = this.view.tutorial; const la = !tu?.skipped && tu?.lastStep?.act; const want = la && (la.sac || la.respond?.sac);
-        const gi = want ? groups.findIndex((gr) => gr.key === want) : -1;
-        if (gi >= 0) { s.el.querySelector(`[data-g="${gi}"] .card`)?.classList.add('tut-glow'); s.el.querySelector('.hint')?.insertAdjacentHTML('beforeend', ` <b>Guide: choose ${h(want)}.</b>`); } }
+      { const tu = this.view.tutorial; const la = !tu?.skipped && tu?.lastStep?.act; const want = la && (la.sac || la.respond?.sac || (la.tap && la.tap.join(' and ')));
+        // v1.102: { tap: [names] } (Whirler Rogue) glows each named artifact.
+        const names = la?.tap && !la.sac && !la.respond?.sac ? la.tap : want ? [want] : [];
+        let any = false;
+        for (const nm of names) { const gi = groups.findIndex((gr) => gr.key === nm); if (gi >= 0) { any = true; s.el.querySelector(`[data-g="${gi}"] .card`)?.classList.add('tut-glow'); } }
+        if (any) s.el.querySelector('.hint')?.insertAdjacentHTML('beforeend', ` <b>Guide: choose ${h(want)}.</b>`); }
       const upd = () => {
         s.el.querySelectorAll('[data-g]').forEach((el) => {
           const gr = groups[+el.dataset.g]; const n = gr.cards.filter((c) => picked.includes(c)).length;
@@ -1773,7 +1778,7 @@ export class HumanController {
     const who = g.activePlayer();
     const names = [...new Set(usable.map((a) => (a.card || a.perm)?.def?.name).filter(Boolean))];
     const list = names.length > 2 ? `${names.slice(0, 2).join(', ')} or more` : names.join(' or ');
-    const when2 = when === 'combat' ? 'before combat damage' : who === pl ? 'before your turn ends' : `at the end of ${who.name}'s turn`;
+    const when2 = when === 'combat' ? 'before combat damage' : when === 'attackers' ? 'after attackers are declared, before blocks' : who === pl ? 'before your turn ends' : `at the end of ${who.name}'s turn`;
     return this.ask({ kind: 'instant', msg: `You could use ${list} now (${when2}). Tap it, or Continue.` });
   }
 
@@ -1812,7 +1817,7 @@ export class HumanController {
   async chooseTargets(g, pl, spec, cands, effect, source) {
     if (this.view.dead) return new Promise(() => {});
     const count = Math.min(spec.count || 1, cands.length);
-    const what = effect?.type === 'equip' ? 'creature to equip' : effect?.type === 'aura' ? 'what to enchant' : effect?.type === 'counter' ? 'spell to counter' : effect?.type === 'fightMine' ? 'your creature' : 'target';
+    const what = effect?.type === 'equip' ? 'creature to equip' : effect?.type === 'aura' ? 'what to enchant' : effect?.type === 'counter' ? 'spell to counter' : effect?.type === 'fightMine' ? 'your creature' : effect?.type === 'reselectAttack' ? 'the player or planeswalker it attacks now' : 'target';
     return this.ask({ kind: 'target', cands, count, upTo: !!spec.upTo, picked: [], effect, msg: `${source.def.name}: choose ${what}${count > 1 ? `s` : ''}` });
   }
 
