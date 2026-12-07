@@ -23,7 +23,7 @@ import { HOLD_MS, showPreview, hidePreview, swallowClick } from './hold.js';
 import { facesOf, faceIndex } from '../faces.js';
 import { buildRecap } from '../recap.js';
 import { PREDEFINED, ROLES, COMMON_CREATURES } from '../tokens.js';
-import { markTutorialDone } from '../tutorials.js';
+import { markTutorialDone, nameIs } from '../tutorials.js';
 
 export const SLEEVES = { gold: '#c9a23c', crimson: '#9b2f35', azure: '#2f6ea8', emerald: '#2f7a4f', onyx: '#2a2d33', violet: '#6a4a9c', pearl: '#d9d4c7' };
 export const MATS = { felt: 'Felt', midnight: 'Midnight', ocean: 'Ocean', ember: 'Ember', arcane: 'Arcane', slate: 'Slate' };
@@ -1067,8 +1067,8 @@ export class GameView {
         const i = x.indexOf(':'); const k = x.slice(0, i); const name = x.slice(i + 1);
         const zone = { hand: me.hand, cz: me.command, bf: me.battlefield, opp: opp?.battlefield }[k];
         // v1.102: while choosing attackers, only glow the ones that can attack (e.g. the older of two Thopters).
-        if (zone) { for (const c of zone.filter((y) => y.def.name === name && !(k === 'bf' && this.mode?.kind === 'attack' && !g.canAttack(y)))) this.root.querySelectorAll(`[data-card="${c.id}"]`).forEach((el) => el.classList.add('tut-glow')); continue; }
-        if (k === 'stack') for (const it of g.stack.filter((y) => y.card?.def?.name === name)) this.root.querySelectorAll(`[data-stack="${it.id}"]`).forEach((el) => el.classList.add('tut-glow'));
+        if (zone) { for (const c of zone.filter((y) => nameIs(y, name) && !(k === 'bf' && this.mode?.kind === 'attack' && !g.canAttack(y)))) this.root.querySelectorAll(`[data-card="${c.id}"]`).forEach((el) => el.classList.add('tut-glow')); continue; }
+        if (k === 'stack') for (const it of g.stack.filter((y) => nameIs(y.card, name))) this.root.querySelectorAll(`[data-stack="${it.id}"]`).forEach((el) => el.classList.add('tut-glow'));
         if (k === 'btn') this.root.querySelectorAll(`[data-ui="${name}"]`).forEach((el) => el.classList.add('tut-glow'));
         if (k === 'player' && opp) this.root.querySelectorAll(`[data-seat="${opp.id}"] > header, [data-def="${opp.id}"], [data-zoomto="${opp.id}"]`).forEach((el) => el.classList.add('tut-glow'));
       }

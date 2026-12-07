@@ -1,7 +1,7 @@
 // Guided Learn tutorials: the step engine (what the guide box suggests right now) and the scripted Practice partner.
 // Data lives in js/tutorials.js; the plan is docs/learn-tutorials.md.
 import { AIController } from './ai.js';
-import { TUTORIALS } from './tutorials.js';
+import { TUTORIALS, nameIs } from './tutorials.js';
 
 const PARTNER_BASICS = 30;
 
@@ -33,7 +33,7 @@ export class Tutorial {
     const opp = g.players.find((p) => p !== me);
     return {
       g, me, opp, round: me.turnsTaken || 0,
-      canActivate: (name) => g.legalActions(me).some((a) => a.type === 'activate' && a.perm.def.name === name),
+      canActivate: (name) => g.legalActions(me).some((a) => a.type === 'activate' && nameIs(a.perm, name)),
     };
   }
 
@@ -42,7 +42,7 @@ export class Tutorial {
     const a = step.act || {};
     if (a.land) return acts.find((x) => x.type === 'land' && nameOf(x) === a.land);
     if (a.cast) return acts.find((x) => x.type === 'cast' && nameOf(x) === a.cast);
-    if (a.activate) return acts.find((x) => x.type === 'activate' && nameOf(x) === a.activate);
+    if (a.activate) return acts.find((x) => x.type === 'activate' && nameIs(x.perm, a.activate));
     if (a.respond?.pass) return { type: 'pass' }; // "let this one through" (blue: Volcanic Hammer)
     if (a.respond) return acts.find((x) => (x.type === 'activate' || x.type === 'cast') && nameOf(x) === (a.respond.activate || a.respond.cast));
     return null;
@@ -88,13 +88,13 @@ export class Tutorial {
     if (kind === 'target') {
       // v1.102: a Counterspell-style response targets the spell on the stack.
       const ls = this.lastStep;
-      if (ls?.ph === 'respond' && ls.act?.respond?.cast && ls.to && g.stack.some((y) => y.card?.def?.name === ls.to)) return { hint: `Choose ${ls.to} as the target: tap it in the Stack row (the middle of the row, not the card's name).`, hl: [`stack:${ls.to}`] };
+      if (ls?.ph === 'respond' && ls.act?.respond?.cast && ls.to && g.stack.some((y) => nameIs(y.card, ls.to))) return { hint: `Choose ${ls.to} as the target: tap it in the Stack row (the middle of the row, not the card's name).`, hl: [`stack:${ls.to}`] };
       const ts = ls?.act?.targets || [];
-      return { hint: ts.length ? (ts[0] === 'partner' ? 'Choose your partner as the target: tap their life total or seat.' : `Choose ${ts[0]} as the target.`) : 'Choose a target.', hl: ts.map((x) => (x === 'partner' ? 'player:partner' : me.battlefield.some((c) => c.def.name === x) ? `bf:${x}` : `opp:${x}`)) };
+      return { hint: ts.length ? (ts[0] === 'partner' ? 'Choose your partner as the target: tap their life total or seat.' : `Choose ${ts[0]} as the target.`) : 'Choose a target.', hl: ts.map((x) => (x === 'partner' ? 'player:partner' : me.battlefield.some((c) => nameIs(c, x)) ? `bf:${x}` : `opp:${x}`)) };
     }
     if (kind === 'block') {
       // Your partner's turn N comes right after your turn N, so the block step is keyed by your round.
-      const st = steps.find((x) => x.ph === 'block' && (x.act?.block || []).every(([b, a]) => me.battlefield.some((c) => c.def.name === b && !c.tapped) && (g.combat?.attackers || []).some((y) => y.attacker.def.name === a)));
+      const st = steps.find((x) => x.ph === 'block' && (x.act?.block || []).every(([b, a]) => me.battlefield.some((c) => nameIs(c, b) && !c.tapped) && (g.combat?.attackers || []).some((y) => nameIs(y.attacker, a))));
       if (st) { this.lastStep = st; return { step: st, hint: st.hint, why: st.why, hl: st.hl || [] }; }
       return { hint: 'You\'re being attacked. Choose blockers, or tap Done blocking.', hl: [] };
     }
@@ -121,7 +121,7 @@ export class TutorialPartner extends AIController {
     const me = this.opp(g, pl); const r = pl.turnsTaken || 0;
     const x = (this.script.attacks || []).find((y) => y.round === r);
     if (!x || !me || me.life <= 15) return [];
-    const picks = x.attackers.map((nm) => pl.battlefield.find((c) => c.def.name === nm && g.canAttack(c))).filter(Boolean);
+    const picks = x.attackers.map((nm) => pl.battlefield.find((c) => nameIs(c, nm) && g.canAttack(c))).filter(Boolean);
     if (!picks.length || picks.reduce((t, c) => t + g.power(c), 0) >= me.life - 10) return [];
     // A blocking lesson: attack only when you have an untapped creature that can block every attacker.
     if (!picks.every((a) => me.battlefield.some((c) => g.isCreature(c) && !c.tapped && g.canBlock(c, a)))) return [];
@@ -133,8 +133,8 @@ export class TutorialPartner extends AIController {
     const me = this.opp(g, pl); const r = me?.turnsTaken || 0; const out = []; const used = new Set();
     for (const x of this.script.blocks || []) {
       if (x.round !== r) continue;
-      const a = attackers.find((y) => y.attacker.def.name === x.attacker && !y.pw);
-      const b = pl.battlefield.find((c) => c.def.name === x.blocker && !used.has(c) && g.isCreature(c) && !c.tapped);
+      const a = attackers.find((y) => nameIs(y.attacker, x.attacker) && !y.pw);
+      const b = pl.battlefield.find((c) => nameIs(c, x.blocker) && !used.has(c) && g.isCreature(c) && !c.tapped);
       if (!a || !b || !g.canBlock(b, a.attacker)) continue;
       used.add(b); out.push({ blocker: b, attacker: a.attacker });
       if (x.say) this.tut.say = x.say;
@@ -187,7 +187,7 @@ export class TutorialPartner extends AIController {
   async chooseTargets(g, pl, spec, cands, effect, source) {
     const want = this.pending?.target; this.pending = null;
     const opp = this.opp(g, pl);
-    const named = want && cands.find((c) => c.kind === 'perm' && c.perm.def.name === want && c.perm.controller === opp);
+    const named = want && cands.find((c) => c.kind === 'perm' && nameIs(c.perm, want) && c.perm.controller === opp);
     if (named) return [named];
     if (this.isNegative(effect || {})) {
       // Missing target: the player's smallest non-commander creature, never the player or their commander.

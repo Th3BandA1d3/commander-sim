@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { makeDef } from '../js/cards.js';
 import { Game } from '../js/engine.js';
 import { AIController, GoldfishController } from '../js/ai.js';
-import { TUTORIALS, tutorialCardNames } from '../js/tutorials.js';
+import { TUTORIALS, tutorialCardNames, nameIs } from '../js/tutorials.js';
 import { Tutorial, TutorialPartner, partnerDeck, stackedSettings } from '../js/tutorial.js';
 import { TUTORIAL_CARDS } from '../js/data/tutorial-cards.js';
 import { STARTERS } from '../js/starters.js';
@@ -54,14 +54,14 @@ class Autopilot extends AIController {
     const a = cur?.step?.act?.attack;
     if (!a) return [];
     const can = pl.battlefield.filter((c) => g.canAttack(c));
-    const pick = a === 'all' ? can.filter((c) => !(cur.step.act.not || []).includes(c.def.name)) : can.filter((c) => a.includes(c.def.name));
+    const pick = a === 'all' ? can.filter((c) => !(cur.step.act.not || []).some((nm) => nameIs(c, nm))) : can.filter((c) => a.some((nm) => nameIs(c, nm)));
     return pick.map((c) => ({ attacker: c, defender: opp }));
   }
   async declareBlockers(g, pl, attackers) {
     const cur = this.tut.current(g, pl, 'block');
     const out = [];
     for (const [b, a] of cur?.step?.act?.block || []) {
-      const bl = pl.battlefield.find((c) => c.def.name === b && !c.tapped); const at = attackers.find((x) => x.attacker.def.name === a);
+      const bl = pl.battlefield.find((c) => nameIs(c, b) && !c.tapped); const at = attackers.find((x) => nameIs(x.attacker, a));
       if (bl && at) out.push({ blocker: bl, attacker: at.attacker });
     }
     if (cur?.step) this.blocked = (this.blocked || 0) + out.length;
@@ -71,12 +71,12 @@ class Autopilot extends AIController {
     const want = this.targets.shift();
     const opp = g.players.find((p) => p !== pl);
     if (want === 'partner') { const c = cands.find((x) => x.kind === 'player' && x.player === opp); if (c) return [c]; }
-    if (want) { const c = cands.find((x) => x.kind === 'perm' && x.perm.def.name === want); if (c) return [c]; }
+    if (want) { const c = cands.find((x) => x.kind === 'perm' && nameIs(x.perm, want)); if (c) return [c]; }
     if (effect?.type === 'damage') { const c = cands.find((x) => x.kind === 'player' && x.player === opp); if (c) return [c]; }
     return super.chooseTargets(g, pl, spec, cands, effect, source);
   }
   async chooseCards(g, pl, opts) {
-    if (opts.purpose === 'tapCost' && this.tapPick) { const pick = this.tapPick.map((nm) => opts.cards.find((x) => x.def.name === nm)).filter(Boolean); this.tapPick = null; if (pick.length === opts.min) return pick; }
+    if (opts.purpose === 'tapCost' && this.tapPick) { const pick = this.tapPick.map((nm) => opts.cards.find((x) => nameIs(x, nm))).filter(Boolean); this.tapPick = null; if (pick.length === opts.min) return pick; }
     if (opts.purpose === 'sacrifice' && this.sac) { const c = opts.cards.find((x) => x.def.name === this.sac); this.sac = null; if (c) return [c]; }
     return super.chooseCards(g, pl, opts);
   }
@@ -182,6 +182,34 @@ await test('blue: Sai makes Thopters, you let Volcanic Hammer through, Countersp
   assert.ok(islandsOpen[4] >= 2, `Islands open on the partner's turn 4: ${islandsOpen[4]}`);
   assert.ok(islandsOpen[3] >= 2, `Islands open on the partner's turn 3: ${islandsOpen[3]}`);
   assert.equal(ctrl.partnerLife[5], 21);
+});
+
+// v1.109: online, the game uses Scryfall's official token, named "Thopter" (offline it's "Thopter Token"). The guide
+// must still glow the Thopter that can attack, pick it, and let the partner's Volcanic Hammer find it.
+await test('blue online: official "Thopter" tokens still glow on every attack step and the tutorial wins on plan', async () => {
+  const { g, ctrl } = tutorialGame('blue', (tut) => new Autopilot(tut));
+  const real = g.officialToken.bind(g);
+  g.officialToken = async (e, source, x) => (/^thopter( token)?$/i.test(e.name || '') ? { name: 'Thopter', type_line: 'Token Artifact Creature — Thopter', oracle_text: 'Flying', power: '1', toughness: '1', colors: [], keywords: ['Flying'], oracle_id: 'sf-thopter' } : real(e, source, x));
+  const glowMiss = []; let attackSteps = 0;
+  const da = ctrl.declareAttackers.bind(ctrl);
+  ctrl.declareAttackers = async (gg, pl) => {
+    const cur = ctrl.tut.current(gg, pl, 'attack');
+    for (const x of cur?.hl || []) {
+      if (!x.startsWith('bf:')) continue;
+      attackSteps++;
+      const nm = x.slice(3);
+      if (!pl.battlefield.some((c) => nameIs(c, nm) && gg.canAttack(c))) glowMiss.push(`round ${pl.turnsTaken}: nothing to glow for ${nm}`);
+    }
+    return da(gg, pl);
+  };
+  const w = await g.run();
+  assert.ok(g.players[0].battlefield.some((c) => c.def.name === 'Thopter'), 'the official token name was used');
+  assert.equal(w?.name, 'You');
+  assert.equal(g.players[0].turnsTaken, TUTORIALS.blue.winRound, 'won on the planned turn');
+  assert.deepEqual(ctrl.misses, [], 'every step was met');
+  assert.ok(attackSteps >= 4, `attack steps checked: ${attackSteps}`);
+  assert.deepEqual(glowMiss, []);
+  assert.ok(g.players[1].graveyard.some((c) => c.def.name === 'Volcanic Hammer'), 'Volcanic Hammer still found a Thopter');
 });
 
 await test('blue: "Other artifact creatures you control get +1/+1" pumps artifact creatures only (Sai stays 1/4)', async () => {
