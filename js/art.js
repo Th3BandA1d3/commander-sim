@@ -69,3 +69,11 @@ export function pendingArtFromImport(list) {
   for (const e of list || []) if (e.set && e.num && !e.art) e.art = { set: String(e.set).toLowerCase(), num: String(e.num) };
   return list;
 }
+
+// v1.105: the deck entries whose printing still needs looking up. An entry that only names a printing (set + collector
+// number, e.g. from an EDHREC average deck or a precon) counts as a chosen art too, so its picture matches the ✓ the
+// Other art strip shows. Printings already looked up, or not found (missing), are left alone.
+export function artToResolve(entries) {
+  pendingArtFromImport(entries);
+  return (entries || []).filter((e) => e.art && !hasArt(e.art) && !e.art.missing);
+}

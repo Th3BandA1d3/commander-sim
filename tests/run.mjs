@@ -7,7 +7,7 @@ import { Game } from '../js/engine.js';
 import { AIController } from '../js/ai.js';
 import { planPayment } from '../js/mana.js';
 import { snapshot, restoreInto, gameFromSnapshot, defKey } from '../js/save.js';
-import { withArt, printRow, setArt, pendingArtFromImport, hasArt } from '../js/art.js';
+import { withArt, printRow, setArt, pendingArtFromImport, hasArt, artToResolve } from '../js/art.js';
 import { unhandledOf } from '../js/cards.js';
 import { CARDS, byName, monoDeck } from './fixtures.mjs';
 import { FriendsNet, mergePlayers, sortPlayers, isActive, agoText, cleanName as cleanPlayerName, writeFriends, readFriends } from '../js/friends.js';
@@ -427,6 +427,13 @@ await test('binders: a deck is in one binder at a time; duplicates start outside
     assert.equal(setArt(deck, 'Etali, Primal Conqueror // Etali, Primal Annihilator', null), 1, 'the full name clears it');
     assert.equal(deck.commanders[0].art, undefined);
     assert.equal(setArt(deck, 'Etali', p), 0, 'a different name matches nothing');
+  });
+  await test('alt art: a printing named by an EDHREC/precon deck is looked up and shown, like the ✓ says (v1.105)', () => {
+    const cards = [{ name: 'Carrion Feeder', qty: 1, set: 'SLD', num: '1234' }, { name: 'Sol Ring', qty: 1 }, { name: 'Plains', qty: 1, set: 'zzz', num: '9', art: { set: 'zzz', num: '9', missing: true } }, { name: 'Island', qty: 1, art: sld }];
+    const todo = artToResolve(cards);
+    assert.deepEqual(todo.map((e) => e.name), ['Carrion Feeder'], 'only the printing not looked up yet');
+    assert.deepEqual(cards[0].art, { set: 'sld', num: '1234' });
+    assert.equal(cards[1].art, undefined, 'a card with no printing keeps the default art');
   });
   await test('alt art: export writes "1 Card Name (SET) 123" and import reads it back as the chosen printing', async () => {
     const deck = { title: 'Art', commanders: [{ name: 'Isamaru, Hound of Konda', qty: 1 }], cards: [{ name: 'Sol Ring', qty: 1 }, { name: 'Plains', qty: 10 }] };

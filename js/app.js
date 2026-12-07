@@ -11,7 +11,7 @@ import { loadPublishedFixes } from './devfixes.js';
 import { fetchCards, fuzzy, cachedSync, printsByNum, getCached } from './scryfall.js';
 import { openBook, binderPages, deckPages, miniCover, miniPage, closeBooks, pullOut, cardImg } from './ui/flipbook.js';
 import { STYLE_GROUPS, styleName, isHex, comboKey, PAGE_STYLES, pageName } from './binderstyles.js';
-import { withArt, hasArt, artChoice, setArt, sameCard, pendingArtFromImport } from './art.js';
+import { withArt, hasArt, artChoice, setArt, sameCard, pendingArtFromImport, artToResolve } from './art.js';
 import { facesOf, FLIP_BADGE } from './faces.js';
 import { makeDef, partnerInfo, pairProblem, canBeSecondCommander, unhandledOf, commanderKind, canLeadDeck } from './cards.js';
 import { validateDeck, deckSizeRule } from './engine.js';
@@ -64,11 +64,12 @@ async function loadDefs(deck, progress) {
     if (real !== e.name && nameKey(real) === nameKey(e.name)) { found.set(real, c); e.name = real; deck.renamed = true; }
   }
   // v1.84: imported "(SET) 123" printings are looked up once (unknown ones keep the default art, no error).
-  const pending = entries.filter((e) => e.art && !hasArt(e.art) && !e.art.missing);
+  // v1.105: entries that name a printing (EDHREC / precon decks) show it too, not only imported "(SET) 123" lines.
+  const pending = artToResolve(entries);
   if (pending.length) {
     try {
       const got = await printsByNum(pending.map((e) => e.art));
-      for (const e of pending) { const p = got.get(`${e.art.set}:${e.art.num}`); if (p && hasArt(p) && nameKey(cleanName(p.name || '')) === nameKey(e.name)) { e.art = artChoice(p); deck.artResolved = true; } else if (got.has(`${e.art.set}:${e.art.num}`)) { e.art.missing = true; } }
+      for (const e of pending) { const p = got.get(`${e.art.set}:${e.art.num}`); if (p && hasArt(p) && (nameKey(cleanName(p.name || '')) === nameKey(e.name) || sameCard(nameKey(cleanName(p.name || '')), nameKey(e.name)))) { e.art = artChoice(p); deck.artResolved = true; } else if (got.has(`${e.art.set}:${e.art.num}`)) { e.art.missing = true; } }
     } catch { /* offline: default art for now */ }
   }
   // Alternate art is cosmetic: the same card data with another printing's pictures (js/art.js).
@@ -377,6 +378,7 @@ async function openDeckBook(id, { defs = null, fromBinder = false, onClose } = {
     const b = busy('Opening the deck…');
     try { defs = await loadDefs(deck, (d, t) => b.set(`Opening the deck… ${d}/${t}`, d / t)); } catch (e) { b.close(); return toast(`Couldn't load the cards: ${e.message}`, 5000); }
     b.close();
+    if (deck.artResolved) { delete deck.artResolved; saveDeck(deck); }
   }
   const ci = [...new Set(defs.commanders.flatMap((c) => c.ci || []))];
   const pagesFor = (style) => { const d = getDeck(id) || deck; return deckPages({ deck: d, defs, style: style || deckStyleOf(d, ci), pageStyle: d.pages, showArt: settings.showArt !== false }); };
@@ -674,8 +676,8 @@ setArtLookup((deckId, name) => {
   const e = [...(deck.commanders || []), ...(deck.cards || [])].find((x) => sameCard(x.name, name));
   const def = cachedSync(name) || cachedSync(name.split(' // ')[0]);
   const defaultId = def?.id || null; const face = e?.face || 0;
-  if (e?.art && (e.art.id || e.art.set)) return { id: e.art.id, set: e.art.set, num: e.art.num, defaultId, face };
-  if (e?.set && e?.num) return { set: e.set, num: e.num, defaultId, face };
+  if (e?.art && !e.art.missing && (e.art.id || e.art.set)) return { id: e.art.id, set: e.art.set, num: e.art.num, defaultId, face };
+  if (e?.set && e?.num && !e.art?.missing) return { set: e.set, num: e.num, defaultId, face };
   return def ? { id: def.id, set: def.set, num: def.collector_number, defaultId, face } : { face };
 });
 // v1.96: a double-faced card's preview offers "Show this side in my deck" (deck entry face: 1 = back).
