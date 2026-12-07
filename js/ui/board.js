@@ -250,7 +250,7 @@ export class GameView {
     const sick = c.zone === 'battlefield' && cre && c.sick && !g.hasKw(c, 'haste') && c.controller === g.activePlayer() ? '<span class="sick" title="Summoning sick">z</span>' : '';
     const eq = (c.attachedTo ? '<span class="att" title="Attached">⛓</span>' : '') + (c.zone === 'battlefield' && c.flags?.ringBearer ? `<span class="ring" title="Ring-bearer — the Ring has ${c.controller?.ringLevel || 0} of 4 abilities">💍${c.controller?.ringLevel || ''}</span>` : '');
     const blk = m?.kind === 'block' && m.assign.has(c) ? `<span class="blk">blocks ${h(m.assign.get(c).def.name)}</span>` : '';
-    const face = img ? `<img src="${h(img)}" alt="${h(d.name)}" loading="lazy" draggable="false">` : `<div class="txt">${manaCost(d.manaCostStr)}<b>${h(d.name)}</b><small>${h(d.typeLine.replace('Token ', ''))}</small><small>${h(d.oracle.slice(0, 60))}</small></div>`;
+    const face = img ? `<img src="${h(img)}" alt="${h(d.name)}" loading="lazy" draggable="false">` : `<div class="txt">${manaCost(d.manaCostStr)}<b>${h(d.name)}</b><small>${h(d.typeLine.replace('Token ', ''))}</small><small>${manaSymbols(h(d.oracle.slice(0, 60).replace(/\{[^}]*$/, '')))}</small></div>`;
     return `<div class="${cls}" data-card="${c.id}" ${extra}>${face}${pt}${ctr}${sick}${eq}${blk}</div>`;
   }
 
@@ -1222,7 +1222,7 @@ export class GameView {
       ['z', 'Just arrived. Creatures can\'t attack (or use ↷ abilities) until your next turn.'],
       ['4/3', 'Power / toughness: deals 4 combat damage, and is destroyed by 3 damage in one turn.'],
       ['+1 · ◆', '+1/+1 counters · loyalty on a planeswalker.'],
-      ['Mana symbols', 'What a card costs. Lands make mana; the game taps them for you.'],
+      ['Mana symbols', 'What a card costs. Lands make mana. When you pay, the app picks which to tap and you confirm (change this in Settings).'],
       ['♛ on a card', 'A commander — your leader. If it leaves play it goes back to the Commander slot and costs 2 more each time ("tax").'],
       ['♛ by a name', 'The monarch draws an extra card each turn. Deal them combat damage to take it.'],
       ['⚔ 8', 'Most damage that player has taken from one commander. 21 knocks them out.'],
@@ -1232,7 +1232,7 @@ export class GameView {
       ['⛓', 'Attached to another card (Equipment or Aura).'],
       ['Phase bar', 'Upkeep → Draw → Main 1 (play cards) → Combat (attack) → Main 2 → End. The gold one is now.'],
     ];
-    sheet(`<h3>What the symbols mean</h3><table class="keys legend">${rows.map(([a, b]) => `<tr><td><b>${a}</b></td><td>${b}</td></tr>`).join('')}</table><p class="hint">More in <b>How to play</b> on the home screen.</p>`, { tall: true });
+    sheet(`<h3>What the symbols mean</h3><table class="keys legend">${rows.map(([a, b]) => `<tr><td><b>${a}</b></td><td>${b}</td></tr>`).join('')}</table><p class="hint">More in the 📖 <b>Guide</b> tab.</p>`, { tall: true });
   }
 
   guideSheet() {

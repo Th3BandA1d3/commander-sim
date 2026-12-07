@@ -1,158 +1,21 @@
 // v1.100: the Guide tab — an up-to-date, searchable breakdown of every part of the app.
-// Each section is { id, icon, title, tags, html }. `tags` are extra search words that aren't in the text.
+// Each section is { id, icon, title, tags, html }. Beginner sections (start, card, words) come first (v1.102). `tags` are extra search words that aren't in the text.
 // Keep this in step with README.md when features change.
+
+import { sym } from './ui/dom.js';
 
 export const GUIDE = [
   {
     id: 'start', icon: '🚀', title: 'Quick start', tags: 'begin new first',
-    html: `<ol>
-      <li><b>Get a deck in:</b> Decks tab → <b>Import list</b>, <b>From scratch</b>, <b>From EDHREC</b> or <b>Search / scan</b>. New to Commander? Try <b>Learn</b> on the home screen instead.</li>
-      <li><b>Tap ▶ Play</b>, pick your deck, choose 1–3 AI opponents and a difficulty, then <b>Start</b>.</li>
-      <li><b>Play a card</b> by dragging it from your hand onto the table, or tap it for a menu. Mana is paid for you.</li>
-      <li><b>Leave any time.</b> Games save themselves; <b>Resume game</b> appears on the home screen.</li>
-      <li><b>Back up</b> from Settings → Backup. Deleting the app deletes your decks.</li>
+    html: `<p><b>What is this?</b> Commander is a popular way to play <i>Magic: The Gathering</i>, the card game. Each player has a 100-card deck led by one special card, the <b>commander</b>. Everyone starts with 40 life. Bring the other players to 0 and you win.</p><ol>
+      <li><b>Never played Magic?</b> Tap 🎓 <b>Learn</b> on the home screen and start with a guided tutorial. Then read <b>How to read a card</b> and <b>Words you'll see</b> below. You can skip step 2.</li>
+      <li><b>Already have a deck?</b> Go to the <b>Decks</b> tab and tap <b>Import list</b> to paste it in. See <b>Getting decks in</b> for other ways.</li>
+      <li><b>Start a game:</b> tap ▶ <b>Play</b> at the bottom, pick your deck, choose 1–3 computer opponents and how hard they play, then tap <b>Start game</b>. No deck of your own? Pick one of the <b>Starter</b> decks in the list.</li>
+      <li><b>Play a card:</b> cards that glow in your hand can be played now. Drag one onto the table, or tap it to see your options.</li>
+      <li><b>Pay for it:</b> the app shows which lands it will use. Tap <b>Pay</b> to accept, or tap different lands first. (To skip this step, go to Settings → <b>Choose what taps for mana</b>.)</li>
+      <li><b>Stop any time.</b> Games save themselves. Tap <b>Resume game</b> on the home screen to carry on.</li>
+      <li><b>Back up your decks:</b> Settings → Backup. Deleting the app deletes your decks.</li>
     </ol>`,
-  },
-  {
-    id: 'decks', icon: '📥', title: 'Getting decks in', tags: 'import moxfield manabox archidekt arena mtgo csv camera scan edhrec scratch',
-    html: `<ul>
-      <li><b>Import list:</b> paste or open a list from ManaBox, Moxfield, Archidekt, MTG Arena, MTGO, or a CSV.</li>
-      <li><b>From scratch:</b> pick a commander and build the deck card by card.</li>
-      <li><b>From EDHREC:</b> start from EDHREC's "average deck" for any commander.</li>
-      <li><b>Search / scan:</b> search any card by name, or tap 📷 to read card names with your camera. Tap ★ on your commander, then <b>Save as deck</b>. Good light and little glare help.</li>
-      <li><b>Play a precon:</b> on the New game screen you can play any official precon or starter deck yourself, and save a copy if you like it.</li>
-      <li><b>No commander found?</b> Open the deck and tap <b>Set commander</b>. Only legal commanders are allowed.</li>
-    </ul>`,
-  },
-  {
-    id: 'edit', icon: '🗂️', title: 'Decks, binders & editing', tags: 'binder flip book art printing 100 cards sort drag delete duplicate',
-    html: `<ul>
-      <li><b>Edit cards:</b> open a deck → ✎ <b>Edit cards</b>. Add by name, use − / + / ✕, or <b>Edit as text</b> for bulk changes. Removed cards are listed so you can put them back.</li>
-      <li><b>100 cards exactly</b>, commander included (unless a card like Yorion changes it). A deck that's off shows its count in red and tells you how many to add or cut.</li>
-      <li><b>Binders:</b> Decks tab → <b>＋ New binder</b>. Open a deck and tap 📁 <b>Binder</b> to file it. <b>⋯</b> renames, moves or deletes a binder.</li>
-      <li><b>Arrange:</b> drag ⠿ to move decks and binders, use <b>Sort decks</b>, swipe a deck left to delete it.</li>
-      <li><b>Flip-book:</b> tap 📖 to page through a binder or deck like a real one. Change cover and page colours from its menu.</li>
-      <li><b>Other art:</b> in any card preview tap 🎨 <b>Other art</b> to see every printing, then <b>Use this art in my deck</b>. It only changes the picture.</li>
-      <li><b>Duplicate</b> a deck from its page to try changes safely.</li>
-    </ul>`,
-  },
-  {
-    id: 'modes', icon: '🎮', title: 'Ways to play', tags: 'ai easy normal hard goldfish sitting duck sparring opponents',
-    html: `<ul>
-      <li><b>▶ Play (vs AI):</b> 1–3 opponents using precons, EDHREC decks or your own decks, on <b>Easy</b>, <b>Normal</b> or <b>Hard</b>.</li>
-      <li><b>Goldfish — Sitting duck:</b> an opponent that does nothing, to see how fast your deck wins.</li>
-      <li><b>Goldfish — Sparring partner:</b> fights back with removal, the odd counterspell, a possible board wipe and a growing clock.</li>
-      <li><b>Gauntlet:</b> your deck against a ladder of five harder and harder tables. See below.</li>
-      <li><b>Watch:</b> two AIs play each other while you watch.</li>
-      <li><b>Play with a friend:</b> online, with or without AIs at the table.</li>
-      <li><b>Learn:</b> starter decks, strategy guides and guided tutorials.</li>
-    </ul>`,
-  },
-  {
-    id: 'styles', icon: '🧠', title: 'AI play styles & difficulty', tags: 'aggro control politician balanced personality chatter table talk',
-    html: `<ul>
-      <li>🔥 <b>Aggro</b> fills the board and attacks every turn, going after the lowest life total.</li>
-      <li>🛡️ <b>Control</b> keeps blockers home and saves removal and counterspells for your threats.</li>
-      <li>🤝 <b>Politician</b> gangs up on whoever is winning and never forgets who hit it.</li>
-      <li>⚖️ <b>Balanced</b> is the classic AI. 🎲 <b>Random</b> picks one when the game starts.</li>
-      <li><b>Easy</b> plays loosely. <b>Normal</b> holds removal for good targets and spots lethal. <b>Hard</b> also keeps counterspell mana up and attacks harder.</li>
-      <li><b>Table talk:</b> opponents react to big moments with speech bubbles. Turn off in Settings.</li>
-    </ul>`,
-  },
-  {
-    id: 'table', icon: '🃏', title: 'Playing a game', tags: 'drag tap hold menu combat attack block undo zoom stack mana manual step',
-    html: `<ul>
-      <li><b>Play a card:</b> drag a glowing card from your hand onto your board, or tap it and choose an action.</li>
-      <li><b>Look closer:</b> press and hold any card to see it large. ⟲ flips double-faced cards.</li>
-      <li><b>Card menu:</b> tap a card for abilities, mana, counters, tokens, attaching, moving zones, control and rulings.</li>
-      <li><b>Zoom:</b> tap an empty part of any board to zoom in. Chips at the top switch boards; <b>⊞ Table</b> goes back.</li>
-      <li><b>Combat:</b> tap creatures to attack and choose who (or which planeswalker) at the top. To block, tap your creature, then the attacker.</li>
-      <li><b>Drag to zones:</b> drag a permanent onto Graveyard, Exile or Library, or onto an opponent to give them control.</li>
-      <li><b>↶ Undo:</b> steps back through your main phase.</li>
-      <li><b>💡 Hint:</b> the coach suggests a play and explains why.</li>
-      <li><b>Manual steps:</b> if a card does something the engine doesn't handle, the game pauses with its text. Tap the quick-action buttons it offers or use the card menus / ☰ → Tools, then <b>Done</b>.</li>
-      <li><b>Tokens:</b> made automatically with real art. Make your own from ☰ → Tools → <b>Make tokens…</b></li>
-      <li><b>Sideways:</b> turn your phone for a full-table landscape view.</li>
-      <li><b>Save &amp; leave:</b> ☰ → Save &amp; leave, or just close the app.</li>
-    </ul>`,
-  },
-  {
-    id: 'auto', icon: '⚙️', title: "What's automated", tags: 'rules engine keywords not modelled',
-    html: `<p>Turn structure, mana payment (including cost reductions, convoke and affinity), the stack and responses, combat and its keywords (flying, trample, deathtouch, lifelink, first/double strike, menace, infect and more), 40 life, 21 commander damage, commander tax, the monarch, planeswalkers, and hundreds of common card effects and triggers — about 70% of real precon cards fully.</p>
-      <p><b>Mulligans:</b> choose Commander (first one free), London or casual.</p>
-      <p><b>Not modelled:</b> battles, most replacement effects, copying spells and layer-dependent effects. Use the manual tools for these.</p>`,
-  },
-  {
-    id: 'learn', icon: '🎓', title: 'Learn & tutorials', tags: 'beginner starter foundations guide tutorial',
-    html: `<ul>
-      <li>Five beginner <b>starter decks</b>, each with a plain-language strategy guide.</li>
-      <li><b>Learning game:</b> play a starter against an Easy AI, the Sparring partner or a goldfish, with the coach and tips on.</li>
-      <li><b>Guided tutorials:</b> a scripted game where a guide box tells you what to do and why, and glows on the card to tap. Finished ones get a ✓.</li>
-    </ul>`,
-  },
-  {
-    id: 'gauntlet', icon: '🏆', title: 'Gauntlet', tags: 'ladder score boss run',
-    html: `<p>Take one deck through five games: Warm-up (1 easy AI), The duel, Three's a crowd, Full table, and the Boss table (3 hard AIs). Win to move up. Lose and you get one replay per run; a second loss ends it.</p>
-      <p>Each win scores 100 × the round, plus bonuses for winning fast and with life to spare. Your best score per deck is kept. Leaving a Gauntlet game counts as a loss.</p>`,
-  },
-  {
-    id: 'watch', icon: '👀', title: 'Watch', tags: 'spectate auto play step by step summary',
-    html: `<p>Pick two decks and watch two AIs play. <b>Auto-play</b> runs at ½×–4× speed and shows every decision; pause to open a match summary. <b>Step by step</b> stops before each decision so you can see what the AI chose and tap <b>Next</b>.</p>`,
-  },
-  {
-    id: 'online', icon: '🌐', title: 'Friends & online play', tags: 'friend invite host join code multiplayer pvp nostr',
-    html: `<ul>
-      <li><b>Friends:</b> pick a player name and tap <b>Go online</b>. Search players, tap ☆ to add friends, and <b>Invite</b> anyone with a green dot.</li>
-      <li><b>Play with a friend:</b> both pick a deck. One taps <b>Host a game</b> and shares the 5-letter code or invite link; the other taps <b>Join a game</b>.</li>
-      <li>The host can add <b>1–2 AIs</b> or play just the two of you.</li>
-      <li>The game runs on the host's phone, so the host should keep the app open. If someone drops, an AI takes their seat.</li>
-      <li>Both phones need the same app version. If not, close the app fully and reopen it.</li>
-    </ul>`,
-  },
-  {
-    id: 'lab', icon: '🔬', title: 'Deck Lab', tags: 'analysis curve bracket game changers opening hand test win rate goldfish statistics',
-    html: `<p>Open a deck and tap <b>Deck Lab</b>.</p><ul>
-      <li><b>Overview:</b> mana curve, ramp / draw / removal / wipe counts against a deckbuilding template, colour sources, and a <b>bracket estimate</b>.</li>
-      <li><b>Opening hands:</b> draw sample hands or simulate 10,000 to see keep rates and land drops.</li>
-      <li><b>Test:</b> run 10–100 games in the background — goldfish kill turn, or win rate against 3 AI decks with your best and stuck cards.</li>
-      <li><b>History:</b> your win/loss record and past test runs.</li>
-    </ul>`,
-  },
-  {
-    id: 'after', icon: '📊', title: 'Recaps & achievements', tags: 'mvp summary share chart achievements goals',
-    html: `<p>After each game you get a summary with a life chart, your place, the spells you cast and an <b>MVP card</b>. Tap <b>Share recap</b> to send it.</p>
-      <p><b>Achievements</b> (home screen) are goals like a first win, a round-5 goldfish kill or 60 tokens in one game, checked after every game.</p>`,
-  },
-  {
-    id: 'look', icon: '🎨', title: 'Make it yours', tags: 'theme dark light custom playmat sleeves animations settings art data',
-    html: `<ul>
-      <li><b>Theme:</b> Dark, Light, or Custom colours with presets (Settings).</li>
-      <li><b>Playmat &amp; sleeves:</b> choose them in Settings; each opponent gets their own sleeve colour.</li>
-      <li><b>Animations</b> and the <b>shuffle animation</b> can be turned off.</li>
-      <li><b>Show card art</b> off saves mobile data.</li>
-      <li><b>Paying mana:</b> choose whether you pick what taps every time, only for creatures, or never.</li>
-    </ul>`,
-  },
-  {
-    id: 'backup', icon: '💾', title: 'Backup & installing', tags: 'save restore gist github file install home screen phone',
-    html: `<ul>
-      <li><b>Install:</b> iPhone: Safari → Share → <b>Add to Home Screen</b>. Android: Chrome ⋮ → <b>Install app</b>.</li>
-      <li><b>Deleting the app deletes your decks.</b> Settings → Backup lets you save a backup file, or connect your own GitHub so <b>Back up now</b> keeps a private copy you can restore.</li>
-      <li>If the app won't start, tap <b>Repair and reload</b> on the loading screen. Your decks are kept.</li>
-    </ul>`,
-  },
-  {
-    id: 'report', icon: '🚩', title: 'Reporting a problem', tags: 'bug issue flag feedback',
-    html: `<p>Flag a problem from the home screen, ☰ in a game, a card's details, or <b>🚩 Flag</b> on a Manual step. The card, the text and the last log lines are added for you. Flags stay on your phone until you tap <b>Send to the owner</b>.</p>`,
-  },
-  {
-    id: 'keys', icon: '⌨️', title: 'On a computer', tags: 'keyboard shortcuts right click',
-    html: `<p>Right-click a card for its menu. Press <kbd>?</kbd> in a game for all shortcuts.</p>
-      <table class="keys"><tr><td><kbd>Space</kbd></td><td>Main button</td><td><kbd>Esc</kbd></td><td>Cancel</td></tr>
-      <tr><td><kbd>Z</kbd></td><td>Undo</td><td><kbd>E</kbd></td><td>End turn</td></tr>
-      <tr><td><kbd>A</kbd></td><td>Attack all</td><td><kbd>N</kbd></td><td>No attack</td></tr>
-      <tr><td><kbd>1–9</kbd></td><td>Hand card</td><td><kbd>T</kbd></td><td>Tools</td></tr>
-      <tr><td><kbd>G</kbd> / <kbd>X</kbd></td><td>Graveyard / exile</td><td><kbd>L</kbd></td><td>Log</td></tr></table>`,
   },
   {
     id: 'card', icon: '🔎', title: 'How to read a card', tags: 'card parts name cost type text power toughness legendary colour identity example',
@@ -188,7 +51,7 @@ export const GUIDE = [
         <li><b>Art.</b> Just the picture. Other printings of a card play exactly the same.</li>
         <li><b>Type line.</b> What kind of card it is. <b>Legendary Creature</b> means it can be your commander.</li>
         <li><b>Rules text.</b> What it does. Words in bold, like <b>Flying</b>, are keywords. Italic text at the bottom is just story.</li>
-        <li><b>Power / toughness.</b> 3/4 deals 3 damage in a fight and is destroyed once it takes 4 damage in one turn.</li>
+        <li><b>Power / toughness.</b> 3/4 deals 3 damage in combat and is destroyed once it takes 4 damage in one turn.</li>
       </ol>
     </div>
     <p class="hint">This is a made-up card, drawn for this guide. Press and hold any real card in the app to see it up close.</p>`,
@@ -197,9 +60,14 @@ export const GUIDE = [
     id: 'words', icon: '📖', title: "Words you'll see", tags: 'glossary terms definitions',
     html: `<h4>The basics</h4><dl class="gloss">
       <dt>Mana</dt><dd>The energy you spend to cast cards. It mostly comes from lands. Each turn you can play one land.</dd>
-      <dt>Colours</dt><dd>White, blue, black, red and green. Each colour has its own style, and its own mana symbol in card costs.</dd>
+      <dt>Colours</dt><dd>White, blue, black, red and green. Each colour has its own style, and its own mana symbol in card costs: ${['W', 'U', 'B', 'R', 'G'].map(sym).join(' ')} (W is white, U is blue, B is black, R is red, G is green). A number, like ${sym('2')}, means that much mana of any colour. ${sym('T')} means "tap this card".</dd>
       <dt>Spell</dt><dd>Any card you cast. Lands aren't spells: you just play them.</dd>
       <dt>Permanent</dt><dd>A card that stays on the table after it's played: creatures, lands, artifacts, enchantments and planeswalkers.</dd>
+      <dt>Creature</dt><dd>A card that can attack and block. Its power / toughness is in the bottom corner, like 3/4.</dd>
+      <dt>Artifact</dt><dd>A magical object, such as a weapon or a mana-making rock. Usually colourless.</dd>
+      <dt>Enchantment</dt><dd>A lasting magic effect that stays on the table.</dd>
+      <dt>Enters</dt><dd>Arrives on the table. "When this enters…" happens once, right as it's played.</dd>
+      <dt>Draw</dt><dd>Take the top card of your library into your hand. You draw one at the start of each turn.</dd>
       <dt>Instant</dt><dd>A spell you can cast at almost any time, even on an opponent's turn or in reply to their spell.</dd>
       <dt>Sorcery</dt><dd>A one-time spell you can only cast during your own turn, when nothing else is happening.</dd>
       <dt>Token</dt><dd>A creature or object an effect creates. It isn't a real card, and it disappears if it leaves the table.</dd>
@@ -210,6 +78,17 @@ export const GUIDE = [
       <dt>Attack / block</dt><dd>You send creatures at an opponent. They can put their own creatures in the way to block.</dd>
       <dt>Keywords</dt><dd>Short names for common abilities. <b>Flying</b> can only be blocked by flying or reach creatures. <b>Trample</b> pushes extra damage through a blocker. <b>Haste</b> can attack straight away. Search the guide or hold a card to see more.</dd>
       <dt>Sacrifice</dt><dd>Putting one of your own permanents into your graveyard, usually to pay for something.</dd>
+      <dt>Main phase</dt><dd>The part of your turn where you play lands and cast most spells. You get one before combat and one after.</dd>
+      <dt>Lethal</dt><dd>Enough damage to knock a player out this turn.</dd>
+    </dl>
+    <h4>Kinds of cards players talk about</h4><dl class="gloss">
+      <dt>Ramp</dt><dd>Cards that give you extra mana, so you can cast big cards sooner. A <b>mana creature</b> (like an Elf) is a creature that taps for mana.</dd>
+      <dt>Card draw</dt><dd>Cards that let you draw extra cards.</dd>
+      <dt>Removal</dt><dd>Cards that destroy or get rid of an opponent's card.</dd>
+      <dt>Board wipe</dt><dd>A card that destroys lots of cards at once, often every creature on the table.</dd>
+      <dt>Counterspell</dt><dd>A card that cancels a spell as it's being cast, so it does nothing.</dd>
+      <dt>The stack</dt><dd>The waiting line for spells and abilities. The last one added happens first, which is how players respond to each other.</dd>
+      <dt>Planeswalker</dt><dd>A powerful ally card with loyalty points. Each turn you can use one of its abilities. Attack it to knock off loyalty.</dd>
     </dl>
     <h4>Where cards go</h4><dl class="gloss">
       <dt>Library</dt><dd>Your face-down draw pile.</dd>
@@ -230,6 +109,183 @@ export const GUIDE = [
       <dt>Precon</dt><dd>A ready-to-play Commander deck sold by Wizards of the Coast.</dd>
       <dt>Goldfish</dt><dd>Practising against an opponent who does nothing, to see how fast your deck works.</dd>
     </dl>`,
+  },
+  {
+    id: 'decks', icon: '📥', title: 'Getting decks in', tags: 'import moxfield manabox archidekt arena mtgo csv camera scan edhrec scratch',
+    html: `<p>All of these are on the <b>Decks</b> tab.</p><ul>
+      <li><b>Import list:</b> paste a deck list, or open a file from a deck app such as ManaBox, Moxfield, Archidekt, MTG Arena or MTGO (CSV files work too).</li>
+      <li><b>From scratch:</b> pick a commander, then add cards one at a time.</li>
+      <li><b>From EDHREC:</b> EDHREC is a popular Commander website. This gives you its "average deck" for any commander: the cards most players use with it.</li>
+      <li><b>Search / scan:</b> type a card's name, or tap 📷 to read the names of real cards with your camera (good light and little glare help). Tap ★ on the card you want as your commander, then <b>Save as deck</b>.</li>
+      <li><b>Play a precon:</b> a precon is a ready-made deck sold in stores. On the New game screen you can play any of them, and save a copy if you like it.</li>
+      <li><b>"No commander found"?</b> Open the deck and tap <b>Set commander</b>. You can only pick cards that are allowed to be a commander (usually legendary creatures).</li>
+    </ul>`,
+  },
+  {
+    id: 'edit', icon: '🗂️', title: 'Decks, binders & editing', tags: 'binder flip book art printing 100 cards sort drag delete duplicate',
+    html: `<ul>
+      <li><b>Edit cards:</b> open a deck, then tap ✎ <b>Edit cards</b>. Type a name to add a card; use − / + to change how many, or ✕ to remove it. <b>Edit as text</b> lets you change many cards at once. Cards you remove are listed, so you can put them back.</li>
+      <li><b>100 cards exactly</b>, commander included (unless a card like Yorion changes it). A deck that's off shows its count in red and tells you how many to add or cut.</li>
+      <li><b>Binders:</b> Decks tab → <b>＋ New binder</b>. Open a deck and tap 📁 <b>Binder</b> to file it. <b>⋯</b> renames, moves or deletes a binder.</li>
+      <li><b>Arrange:</b> drag the ⠿ handle to move decks and binders, or tap <b>Sort decks</b>. Swipe a deck to the left to delete it.</li>
+      <li><b>Flip-book:</b> tap 📖 to page through a binder or deck like a real card binder. Change its cover and page colours from its ⋯ menu.</li>
+      <li><b>Other art:</b> many cards were printed more than once with different pictures. Press and hold a card, tap 🎨 <b>Other art</b>, pick one, then tap <b>Use this art in my deck</b>. Only the picture changes; the card plays the same.</li>
+      <li><b>Duplicate</b> a deck from its page to try changes safely.</li>
+    </ul>`,
+  },
+  {
+    id: 'modes', icon: '🎮', title: 'Ways to play', tags: 'ai easy normal hard goldfish sitting duck sparring opponents',
+    html: `<ul>
+      <li>🎓 <b>Learn:</b> the best place to start. Beginner decks, simple strategy guides and step-by-step lessons.</li>
+      <li>▶ <b>Play:</b> you against 1–3 computer opponents (the "AI"), set to <b>Easy</b>, <b>Normal</b> or <b>Hard</b>. They can use store-bought decks, popular decks from EDHREC, or your own.</li>
+      <li><b>Goldfish — Sitting duck:</b> "goldfishing" means practising alone. This opponent does nothing, so you can see how fast your deck wins.</li>
+      <li><b>Goldfish — Sparring partner:</b> a practice opponent that fights back a little: it destroys some of your cards, sometimes cancels a spell, may clear the whole board once, and deals more damage each turn.</li>
+      <li>🏆 <b>Gauntlet:</b> take one deck through five games that get harder each time. See the <b>Gauntlet</b> section.</li>
+      <li>👀 <b>Watch:</b> two computer players play each other while you watch and learn.</li>
+      <li>🌐 <b>Play with a friend:</b> play online with a friend, with or without computer players joining.</li>
+    </ul>`,
+  },
+  {
+    id: 'styles', icon: '🧠', title: 'AI play styles & difficulty', tags: 'aggro control politician balanced personality chatter table talk',
+    html: `<p>When you set up a game, each computer opponent gets a <b>style</b> (how it likes to play) and a <b>difficulty</b> (how well it plays).</p><ul>
+      <li>🔥 <b>Aggro:</b> plays lots of creatures and attacks every turn, going after whoever has the least life.</li>
+      <li>🛡️ <b>Control:</b> keeps creatures back to block, and saves cards that destroy or cancel things for your best cards.</li>
+      <li>🤝 <b>Politician:</b> teams up against whoever is winning, and remembers who attacked it.</li>
+      <li>⚖️ <b>Balanced:</b> a mix of everything. 🎲 <b>Random</b> picks a style when the game starts.</li>
+      <li><b>Easy</b> makes mistakes. <b>Normal</b> saves its removal (cards that destroy yours) for good targets and notices when it can win. <b>Hard</b> also keeps mana ready to cancel your spells, and attacks more.</li>
+      <li><b>Table talk:</b> opponents react to big moments with speech bubbles. Turn it off in Settings → <b>AI table talk</b>.</li>
+    </ul>`,
+  },
+  {
+    id: 'table', icon: '🃏', title: 'Playing a game', tags: 'drag tap hold menu combat attack block undo zoom stack mana manual step',
+    html: `<ul>
+      <li><b>Stuck?</b> Tap 💡 <b>Hint</b>. The coach suggests a good move and explains why.</li>
+      <li><b>Play a card:</b> cards that glow in your hand can be played now. Drag one onto your side of the table, or tap it and pick what to do.</li>
+      <li><b>Read a card:</b> press and hold any card to see it large. If it has two sides, tap ⟲ to flip it.</li>
+      <li><b>Card menu:</b> tap a card on the table to use its abilities, add counters, move it, and more. <b>Rulings</b> there shows official answers to common rules questions about it.</li>
+      <li><b>See other players:</b> tap an empty spot on anyone's area to zoom in on it. Use the name buttons at the top to switch players, and <b>⊞ Table</b> to see everyone again.</li>
+      <li><b>Attack:</b> tap your creatures to choose attackers, pick who they attack at the top, then confirm. A creature that arrived this turn can't attack yet (it shows a "z").</li>
+      <li><b>Block:</b> when you're attacked, tap one of your creatures, then tap the attacker it should stand in front of.</li>
+      <li><b>↶ Undo:</b> takes back moves from the main phase you're in now (the part of your turn where you play cards). Once you move on, those moves are locked in.</li>
+      <li><b>When the game pauses with a card's text:</b> the app can't do that card's effect by itself yet. Do it with the buttons shown (or the card's menu, or ☰ → Tools), then tap <b>Done</b>.</li>
+      <li><b>Tokens</b> (creatures made by other cards) appear by themselves. To make one by hand: ☰ → Tools → <b>Make tokens…</b></li>
+      <li><b>Move a card by hand:</b> drag it onto Graveyard, Exile or Library, or onto another player to give it to them. Only needed when the pause above asks you to.</li>
+      <li><b>Bigger view:</b> turn your phone sideways to see the whole table.</li>
+      <li><b>Leave:</b> ☰ → <b>Save &amp; leave</b>, or just close the app. Your game is saved.</li>
+    </ul>`,
+  },
+  {
+    id: 'auto', icon: '⚙️', title: "What's automated", tags: 'rules engine keywords not modelled',
+    html: `<p><b>The app follows the rules for you,</b> so you don't need to know them all to play. It handles:</p><ul>
+      <li>The order of each turn, paying mana, life totals and who wins.</li>
+      <li>Combat, including keywords like flying and trample.</li>
+      <li>Commander rules: commander damage and commander tax (see <b>Words you'll see</b>).</li>
+      <li>Hundreds of common card effects. About 70% of the cards in store-bought decks work completely on their own.</li>
+    </ul>
+      <p><b>When a card isn't handled yet</b>, the game pauses and shows you its text so you can do it by hand (see <b>Playing a game</b>). This mostly happens with rare, complicated cards.</p>
+      <p><b>Mulligans</b> (redrawing a starting hand you don't like): pick the rule in the New game screen. <b>Commander</b> rules give you one free redraw.</p>`,
+  },
+  {
+    id: 'learn', icon: '🎓', title: 'Learn & tutorials', tags: 'beginner starter foundations guide tutorial',
+    html: `<ul>
+      <li><b>Start here if you've never played.</b> Tap 🎓 <b>Learn</b> on the home screen.</li>
+      <li><b>Guided tutorials:</b> a practice game where a box tells you what to do and why, and the card to tap glows. Do these first. Finished ones get a ✓.</li>
+      <li><b>Starter decks:</b> five simple beginner decks, one per colour, each with a short guide to how it wins.</li>
+      <li><b>Learning game:</b> play a starter deck against an Easy opponent or a practice opponent, with 💡 hints and tips turned on.</li>
+    </ul>`,
+  },
+  {
+    id: 'gauntlet', icon: '🏆', title: 'Gauntlet', tags: 'ladder score boss run',
+    html: `<p>A challenge for one deck: five games in a row, each harder than the last. It starts against 1 easy opponent and ends at the Boss table with 3 hard ones.</p><ul>
+      <li><b>Win</b> to move up to the next game.</li>
+      <li><b>Lose</b> and you can replay that game once. A second loss ends the run.</li>
+      <li><b>Score:</b> each win is worth 100 × the game number, plus bonus points for winning quickly and with lots of life left. Your best score for each deck is saved.</li>
+      <li>Leaving a Gauntlet game in the middle counts as a loss.</li>
+    </ul>`,
+  },
+  {
+    id: 'watch', icon: '👀', title: 'Watch', tags: 'spectate auto play step by step summary',
+    html: `<p>Pick two decks and watch two computer players play each other. It's a good way to see how a game flows.</p><ul>
+      <li><b>Auto-play:</b> the game plays itself, from half speed to 4× speed. Pause to see a summary so far.</li>
+      <li><b>Step by step:</b> stops before every choice, shows what the computer decided, and waits for you to tap <b>Next</b>.</li>
+    </ul>`,
+  },
+  {
+    id: 'online', icon: '🌐', title: 'Friends & online play', tags: 'friend invite host join code multiplayer pvp nostr',
+    html: `<ul>
+      <li><b>Get online:</b> pick a player name and tap <b>Go online</b>.</li>
+      <li><b>Add friends:</b> search for their name and tap ☆. A green dot means they're online now; tap <b>Invite</b> to ask them to play.</li>
+      <li><b>Or use a code:</b> both players pick a deck. One taps <b>Host a game</b> and sends the 5-letter code or invite link. The other taps <b>Join a game</b> and enters it.</li>
+      <li><b>Computer players:</b> the host can add 1 or 2, or it can be just the two of you.</li>
+      <li><b>Host, keep the app open.</b> The game runs on the host's phone. If anyone loses connection, a computer player takes their seat.</li>
+      <li><b>Can't connect?</b> Both phones need the same app version. Close the app fully and open it again to update.</li>
+    </ul>`,
+  },
+  {
+    id: 'lab', icon: '🔬', title: 'Deck Lab', tags: 'analysis curve bracket game changers opening hand test win rate goldfish statistics',
+    html: `<p>Checks how well a deck is built. Open a deck and tap <b>Deck Lab</b>.</p><ul>
+      <li><b>Overview:</b> shows how many cheap and expensive cards you have (the "mana curve"). It also counts cards that give extra mana, draw cards, destroy opponents' cards, or clear the board, and compares them with a typical good deck. Then it guesses the deck's <b>bracket</b>: how strong it is, from 1 (casual) to 5 (most powerful).</li>
+      <li><b>Opening hands:</b> deal yourself practice starting hands, or let it deal 10,000 to see how often a hand is worth keeping and how often you'll have a land to play each turn.</li>
+      <li><b>Test:</b> plays 10–100 quick games by itself. It shows how fast the deck can win alone, or how often it beats 3 computer decks, plus your most useful cards and the ones that often got stuck in your hand.</li>
+      <li><b>History:</b> your wins, losses and past tests.</li>
+    </ul>`,
+  },
+  {
+    id: 'after', icon: '📊', title: 'Recaps & achievements', tags: 'mvp summary share chart achievements goals',
+    html: `<ul>
+      <li><b>Recap:</b> after each game you get a summary: a chart of everyone's life, where you finished, the spells you cast, and your <b>MVP card</b> (the card that helped most). Tap <b>Share recap</b> to send it to someone.</li>
+      <li><b>Achievements:</b> goals to aim for, like your first win, or making 60 tokens in one game. They're checked after every game. See them on the home screen.</li>
+    </ul>`,
+  },
+  {
+    id: 'look', icon: '🎨', title: 'Settings: look & feel', tags: 'make it yours customise customize theme dark light custom playmat sleeves animations settings art data speed coach hint table talk flip-book instants mana manual pay',
+    html: `<p>Everything here is in the ⚙️ <b>Settings</b> tab. Tap <b>Save</b> at the bottom when you're done.</p>
+      <h4>How it looks</h4><ul>
+      <li><b>Theme:</b> Dark, Light, or Custom. Custom lets you pick your own colours, or start from a ready-made preset.</li>
+      <li><b>Playmat:</b> the table your cards sit on.</li>
+      <li><b>Card sleeves:</b> the colour on the back of your cards. Each opponent gets a different colour, so you can tell whose cards are whose.</li>
+      <li><b>Animations:</b> turn off to make games faster. <b>Shuffle animation</b> is the card-shuffling effect; it's also off when Animations are off.</li>
+      <li><b>Show card art:</b> turn off to show cards without pictures and use less mobile data.</li>
+      <li><b>Flip-book view:</b> turn off if you'd rather see decks and binders as a plain list.</li>
+    </ul>
+      <h4>How games play</h4><ul>
+      <li><b>AI speed:</b> how quickly computer players take their turns.</li>
+      <li><b>Coach:</b> shows the 💡 <b>Hint</b> button in games.</li>
+      <li><b>AI table talk:</b> speech bubbles from opponents.</li>
+      <li><b>Choose what taps for mana:</b> who picks which lands (and other mana cards) to use when you pay.
+        <ul><li><i>Every time I pay</i> (the default): the app suggests a choice and you confirm or change it.</li>
+        <li><i>Only when a creature would tap</i>: you're only asked when paying would tap a creature, sacrifice a card or cost life.</li>
+        <li><i>Never</i>: the app always picks for you.</li></ul></li>
+      <li><b>Stop so I can respond when I hold an instant:</b> the game waits for you when you have an instant (a spell you can cast on other players' turns) in your hand.</li>
+      <li><b>Send my commander to the command zone automatically:</b> if your commander would die or be removed, it goes back to the command zone without asking.</li>
+      <li><b>Manual steps on my cards / on AI cards:</b> what happens when a card's effect isn't handled by the app. Pause and show the text, just show a notice, or (for AI cards) ignore it.</li>
+    </ul>`,
+  },
+  {
+    id: 'backup', icon: '💾', title: 'Backup & installing', tags: 'save restore gist github file install home screen phone',
+    html: `<ul>
+      <li><b>Put it on your home screen:</b> on iPhone, open the app in Safari, tap Share, then <b>Add to Home Screen</b>. On Android, open it in Chrome, tap ⋮, then <b>Install app</b>.</li>
+      <li><b>Your decks live only on this phone.</b> Deleting the app deletes them, so back them up.</li>
+      <li><b>Back up:</b> go to Settings → Backup. Save a backup file to keep somewhere safe, or, if you have a GitHub account, connect it so <b>Back up now</b> saves a private copy you can restore later.</li>
+      <li><b>App won't start?</b> Tap <b>Repair and reload</b> on the loading screen. Your decks are kept.</li>
+    </ul>`,
+  },
+  {
+    id: 'report', icon: '🚩', title: 'Reporting a problem', tags: 'bug issue flag feedback',
+    html: `<p>Something wrong or confusing? Flag it so it can be fixed.</p><ul>
+      <li><b>Where:</b> tap 🚩 on the home screen, ☰ in a game, a card's details, or a paused card's text.</li>
+      <li><b>What's added:</b> the card, what happened and the last few moves are filled in for you. Just add a sentence about what went wrong.</li>
+      <li><b>Sending:</b> flags stay on your phone until you send them: tap <b>Send to the owner now</b>, or send them later from Settings.</li>
+    </ul>`,
+  },
+  {
+    id: 'keys', icon: '⌨️', title: 'On a computer', tags: 'keyboard shortcuts right click',
+    html: `<p>Right-click a card for its menu. Press <kbd>?</kbd> in a game for all shortcuts.</p>
+      <table class="keys"><tr><td><kbd>Space</kbd></td><td>Main button</td><td><kbd>Esc</kbd></td><td>Cancel</td></tr>
+      <tr><td><kbd>Z</kbd></td><td>Undo</td><td><kbd>E</kbd></td><td>End turn</td></tr>
+      <tr><td><kbd>A</kbd></td><td>Attack all</td><td><kbd>N</kbd></td><td>No attack</td></tr>
+      <tr><td><kbd>1–9</kbd></td><td>Hand card</td><td><kbd>T</kbd></td><td>Tools</td></tr>
+      <tr><td><kbd>G</kbd> / <kbd>X</kbd></td><td>Graveyard / exile</td><td><kbd>L</kbd></td><td>Log</td></tr></table>`,
   },
   {
     id: 'more', icon: '🔗', title: 'Learn more about Magic', tags: 'links rules website wizards edhrec wiki official tutorial',

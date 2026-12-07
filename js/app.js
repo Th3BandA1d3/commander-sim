@@ -22,7 +22,7 @@ import * as edhrec from './edhrec.js';
 import { AIController, PERSONALITIES, randomPersonality, GoldfishController } from './ai.js';
 import { DeckLab } from './ui/lab.js';
 import { listDecks, getDeck, saveDeck, deleteDeck, getSettings, saveSettings, listHistory, listBinders, addBinder, renameBinder, setBinderOpen, setBinderStyle, setDeckStyle, setBinderPages, setDeckPages, moveBinder, deleteBinder, binderOf, moveDeckToBinder, duplicateDeck, DECK_SORTS, sortDecks, deckOrder, saveDeckOrder, setDeckBinder, orderBinders, sortBindersAZ } from './storage.js';
-import { $, h, sheet, toast, pips, download, manaCost, sym } from './ui/dom.js';
+import { $, h, sheet, toast, pips, download, manaCost, sym, manaSymbols } from './ui/dom.js';
 import { GameView, SLEEVES, MATS } from './ui/board.js';
 import { readSave, clearSave } from './save.js';
 import { Scanner } from './ui/scanner.js';
@@ -1034,12 +1034,13 @@ function learnView(key) {
 
 export function guideHtml(st) {
   const gd = st.guide;
+  const t = (x) => manaSymbols(h(x)); // v1.102: {G}, {1}, {T} in the text show as mana symbols
   return `<section class="guide">
-      <h3>Your commander</h3><p>${h(gd.commander)}</p>
-      <h3>The plan</h3><ol>${gd.plan.map((x) => `<li>${h(x)}</li>`).join('')}</ol>
-      <h3>Turn by turn</h3><dl class="turns">${gd.turns.map(([a, b2]) => `<dt>${h(a)}</dt><dd>${h(b2)}</dd>`).join('')}</dl>
-      <h3>Cards to look for</h3><ul class="keycards">${gd.keyCards.map(([n, w]) => `<li><b>${h(n)}</b><span>${h(w)}</span></li>`).join('')}</ul>
-      <h3>Tips</h3><ul class="tips">${gd.tips.map((x) => `<li>${h(x)}</li>`).join('')}</ul>
+      <h3>Your commander</h3><p>${t(gd.commander)}</p>
+      <h3>The plan</h3><ol>${gd.plan.map((x) => `<li>${t(x)}</li>`).join('')}</ol>
+      <h3>Turn by turn</h3><dl class="turns">${gd.turns.map(([a, b2]) => `<dt>${h(a)}</dt><dd>${t(b2)}</dd>`).join('')}</dl>
+      <h3>Cards to look for</h3><ul class="keycards">${gd.keyCards.map(([n, w]) => `<li><b>${h(n)}</b><span>${t(w)}</span></li>`).join('')}</ul>
+      <h3>Tips</h3><ul class="tips">${gd.tips.map((x) => `<li>${t(x)}</li>`).join('')}</ul>
     </section>`;
 }
 
