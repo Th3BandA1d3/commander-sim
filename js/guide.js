@@ -111,13 +111,14 @@ export const GUIDE = [
     </dl>`,
   },
   {
-    id: 'decks', icon: '📥', title: 'Getting decks in', tags: 'import moxfield manabox archidekt arena mtgo csv camera scan edhrec scratch',
+    id: 'decks', icon: '📥', title: 'Getting decks in', tags: 'import moxfield manabox archidekt arena mtgo csv camera scan edhrec scratch precon',
     html: `<p>All of these are on the <b>Decks</b> tab.</p><ul>
       <li><b>Import list:</b> paste a deck list, or open a file from a deck app such as ManaBox, Moxfield, Archidekt, MTG Arena or MTGO (CSV files work too).</li>
       <li><b>From scratch:</b> pick a commander, then add cards one at a time.</li>
       <li><b>From EDHREC:</b> EDHREC is a popular Commander website. This gives you its "average deck" for any commander: the cards most players use with it.</li>
+      <li><b>📦 Precon:</b> a precon is a ready-made Commander deck sold in stores. Tap this, search by set, deck or commander, and tap one to save it to My decks. It starts with the art from the precon box; tap 🖼 <b>Deck art</b> on its page for the collector's edition art.</li>
       <li><b>Search / scan:</b> type a card's name, or tap 📷 to read the names of real cards with your camera (good light and little glare help). Tap ★ on the card you want as your commander, then <b>Save as deck</b>.</li>
-      <li><b>Play a precon:</b> a precon is a ready-made deck sold in stores. On the New game screen you can play any of them, and save a copy if you like it.</li>
+      <li><b>Play a precon:</b> on the New game screen you can also play any precon without saving it, and save a copy if you like it.</li>
       <li><b>"No commander found"?</b> Open the deck and tap <b>Set commander</b>. You can only pick cards that are allowed to be a commander (usually legendary creatures).</li>
     </ul>`,
   },

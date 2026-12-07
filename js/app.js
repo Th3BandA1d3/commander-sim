@@ -314,13 +314,19 @@ function decks() {
   const loose = ds.filter((d) => !binderOf(d));
   const binderHtml = bs.map((b, i) => { const mine = ds.filter((d) => d.binder === b.id); return `<details class="binder" data-binder="${h(b.id)}"${b.open !== false ? ' open' : ''}><summary><span class="bhandle" aria-label="Drag to move binder" title="Drag to move binder">⠿</span><span class="bn">${fb ? miniCover(b.style) : '📁'} ${h(b.name)}</span><small>${mine.length} deck${mine.length === 1 ? '' : 's'}</small>${fb ? `<button type="button" class="icon bbook" data-book="${h(b.id)}" aria-label="Open as a book" title="Open as a book">📖</button>` : ''}<button type="button" class="icon bmenu" data-bmenu="${h(b.id)}" data-i="${i}" aria-label="Binder options">⋯</button></summary><div class="bdecks">${rows(mine) || '<p class="empty small">Empty. Drag a deck here by its ⠿ handle.</p>'}</div></details>`; }).join('');
   screen('My decks', `
-    <div class="acts"><button class="btn go" id="scratch">From scratch</button><button class="btn ghost" data-go="import">Import list</button><button class="btn ghost" data-go="scan">Search / scan</button><button class="btn ghost" id="avg">From EDHREC</button><button class="btn ghost" id="newbinder">＋ New binder</button></div>
+    <div class="acts"><button class="btn go" id="scratch">From scratch</button><button class="btn ghost" data-go="import">Import list</button><button class="btn ghost" data-go="scan">Search / scan</button><button class="btn ghost" id="avg">From EDHREC</button><button class="btn ghost" id="pcimport">📦 Precon</button><button class="btn ghost" id="newbinder">＋ New binder</button></div>
     ${ds.length ? `<label class="sortbar">Sort decks <select id="dsort">${DECK_SORTS.map(([k, t]) => `<option value="${k}"${k === sortBy ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
     <p class="hint">Drag ⠿ to move a deck or binder. Swipe a deck to the left to delete it.</p>` : ''}
     <div class="decklist">${binderHtml}${bs.length ? `<div class="loose" data-loose="1"><h4 class="grp loosehead">Not in a binder${fb && loose.length ? ' <button type="button" class="icon bbook" data-book="" aria-label="Open as a book" title="Open as a book">📖</button>' : ''}</h4>${rows(loose) || '<p class="empty small">Drag a deck here to take it out of its binder.</p>'}</div>` : rows(loose)}${ds.length ? '' : '<p class="empty">No decks yet.</p>'}</div>`);
   bindSwipeDelete($('.decklist'));
   bindDeckDrag($('.decklist'), sortBy);
   const sel = $('#dsort'); if (sel) sel.onchange = () => { saveSettings({ ...getSettings(), deckSort: sel.value }); decks(); };
+  // v1.107: save any precon (EDHREC's precon list) to My decks; it keeps the art from the precon box (Deck art).
+  $('#pcimport').onclick = () => preconPicker(async (pc) => {
+    const b = busy(`Loading ${pc.deckName}…`);
+    try { const d = await loadPreconDeck(pc); const saved = saveDeck({ title: d.title || pc.deckName, commanders: d.commanders, cards: d.cards, source: pc.starter ? 'starter' : 'precon' }); b.close(); toast(`${saved.title} saved to My decks`); go('deck', saved.id); }
+    catch (e) { b.close(); toast(`Couldn't load the precon: ${e.message}`, 6000); }
+  }, () => {});
   $('#avg').onclick = () => edhrecAverageSheet(async (deck) => { const d = saveDeck({ ...deck, source: 'edhrec' }); go('deck', d.id); });
   $('#scratch').onclick = () => scratchSheet();
   $('#newbinder').onclick = () => binderNameSheet('New binder', '', (n) => { addBinder(n); decks(); });
