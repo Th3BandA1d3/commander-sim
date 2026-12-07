@@ -130,6 +130,7 @@ export const GUIDE = [
       <li><b>Arrange:</b> drag the ⠿ handle to move decks and binders, or tap <b>Sort decks</b>. Swipe a deck to the left to delete it.</li>
       <li><b>Flip-book:</b> tap 📖 to page through a binder or deck like a real card binder. Change its cover and page colours from its ⋯ menu.</li>
       <li><b>Other art:</b> many cards were printed more than once with different pictures. Press and hold a card, tap 🎨 <b>Other art</b>, pick one, then tap <b>Use this art in my deck</b>. Only the picture changes; the card plays the same.</li>
+      <li><b>Deck art (precons):</b> precon decks start with the art from the precon box. On the deck's page (or in its flip book) tap 🖼 <b>Deck art</b> to switch every card to the <b>collector's edition</b> art, back to the <b>original precon art</b>, or to the <b>default art</b>. You can still change single cards with Other art.</li>
       <li><b>Duplicate</b> a deck from its page to try changes safely.</li>
     </ul>`,
   },

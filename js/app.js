@@ -11,7 +11,7 @@ import { loadPublishedFixes } from './devfixes.js';
 import { fetchCards, fuzzy, cachedSync, printsByNum, getCached } from './scryfall.js';
 import { openBook, binderPages, deckPages, miniCover, miniPage, closeBooks, pullOut, cardImg } from './ui/flipbook.js';
 import { STYLE_GROUPS, styleName, isHex, comboKey, PAGE_STYLES, pageName } from './binderstyles.js';
-import { withArt, hasArt, artChoice, setArt, sameCard, pendingArtFromImport, artToResolve } from './art.js';
+import { withArt, hasArt, artChoice, setArt, sameCard, pendingArtFromImport, artToResolve, isPreconDeck, rememberPrecon, usePreconArt, useDefaultArt, useCollectorArt, preconSets } from './art.js';
 import { facesOf, FLIP_BADGE } from './faces.js';
 import { makeDef, partnerInfo, pairProblem, canBeSecondCommander, unhandledOf, commanderKind, canLeadDeck } from './cards.js';
 import { validateDeck, deckSizeRule } from './engine.js';
@@ -64,6 +64,8 @@ async function loadDefs(deck, progress) {
     if (real !== e.name && nameKey(real) === nameKey(e.name)) { found.set(real, c); e.name = real; deck.renamed = true; }
   }
   // v1.84: imported "(SET) 123" printings are looked up once (unknown ones keep the default art, no error).
+  // v1.106: a precon deck remembers each card's precon printing, so its original art can come back (Deck art).
+  if (rememberPrecon(deck)) deck.artResolved = true;
   // v1.105: entries that name a printing (EDHREC / precon decks) show it too, not only imported "(SET) 123" lines.
   const pending = artToResolve(entries);
   if (pending.length) {
@@ -385,8 +387,9 @@ async function openDeckBook(id, { defs = null, fromBinder = false, onClose } = {
   const book = openBook({
     title: deck.title || 'Deck', animate: settings.animations !== false,
     pages: pagesFor(deckStyleOf(deck, ci)), onClose,
-    foot: `<div class="acts"><button class="btn ghost" type="button" data-k="style">🎨 Cover style</button><button class="btn ghost" type="button" data-k="pages">📄 Page colour</button>${fromBinder ? '<button class="btn ghost" type="button" data-k="page">Open deck page</button><button class="btn go" type="button" data-k="play">Play this deck</button>' : ''}</div>`,
-    onClick: (e) => { if (e.target.closest('[data-k=style]')) return deckStyleSheet(id, ci, (key) => book.setPages(pagesFor(key)));
+    foot: `<div class="acts"><button class="btn ghost" type="button" data-k="style">🎨 Cover style</button><button class="btn ghost" type="button" data-k="pages">📄 Page colour</button>${isPreconDeck(deck) ? '<button class="btn ghost" type="button" data-k="deckart">🖼 Deck art</button>' : ''}${fromBinder ? '<button class="btn ghost" type="button" data-k="page">Open deck page</button><button class="btn go" type="button" data-k="play">Play this deck</button>' : ''}</div>`,
+    onClick: (e) => { if (e.target.closest('[data-k=deckart]')) return deckArtSheet(id, async () => { try { defs = await loadDefs(getDeck(id)); book.setPages(pagesFor()); } catch (err) { toast(`Couldn't load the cards: ${err.message}`, 5000); } });
+      if (e.target.closest('[data-k=style]')) return deckStyleSheet(id, ci, (key) => book.setPages(pagesFor(key)));
       if (e.target.closest('[data-k=pages]')) { const d = getDeck(id) || deck; return pageStyleSheet({ title: `Pages of ${d.title || 'this deck'}`, cur: d.pages || 'black', cover: deckStyleOf(d, ci), save: (k) => setDeckPages(id, k), onPick: () => book.setPages(pagesFor()) }); } const card = e.target.closest('.fb-page [data-hold]'); if (card) return pullOut(card, () => openHold(card), { animate: settings.animations !== false }); const k = e.target.closest('[data-k]')?.dataset.k; if (k === 'page') go('deck', id); else if (k === 'play') { const size = sizeCheck(deck, defs); if (size.ok) go('setup', id); else toast(size.msg, 5000); } },
   });
 }
@@ -582,7 +585,7 @@ async function deckView(id) {
     <div class="deckhead">${cmdImg ? `<div class="cmdimgs">${cmdImg}</div>` : ''}<div><p class="dc">${h(defs.commanders.map((c) => c.name).join(' + ') || 'No commander')}</p>${pips(ci)}<p>${defs.commanders.length + defs.cards.length} cards</p></div></div>
     ${size.ok ? '' : `<p class="warnline"><b>Can't be played yet.</b> ${h(size.msg)}</p>`}
     ${warns.length ? `<ul class="warns">${warns.map((w) => `<li>${h(w)}</li>`).join('')}</ul>` : '<p class="ok">✓ Looks like a legal Commander deck.</p>'}
-    <div class="acts"><button class="btn go" id="play" ${size.ok ? '' : 'disabled'}>Play this deck</button>${settings.flipbook !== false ? '<button class="btn go" id="flip">📖 Flip through</button>' : ''}<button class="btn ${size.ok ? 'ghost' : 'go'}" id="edit">✎ Edit cards</button><button class="btn go" id="lab">Deck Lab</button><button class="btn ghost" id="cmdr">Set commander</button><button class="btn ghost" id="binder">📁 Binder${binderOf(deck) ? `: ${h(listBinders().find((b) => b.id === binderOf(deck))?.name || '')}` : ''}</button><button class="btn ghost" id="dup">Duplicate</button><button class="btn ghost" id="rename">Rename</button><button class="btn ghost" id="export">Export .txt</button><button class="btn ghost" id="copy">Copy list</button><button class="btn ghost" id="sugg">EDHREC ideas</button><button class="btn ghost danger" id="del">Delete</button></div>
+    <div class="acts"><button class="btn go" id="play" ${size.ok ? '' : 'disabled'}>Play this deck</button>${settings.flipbook !== false ? '<button class="btn go" id="flip">📖 Flip through</button>' : ''}<button class="btn ${size.ok ? 'ghost' : 'go'}" id="edit">✎ Edit cards</button><button class="btn go" id="lab">Deck Lab</button><button class="btn ghost" id="cmdr">Set commander</button>${isPreconDeck(deck) ? '<button class="btn ghost" id="deckart">🖼 Deck art</button>' : ''}<button class="btn ghost" id="binder">📁 Binder${binderOf(deck) ? `: ${h(listBinders().find((b) => b.id === binderOf(deck))?.name || '')}` : ''}</button><button class="btn ghost" id="dup">Duplicate</button><button class="btn ghost" id="rename">Rename</button><button class="btn ghost" id="export">Export .txt</button><button class="btn ghost" id="copy">Copy list</button><button class="btn ghost" id="sugg">EDHREC ideas</button><button class="btn ghost danger" id="del">Delete</button></div>
     ${cmdRows}
     ${Object.entries(groups).sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([t, m]) => `<h4 class="grp">${{ creature: 'Creatures', planeswalker: 'Planeswalkers', instant: 'Instants', sorcery: 'Sorceries', artifact: 'Artifacts', enchantment: 'Enchantments', battle: 'Battles', land: 'Lands' }[t] || 'Other'} <small>${[...m.values()].reduce((s, x) => s + x.n, 0)}</small></h4><ul class="cardlines" data-hold-deck="${h(deck.id)}">${[...m.values()].sort((a, b) => a.d.cmc - b.d.cmc).map(({ d, n }) => `<li data-img="${h(cardImg(d, fc(d.name)) || '')}" data-hold data-hold-name="${h(d.name)}"${fc(d.name) ? ' data-hold-face="1"' : ''}${cardImg(d, fc(d.name)) ? ` data-hold-img="${h(cardImg(d, fc(d.name)))}"` : ''}><span>${n > 1 ? n + '× ' : ''}${h(d.name)}${badge(d)}</span><small>${manaCost(d.manaCostStr)}</small></li>`).join('')}</ul>`).join('')}`, { back: 'decks' });
   $('#play').onclick = () => (size.ok ? go('setup', deck.id) : toast(size.msg, 5000));
@@ -591,6 +594,7 @@ async function deckView(id) {
   $('#flip')?.addEventListener('click', () => openDeckBook(deck.id, { defs }));
   const hist = listHistory(deck.id).filter((x) => x.kind === 'game');
   if (hist.length) { const w = hist.filter((x) => x.won).length; $('.deckhead p:last-child').insertAdjacentHTML('afterend', `<p class="hint">Record: ${w}–${hist.length - w}</p>`); }
+  $('#deckart')?.addEventListener('click', () => deckArtSheet(deck.id, () => deckView(id)));
   $('#binder').onclick = () => binderPicker(deck, () => deckView(id));
   $('#dup').onclick = () => { const c = duplicateDeck(deck.id); if (c) { toast(`Made ${c.title} — it's outside the binders`, 4000); go('deck', c.id); } };
   $('#rename').onclick = () => {
@@ -697,6 +701,36 @@ document.addEventListener('facechoice', (e) => {
     redraw();
   }
 });
+
+// v1.106: precon decks pick the art of every card at once. Single cards can still be changed with Other art.
+function deckArtSheet(id, after) {
+  const deck = getDeck(id); if (!deck) return;
+  const cur = deck.artStyle || 'precon';
+  const opt = (k, icon, name, sub) => `<button type="button" class="precon${cur === k ? ' on' : ''}" data-art="${k}"><b>${icon} ${h(name)}${cur === k ? ' ✓' : ''}</b><small>${h(sub)}</small></button>`;
+  const s = sheet(`<h3>🖼 Deck art</h3><p class="hint">Changes the picture of every card in ${h(deck.title || 'this deck')}. The cards play the same. You can still change any single card: press and hold it, then 🎨 Other art.</p>
+    ${opt('precon', '📦', 'Original precon art', 'The art each card has in the precon box.')}
+    ${opt('collector', '✨', "Collector's edition art", "The foil-etched, borderless or extended-art version from the precon's collector's edition. Cards without one keep their precon art.")}
+    ${opt('default', '🃏', 'Default art', 'The usual printing of every card.')}`);
+  s.el.addEventListener('click', async (e) => {
+    const k = e.target.closest('[data-art]')?.dataset.art; if (!k) return;
+    const d = getDeck(id); if (!d) return s.close();
+    s.close();
+    if (k === 'precon') { usePreconArt(d); saveDeck(d); toast('Original precon art'); return after?.(); }
+    if (k === 'default') { useDefaultArt(d); saveDeck(d); toast('Default art for every card'); return after?.(); }
+    const sets = preconSets(d);
+    if (!sets.length) return toast("This deck doesn't know its precon printings, so there's no collector's edition art to find.", 5000);
+    const b = busy("Finding the collector's edition art…");
+    try {
+      const { setPrints } = await import('./scryfall.js');
+      const bySet = new Map();
+      for (let i = 0; i < sets.length; i++) { b.set(`Finding the collector's edition art… ${i + 1}/${sets.length}`, (i + 1) / sets.length); bySet.set(sets[i], await setPrints(sets[i])); }
+      const n = useCollectorArt(d, bySet);
+      b.close();
+      if (!n) return toast("No collector's edition art found for this precon — it keeps its original art.", 5000);
+      saveDeck(d); toast(`Collector's edition art on ${n} card${n === 1 ? '' : 's'}`); after?.();
+    } catch (err) { b.close(); toast(`Couldn't reach Scryfall: ${err.message}`, 5000); }
+  });
+}
 
 function deckEdit(id) {
   const deck = getDeck(id); if (!deck) return go('decks');

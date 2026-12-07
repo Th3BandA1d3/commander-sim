@@ -7,7 +7,7 @@ import { Game } from '../js/engine.js';
 import { AIController } from '../js/ai.js';
 import { planPayment } from '../js/mana.js';
 import { snapshot, restoreInto, gameFromSnapshot, defKey } from '../js/save.js';
-import { withArt, printRow, setArt, pendingArtFromImport, hasArt, artToResolve } from '../js/art.js';
+import { withArt, printRow, setArt, pendingArtFromImport, hasArt, artToResolve, rememberPrecon, usePreconArt, useDefaultArt, useCollectorArt, pickCollector, preconSets, isPreconDeck } from '../js/art.js';
 import { unhandledOf } from '../js/cards.js';
 import { CARDS, byName, monoDeck } from './fixtures.mjs';
 import { FriendsNet, mergePlayers, sortPlayers, isActive, agoText, cleanName as cleanPlayerName, writeFriends, readFriends } from '../js/friends.js';
@@ -434,6 +434,34 @@ await test('binders: a deck is in one binder at a time; duplicates start outside
     assert.deepEqual(todo.map((e) => e.name), ['Carrion Feeder'], 'only the printing not looked up yet');
     assert.deepEqual(cards[0].art, { set: 'sld', num: '1234' });
     assert.equal(cards[1].art, undefined, 'a card with no printing keeps the default art');
+  });
+  await test('precon art: starts original, collector edition for the whole deck, back again, default (v1.106)', () => {
+    const deck = { source: 'precon', commanders: [{ name: 'Gisa, the Hellraiser', qty: 1, set: 'MOC', num: '1' }], cards: [{ name: 'Carrion Feeder', qty: 1, set: 'moc', num: '200' }, { name: 'Sol Ring', qty: 1, set: 'moc', num: '300' }, { name: 'Swamp', qty: 30 }] };
+    assert.equal(rememberPrecon(deck), 3); assert.ok(isPreconDeck(deck));
+    assert.deepEqual(deck.cards[0].pc, { set: 'moc', num: '200' }); assert.equal(deck.cards[2].pc, undefined);
+    assert.equal(rememberPrecon(deck), 0, 'remembered once');
+    assert.deepEqual(preconSets(deck), ['moc']);
+    const row = (name, num, extra) => ({ name, id: `${name}-${num}`, set: 'moc', num, image: { normal: `${name}-${num}` }, ...extra });
+    const prints = [row('Gisa, the Hellraiser', '1'), row('Gisa, the Hellraiser', '450', { etched: true }), row('Gisa, the Hellraiser', '460', { borderless: true }),
+      row('Carrion Feeder', '200'), row('Carrion Feeder', '510', { ext: true }), row('Sol Ring', '300')];
+    assert.equal(pickCollector(prints, 'Gisa, the Hellraiser', deck.commanders[0].pc).num, '450', 'foil-etched beats borderless');
+    assert.equal(pickCollector(prints, 'Sol Ring', deck.cards[1].pc), null, 'no collector printing → none');
+    // A single card changed by the player, then the whole deck to collector's edition.
+    setArt(deck, 'Carrion Feeder', { id: 'sld', set: 'sld', num: '1', image: { normal: 'x' } });
+    assert.equal(useCollectorArt(deck, new Map([['moc', prints]])), 2);
+    assert.equal(deck.commanders[0].art.id, 'Gisa, the Hellraiser-450'); assert.equal(deck.cards[0].num, '510');
+    assert.deepEqual(deck.cards[1].art, { set: 'moc', num: '300' }, 'no collector version: keeps its precon art');
+    assert.equal(deck.artStyle, 'collector');
+    usePreconArt(deck);
+    assert.deepEqual(deck.cards[0].art, { set: 'moc', num: '200' }, 'original precon art comes back');
+    assert.deepEqual(artToResolve([...deck.commanders, ...deck.cards]).length, 3, 'and is looked up on load');
+    useDefaultArt(deck);
+    assert.equal(deck.cards[0].art, undefined); assert.equal(deck.cards[0].set, undefined); assert.deepEqual(deck.cards[0].pc, { set: 'moc', num: '200' }, 'the precon printing is still remembered');
+    assert.equal(rememberPrecon({ source: 'edhrec', commanders: [], cards: [{ name: 'X', set: 'a', num: '1' }] }), 0, 'EDHREC average decks are not precons');
+  });
+  await test('precon art: printRow marks collector looks from Scryfall', () => {
+    const p = printRow({ id: 'e', set: 'MOC', collector_number: '450', name: 'X', finishes: ['etched'], border_color: 'borderless', frame_effects: ['extendedart'], image_uris: { small: 's', normal: 'n' } });
+    assert.ok(p.etched && p.borderless && p.ext); assert.equal(p.showcase, undefined);
   });
   await test('alt art: export writes "1 Card Name (SET) 123" and import reads it back as the chosen printing', async () => {
     const deck = { title: 'Art', commanders: [{ name: 'Isamaru, Hound of Konda', qty: 1 }], cards: [{ name: 'Sol Ring', qty: 1 }, { name: 'Plains', qty: 10 }] };

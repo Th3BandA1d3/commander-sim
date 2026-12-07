@@ -121,6 +121,7 @@ input.title { margin-bottom: 8px; }
 .opprow { border-left: 4px solid var(--seat); background: var(--panel); border-radius: var(--r); padding: 10px 12px; margin: 10px 0; display: grid; gap: 8px; }
 .precon { display: block; width: 100%; text-align: left; padding: 10px 12px; margin: 4px 0; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
 .precon small { display: block; color: var(--muted); }
+.precon.on { border-color: var(--good, #4caf50); box-shadow: 0 0 0 1px var(--good, #4caf50) inset; }
 .search { margin-bottom: 8px; position: sticky; top: 0; }
 .mode.on { border-color: var(--gold); background: var(--picked-bg); }
 

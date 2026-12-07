@@ -238,5 +238,23 @@ export async function printsByNum(pairs) {
   return out;
 }
 
+// v1.106: every printing in a set (one search, cached for a week). Used for a precon's collector's edition art.
+export async function setPrints(set) {
+  const code = String(set || '').toLowerCase(); if (!code) return [];
+  const k = 'setprints:' + code;
+  if (printsMem.has(k)) return printsMem.get(k);
+  const v = await idbGet(k);
+  if (v && Date.now() - v.at < WEEK) { printsMem.set(k, v.list); return v.list; }
+  let path = '/cards/search?' + new URLSearchParams({ order: 'set', q: `e:${code}`, unique: 'prints' }).toString();
+  const list = [];
+  for (let page = 0; path && page < 10; page++) {
+    const j = await call(path);
+    for (const x of j.data || []) { const p = printRow(x); if (p) list.push({ ...p, name: x.name }); }
+    path = j.has_more && j.next_page ? j.next_page.replace(API, '') : null;
+  }
+  printsMem.set(k, list); await idbPut(k, { at: Date.now(), list });
+  return list;
+}
+
 // Used by tests to preload fixture cards without network.
 export function preload(cards) { for (const c of cards) { const t = trim(c); mem.set(normName(t.name), t); } }

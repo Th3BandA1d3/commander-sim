@@ -22,6 +22,11 @@ export function printRow(c) {
     id: c.id, set: String(c.set || '').toLowerCase(), num: String(c.collector_number ?? ''),
     setName: c.set_name || String(c.set || '').toUpperCase(), year: String(c.released_at || '').slice(0, 4),
     image: image || faces?.[0] || undefined, faces,
+    // v1.106: the special look of a printing (collector's edition precon cards are foil-etched, borderless or extended).
+    ...(Array.isArray(c.finishes) && c.finishes.includes('etched') ? { etched: true } : {}),
+    ...(c.border_color === 'borderless' ? { borderless: true } : {}),
+    ...(Array.isArray(c.frame_effects) && c.frame_effects.includes('extendedart') ? { ext: true } : {}),
+    ...(Array.isArray(c.frame_effects) && c.frame_effects.includes('showcase') ? { showcase: true } : {}),
   };
 }
 
@@ -77,3 +82,55 @@ export function artToResolve(entries) {
   pendingArtFromImport(entries);
   return (entries || []).filter((e) => e.art && !hasArt(e.art) && !e.art.missing);
 }
+
+// ---------- precon art (v1.106) ----------
+// A precon deck remembers each card's printing in that precon (entry.pc = { set, num }), so its original art can always
+// come back after cards were changed. Precon decks start with that art (loadDefs looks the printing up).
+export const isPreconDeck = (deck) => ['precon', 'starter'].includes(deck?.source) || [...(deck?.commanders || []), ...(deck?.cards || [])].some((e) => e.pc);
+// Remember the precon printing of every entry that names one and has none remembered yet. Returns how many changed.
+export function rememberPrecon(deck) {
+  if (!['precon', 'starter'].includes(deck?.source)) return 0;
+  let n = 0;
+  for (const e of [...(deck.commanders || []), ...(deck.cards || [])]) if (!e.pc && e.set && e.num) { e.pc = { set: String(e.set).toLowerCase(), num: String(e.num) }; n++; }
+  return n;
+}
+// Every card back to its precon art (cards without a precon printing get the default art).
+export function usePreconArt(deck) {
+  for (const e of [...(deck.commanders || []), ...(deck.cards || [])]) {
+    delete e.art; delete e.set; delete e.num;
+    if (e.pc) { e.set = e.pc.set; e.num = e.pc.num; e.art = { set: e.pc.set, num: e.pc.num }; }
+  }
+  deck.artStyle = 'precon';
+}
+// Every card to its default art.
+export function useDefaultArt(deck) {
+  for (const e of [...(deck.commanders || []), ...(deck.cards || [])]) { delete e.art; delete e.set; delete e.num; }
+  deck.artStyle = 'default';
+}
+// How "collector" a printing looks: foil-etched > borderless > extended art > showcase. 0 = a regular printing.
+export const collectorScore = (p) => (p?.etched ? 8 : 0) + (p?.borderless ? 4 : 0) + (p?.ext ? 2 : 0) + (p?.showcase ? 1 : 0);
+// The collector's edition printing of a card from its precon's set: another printing of the same card in that set with
+// the most special look (ties: the higher collector number). null when the set has none for this card.
+export function pickCollector(prints, name, pc) {
+  let best = null;
+  for (const p of prints || []) {
+    if (!p || !sameCard(p.name, name) || (pc && p.set === pc.set && p.num === pc.num)) continue;
+    const sc = collectorScore(p); if (!sc) continue;
+    if (!best || sc > best.sc || (sc === best.sc && (parseInt(p.num, 10) || 0) > (parseInt(best.p.num, 10) || 0))) best = { p, sc };
+  }
+  return best?.p || null;
+}
+// Every card with a precon printing to its collector's edition art. printsBySet: Map(set → printings of that set).
+// Cards that have no collector printing keep their precon art. Returns how many cards changed.
+export function useCollectorArt(deck, printsBySet) {
+  usePreconArt(deck); deck.artStyle = 'collector';
+  let n = 0;
+  for (const e of [...(deck.commanders || []), ...(deck.cards || [])]) {
+    if (!e.pc) continue;
+    const p = pickCollector(printsBySet.get(e.pc.set), e.name, e.pc); if (!p) continue;
+    e.art = artChoice(p); e.set = p.set; e.num = p.num; n++;
+  }
+  return n;
+}
+// The precon sets a deck's cards come from.
+export const preconSets = (deck) => [...new Set([...(deck.commanders || []), ...(deck.cards || [])].map((e) => e.pc?.set).filter(Boolean))];
