@@ -613,7 +613,7 @@ export function fixEditor(texts, info = {}, onSaved) {
       const r = await publishFix(fix, { by: settingsName() });
       b.disabled = false; b.textContent = 'Save and publish to the app';
       if (!r.ok) { toast(`Saved on this phone, but not published: ${r.error}`, 6000); return; }
-      toast('Published ✓ Every phone gets this fix the next time Commander Aide opens (about a minute). Claude reviews it in the weekly report.', 5500);
+      toast('Published ✓ Every phone gets this fix the next time Commander Realms opens (about a minute). Claude reviews it in the weekly report.', 5500);
       if (texts.length > 1 && idx < texts.length - 1) { idx++; const w = el.querySelector('[name=which]'); if (w) w.value = idx; load(); onSaved?.(); return; }
       s.close(); onSaved?.(); return;
     }
@@ -902,7 +902,7 @@ export function devScreen(app, { screen, go, scanDecks, testCard, decks }) {
         if (!un && !check(f.replace || '', f.level || 'sentence').ok && f.replace) { toast('The game doesn\'t fully understand this fix yet, so it can\'t be published. Open it and finish it first.', 4500); return; }
         pb.disabled = true; pb.textContent = un ? 'Unpublishing…' : 'Publishing…';
         const r = await publishFix(f, { remove: un, by: settingsName() });
-        toast(r.ok ? (un ? 'Unpublished — phones drop it on their next start.' : 'Published ✓ Every phone gets this fix the next time Commander Aide opens (about a minute). Claude reviews it in the weekly report.') : `Not published: ${r.error}`, 5500);
+        toast(r.ok ? (un ? 'Unpublished — phones drop it on their next start.' : 'Published ✓ Every phone gets this fix the next time Commander Realms opens (about a minute). Claude reviews it in the weekly report.') : `Not published: ${r.error}`, 5500);
         return render();
       }
       const tog = e.target.closest('[data-tog]'); if (tog) { const list = localFixes(); const f = list[+tog.dataset.tog]; f.enabled = f.enabled === false; saveLocalFixes(list); return render(); }

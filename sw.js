@@ -1,6 +1,6 @@
 // Offline support: the app shell is cached on install; card images are cached as you see them.
 // Bump VERSION when you change any app file so phones pick up the update.
-const VERSION = 'v1.102';
+const VERSION = 'v1.103';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png',
   'js/app.js', 'js/guide.js', 'js/util.js', 'js/cards.js', 'js/mana.js', 'js/engine.js', 'js/ai.js', 'js/deckparse.js',
