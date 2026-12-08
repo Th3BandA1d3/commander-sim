@@ -51,7 +51,7 @@ export const COUNT_RULES = [
   { id: 'withP1P1', label: 'your creatures with a +1/+1 counter on them', example: 'creature you control with a +1/+1 counter on it',
     re: /^creatures? you control with (?:a |one or more )?\+1\/\+1 counters? on (?:it|them)$/, count: (g, pl) => pl.battlefield.filter((p) => g.isCreature(p) && (p.counters?.p1p1 || 0) > 0).length },
   { id: 'totalPower', label: 'the total power of your creatures', example: 'the total power of creatures you control',
-    re: /^(?:the )?total power of (.+)$/, count: (g, pl) => pl.battlefield.filter((p) => g.isCreature(p)).reduce((s, p) => s + Math.max(0, g.power(p)), 0) },
+    re: /^(?:the )?total power of (.+)$/, ok: (m) => !/\bgoaded\b/.test(m[1]), count: (g, pl) => pl.battlefield.filter((p) => g.isCreature(p)).reduce((s, p) => s + Math.max(0, g.power(p)), 0) },
   // Aetherflux Reservoir (v1.71): the spell being cast counts too.
   { id: 'spellsCastTurn', label: 'spells you\'ve cast this turn', example: "spell you've cast this turn",
     re: /^spells? you've cast this turn$/, count: (g, pl) => (g.stats?.cast || []).filter((c) => c.p === pl.index && c.turn === g.turn).length },
@@ -89,6 +89,15 @@ export const COUNT_RULES = [
     re: /^(.*?)cards? in your graveyard$/, ok: (m) => filterOk(m[1]), count: (g, pl, m) => pl.graveyard.filter((c) => g.cardMatchesText(c.def, m[1].trim())).length },
   { id: 'allGraveyards', label: 'cards (of a type) in all graveyards', example: 'creature card in all graveyards',
     re: /^(.*?)cards? in all graveyards$/, ok: (m) => filterOk(m[1]), count: (g, pl, m) => g.players.flatMap((q) => q.graveyard).filter((c) => g.cardMatchesText(c.def, m[1].trim())).length },
+  // Terra Ravager (v1.110): "the number of lands defending player controls" — the player this creature is attacking.
+  { id: 'defending', label: 'permanents of a type the defending player controls', example: 'land defending player controls',
+    re: /^(.+?) defending player controls$/, ok: (m) => filterOk(m[1]),
+    count: (g, pl, m, self) => {
+      const d = (g.combat?.attackers || []).find((a) => a.attacker === self)?.defender || (g.combat?.attackers || []).find((a) => a.attacker.controller === pl)?.defender;
+      if (!d?.battlefield) return 0;
+      const f = m[1].split(/\s+/).map(singular).join(' ');
+      return d.battlefield.filter((c) => (f === 'creature' ? g.isCreature(c) : f === 'permanent' || g.cardMatchesText(c.def, f))).length;
+    } },
   { id: 'permanents', label: 'permanents of a type you control (or on the battlefield): creatures, Elves, artifacts, lands…', example: 'Elf you control',
     re: /^(other )?(.+?) (you control|on the battlefield|your opponents control)$/, ok: (m) => filterOk(m[2]),
     count: (g, pl, m, self) => {

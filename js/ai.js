@@ -183,6 +183,7 @@ export class AIController {
       ranked = [...cards].sort((a, b) => (val(b) + (b.def.cmc <= avail ? 2 : 0)) - (val(a) + (a.def.cmc <= avail ? 2 : 0)));
       return ranked.slice(0, Math.max(min, 1)).slice(0, max);
     }
+    if (purpose === 'regrowMany') return [...cards].sort((a, b) => val(b) - val(a)).slice(0, max); // "up to three target land cards" (v1.110)
     if (purpose === 'reanimate' || purpose === 'regrow') return [...cards].sort((a, b) => val(b) - val(a)).slice(0, Math.max(min, Math.min(max, 1)));
     if (purpose === 'returnLand') {
       // Return a tapped basic (never the bounce land itself if anything else is available).
