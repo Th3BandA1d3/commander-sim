@@ -19,14 +19,14 @@ equipment vehicle treasure food clue blood map powerstone junk gold fortificatio
 aura saga shrine curse cartouche class rune room case role background shard
 ajani chandra garruk jace liliana nissa sorin teferi ugin vraska elspeth gideon karn nahiri sarkhan tamiyo tezzeret`;
 const SUBTYPES = new Set([...CREATURE_TYPES, ...OTHER_SUBTYPES.split(/\s+/)].filter(Boolean));
-const IRREGULAR = { elves: 'elf', dwarves: 'dwarf', wolves: 'wolf', mice: 'mouse', men: 'man', oxen: 'ox', leaves: 'leaf', thieves: 'thief', fungi: 'fungus', octopi: 'octopus' };
+const IRREGULAR = { colorless: 'colorless', elves: 'elf', dwarves: 'dwarf', wolves: 'wolf', mice: 'mouse', men: 'man', oxen: 'ox', leaves: 'leaf', thieves: 'thief', fungi: 'fungus', octopi: 'octopus' };
 // "zombies" → "zombie" (not "zomby"): a known type with just the s dropped wins (v1.88).
 const known = (w) => SUBTYPES.has(w) || TYPES.includes(w);
 export const singular = (w) => IRREGULAR[w] || (known(w) ? w : /s$/.test(w) && known(w.slice(0, -1)) ? w.slice(0, -1) : w.replace(/ies$/, 'y').replace(/(ch|sh|x|ss)es$/, '$1').replace(/s$/, ''));
 const wordOk = (w) => {
   if (!w) return true;
   const s = singular(w);
-  if (['permanent', 'card', 'legendary', 'basic', 'other', 'or', 'and', 'and/or', 'token'].includes(s)) return true;
+  if (['permanent', 'card', 'legendary', 'basic', 'other', 'or', 'and', 'and/or', 'token', 'white', 'blue', 'black', 'red', 'green', 'multicolored', 'colorless'].includes(s)) return true; // colours: v1.112
   if (s.startsWith('non')) return wordOk(s.slice(3).replace(/^-/, ''));
   return TYPES.includes(s) || SUBTYPES.has(s);
 };
@@ -34,6 +34,15 @@ const wordOk = (w) => {
 export const filterOk = (f) => String(f || '').replace(/,/g, ' ').split(/\s+/).every(wordOk);
 
 const isLand = (c) => (c.def.types || []).includes('land');
+// "tapped land", "untapped creature", "creature with defender" → the plain filter plus the extra words (v1.112).
+const KW_WITH = ['flying', 'defender', 'reach', 'trample', 'deathtouch', 'lifelink', 'vigilance', 'haste', 'menace', 'first strike', 'double strike', 'hexproof', 'indestructible'];
+function permExtras(text) {
+  let f = String(text || ''); const out = {};
+  let m = /^(tapped|untapped) (.+)$/.exec(f); if (m) { out.tapped = m[1] === 'tapped'; f = m[2]; }
+  m = /^(.+?) with (.+)$/.exec(f); if (m && KW_WITH.includes(m[2])) { out.kw = m[2]; f = m[1]; }
+  out.f = f.split(/\s+/).map(singular).join(' ');
+  return out;
+}
 export const COUNT_RULES = [
   // Two counts added together (v1.88): Soulless One "Zombies on the battlefield plus the number of Zombie cards in all
   // graveyards", Unbreathing Horde "other Zombie you control and each Zombie card in your graveyard".
@@ -57,6 +66,19 @@ export const COUNT_RULES = [
     re: /^spells? you've cast this turn$/, count: (g, pl) => (g.stats?.cast || []).filter((c) => c.p === pl.index && c.turn === g.turn).length },
   { id: 'opponents', label: 'opponents you have', example: 'opponent you have', re: /^opponents?( you have)?$/, count: (g, pl) => g.opponents(pl).length },
   { id: 'players', label: 'players still in the game', example: 'player', re: /^players?$/, count: (g) => g.alive.length },
+  // v1.112: "charge counter on ~", "verse counters on ~", "-1/-1 counter on it" (Black Market, Vile Requiem, Dusk Urchins).
+  // v1.112: Lhurgoyf's cousins and Deluge of Doom: "card types among cards in all graveyards / your graveyard".
+  { id: 'cardTypesAmong', label: 'card types among cards in your graveyard (or all graveyards)', example: 'card type among cards in all graveyards',
+    re: /^card types? among cards in (your graveyard|all graveyards)$/, count: (g, pl, m) => { const cards = m[1] === 'your graveyard' ? pl.graveyard : g.players.flatMap((q) => q.graveyard); const ts = new Set(); for (const c of cards) for (const ty of c.def.types || []) if (['artifact', 'battle', 'creature', 'enchantment', 'instant', 'kindred', 'tribal', 'land', 'planeswalker', 'sorcery'].includes(ty)) ts.add(ty === 'tribal' ? 'kindred' : ty); return ts.size; } },
+  // v1.112: "the highest mana value among artifacts you control" (One with the Machine, Rush of Knowledge, Ugin's Insight).
+  { id: 'highestMv', label: 'the highest mana value among your permanents of a type', example: 'the highest mana value among permanents you control',
+    re: /^(?:the )?highest mana value among (.+?) you control$/, ok: (m) => filterOk(m[1]),
+    count: (g, pl, m) => { const f = m[1].split(/\s+/).map(singular).join(' '); return Math.max(0, ...pl.battlefield.filter((c) => (f === 'permanent' || (f === 'creature' ? g.isCreature(c) : g.cardMatchesText(c.def, f)))).map((c) => c.def.cmc || 0)); } },
+  // "creature cards in your opponents' graveyards" (Wight of Precinct Six)
+  { id: 'oppGraveyards', label: "cards (of a type) in your opponents' graveyards", example: "creature card in your opponents' graveyards",
+    re: /^(.*?)cards? in (?:your opponents'|an opponent's) graveyards?$/, ok: (m) => filterOk(m[1]), count: (g, pl, m) => g.opponents(pl).flatMap((q) => q.graveyard).filter((c) => g.cardMatchesText(c.def, m[1].trim())).length },
+  { id: 'selfCounters', label: 'counters of one kind on this permanent (charge, verse, -1/-1…)', example: 'charge counter on ~',
+    re: /^(-1\/-1|[a-z]+) counters? on (~|it)$/, count: (g, pl, m, self) => { const k = m[1] === '-1/-1' ? 'm1m1' : m[1]; const cs = self?.zone === 'battlefield' ? self.counters : self?.lastCounters || self?.counters || {}; return cs?.[k] || 0; } },
   { id: 'p1p1', label: '+1/+1 counters on this permanent', example: '+1/+1 counter on ~', re: /^\+1\/\+1 counters? on (~|it)$/, count: (g, pl, m, self) => self?.counters?.p1p1 || 0 },
   { id: 'commanderCasts', label: 'times you\'ve cast your commander from the command zone', example: "time you've cast your commander from the command zone this game",
     re: /^time you've cast your commander from the command zone this game$/, count: (g, pl) => Object.values(pl.commanderCasts || {}).reduce((a, b) => a + b, 0) },
@@ -99,9 +121,12 @@ export const COUNT_RULES = [
       return d.battlefield.filter((c) => (f === 'creature' ? g.isCreature(c) : f === 'permanent' || g.cardMatchesText(c.def, f))).length;
     } },
   { id: 'permanents', label: 'permanents of a type you control (or on the battlefield): creatures, Elves, artifacts, lands…', example: 'Elf you control',
-    re: /^(other )?(.+?) (you control|on the battlefield|your opponents control)$/, ok: (m) => filterOk(m[2]),
+    re: /^(other )?(.+?) (you control|on the battlefield|your opponents control)$/, ok: (m) => filterOk(permExtras(m[2]).f),
     count: (g, pl, m, self) => {
       const pool = m[3] === 'you control' ? pl.battlefield : m[3] === 'on the battlefield' ? g.allPerms() : g.opponents(pl).flatMap((q) => q.battlefield);
+      // v1.112: "tapped lands your opponents control" (Mana Geyser), "creatures with defender you control" (Overgrown Battlement).
+      const ex = permExtras(m[2]);
+      if (ex.tapped != null || ex.kw) return pool.filter((c) => (ex.tapped == null || !!c.tapped === ex.tapped) && (!ex.kw || g.hasKw(c, ex.kw)) && (!m[1] || c !== self) && (ex.f === 'creature' ? g.isCreature(c) : ex.f === 'permanent' || g.cardMatchesText(c.def, ex.f))).length;
       let f = m[2].split(/\s+/).map(singular).join(' ');
       // "token you control", "creature token you control" (v1.73)
       const tok = /\btoken\b/.test(f) && !/\bnontoken\b/.test(f); if (tok) f = f.replace(/\s*\btoken\b/, '').trim() || 'permanent';

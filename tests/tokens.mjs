@@ -3631,5 +3631,200 @@ console.log('Simple precon wordings (v1.110)');
   });
 }
 
+console.log('Simple precon wordings (v1.112)');
+{
+  const bears = (n = 'Grizzly Bears', pt = '2', extra = {}) => card(n, 'Creature — Bear', '', { power: pt, toughness: pt, ...extra });
+  const swamp = () => card('Swamp', 'Basic Land — Swamp', '({T}: Add {B}.)', { supertypes: ['basic'] });
+  const g3 = () => new Game({ players: ['A', 'B', 'C'].map((n) => mkP(n, monoDeck('Isamaru, Hound of Konda', 'W', ['Grizzly Bears']))), seed: 3, io: { assist: async () => {} } });
+  const P = (pl) => [{ kind: 'player', player: pl }];
+  const spell = (text) => makeDef({ name: 'Test Spell', type_line: 'Sorcery', oracle_text: text, oracle_id: 'x' + text, cmc: 1, color_identity: [] }).spell;
+  const gy = (g, pl, def) => { const c = g.makeCard(def, pl); g.put(c, pl, 'graveyard'); return c; };
+  await test('player wordings: each player mills/discards, target player gains life (to that player), loses and draws, draws then discards', async () => {
+    const g = game(); const [a, b] = g.players;
+    const la = a.library.length; const lb = b.library.length;
+    await run(g, a, 'Each player mills three cards.'); assert.equal(a.library.length, la - 3); assert.equal(b.library.length, lb - 3);
+    const ha = a.hand.length; const hb = b.hand.length;
+    await run(g, a, 'Each player loses 1 life and draws a card.'); assert.equal(a.life, 39); assert.equal(b.life, 39); assert.equal(a.hand.length, ha + 1); assert.equal(b.hand.length, hb + 1);
+    const sp = spell('Target player gains 3 life.'); assert.deepEqual(sp.unhandled, []);
+    await g.runEffects(sp.effects, { source: { def: { name: 'T' } }, controller: a, targets: [P(b)] }); assert.equal(b.life, 42); assert.equal(a.life, 39, 'not the caster');
+    const td = spell('Target player draws two cards, then discards two cards.'); assert.deepEqual(td.unhandled, []);
+    const h2 = b.hand.length; const g2 = b.graveyard.length;
+    await g.runEffects(td.effects, { source: { def: { name: 'T' } }, controller: a, targets: [P(b), null] });
+    assert.equal(b.hand.length, h2); assert.equal(b.graveyard.length, g2 + 2);
+    const h3 = b.hand.length; await run(g, a, 'Each player discards a card.'); assert.equal(b.hand.length, h3 - 1);
+  });
+  await test('return up to one / X target cards from your graveyard, with a lifelink counter (Metamorphosis Fanatic), nonlegendary filter', async () => {
+    const g = game(); const a = g.players[0]; a.graveyard.length = 0;
+    const b1 = gy(g, a, bears('B1')); const b2 = gy(g, a, bears('B2')); const leg = gy(g, a, bears('Leg', '2', { type_line: 'Legendary Creature — Bear' }));
+    const sp = spell('Return X target nonlegendary creature cards from your graveyard to your hand.'); assert.deepEqual(sp.unhandled, []);
+    await g.runEffects(sp.effects, { source: { def: { name: 'T' } }, controller: a, targets: [], x: 5 });
+    assert.equal(b1.zone, 'hand'); assert.equal(b2.zone, 'hand'); assert.equal(leg.zone, 'graveyard', 'nonlegendary only');
+    await run(g, a, 'Return up to one target creature card from your graveyard to the battlefield with a lifelink counter on it.');
+    assert.equal(leg.zone, 'battlefield'); assert.ok(g.hasKw(leg, 'lifelink'));
+  });
+  await test('mana: storage land removes X counters for X mana; "add {B} for each charge counter"; "add {R} for each tapped land your opponents control"', async () => {
+    const g = game(); const [a, b] = g.players;
+    const ms = await onField(g, a, card('Molten Slagheap', 'Land', '{T}: Add {C}.\n{1}, {T}: Put a storage counter on Molten Slagheap.\n{1}, Remove X storage counters from Molten Slagheap: Add X mana in any combination of {B} and/or {R}.'));
+    assert.deepEqual(unhandledOf(ms.def), []);
+    ms.counters.storage = 3; await onField(g, a, swamp()); g.phase = 'main1'; g.active = 0;
+    const xi = g.activatedOf(ms).findIndex((ab) => ab.cost.removeCounter?.x); assert.ok(xi >= 0); assert.ok(await g.activate(a, ms, xi)); assert.equal(ms.counters.storage, 0); assert.equal(a.pool.filter((c) => c === 'B' || c === 'R').length, 3);
+    a.pool = [];
+    const bm = await onField(g, a, card('Black Market', 'Enchantment', 'At the beginning of your first main phase, add {B} for each charge counter on Black Market.'));
+    bm.counters.charge = 2; await g.runEffects(bm.def.triggers[0].effects, { source: bm, controller: a, targets: [] }); assert.deepEqual(a.pool, ['B', 'B']);
+    a.pool = []; for (let i = 0; i < 3; i++) { const l = await onField(g, b, swamp()); l.tapped = i < 2; }
+    await run(g, a, 'Add {R} for each tapped land your opponents control.'); assert.deepEqual(a.pool, ['R', 'R']);
+  });
+  await test('"another target" (Fiend Hunter, Oblivion Ring) returns the exiled card when it leaves; Flickerwisp waits for the end step', async () => {
+    const g = game(); const [a, b] = g.players;
+    const oring = card('Oblivion Ring', 'Enchantment', "When Oblivion Ring enters, exile another target nonland permanent.\nWhen Oblivion Ring leaves the battlefield, return the exiled card to the battlefield under its owner's control.");
+    assert.deepEqual(unhandledOf(oring), []); assert.ok(oring.triggers[0].effects[0].target.other);
+    const bear = await onField(g, b, bears());
+    const o = await onField(g, a, oring); assert.equal(bear.zone, 'exile');
+    await g.destroy(o); await g.flushEvents(); assert.equal(bear.zone, 'battlefield', 'back when O-Ring leaves');
+    const fw = card('Flickerwisp', 'Creature — Elemental', "Flying\nWhen Flickerwisp enters, exile another target permanent. Return that card to the battlefield under its owner's control at the beginning of the next end step.", { power: '3', toughness: '1' });
+    assert.deepEqual(unhandledOf(fw), []);
+    await onField(g, a, fw); assert.equal(bear.zone, 'exile', 'still exiled until the end step');
+    await g.runPhase(a, 'end'); assert.equal(bear.zone, 'battlefield');
+  });
+  await test('delayed: The Scorpion God returns to hand at the next end step; Wine of Blood and Iron sacrifices itself', async () => {
+    const g = game(); const a = g.players[0];
+    const sg = await onField(g, a, card('The Scorpion God', 'Legendary Creature — God', "Whenever a creature with a -1/-1 counter on it dies, draw a card.\n{1}{B}{G}: Put a -1/-1 counter on another target creature.\nWhen The Scorpion God dies, return it to its owner's hand at the beginning of the next end step.", { power: '6', toughness: '5' }));
+    assert.deepEqual(unhandledOf(sg.def), []);
+    const bear = await onField(g, a, bears()); bear.counters.m1m1 = 1; const h = a.hand.length;
+    await g.destroy(bear); await g.flushEvents(); assert.equal(a.hand.length, h + 1, 'drew for the -1/-1 creature');
+    await g.destroy(sg); await g.flushEvents(); assert.equal(sg.zone, 'graveyard');
+    await g.runPhase(a, 'end'); assert.equal(sg.zone, 'hand');
+    const wine = await onField(g, a, card('Wine of Blood and Iron', 'Artifact', '{4}: Target creature gets +X/+0 until end of turn, where X is its power. Sacrifice Wine of Blood and Iron at the beginning of the next end step.'));
+    assert.deepEqual(unhandledOf(wine.def), []);
+  });
+  await test('damage triggers: deals damage to an opponent (Looter il-Kor), deals damage → gain that much (Phantom Nishoba), Hydra Omnivore', async () => {
+    const g = g3(); const [a, b, c] = g.players;
+    const lk = await onField(g, a, card('Looter il-Kor', 'Creature — Kor Rogue', 'Shadow\nWhenever Looter il-Kor deals damage to an opponent, draw a card, then discard a card.', { power: '1', toughness: '1' }));
+    assert.deepEqual(unhandledOf(lk.def), []); assert.ok(lk.def.triggers[0].on[0].toOpp);
+    const pn = await onField(g, a, card('Phantom Nishoba', 'Creature — Cat Beast Spirit', 'Trample\nWhenever Phantom Nishoba deals damage, you gain that much life.', { power: '0', toughness: '0' }));
+    assert.deepEqual(unhandledOf(pn.def), []);
+    g.dealDamage(pn, { kind: 'player', player: b }, 3); await g.flushEvents(); assert.equal(a.life, 43);
+    const ho = card('Hydra Omnivore', 'Creature — Hydra', 'Whenever Hydra Omnivore deals combat damage to an opponent, it deals that much damage to each other opponent.', { power: '8', toughness: '8' });
+    assert.deepEqual(unhandledOf(ho), []);
+    const hp = await onField(g, a, ho); await g.runEffects(ho.triggers[0].effects, { source: hp, controller: a, targets: [], that: b, amount: 8 });
+    assert.equal(c.life, 32); assert.equal(b.life, 37, 'not the damaged opponent again');
+  });
+  await test('more triggers: a player draws (Spiteful Visions), sacrifices (Mayhem Devil), land enters under an opponent\'s control, discards, surveils, cards to a graveyard', async () => {
+    const g = game(); const [a, b] = g.players;
+    const sv = await onField(g, a, card('Spiteful Visions', 'Enchantment', "At the beginning of each player's draw step, that player draws an additional card.\nWhenever a player draws a card, Spiteful Visions deals 1 damage to that player."));
+    assert.deepEqual(unhandledOf(sv.def), []);
+    g.turn = 1; await g.draw(b, 1); await g.flushEvents(); assert.equal(b.life, 39);
+    const sa = await onField(g, a, card('Shattered Angel', 'Creature — Angel', "Flying\nWhenever a land enters under an opponent's control, you may gain 3 life.", { power: '3', toughness: '3' }));
+    assert.deepEqual(unhandledOf(sa.def), []);
+    const la = a.life; await onField(g, b, swamp()); await g.flushEvents(); assert.equal(a.life, la + 3);
+    const sg = await onField(g, a, card('Sangromancer', 'Creature — Vampire Shaman', 'Flying\nWhenever a creature an opponent controls dies, you may gain 3 life.\nWhenever an opponent discards a card, you may gain 3 life.', { power: '3', toughness: '3' }));
+    assert.deepEqual(unhandledOf(sg.def), []);
+    const l2 = a.life; await run(g, a, 'Each opponent discards a card.'); assert.equal(a.life, l2 + 3);
+    const ds = await onField(g, a, card('Dimir Spybug', 'Creature — Insect', 'Flying, menace\nWhenever you surveil, put a +1/+1 counter on Dimir Spybug.', { power: '1', toughness: '1' }));
+    await run(g, a, 'Surveil 2.'); assert.equal(ds.counters.p1p1, 1);
+    const sk = await onField(g, a, card('Skola Grovedancer', 'Enchantment Creature — Satyr Druid', 'Whenever a land card is put into your graveyard from anywhere, you gain 1 life.', { power: '2', toughness: '2' }));
+    assert.deepEqual(unhandledOf(sk.def), []);
+    const l3 = a.life; const land = g.makeCard(swamp(), a); g.put(land, a, 'hand'); await g.moveCard(land, 'graveyard'); await g.flushEvents(); assert.equal(a.life, l3 + 1);
+    const md = await onField(g, a, card('Mazirek, Kraul Death Priest', 'Legendary Creature — Insect Shaman', 'Flying\nWhenever a player sacrifices another permanent, put a +1/+1 counter on each creature you control.', { power: '2', toughness: '2' }));
+    const fodder = await onField(g, b, bears()); await g.sacrifice(fodder); await g.flushEvents(); assert.equal(md.counters.p1p1, 1);
+  });
+  await test('Fathom Mage draws once per +1/+1 counter; Starfield Mystic counts enchantments going to the graveyard', async () => {
+    const g = game(); const a = g.players[0];
+    const fm = await onField(g, a, card('Fathom Mage', 'Creature — Human Wizard', 'Evolve\nWhenever a +1/+1 counter is put on Fathom Mage, you may draw a card.', { power: '1', toughness: '1' }));
+    const h = a.hand.length; g.addCounters(fm, 'p1p1', 2); await g.flushEvents(); assert.equal(a.hand.length, h + 2);
+    const sm = await onField(g, a, card('Starfield Mystic', 'Creature — Human Cleric', 'Whenever an enchantment you control is put into a graveyard from the battlefield, put a +1/+1 counter on Starfield Mystic.', { power: '2', toughness: '2' }));
+    const en = await onField(g, a, card('Some Aura', 'Enchantment', '')); await g.destroy(en); await g.flushEvents(); assert.equal(sm.counters.p1p1, 1);
+  });
+  await test('activation limits: during your upkeep, before attackers are declared, only once', async () => {
+    const g = game(); const [a] = g.players;
+    const av = await onField(g, a, card('Alaborn Veteran', 'Creature — Human Knight', '{T}: Target creature gets +2/+2 until end of turn. Activate only during your turn, before attackers are declared.', { power: '2', toughness: '2' }));
+    assert.deepEqual(unhandledOf(av.def), []); assert.ok(av.def.activated[0].beforeAttackers && av.def.activated[0].yourTurn); av.sick = false;
+    g.active = 0; g.phase = 'main1'; assert.ok(g.legalActions(a).some((x) => x.perm === av));
+    g.phase = 'main2'; assert.ok(!g.legalActions(a).some((x) => x.perm === av), 'not after combat');
+    const up = await onField(g, a, card('Augur', 'Creature — Human Wizard', '{T}: Draw a card. Activate only during your upkeep.', { power: '1', toughness: '1' }));
+    up.sick = false; g.phase = 'upkeep'; assert.ok(g.legalActions(a).some((x) => x.perm === up)); g.phase = 'main1'; assert.ok(!g.legalActions(a).some((x) => x.perm === up));
+    const once = await onField(g, a, card('Dollmaker', 'Artifact', '{1}: You gain 1 life. Activate only once.'));
+    await onField(g, a, swamp()); await onField(g, a, swamp());
+    assert.ok(await g.activate(a, once, 0)); assert.ok(!g.legalActions(a).some((x) => x.perm === once), 'only once');
+  });
+  await test('X targets: Distorting Wake returns X permanents; Vile Requiem counts verse counters; any number of targets', async () => {
+    const g = game(); const [a, b] = g.players;
+    const ps = []; for (let i = 0; i < 3; i++) ps.push(await onField(g, b, bears('B' + i)));
+    const sp = spell("Return X target nonland permanents to their owners' hands."); assert.deepEqual(sp.unhandled, []);
+    const ch = await g.chooseForEffects(a, sp.effects, { def: { name: 'T' } }, 2); assert.equal(ch.targets[0].length, 2);
+    await g.runEffects(ch.effects, { source: { def: { name: 'T' } }, controller: a, targets: ch.targets, x: 2 });
+    assert.equal(ps.filter((p) => p.zone === 'hand').length, 2);
+    const vr = await onField(g, a, card('Vile Requiem', 'Enchantment', '{1}{B}, Sacrifice Vile Requiem: Destroy up to X target nonblack creatures, where X is the number of verse counters on Vile Requiem.'));
+    assert.deepEqual(unhandledOf(vr.def), []);
+    vr.counters.verse = 1; const ch2 = await g.chooseForEffects(a, vr.def.activated[0].effects, vr, 0); assert.equal(ch2.targets[0].length, 1);
+    assert.deepEqual(spell('Destroy any number of target artifacts and/or enchantments.').unhandled, []);
+  });
+  await test('group bonuses for each: Chitterspitter acorn counters, Heroes\' Podium, Lhurgoyf, Bloodghast', async () => {
+    const g = game(); const [a, b] = g.players;
+    const ch = await onField(g, a, card('Chitterspitter', 'Artifact', 'Squirrels you control get +1/+1 for each acorn counter on Chitterspitter.'));
+    const sq = await onField(g, a, card('Squirrel', 'Creature — Squirrel', '', { power: '1', toughness: '1' })); ch.counters.acorn = 2;
+    assert.equal(g.power(sq), 3);
+    await onField(g, a, card("Heroes' Podium", 'Legendary Artifact', 'Each legendary creature you control gets +1/+1 for each other legendary creature you control.'));
+    const l1 = await onField(g, a, bears('L1', '2', { type_line: 'Legendary Creature — Bear' })); await onField(g, a, bears('L2', '2', { type_line: 'Legendary Creature — Bear' }));
+    assert.equal(g.power(l1), 3);
+    const lh = await onField(g, a, card('Lhurgoyf', 'Creature — Lhurgoyf', "Lhurgoyf's power is equal to the number of creature cards in all graveyards and its toughness is equal to that number plus 1.", { power: '*', toughness: '1+*' }));
+    a.graveyard.length = 0; b.graveyard.length = 0; gy(g, a, bears()); gy(g, b, bears());
+    assert.equal(g.power(lh), 2); assert.equal(g.toughness(lh), 3);
+    const bg = await onField(g, a, card('Bloodghast', 'Creature — Vampire Spirit', "Bloodghast can't block.\nBloodghast has haste as long as an opponent has 10 or less life.", { power: '2', toughness: '1' }));
+    assert.ok(!g.hasKw(bg, 'haste')); b.life = 10; assert.ok(g.hasKw(bg, 'haste'));
+  });
+  await test('tokens: Ragavan (legendary, tapped and attacking), Triplicate Titan\'s three Golems, Eldrazi Spawn mana, energy', async () => {
+    const g = game(); const a = g.players[0];
+    const kz = card('Kari Zev, Skyship Raider', 'Legendary Creature — Human Warrior', 'First strike, menace\nWhenever Kari Zev attacks, create Ragavan, a legendary 2/1 red Monkey creature token. Ragavan enters tapped and attacking. Exile that token at end of combat.', { power: '1', toughness: '3' });
+    assert.deepEqual(unhandledOf(kz), []); const tk = kz.triggers[0].effects[0];
+    assert.equal(tk.name, 'Ragavan'); assert.ok(tk.legendary && tk.attacking && tk.tapped);
+    await run(g, a, 'Create a 3/3 colorless Golem artifact creature token with flying, a 3/3 colorless Golem artifact creature token with vigilance, and a 3/3 colorless Golem artifact creature token with trample.');
+    const gol = a.battlefield.filter((c) => c.isToken && g.hasSubtype(c, 'golem')); assert.equal(gol.length, 3);
+    assert.ok(gol.some((c) => g.hasKw(c, 'flying')) && gol.some((c) => g.hasKw(c, 'trample')));
+    await run(g, a, 'Create a 0/1 colorless Eldrazi Spawn creature token. They have "Sacrifice this creature: Add {C}."');
+    assert.ok(a.battlefield.find((c) => c.def.name === 'Eldrazi Spawn Token')?.def.mana.length, 'spawn has its mana ability');
+    await run(g, a, 'You get six {E}.'); assert.equal(a.energy, 6);
+  });
+  await test('ward {N} taxes an opponent\'s targeting; Bronze Guardian gives other artifacts ward {2}', async () => {
+    const g = game(); const [a, b] = g.players;
+    const bg = await onField(g, b, card('Bronze Guardian', 'Artifact Creature — Golem', 'First strike\nWard {2}\nOther artifacts you control have ward {2}.', { power: '*', toughness: '5' }));
+    assert.deepEqual(unhandledOf(bg.def), []);
+    const art = await onField(g, b, card('Mind Stone', 'Artifact', '{T}: Add {C}.'));
+    assert.equal(g.wardTax(art), 2); assert.equal(g.wardTax(bg), 2, 'its own ward, not its grant');
+    const ok = await g.payTargetTax(a, { targets: [[{ kind: 'perm', perm: art }]] }, { def: { name: 'Shatter' } });
+    assert.equal(ok, false, 'no mana to pay ward: countered');
+  });
+  await test('misc: Court Hussar needs {W}; prevent the next 3 damage; exile instead of dying; that creature doesn\'t untap; Devoted Druid', async () => {
+    const g = game(); const [a, b] = g.players;
+    const ch = card('Court Hussar', 'Creature — Human Knight', 'Vigilance\nWhen Court Hussar enters, look at the top three cards of your library, then put one of them into your hand and the rest on the bottom of your library in any order.\nWhen Court Hussar enters, sacrifice it unless {W} was spent to cast it.', { power: '1', toughness: '3' });
+    assert.deepEqual(unhandledOf(ch), []); const hc = await onField(g, a, ch); assert.equal(hc.zone, 'graveyard', 'not cast with {W}');
+    const bear = await onField(g, b, bears());
+    const ps = spell('Prevent the next 3 damage that would be dealt to any target this turn.');
+    await g.runEffects(ps.effects, { source: { def: { name: 'T' } }, controller: a, targets: [[{ kind: 'perm', perm: bear }]] });
+    const src = await onField(g, a, bears('Src')); g.dealDamage(src, { kind: 'perm', perm: bear }, 4); assert.equal(bear.damage, 1);
+    const fl = spell('Test Spell deals 4 damage to target creature. If that creature would die this turn, exile it instead.'); assert.deepEqual(fl.unhandled, []);
+    await g.runEffects(fl.effects, { source: src, controller: a, targets: [[{ kind: 'perm', perm: bear }], null] }); await g.checkSBA();
+    assert.equal(bear.zone, 'exile');
+    const b2 = await onField(g, b, bears('B2'));
+    const fz = spell("Tap target creature. That creature doesn't untap during its controller's next untap step.");
+    await g.runEffects(fz.effects, { source: { def: { name: 'T' } }, controller: a, targets: [[{ kind: 'perm', perm: b2 }], null] }); assert.ok(b2.tapped && b2.flags.skipUntap);
+    const dd = await onField(g, a, card('Devoted Druid', 'Creature — Elf Druid', '{T}: Add {G}.\nPut a -1/-1 counter on Devoted Druid: Untap Devoted Druid.', { power: '0', toughness: '2' }));
+    assert.deepEqual(unhandledOf(dd.def), []); dd.tapped = true; assert.ok(await g.activate(a, dd, 0)); assert.ok(!dd.tapped); assert.equal(dd.counters.m1m1, 1);
+  });
+  await test('X from a mana value: Aura Mutation, populate twice, Compulsive Research', async () => {
+    const g = game(); const [a, b] = g.players;
+    const en = await onField(g, b, card('Big Aura', 'Enchantment', '', { cmc: 3 }));
+    const am = spell("Destroy target enchantment. Create X 1/1 green Saproling creature tokens, where X is that enchantment's mana value."); assert.deepEqual(am.unhandled, []);
+    await g.runEffects(am.effects, { source: { def: { name: 'Aura Mutation' } }, controller: a, targets: [[{ kind: 'perm', perm: en }], null] });
+    assert.equal(a.battlefield.filter((c) => g.hasSubtype(c, 'saproling')).length, 3);
+    await run(g, a, 'Populate X times.'.replace('X', 'two'));
+    assert.equal(a.battlefield.filter((c) => g.hasSubtype(c, 'saproling')).length, 5);
+    const cr = spell('Target player draws three cards. Then that player discards two cards unless they discard a land card.'); assert.deepEqual(cr.unhandled, []);
+    b.hand.length = 0; const hb = b.library.length;
+    await g.runEffects(cr.effects, { source: { def: { name: 'CR' } }, controller: a, targets: [P(b), null] });
+    assert.equal(b.library.length, hb - 3); assert.ok(b.hand.length === 1 || b.hand.length === 2, 'discarded a land or two cards');
+  });
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -308,6 +308,7 @@ export class AIController {
       let v = this.effectsValue(g, pl, ab.effects, a.perm, { combat }) + (ab.unhandled.length ? 0.5 : 0);
       if (ab.cost.sacSelf) v -= this.permValue(g, a.perm) * 0.8;
       if (ab.cost.life) v -= ab.cost.life * 0.2;
+      if (ab.cost.addCounter === 'm1m1') { if (g.toughness(a.perm) <= 1) return -1; v -= 1.5; } // Devoted Druid: don't kill it (v1.112)
       // Master Transmuter: returning a permanent is only worth it when there's something to put down instead.
       if (ab.cost.bounce) { const put = ab.effects.find((e) => e.type === 'putFromHand'); if (put && !pl.hand.some((c) => g.cardMatchesText(c.def, put.filter))) return -1; v -= put ? 0.5 : 1.5; }
       if (ab.cost.mana) v -= 0.3;

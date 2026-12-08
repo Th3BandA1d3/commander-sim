@@ -49,7 +49,7 @@ const whoText = (e) => {
     creatureOrVehicle: 'each creature and Vehicle you control', self: 'this card', subject: 'the creature that triggered it', allYours: `${e.other ? 'other ' : ''}creatures you control${e.subtype ? ` (${typeName(e.subtype)})` : ''}`,
     allPerms: 'permanents you control', attacking: 'your attacking creatures', attached: 'the creature it is attached to', group: describeFilter(e.filter),
     you: 'you', eachOpponent: 'each opponent', each: 'each player', player: 'each player', target: 'the target player', that: 'that player', defending: 'the defending player',
-    attacker: 'the attacking opponent', subjectController: "that creature's controller", prev: 'their controller', prevPlayer: 'that player', sameTarget: 'the same player', all: describeFilter(e.filter),
+    eachOtherOpponent: 'each other opponent', attacker: 'the attacking opponent', subjectController: "that creature's controller", prev: 'their controller', prevPlayer: 'that player', sameTarget: 'the same player', all: describeFilter(e.filter),
   }[e.who] || e.who || '';
 };
 const num = (n) => (n == null || n === '' ? '' : n === 'a' || n === 'an' ? '1' : String(n));
@@ -80,13 +80,13 @@ export function explainCond(c) {
     commander: 'you control your commander', myTurn: "it's your turn", notMyTurn: "it's not your turn", kicked: 'it was kicked', notKicked: "it wasn't kicked",
     x: `X is ${c.min} or more`, life: c.max != null ? `you have ${c.max} or less life` : `you have ${c.min} or more life`, hand: c.max === 0 ? 'you have no cards in hand' : `you have ${c.max ?? c.min} cards in hand`,
     count: c.max === 0 ? `you control no ${c.what}` : `you control ${c.min ?? 1} or more ${c.what}${c.other ? ' (other than this)' : ''}`, gy: `there are ${c.min} or more ${c.what} in your graveyard`,
-    createdToken: "you've created a token this turn", castMain: 'you cast it during your main phase', castNoncreature: "you've cast a noncreature spell this turn", selfUntapped: 'this card is untapped',
+    createdToken: "you've created a token this turn", castMain: 'you cast it during your main phase', castNoncreature: "you've cast a noncreature spell this turn", castCount: `you've cast ${c.min} or more spells this turn`, selfUntapped: 'this card is untapped',
     declareAttackersStep: "it's the declare attackers step",
     attacked: 'you attacked this turn', monarch: "you're the monarch", notMonarch: "you're not the monarch", fullParty: 'you have a full party', gainedLife: `you gained ${c.min} or more life this turn`,
     behind: `an opponent controls more ${c.what} than you`, didIt: 'you did the step before', notDid: "the step before couldn't be done", level: `it's at level ${c.is}`,
     greatestPower: 'you control the creature with the greatest power', selfPower: `this creature has power ${c.min} or more`, lastExiledType: `the exiled card was a ${c.what}`,
     castFromHandCrowd: `you cast it from your hand and there are ${c.min}+ other creatures on the battlefield`, thatAttackedYou: 'that player attacked you during their last turn',
-    gift: 'the gift was promised', spentAtLeast: `at least ${c.n} ${c.color === 'C' ? 'colorless' : COLOR[c.color]} mana was spent to cast it`, attackPower: `you attacked with total power ${c.min} or more`, oppCount: `an opponent controls ${c.min} or more ${c.what}s`,
+    gift: 'the gift was promised', oppLife: `an opponent has ${c.max} or less life`, spentAtLeast: `at least ${c.n} ${c.color === 'C' ? 'colorless' : COLOR[c.color]} mana was spent to cast it`, attackPower: `you attacked with total power ${c.min} or more`, oppCount: `an opponent controls ${c.min} or more ${c.what}s`,
     lifeAboveStart: `you have at least ${c.n} life more than your starting life total`,
     uniqueName: "it doesn't share a name with another creature you control or a creature card in your graveyard",
     diedThisTurn: `a ${c.what} died under ${c.any ? 'anyone\'s' : 'your'} control this turn`,
@@ -231,7 +231,11 @@ const E = {
   copyToken: (e) => `create a token copy of ${whoText(e)}${e.nonLegendary ? ' (not legendary)' : ''}`, copyForOthers: () => "each other player creates a token copy of it", shredderCopies: () => 'a tapped and attacking token copy of this card for each other opponent (sacrificed at end of combat)',
   tempCopy: (e) => `this card becomes a copy of ${e.fromFound ? 'the card found' : whoText(e)} until end of turn${e.addType ? ` (also an ${e.addType})` : ''}${e.keepName ? ', keeping its own name' : ''}${e.legendary ? ' and legendary' : ''}`, irmaCopy: (e) => `this card becomes a copy of ${whoText(e)} (keeping its name and this ability) and gets a +1/+1 counter`,
   tokenChoice: (e) => `create a ${(e.kinds || []).map(cap).join(' or ')} token (your choice)`, tokenPerOpp: (e) => `for each opponent, create a ${e.p}/${e.t} ${e.name} token${e.tapped ? ' tapped and attacking that player' : ''}`,
-  atEnd: (e) => `${e.act === 'exile' ? 'exile' : 'sacrifice'} it at the next end step`, attachSelfToCreated: () => 'attach this card to the token just created', transformSelf: () => 'transform this card',
+  atEnd: (e) => `${e.act === 'exile' ? 'exile' : 'sacrifice'} it at the next end step`,
+  preventNext: (e) => `prevent the next ${num(e.n)} damage to ${whoText(e)} this turn`,
+  exileIfDies: () => 'if that creature would die this turn, exile it instead',
+  repeat: (e) => `${explainEffect(e.effect)}, ${num(e.n)} times`,
+  delayedEnd: (e) => `at the next end step, ${e.act === 'hand' ? 'return it to its owner\'s hand' : e.act === 'battlefield' ? `return it to the battlefield${e.tapped ? ' tapped' : ''} under ${e.yours ? 'your' : 'its owner\'s'} control` : e.act === 'exile' ? 'exile it' : 'sacrifice it'}${e.self ? ' (this card)' : ''}`, attachSelfToCreated: () => 'attach this card to the token just created', transformSelf: () => 'transform this card',
   regen: (e) => `regenerate ${whoText(e)}`, chooseType: () => 'choose a creature type', eachChooseType: () => 'each player chooses a creature type', descFury: () => 'you may sacrifice one of them and reveal until a creature that shares a type, onto the battlefield',
   modal: (e) => `choose ${e.pick === -1 ? 'any number' : e.pick}: ${(e.modes || []).map((m) => (m.effects || []).map(explainEffect).join(', ')).join(' / ')}`,
   eotTrigger: (e) => `until end of turn: ${explainTrigger(e.trigger)} → ${(e.trigger?.effects || []).map(explainEffect).join(', ')}`,
@@ -267,7 +271,7 @@ const E = {
   manual: (e) => `not automated — you'll be asked to do it by hand: ${(e.texts || []).join(' ')}`,
 };
 // Types that are builder field kinds, not effects (never produced by the parser as effects).
-export const NOT_EFFECTS = ['number', 'select', 'text'];
+export const NOT_EFFECTS = ['number', 'select', 'text', 'tokenAttacking']; // tokenAttacking only joins the token before it while reading (v1.112)
 export const explained = (type) => !!E[type];
 
 export function explainEffect(e) {
@@ -292,6 +296,7 @@ export const EVENTS = {
   cycled: 'a card is cycled', ringTempts: 'the Ring tempts you', targetedByAbility: 'one or more of your creatures become the target of an activated ability', tapped: 'becomes tapped', dealtDamage: 'is dealt damage', countersPut: '+1/+1 counters are put on it', playerAttacked: 'the enchanted player is attacked',
   becameTarget: "becomes the target of an opponent's spell or ability", dealsDamagePlayer: 'deals damage to a player', landPlayed: 'plays a land', dealsDamage: 'deals damage', combatDamageCreature: 'deals combat damage to a creature', becameTargetSpell: 'becomes the target of a spell',
   sourceDamageOnce: 'deals damage (once for each batch of damage)',
+  cardToGy: 'a card is put into a graveyard from anywhere', discarded: 'a card is discarded', surveil: 'you surveil',
 };
 export function explainTrigger(t) {
   return (t?.on || []).map((o) => {
