@@ -75,6 +75,8 @@ export function explainCond(c) {
     anyLostLife: `${c.opp ? 'an opponent' : 'a player'} lost ${c.min} or more life this turn`, totalPower: `creatures you control have total power ${c.min} or greater`,
     countersAmong: `there are ${c.min} or more counters among artifacts and creatures you control`,
     topIs: `the top card of your library is ${/^[aeiou]/.test(c.what || '') ? 'an' : 'a'} ${c.what}${/^(white|blue|black|red|green|colorless|multicolored)$/.test(c.what || '') ? '' : ' card'}`,
+    anyOf: (c.of || []).map((q) => explainCond(q)).join(' or ') || 'either condition is true',
+    attackedWithSub: `you attacked with a ${c.sub || 'creature'} this turn`, enteredSub: `a ${c.sub || 'creature'} entered the battlefield under your control this turn`,
     commander: 'you control your commander', myTurn: "it's your turn", notMyTurn: "it's not your turn", kicked: 'it was kicked', notKicked: "it wasn't kicked",
     x: `X is ${c.min} or more`, life: c.max != null ? `you have ${c.max} or less life` : `you have ${c.min} or more life`, hand: c.max === 0 ? 'you have no cards in hand' : `you have ${c.max ?? c.min} cards in hand`,
     count: c.max === 0 ? `you control no ${c.what}` : `you control ${c.min ?? 1} or more ${c.what}${c.other ? ' (other than this)' : ''}`, gy: `there are ${c.min} or more ${c.what} in your graveyard`,
@@ -99,6 +101,15 @@ export function explainCond(c) {
 }
 
 const E = {
+  // v1.110 (Captain America deck)
+  returnSelfAttacking: () => 'return this card from your graveyard to the battlefield tapped and attacking',
+  copyCountersToSelf: () => 'put the same number and kind of counters on this card',
+  enterBonus: (e) => `if a ${e.subtype} enters this way, it gets ${e.n} extra +1/+1 counter${e.n === 1 ? '' : 's'}`,
+  destroyChosen: () => 'destroy the chosen permanents',
+  scarletWitch: (e) => `exile the top ${e.n} cards of your library face down, then you may cast a ${e.filter} spell from among the cards exiled with this card for free`,
+  returnDiedToBf: () => 'return the creature that died to the battlefield under its owner\'s control',
+  auraBackAtEnd: () => 'at the next end step, this Aura returns to the battlefield attached to that creature',
+  heroicSacrifice: () => 'until end of turn, all damage that would be dealt to you and your creatures is dealt to the chosen creature instead; when it dies this turn, its counters move to a creature you control and you draw a card',
   tutorMany: (e) => `search your library for ${e.max >= 99 ? 'any number of' : 'up to ' + e.max} ${e.filter} cards${e.notSelf ? ' (not named this card)' : ''}${e.distinct ? ' with different names' : ''} and put them ${e.dest === 'battlefield' ? 'onto the battlefield' : 'into your hand'}, then shuffle`,
   regrowMany: (e) => `return up to ${e.max} ${e.filter.split('|').join(' and/or ')} cards from your graveyard to your hand`,
   bounceTotalMv: (e) => `return any number of nonland permanents with total mana value ${e.max} or less to their owners' hands`,
@@ -268,6 +279,7 @@ export function explainEffect(e) {
 
 // Trigger events.
 export const EVENTS = {
+  nthCounter: 'its Nth +1/+1 counter is put on it (e.g. the tenth)', counterAny: 'you put one or more counters on another creature',
   chapter: 'a lore counter reaches this chapter (Saga)',
   etb: 'enters', landToGy: 'one or more land cards are put into your graveyard', dies: 'dies', attacks: 'attacks', combatDamage: 'deals combat damage to a player', combatDamageOnce: 'deal combat damage to a player (once per combat)', cast: 'a spell is cast',
   upkeep: 'upkeep', drawstep: 'draw step', endstep: 'end step', combat: 'beginning of combat', main1: 'first main phase', main2: 'second main phase', leaves: 'leaves the battlefield', toGy: 'goes to a graveyard',
@@ -290,13 +302,16 @@ export function explainTrigger(t) {
 
 // Always-on abilities.
 export function explainStatic(st) {
-  const who = st.filter && typeof st.filter === 'object' && !Array.isArray(st.filter) ? describeFilter(st.filter) : st.subtype ? `${st.other ? 'other ' : ''}${typeName(st.subtype)}s you control` : st.kind === 'selfIf' ? 'this card' : st.kind === 'attachedIf' || st.kind === 'attached' ? 'the creature it is attached to' : `${st.other ? 'other ' : ''}creatures you control`;
-  const pt = (st.p || st.t) ? `${st.p >= 0 ? '+' : ''}${st.p}/${st.t >= 0 ? '+' : ''}${st.t}` : '';
+  const who = st.filter && typeof st.filter === 'object' && !Array.isArray(st.filter) ? describeFilter(st.filter) : st.subtype === '@chosen' ? `${st.other ? 'other ' : ''}creatures you control of the chosen type` : st.subtype ? `${st.other ? 'other ' : ''}${typeName(st.subtype)}s you control` : st.kind === 'selfIf' ? 'this card' : st.kind === 'attachedIf' || st.kind === 'attached' ? 'the creature it is attached to' : `${st.other ? 'other ' : ''}creatures you control`;
+  const pt = (st.p || st.t) ? `${st.p >= 0 ? '+' : ''}${st.p}/${st.t >= 0 ? '+' : ''}${st.t}${st.perCounter ? ` for each ${st.perCounter} counter on this card` : ''}` : '';
   const bits = [pt, (st.keywords || []).map((k) => (k === 'goadedAura' ? 'goaded' : k)).join(', ')].filter(Boolean).join(' and ');
   const cond = st.cond ? ` (only while ${explainCond(st.cond)})` : '';
   const S = {
     selfAllColors: () => 'this card is all colors', kira: () => 'the first time each turn one of your creatures becomes the target of a spell or ability, that spell or ability is countered',
     castFromGyOnce: () => `once during each of your turns, you may cast a ${st.filter} spell from your graveyard`,
+    evadeGreater: () => "this creature can't be blocked by creatures with greater power",
+    dmgToOppPlus: () => `${st.other ? 'other sources' : 'sources'} you control deal ${st.plus || 1} more damage to opponents and their permanents`,
+    folkHero: () => 'your commander creatures draw you a card (once each turn) when you cast a spell that shares a creature type with them',
     anthem: () => `${who}: ${bits || '—'}`, selfIf: () => `this card: ${bits || '—'}`, attachedIf: () => `the creature it is attached to: ${bits || '—'}`, attached: () => `the creature it is attached to: ${bits || '—'}`,
     selfKeyword: () => `this card has ${(st.keywords || []).join(', ')}`, selfKwIf: () => `this card has ${(st.keywords || []).join(', ')} while ${st.when}`, cantBlock: () => "this card can't block",
     deckRule: () => 'a deck-building rule (more than one copy is allowed); nothing to do in a game', perEach: () => `this card gets +${st.p}/+${st.t} for each ${st.count}`, ptManual: () => `its size counts "${st.count}", which the game can't count yet — set it with +1/+1 counters (it won't die for having 0 toughness)`, cdaPT: () => `power and toughness equal the number of ${st.count}`,
@@ -316,7 +331,7 @@ export function explainStatic(st) {
     allColors: () => 'each nonland permanent you control is all five colors (white, blue, black, red and green)',
     groupGrant: () => `${st.selfOnly ? 'this card' : who} ${st.selfOnly ? 'has' : 'have'}: ${[...(st.grant?.triggers || []).map((t) => `when ${explainTrigger(t)} → ${t.effects.map(explainEffect).join(', ')}`), ...(st.grant?.activated || []).map((a) => `ability: ${(a.effects || []).map(explainEffect).join(', ')}`), (st.grant?.mana || []).length ? 'a mana ability' : '', (st.grant?.keywords || []).join(', ')].filter(Boolean).join('; ')}`,
     noLegendRule: () => `the legend rule doesn't apply to your ${typeName(st.subtype)}s`, grantEncore: () => `${typeName(st.subtype)} creature cards in your graveyard have encore {X} (X = mana value)`,
-    grantReplicate: () => `your ${typeName(st.subtype)} spells have replicate (cost = mana cost; copies of permanents become tokens)`, flashFor: () => `${st.any ? 'any player' : 'you'} may cast ${typeName(st.subtype)} spells at instant speed`,
+    grantReplicate: () => `your ${typeName(st.subtype)} spells have replicate (cost = mana cost; copies of permanents become tokens)`, flashFor: () => (st.all ? `you may cast spells at instant speed${st.whileTapped ? ' while this card is tapped' : ''}` : `${st.any ? 'any player' : 'you'} may cast ${typeName(st.subtype)} spells at instant speed`),
     lookTop: () => 'you may look at your top card any time', typeAdd: () => 'your Slivers and nontoken creatures are also the chosen type', everyCreatureType: () => `your creatures are every creature type${st.all ? ' (also your creature spells, and creature cards you own in your hand, library, graveyard, exile and command zone)' : ''}`,
     selfChosenType: () => 'this card is also the chosen type', blockOnlyBy: () => `${typeName(st.subtype)}s can't be blocked except by ${typeName(st.by)}s`, targetTax: () => `${who}: an opponent's spell or ability targeting one is countered unless they pay {${st.n}}`,
     plusMutagen: () => 'whenever you create tokens, also create a Mutagen token', vigor: () => 'damage to your other creatures becomes +1/+1 counters instead', drawTriggersTwice: () => 'abilities that trigger on drawing trigger an extra time',
@@ -335,10 +350,10 @@ export function explainStatic(st) {
     etbTriggersTwice: () => `if ${st.types?.length ? `an ${st.types.join(' or ')}` : 'a permanent'} entering makes an ability of a permanent you control trigger, it triggers an additional time`,
     devotionNotCreature: () => `this card isn't a creature while your devotion to ${(st.colors || []).map((k) => COLOR[k]).join(' and ')} is less than ${st.n}`,
     untapOthers: () => "this card untaps during each other player's untap step", castFromTop: () => (st.filter ? `you may cast ${st.filter.join(' and ')} spells from the top of your library` : st.chosen ? 'you may cast creature spells of the chosen type from the top of your library' : `${st.once ? 'once each turn, ' : ''}you may ${st.lands === true ? 'play lands' : st.lands ? `play ${st.lands} lands` : ''}${st.lands && st.what ? ' and ' : ''}${st.what ? `cast ${st.what}` : ''} from the top of your library${st.citadel ? ', paying life instead of mana' : ''}${st.flash ? ' (as though they had flash)' : ''}${st.cond || st.condK ? ' (only while its condition holds)' : ''}${st.extraCost ? (st.extraCost.cost === 'sacNonland' ? ' by also sacrificing a nonland permanent' : st.extraCost.cost === 'removeCounter' ? ' by also removing a counter from one of your creatures' : ` by also paying ${st.extraCost.n} life`) : ''}${st.equipAttach ? ' (an Equipment cast this way attaches to one of your creatures as it enters)' : ''}${st.onCast ? ' (and you get a bonus when you do)' : ''}`),
-    freeCastType: () => `you may cast ${st.subtype} spells without paying their mana costs`, oppEnterTapped: () => 'creatures and nonbasic lands your opponents control enter tapped', targetLifeTax: () => `spells your opponents cast that target this cost ${st.n} more life`,
+    freeCastType: () => `you may cast ${st.subtype} spells without paying their mana costs`, oppEnterTapped: () => `${st.what ? st.what.map((w) => w + 's').join(' and ') : 'creatures and nonbasic lands'} your opponents control enter tapped`, targetLifeTax: () => `spells your opponents cast that target this cost ${st.n} more life`,
     valgavoth: () => "a card you didn't control that would go to an opponent's graveyard is exiled instead", valgaPlay: () => 'during your turn you may play cards exiled with this, paying life equal to their mana value instead of mana',
     sowerLink: () => 'whenever one of the two chosen players is dealt damage, the other loses that much life',
-    etbExtra: () => `each ${st.subtype} you control enters with an extra +1/+1 counter`, shuffleInsteadOfGy: () => 'if this card would go to a graveyard, it is shuffled into its owner\'s library instead',
+    etbExtra: () => (st.subtype === '@chosen' ? 'each other creature you control of the chosen type enters with an extra +1/+1 counter' : `each ${st.subtype} you control enters with an extra +1/+1 counter`), shuffleInsteadOfGy: () => 'if this card would go to a graveyard, it is shuffled into its owner\'s library instead',
     spendAny: () => `you may spend mana as though it were mana of any ${st.anyType ? 'type' : 'color'}${st.spells ? ` to cast ${st.spells} spells` : ''}`,
     plusTokens: () => `whenever you create tokens, also create ${st.thatMany ? 'that many' : 'one'} ${st.token?.name || ''} token(s)`, noOppCastMyTurn: () => "your opponents can't cast spells during your turn",
     castSelfFromGy: () => `you may cast this card from your graveyard while ${explainCond(st.cond)}`,

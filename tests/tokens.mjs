@@ -3271,5 +3271,165 @@ console.log('Keen Engineering starter (v1.102)');
   });
 }
 
+console.log('Captain America, Team Leader deck (v1.110)');
+{
+  const hero = (n, text = '', p = '2', t = '2', extra = {}) => card(n, 'Legendary Creature — Human Hero', text, { power: p, toughness: t, ...extra });
+  await test('"Heroes" is the Hero type: She-Hulk trample, Avengers Assemble +2/+2, Phil Coulson and Team Leader counters', async () => {
+    const g = game(); const [a] = g.players;
+    const she = await onField(g, a, card('She-Hulk, Wallbreaker', 'Legendary Creature — Gamma Hero', 'Trample\nOther Heroes you control have trample.\nWhenever a Hero you control becomes blocked, put a +1/+1 counter on that Hero for each creature blocking it.', { power: '5', toughness: '5' }));
+    await onField(g, a, card('Avengers Assemble!', 'Enchantment', 'Flash\nHeroes you control get +2/+2.\nAt the beginning of each end step, if you attacked with a Hero this turn or a Hero entered the battlefield under your control this turn, draw a card.'));
+    const phil = await onField(g, a, hero('Agent Phil Coulson', 'Vigilance\n{T}: Put a +1/+1 counter on each other Hero you control.'));
+    const tl = await onField(g, a, card('Captain America, Team Leader', 'Legendary Creature — Human Soldier Hero', 'Whenever another Hero you control enters, it gains vigilance and haste until end of turn. Put a +1/+1 counter on that Hero and a +1/+1 counter on Captain America.', { power: '3', toughness: '3' }));
+    const bear = await onField(g, a, card('Bear', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+    assert.ok(g.hasKw(phil, 'trample') && !g.hasKw(bear, 'trample'), 'only Heroes get trample');
+    assert.equal(g.power(phil), 4, 'Avengers Assemble pumps Heroes'); assert.equal(g.power(bear), 2);
+    const w = await onField(g, a, hero('Hero Recruit')); await g.flushEvents();
+    assert.equal(w.counters.p1p1, 1, 'the entering Hero gets a counter'); assert.equal(tl.counters.p1p1, 1, 'Team Leader gets one too');
+    assert.ok(g.hasKw(w, 'haste') && g.hasKw(w, 'vigilance'));
+    await g.runEffects(phil.def.activated[0].effects, { source: phil, controller: a, targets: [] });
+    assert.equal(she.counters.p1p1, 1); assert.equal(w.counters.p1p1, 2); assert.ok(!phil.counters.p1p1, 'not on Phil himself'); assert.ok(!bear.counters.p1p1, 'not on non-Heroes');
+    // She-Hulk: a counter per blocker
+    const o1 = await onField(g, g.players[1], card('Wall A', 'Creature — Wall', '', { power: '0', toughness: '4' }));
+    await g.fireTriggers('blocked', { subject: w, player: a, blockers: 2 });
+    assert.equal(w.counters.p1p1, 4, 'two blockers → two counters'); assert.ok(o1);
+  });
+  await test('Hercules: counter and indestructible on attack; counters equal to the first damage each turn', async () => {
+    const g = game(); const [a, b] = g.players;
+    const zap = await onField(g, b, card('Zapper', 'Creature — Goblin', '', { power: '1', toughness: '1' }));
+    const h = await onField(g, a, card('Hercules, Olympian Hero', 'Legendary Creature — Demigod Warrior Hero', 'Whenever Hercules attacks, put a +1/+1 counter on him. He gains indestructible until end of turn.\nWhenever Hercules is dealt damage for the first time each turn, put that many +1/+1 counters on him. (He must survive the damage to get the counters.)', { power: '3', toughness: '3' }));
+    assert.deepEqual(unhandledOf(h.def), []);
+    await attackWith(g, a, [h], b);
+    assert.equal(h.counters.p1p1, 1); assert.ok(g.hasKw(h, 'indestructible'));
+    g.dealDamage(zap, { kind: 'perm', perm: h }, 2); await g.flushEvents();
+    assert.equal(h.counters.p1p1, 3, 'two damage → two counters');
+    g.dealDamage(zap, { kind: 'perm', perm: h }, 2); await g.flushEvents();
+    assert.equal(h.counters.p1p1, 3, 'only the first time each turn');
+  });
+  await test('Super-Soldier shield counter, player hexproof, Thor +1, Ant-Man evasion, Hulkbuster and Equip Hero', async () => {
+    const g = game(); const [a, b] = g.players;
+    const ss = await onField(g, a, card('Captain America, Super-Soldier', 'Legendary Creature — Human Soldier Hero', 'First strike\nCaptain America enters with a shield counter on him. (If he would be dealt damage or destroyed, remove a shield counter from him instead.)\nAs long as Captain America has a shield counter on him, you and other Heroes you control have hexproof.', { power: '3', toughness: '2' }));
+    const h2 = await onField(g, a, hero('Other Hero'));
+    assert.equal(ss.counters.shield, 1);
+    assert.ok(g.hasKw(h2, 'hexproof') && !g.hasKw(ss, 'hexproof'), 'other Heroes have hexproof');
+    assert.ok(!g.legalTargets({ playersOnly: true, count: 1, types: [] }, b, null).some((z) => z.player === a), 'you have hexproof');
+    g.dealDamage({ def: { name: 'Bolt' }, controller: b }, { kind: 'perm', perm: ss }, 3);
+    assert.equal(ss.damage, 0); assert.equal(ss.counters.shield, 0, 'the shield is used up');
+    assert.ok(!g.hasKw(h2, 'hexproof'), 'no shield → no hexproof');
+    await g.destroy(ss); assert.equal(ss.zone, 'graveyard');
+    const thor = await onField(g, a, card("Thor, Asgard's Avenger", 'Legendary Creature — God Warrior Hero', "Flying\nIf another source you control would deal damage to an opponent or a permanent an opponent controls, it deals that much damage plus 1 instead.", { power: '4', toughness: '4' }));
+    const life = b.life; g.dealDamage(h2, { kind: 'player', player: b }, 2); assert.equal(b.life, life - 3, 'Thor adds 1');
+    g.dealDamage(thor, { kind: 'player', player: b }, 4); assert.equal(b.life, life - 7, 'not to his own damage');
+    const ant = await onField(g, a, card('Ant-Man, Elusive Avenger', 'Legendary Creature — Human Rogue Hero', "Ant-Man can't be blocked by creatures with greater power.\nWhenever Ant-Man deals combat damage to a player, create that many Treasure tokens.", { power: '1', toughness: '2' }));
+    const big = await onField(g, b, card('Big', 'Creature — Giant', '', { power: '4', toughness: '4' })); const small = await onField(g, b, card('Small', 'Creature — Rat', '', { power: '1', toughness: '1' }));
+    assert.ok(!g.canBlock(big, ant) && g.canBlock(small, ant));
+    const hb = await onField(g, a, card('Hulkbuster Armor', 'Legendary Artifact — Equipment', 'Equipped creature has base power and toughness 9/9 and has flying.\nEquip Hero {3}\nEquip {6}', { mana_cost: '{4}', cmc: 4 }));
+    assert.equal(hb.def.activated[0].cost.mana.generic, 3, 'Equip Hero costs {3}'); assert.equal(hb.def.activated[0].subtype, 'hero');
+    const bear = await onField(g, a, card('Bear', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+    assert.ok(g.equipFits(hb.def.activated[0], h2) && !g.equipFits(hb.def.activated[0], bear) && g.equipFits(hb.def.activated[1], bear));
+    hb.attachedTo = bear; assert.equal(g.power(bear), 9); assert.ok(g.hasKw(bear, 'flying'));
+  });
+  await test('Door of Destinies, Metallic Mimic, Spider-Woman, Quicksilver', async () => {
+    const g = game(); const [a, b] = g.players;
+    const door = await onField(g, a, card('Door of Destinies', 'Artifact', 'As Door of Destinies enters, choose a creature type.\nWhenever you cast a spell of the chosen type, put a charge counter on Door of Destinies.\nCreatures you control of the chosen type get +1/+1 for each charge counter on Door of Destinies.', { mana_cost: '{4}', cmc: 4 }));
+    door.flags.chosenType = 'hero'; door.counters.charge = 2;
+    const h = await onField(g, a, hero('Some Hero'));
+    assert.equal(g.power(h), 4, '+2/+2 for two charge counters');
+    const mimic = await onField(g, a, card('Metallic Mimic', 'Artifact Creature — Shapeshifter', 'As Metallic Mimic enters, choose a creature type.\nMetallic Mimic is the chosen type in addition to its other types.\nEach other creature you control of the chosen type enters with an additional +1/+1 counter on it.', { power: '2', toughness: '1' }));
+    mimic.flags.chosenType = 'hero';
+    const h2 = await onField(g, a, hero('Late Hero')); const bear = await onField(g, a, card('Bear', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+    assert.equal(h2.counters.p1p1, 1); assert.ok(!bear.counters.p1p1);
+    await onField(g, b, card('Spider-Woman, Stunning Savior', 'Legendary Creature — Spider Human Hero', 'Flying\nVenom Blast — Artifacts and creatures your opponents control enter tapped.', { power: '2', toughness: '2' }));
+    const ent = await onField(g, a, card('Mind Stone', 'Artifact', '{T}: Add {C}.')); const land = await onField(g, a, card('Wastes', 'Basic Land', '{T}: Add {C}.'));
+    assert.ok(ent.tapped, 'artifacts enter tapped'); assert.ok(!land.tapped, 'lands do not');
+    const qs = await onField(g, a, card('Quicksilver, Speedster', 'Legendary Creature — Mutant Hero', 'Flash\nDouble strike, haste\nAs long as Quicksilver is tapped, you may cast spells as though they had flash.', { power: '3', toughness: '4' }));
+    const sorc = card('Divination', 'Sorcery', 'Draw two cards.');
+    assert.ok(qs.tapped, 'Spider-Woman: it entered tapped'); qs.tapped = false;
+    assert.ok(!g.flashGranted(a, sorc)); qs.tapped = true; assert.ok(g.flashGranted(a, sorc));
+  });
+  await test('Black Widow, Living Legend untap, Shang-Chi tenth counter, Captain Marvel copies counters', async () => {
+    const g = game(); const [a, b] = g.players; g.turn = 5; g.active = 0;
+    const bw = await onField(g, a, hero('Black Widow, Agile Avenger', 'Menace\nWhenever an opponent draws their second card each turn, put a +1/+1 counter on Black Widow and you draw a card.'));
+    const hand = a.hand.length; b.drawsThisTurn = 0; await g.draw(b, 2); await g.flushEvents();
+    assert.equal(bw.counters.p1p1, 1); assert.equal(a.hand.length, hand + 1);
+    await onField(g, a, card('Captain America, Living Legend', 'Legendary Creature — Human Soldier Hero', "Vigilance\nWhenever a creature you control becomes tapped during your turn, if it's the first time that creature has become tapped this turn, untap it.", { power: '3', toughness: '4' }));
+    const bear = await onField(g, a, card('Bear', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+    bear.tapped = true; g.queueEvent('tapped', { subject: bear, player: a }); await g.flushEvents();
+    assert.ok(!bear.tapped, 'first tap → untapped');
+    bear.tapped = true; g.queueEvent('tapped', { subject: bear, player: a }); await g.flushEvents();
+    assert.ok(bear.tapped, 'second tap stays');
+    const sc = await onField(g, a, card('Shang-Chi and the Ten Rings', 'Legendary Creature — Human Warrior Hero', 'First strike\nWhenever you draw a card, put a +1/+1 counter on Shang-Chi.\nWhen the tenth +1/+1 counter is put on Shang-Chi, you draw five cards and gain 5 life.', { power: '2', toughness: '2' }));
+    g.addCounters(sc, 'p1p1', 9); await g.flushEvents(); const h2 = a.hand.length; const life = a.life;
+    g.addCounters(sc, 'p1p1', 1); await g.flushEvents();
+    assert.ok(a.hand.length >= h2 + 5); assert.equal(a.life, life + 5);
+    const cm = await onField(g, a, card('Captain Marvel, Apex Avenger', 'Legendary Creature — Human Kree Hero', "Flying, double strike, indestructible\nWhenever you put one or more counters on another creature, if it's not a Kree, you may put the same number and kind of counters on Captain Marvel.", { power: '4', toughness: '4' }));
+    await run(g, a, 'Put two +1/+1 counters on each creature you control.'); await g.flushEvents();
+    assert.ok(cm.counters.p1p1 >= 4, `copies counters (${cm.counters.p1p1})`);
+  });
+  await test('Winter Soldier and Heroic Return add counters to Heroes; Dismantling Wave; West Coast Expansion', async () => {
+    const g = game(); const [a, b] = g.players;
+    const ws = await onField(g, a, card('Winter Soldier, Reborn Avenger', 'Legendary Creature — Human Soldier Hero', "Whenever Winter Soldier attacks, return target creature card with mana value less than or equal to Winter Soldier's power from your graveyard to the battlefield. If a Hero enters this way, it enters with an additional +1/+1 counter on it.", { power: '3', toughness: '5' }));
+    const dead = g.makeCard(hero('Dead Hero', '', '2', '2', { cmc: 3 }), a); g.put(dead, a, 'graveyard');
+    const tooBig = g.makeCard(hero('Huge Hero', '', '6', '6', { cmc: 6 }), a); g.put(tooBig, a, 'graveyard');
+    await attackWith(g, a, [ws], b); await g.flushEvents();
+    assert.equal(dead.zone, 'battlefield'); assert.equal(dead.counters.p1p1, 1); assert.equal(tooBig.zone, 'graveyard');
+    const hr = card('Heroic Return', 'Instant', 'This spell costs {2} less to cast if a creature is attacking you.\nReturn target creature card from your graveyard to the battlefield. If a Hero enters this way, it enters with two additional +1/+1 counters on it.');
+    assert.equal(hr.spell.effects[0].enterBonus.n, 2);
+    await g.runEffects(hr.spell.effects, { source: { def: hr }, controller: a, targets: [], memo: {} });
+    assert.equal(tooBig.zone, 'battlefield'); assert.equal(tooBig.counters.p1p1, 2);
+    const art = await onField(g, b, card('Opp Rock', 'Artifact', '{T}: Add {C}.')); const ench = await onField(g, b, card('Opp Aura', 'Enchantment', ''));
+    const dw = card('Dismantling Wave', 'Sorcery', 'For each opponent, destroy up to one target artifact or enchantment that player controls.\nCycling {6}{W}{W}\nWhen you cycle Dismantling Wave, destroy all artifacts and enchantments.');
+    await g.runEffects(dw.spell.effects, { source: { def: dw }, controller: a, targets: [], memo: {} });
+    assert.equal([art, ench].filter((q) => q.zone === 'graveyard').length, 1, 'one per opponent');
+    const wce = card('West Coast Expansion', 'Sorcery', 'Draw X cards. If X is 5 or more, you may cast a Hero spell from your hand without paying its mana cost.');
+    assert.deepEqual(wce.spell.effects[1].cond, { k: 'x', min: 5 }); assert.equal(wce.spell.effects[1].filter, 'hero');
+  });
+  await test('Heroic Sacrifice redirects damage; Gift of Immortality; Scarlet Witch; Jocasta; Avengers Assemble end step; Folk Hero', async () => {
+    const g = game(); const [a, b] = g.players; g.turn = 3; g.active = 0;
+    const zap = await onField(g, b, card('Zapper', 'Creature — Goblin', '', { power: '1', toughness: '1' }));
+    const tank = await onField(g, a, card('Tank', 'Creature — Golem', '', { power: '1', toughness: '9' })); tank.counters.p1p1 = 2;
+    const other = await onField(g, a, card('Other', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+    const hs = card('Heroic Sacrifice', 'Instant', "Choose target creature you control. Until end of turn, all damage that would be dealt to you and creatures you control is dealt to the chosen creature instead (if it's still on the battlefield). When that creature dies this turn, put its counters on up to one target creature you control and draw a card.");
+    assert.deepEqual(unhandledOf(hs), []);
+    await g.runEffects(hs.spell.effects, { source: { def: hs }, controller: a, targets: [[{ kind: 'perm', perm: tank }]], memo: {} });
+    const life = a.life; g.dealDamage(zap, { kind: 'player', player: a }, 3);
+    assert.equal(a.life, life); assert.equal(tank.damage, 3);
+    g.dealDamage(zap, { kind: 'perm', perm: other }, 2); assert.equal(other.damage, 0); assert.equal(tank.damage, 5);
+    const hand = a.hand.length; g.dealDamage(zap, { kind: 'perm', perm: tank }, 9); await g.checkSBA(); await g.flushEvents();
+    assert.equal(tank.zone, 'graveyard'); assert.equal(other.counters.p1p1, 2, 'counters move'); assert.equal(a.hand.length, hand + 1);
+    // Gift of Immortality
+    a.redirectDmg = null;
+    const gift = card('Gift of Immortality', 'Enchantment — Aura', 'Enchant creature\nWhen enchanted creature dies, return that card to the battlefield under its owner\'s control. Return Gift of Immortality to the battlefield attached to that creature at the beginning of the next end step.');
+    assert.deepEqual(unhandledOf(gift), []);
+    const gp = await onField(g, a, gift); gp.attachedTo = other;
+    await g.destroy(other); await g.checkSBA(); await g.flushEvents();
+    assert.equal(other.zone, 'battlefield', 'creature returns'); assert.equal(gp.zone, 'graveyard');
+    assert.equal(g.endReturns?.length, 1);
+    g.priorityWindow = async () => {}; await g.runPhase(a, 'end', true); delete g.priorityWindow;
+    assert.equal(gp.zone, 'battlefield', 'the Aura returns at the end step'); assert.equal(gp.attachedTo, other);
+    // Scarlet Witch
+    const sw = await onField(g, a, card('Scarlet Witch, Chaotic Avenger', 'Legendary Creature — Mutant Warlock Hero', 'Flying\nWhenever Scarlet Witch deals combat damage to a player, look at the top two cards of your library, then exile them face down. Then you may cast a Hero or noncreature spell from among cards exiled with Scarlet Witch without paying its mana cost.', { power: '3', toughness: '3' }));
+    assert.deepEqual(unhandledOf(sw.def), []);
+    const spell = g.makeCard(card('Divination', 'Sorcery', 'Draw two cards.', { mana_cost: '{2}{U}', cmc: 3 }), a); g.put(spell, a, 'library');
+    const h0 = a.hand.length; await g.fireTriggers('combatDamage', { subject: sw, player: a, that: b, amount: 3 });
+    assert.equal(spell.zone, 'graveyard', 'cast for free'); assert.ok(a.hand.length >= h0 + 2);
+    // Jocasta
+    const cmd = await onField(g, a, hero('My Commander')); cmd.isCommander = true;
+    const joc = g.makeCard(card('Jocasta, Automaton Avenger', 'Legendary Artifact Creature — Robot Hero', 'Flying\nWhenever your commander deals combat damage to a player, put a +1/+1 counter on Jocasta.\nWhenever you attack with your commander, if this card is in your graveyard, you may return it to the battlefield tapped and attacking.', { power: '2', toughness: '2' }), a);
+    assert.deepEqual(unhandledOf(joc.def), []);
+    g.put(joc, a, 'graveyard');
+    await attackWith(g, a, [cmd], b); await g.flushEvents();
+    assert.equal(joc.zone, 'battlefield'); assert.ok(joc.tapped); assert.ok(g.combat.attackers.some((x) => x.attacker === joc));
+    await g.fireTriggers('combatDamage', { subject: cmd, player: a, that: b, amount: 2 }); assert.equal(joc.counters.p1p1, 1);
+    // Avengers Assemble!: you attacked with a Hero this turn
+    const aa = await onField(g, a, card('Avengers Assemble!', 'Enchantment', 'Flash\nHeroes you control get +2/+2.\nAt the beginning of each end step, if you attacked with a Hero this turn or a Hero entered the battlefield under your control this turn, draw a card.'));
+    assert.ok(g.condMet(a, aa.def.triggers[0].effects[0].cond, aa)); assert.ok(!g.condMet(b, aa.def.triggers[0].effects[0].cond, aa));
+    // Folk Hero
+    await onField(g, a, card('Folk Hero', 'Legendary Enchantment — Background', 'Commander creatures you own have "Whenever you cast a spell that shares a creature type with this creature, draw a card. This ability triggers only once each turn."'));
+    await lands(g, a, 4, 'Plains', 'W'); g.phase = 'main1';
+    const h1 = a.hand.length; const hc = g.makeCard(hero('Hand Hero', '', '1', '1', { mana_cost: '{1}', cmc: 1 }), a); g.put(hc, a, 'hand');
+    await g.castSpell(a, hc, {}); assert.equal(a.hand.length, h1 + 1, 'drew a card (cast one, drew one)');
+  });
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

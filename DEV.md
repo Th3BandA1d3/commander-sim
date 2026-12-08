@@ -556,3 +556,32 @@ js/friends.js: presence, player search and invites over public Nostr relays (nos
 - **v1.102 Dev menu:** opens on **🏠 Home** (`state.tab = 'home'`): "What needs you" tiles (texts to fix, new reports, fixes not sent, sent and waiting) and one button per job, each opening its tab. Tabs renamed: Found → To fix, Syntax → Fix help, Send → Sending. The fix editor has two numbered paths: **1 · Send to Claude** (`data-k="claude"`: sends only the note; kept in My fixes as a turned-off `noteOnly` fix so it never changes play) and **2 · Fix it yourself** (the old editor, folded unless a working fix exists). The builder's tabs show a one-line description (`TAB_WHAT`).
 - **Card fixer agent:** `.claude/agents/card-fixer.md` is the method for automating cards (pick order, fix preference, tests, report). The weekly run follows it for every card fix (inline, no subagent) and works on the five starter decks after the owner's decks.
 - **v1.103:** the app's name is **Commander Realms** everywhere (two Dev-menu messages said "Commander Aide").
+
+## v1.110: Captain America, Team Leader deck (#50)
+All 88 cards of `tools/decks/captain-america-team-leader.txt` are automated (tests: "Captain America, Team Leader deck (v1.110)").
+- **Bugs found on the way:** "Heroes" was read as a type called "heroe" (`PLURALS` in cards.js, also used by `parseSubject`), so
+  She-Hulk's trample and Avengers Assemble!'s +2/+2 did nothing. "put a +1/+1 counter on him/her" was a no-op and "He gains …"
+  made a group filter for a type "he" (Hercules). Irma's copy effect no longer adds its own counter (the sentence does).
+  "Equip Hero {3}" cost {0} and fit any creature: `equipAbility()` now keeps the type (`ab.subtype`, `legendary`, `commander`,
+  `worthy`) and `Game.equipFits` checks it.
+- **Triggers:** `dealtDamage` with `firstTime` (`ctx.first`, `flags.dmgTurn`); `combatDamage`/`attacks` with `commander`
+  ("your commander"); Jocasta `fromGy` + `returnSelfAttacking`; opponent's second draw; "a Hero you control becomes blocked"
+  (`ctx.blockers`, xCount `@blockers`); `tapped` with `yourTurn` + `firstTap` (`flags.tapN`, counted in `queueEvent`);
+  `nthCounter` (2nd/3rd/5th/10th +1/+1 counter, from `addCounters`); `counterAny` (any counter kind, `ctx.kind`; "you" =
+  `this.effCtl`, the controller of the effect putting them) + `copyCountersToSelf`; "whenever you attack with N or more
+  creatures" (`minAttackers`); `notSubtype`.
+- **Effects:** counters on "each other Hero", "that Hero and ~", "that many … on him"; damage equal to the number of a type;
+  "If that card is a Hero card" (`lastExiledType`; `impulse` sets `lastAffected`); "create that many 1/1 … tokens";
+  Photon's kept one-colour mana (`addMana` `oneColor` + `keep`); `putFromHand` and `reanimate` take any filter and
+  `enterBonus` (merged from "If a Hero enters this way, it enters with N additional +1/+1 counters", `enterBattlefield`
+  `opts.p1p1` before ETB triggers); `maxCmc: '@selfPower'`; `perOppCreature` with `types` + `destroyChosen`; typed free cast
+  from hand; `scarletWitch` (face-down exile linked by `flags.exiledWith`); Gift of Immortality (`returnDiedToBf`,
+  `auraBackAtEnd` → `game.endReturns`, handled in the end step); Heroic Sacrifice (`pl.redirectDmg` in `dealDamage`,
+  `flags.heroicSac` in `moveCard`).
+- **Conditions:** `anyOf` ("A or B" when both halves parse), `attackedWithSub` (`pl.attackedWith`), `enteredSub`
+  (`pl.enteredWith`).
+- **Always-on:** shield counters (prevent damage / destruction, one counter each); `youHexproof` on a conditional anthem
+  (`Game.playerHexproof`, checked in `legalTargets`); `evadeGreater`; `dmgToOppPlus` (Thor); `flashFor` with `all` /
+  `whileTapped`; `etbExtra` `@chosen` (Metallic Mimic); anthem `perCounter` (Door of Destinies); `oppEnterTapped` with
+  `what`; attached `base` + keywords (Hulkbuster); `folkHero` (draw in `castSpell`); an ability word in front of an always-on
+  line ("Venom Blast — …") is ignored. Corpus: 3,622 → 3,692 cards fully automated, none lost.
