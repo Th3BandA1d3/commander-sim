@@ -53,6 +53,11 @@ export const COUNT_RULES = [
   { id: 'sum', label: 'two counts added together ("… plus the number of …", "… and each …")', example: 'zombies on the battlefield plus the number of zombie cards in all graveyards',
     re: /^(.+?) (?:plus (?:the number of )?|and each )(.+)$/, ok: (m) => !!countRule(m[1]) && !!countRule(m[2]),
     count: (g, pl, m, self) => [m[1], m[2]].reduce((s, part) => { const h = countRule(part); return s + (h ? h.rule.count(g, pl, h.m, self, h.t) : 0); }, 0) },
+  // v1.114: Barret Wallace "equipped creatures you control"; Tangleweave Armor "the greatest mana value among your commanders".
+  { id: 'attachedCreatures', label: 'equipped (or enchanted) creatures you control', example: 'equipped creatures you control',
+    re: /^(equipped|enchanted) creatures? you control$/, count: (g, pl, m) => pl.battlefield.filter((c) => g.isCreature(c) && g.allPerms().some((a) => a.attachedTo === c && (a.def.subtypes || []).includes(m[1] === 'equipped' ? 'equipment' : 'aura'))).length },
+  { id: 'commanderMv', label: 'the greatest mana value among your commanders', example: 'the greatest mana value among your commanders',
+    re: /^(?:the )?greatest mana value among your commanders$/, count: (g, pl) => Math.max(0, ...[...pl.command, ...pl.battlefield, ...pl.graveyard, ...pl.exile, ...pl.hand, ...pl.library].filter((c) => c.isCommander && c.owner === pl).map((c) => c.def.cmc || 0)) },
   { id: 'greatestPower', label: 'the greatest power among your creatures (or all creatures)', example: 'the greatest power among creatures you control',
     re: /^(?:the )?greatest power among (.+)$/, ok: (m) => !/^creature cards? in your graveyard$/.test(m[1]), count: (g, pl, m) => {
       const pool = /you control/.test(m[1]) ? pl.battlefield : g.allPerms();

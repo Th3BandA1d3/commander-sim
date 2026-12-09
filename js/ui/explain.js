@@ -97,6 +97,11 @@ export function explainCond(c) {
     countPhrase: c.max === 0 ? `there are no ${String(c.phrase).replace(/ on the battlefield$/, ' on the battlefield')}` : `there are ${c.min} or more ${c.phrase}`,
     oppMoreLife: 'an opponent has more life than you', subjectPT: `that creature is ${c.p}/${c.t}`, thatHand: 'that player has no cards in hand',
     selfAttacking: 'this card is attacking', selfCounters: `this card has ${c.min} or more ${c.kind} counters`,
+    // v1.114: coin flips, dice, the state of a permanent
+    flip: c.won ? 'you won the coin flip' : 'you lost the coin flip', flipsWon: `you won ${c.min} or more of the flips`,
+    dieRange: c.max >= 999 ? `the die result is ${c.min} or more` : c.min === c.max ? `the die result is ${c.min}` : `the die result is ${c.min}–${c.max}`,
+    state: `${c.of === 'attached' ? 'the equipped/enchanted creature' : c.of === 'it' ? 'it' : 'this card'} is ${{ text: c.what, auraCount: `enchanted by ${c.min === c.max ? 'exactly ' + c.min : c.min + ' or more'} Aura(s)`, equipCount: `equipped by ${c.min} or more Equipment`, attachedToCreature: 'attached to a creature', attackingOrBlocking: 'attacking or blocking', all: (c.list || []).join(', ') }[c.is] || c.is}`,
+    selfCountersAny: `this card has ${c.min} or more counters of any kind`, selfInGy: 'this card is in your graveyard',
     kindredAtCast: `you control a ${cap(c.subtype)} or have one in hand (counts as revealing it)`, selfAttacked: 'this card attacked this turn',
   };
   return T[c.k] || c.k;
@@ -181,7 +186,10 @@ const E = {
   counterPerColor: (e) => `for each color, put a +1/+1 counter on a ${e.subtype} you control of that color`, winIfFive: () => 'if five different ones got counters this way, you win the game',
   manaShortDrain: () => 'if less mana was spent on that spell than its mana value, the target opponent loses the difference', doubleCounters: () => 'double the number of +1/+1 counters on each of those creatures', doubleCountersAll: () => 'double the number of +1/+1 counters on each creature you control',
   doublePT: (e) => `double the power${e.both ? ' and toughness' : ''} of ${e.who === 'yours' ? `each ${e.subtype ? cap(e.subtype) + ' ' : ''}creature you control` : e.who === 'self' ? 'this creature' : 'the target creature'} until end of turn`,
-  nextUncounterable: () => "the next spell you cast this turn can't be countered", rollDie: (e) => `roll a d${e.sides}`,
+  nextUncounterable: () => "the next spell you cast this turn can't be countered", rollDie: (e) => `roll ${e.n && e.n !== 1 ? e.n : 'a'} d${e.sides}${e.keep === 'high' ? ' and keep the highest' : e.n && e.n !== 1 ? ' (the result is the total)' : ''}${e.addCount ? ` and add the number of ${e.addCount}` : ''} (results are logged)`,
+  flipCoin: (e) => (e.until ? 'flip a coin until you lose a flip' : e.perOpp ? 'flip a coin for each opponent' : `flip ${e.n === 1 || e.n == null ? 'a coin' : num(e.n) + ' coins'}`) + ' (each flip is a fair 50/50, logged)',
+  perOppFlip: (e) => `for each flip you ${e.won ? 'won' : 'lost'}, deal ${e.n} damage to the opponent that flip was for`,
+  gyToBottom: () => 'a player puts their graveyard on the bottom of their library in a random order', chooseOpp: () => 'choose an opponent ("that player" afterwards)', becomeRenowned: () => 'this creature becomes renowned',
   sacAnyLands: () => 'sacrifice any number of lands', searchLandsN: () => 'search your library for that many land cards and put them onto the battlefield tapped',
   commanderToBf: () => 'you may put your commander from the command zone onto the battlefield (it has haste and goes back at the next end step)',
   giveSunburst: () => 'that spell gains sunburst (it enters with a +1/+1 counter for each color of mana spent on it)',
@@ -287,12 +295,15 @@ export function explainEffect(e) {
   const pre = e.cond ? `only if ${explainCond(e.cond)}: ` : '';
   const mult = e.xMul ? ` (×${e.xMul} for each ${countText(e.xCount)})` : '';
   const forP = e.forPlayer === 'subjectCtl' ? " (that creature's controller does it)" : '';
-  return pre + body + mult + forP;
+  const rnd = e.random ? ' (picked at random)' : ''; // v1.114
+  const fl = e.xCount === '@flipsWon' || e.xCount === '@flipsLost' ? ` (once for each flip you ${e.xCount === '@flipsWon' ? 'won' : 'lost'})` : '';
+  return pre + body + (fl ? fl : mult) + rnd + forP;
 }
 
 // Trigger events.
 export const EVENTS = {
   unblocked: 'attacks and isn\'t blocked',
+  coinWon: 'you win a coin flip', coinLost: 'you lose a coin flip', dieRolled: 'you roll a die (or a result in the range shown)',
   nthCounter: 'its Nth +1/+1 counter is put on it (e.g. the tenth)', counterAny: 'you put one or more counters on another creature',
   chapter: 'a lore counter reaches this chapter (Saga)',
   etb: 'enters', landToGy: 'one or more land cards are put into your graveyard', dies: 'dies', attacks: 'attacks', combatDamage: 'deals combat damage to a player', combatDamageOnce: 'deal combat damage to a player (once per combat)', cast: 'a spell is cast',
@@ -322,6 +333,8 @@ export function explainStatic(st) {
   const bits = [pt, (st.keywords || []).map((k) => (k === 'goadedAura' ? 'goaded' : k)).join(', ')].filter(Boolean).join(' and ');
   const cond = st.cond ? ` (only while ${explainCond(st.cond)})` : '';
   const S = {
+    preventToYou: () => `prevent ${st.n} of each damage a ${st.creature ? 'creature' : 'source'} would deal to you${st.combat ? ' in combat' : ''}`,
+    krarkThumb: () => 'when you flip a coin, you flip two and keep the better one', extraDie: () => 'when you roll dice, you roll one extra and ignore the lowest',
     selfAllColors: () => 'this card is all colors', playerHexproof: () => "you have hexproof (opponents' spells and abilities can't target you)",
     playerShroud: () => "you have shroud (no spell or ability can target you)", kira: () => 'the first time each turn one of your creatures becomes the target of a spell or ability, that spell or ability is countered',
     castFromGyOnce: () => `once during each of your turns, you may cast a ${st.filter} spell from your graveyard`,

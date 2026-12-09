@@ -24,9 +24,11 @@ await test('the fix builder only offers counts the game can count', () => {
 await test('common wordings are countable; nonsense and unknown words are not', () => {
   for (const t of ['creatures you control', 'other Dragons you control', 'Elves you control', 'artifacts and/or enchantments you control', 'nonland permanents you control', 'the number of lands you control', 'creature cards in your graveyard', 'color among permanents you control', 'basic land type among lands you control', 'attacking creature you control', 'opponent you have'])
     assert.ok(countable(t), t);
-  for (const t of ['time you attacked this turn', 'color among permanents with flying you control', 'card name among cards in your graveyard', 'tapped creature you control'])
+  for (const t of ['time you attacked this turn', 'color among permanents with flying you control', 'card name among cards in your graveyard', 'flimsy creature you control'])
     assert.ok(!countable(t), t);
-  assert.match(whyNot('tapped creature you control'), /"tapped"/);
+  // "tapped creature you control" is countable since v1.112 (tapped/untapped permanents), so the unknown-word check uses another word (v1.114).
+  assert.ok(countable('tapped creature you control'));
+  assert.match(whyNot('flimsy creature you control'), /"flimsy"/);
 });
 await test('finds count phrases in card text (name read as ~)', () => {
   assert.deepEqual(countPhrases('Vigilance\nFaeburrow Elder gets +1/+1 for each color among permanents you control.\n{T}: For each color among permanents you control, add one mana of that color.', 'Faeburrow Elder'), ['color among permanents you control']);

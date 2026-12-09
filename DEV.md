@@ -585,3 +585,26 @@ All 88 cards of `tools/decks/captain-america-team-leader.txt` are automated (tes
   `whileTapped`; `etbExtra` `@chosen` (Metallic Mimic); anthem `perCounter` (Door of Destinies); `oppEnterTapped` with
   `what`; attached `base` + keywords (Hulkbuster); `folkHero` (draw in `castSpell`); an ability word in front of an always-on
   line ("Venom Blast — …") is ignored. Corpus: 3,622 → 3,692 cards fully automated, none lost.
+
+## v1.114: coin flips, dice, random choices, and equipped/enchanted conditions
+All randomness uses the game's seeded `this.rng`, so the same seed replays the same flips and rolls; every result is logged.
+- **Coin flips** (705): `flipCoin` (`n`, `until: 'lose'`, `perOpp`) → `Game.flipCoins`; conditions `flip` ("if you win/lose the
+  flip"), `flipsWon`; "for each flip you win/won", "for each coin that comes up heads" (`@flipsWon`/`@flipsLost`, `repeat` for
+  extra turns); "Otherwise, …" after any "If …," sentence; Mutalith Vortex Beast (`perOppFlip`); Krark's Thumb (`krarkThumb`);
+  triggers `coinWon` / `coinLost`.
+- **Dice** (706): result tables ("1—9 | …") are kept with the ability as inline `⟦1-9⟧` markers (`DIE_ROW`, `dieTable`),
+  each row's effects get `dieRange`; `rollDie` (`n`, `keep: 'high'`, `addCount`) → `Game.rollDice`; "if the result is N or
+  higher"; Pixie Guide (`extraDie`); triggers `dieRolled` ("whenever you roll a die / one or more dice / a 4 or higher").
+- **At random**: `atRandom()` in cards.js marks discard / loot / exile-from-graveyard / return-from-graveyard effects
+  `random: true`; `runEffect` then answers every card choice with the rng. "Choose an opponent" (`chooseOpp`, was ignored)
+  and "choose a player at random" set "that player". Endurance (`gyToBottom`), Tariel.
+- **State conditions**: `permState()` / condition `state` (`of`: self, attached, it) — equipped, enchanted, modified, tapped,
+  untapped, attacking, blocking, monstrous, renowned (Renown now sets it), attached to a creature, enchanted by N Auras, N+
+  Equipment, "is legendary / red / a Vampire" (`Game.permIs`); `selfCountersAny`; `selfInGy` (Anger/Brawn/Wonder: statics
+  read from the graveyard, `Game.gyStaticSources`; "if ~ is in your graveyard" triggers fire from there).
+- **Equipped / enchanted wordings**: `attachedClauses()` reads any list ("gets +2/+0, has vigilance, and is a Knight in
+  addition to its other types", "can't be blocked and has shroud", "loses flying", ward, base P/T, nonbasic landwalk,
+  "can't be blocked by creatures with power 2 or less", a quoted ability) for equipped creature and enchanted
+  creature/land/permanent; conditional quoted abilities (Orochi Merge-Keeper, Kosei, Careful Cultivation); Tenza's
+  multi-sentence line; Curses ("whenever a creature attacks enchanted player", "that attacking player may …", "whenever
+  enchanted player draws a card"); Thunderstaff (`preventToYou`); Conqueror's Flail and attack taxes with a condition.

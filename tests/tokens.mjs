@@ -4062,5 +4062,173 @@ console.log('Simple precon wordings (v1.113)');
 
 }
 
+console.log('Randomness and state conditions (v1.114)');
+{
+  const bears = (n = 'Grizzly Bears', pt = '2', extra = {}) => card(n, 'Creature — Bear', '', { power: pt, toughness: pt, ...extra });
+  const P = (pl) => [{ kind: 'player', player: pl }];
+  const spell = (text) => makeDef({ name: 'Test Spell', type_line: 'Sorcery', oracle_text: text, oracle_id: 'x' + text, cmc: 1, color_identity: [] }).spell;
+  const ok = (d) => assert.deepEqual(unhandledOf(d), [], d.name);
+  const src = (g, pl) => g.makeCard(card('Test Spell', 'Sorcery', ''), pl);
+  const equip = async (g, pl, def, to) => { const e = await onField(g, pl, def); e.attachedTo = to; return e; };
+  await test('determinism: the same seed gives the same coin flips and die rolls; every result is logged', async () => {
+    const seq = async (seed) => {
+      const g = new Game({ players: [mkP('A', monoDeck('Goreclaw, Terror of Qal Sisma', 'G', ['Grizzly Bears'])), mkP('B', monoDeck('Isamaru, Hound of Konda', 'W', ['Grizzly Bears']))], seed, io: { assist: async () => {}, log: () => {}, update: () => {} } });
+      const [a] = g.players; const out = [];
+      for (let i = 0; i < 12; i++) { out.push(g.flipCoins(a, 1, null).won); out.push(g.rollDice(a, 20, 1, null).result); }
+      return { out, log: g.logLines.map((l) => l.msg) };
+    };
+    const x = await seq(42); const y = await seq(42); const z = await seq(43);
+    assert.deepEqual(x.out, y.out); assert.notDeepEqual(x.out, z.out);
+    assert.ok(x.out.filter((v, i) => i % 2 === 1).every((r) => r >= 1 && r <= 20));
+    assert.ok(x.log.some((m) => /flips a coin.*: (win|lose)/.test(m)) && x.log.some((m) => /rolls a d20.*: \d+/.test(m)));
+  });
+  await test('flip a coin: "if you win the flip" / "otherwise" happen on the right result (Mana Crypt, Stitch in Time wording)', async () => {
+    const sp = spell('Flip a coin. If you win the flip, draw a card. Otherwise, you lose 2 life.'); assert.deepEqual(sp.unhandled, []);
+    const g = game(); const [a] = g.players; let wins = 0;
+    for (let i = 0; i < 20; i++) {
+      const h = a.hand.length; const life = a.life;
+      await g.runEffects(sp.effects, { source: src(g, a), controller: a, targets: [] });
+      if (g.lastFlip.won) { wins++; assert.equal(a.hand.length, h + 1); assert.equal(a.life, life); } else { assert.equal(a.hand.length, h); assert.equal(a.life, life - 2); }
+    }
+    assert.ok(wins > 2 && wins < 18, 'a fair coin');
+    const mc = card('Mana Crypt', 'Artifact', 'At the beginning of your upkeep, flip a coin. If you lose the flip, Mana Crypt deals 3 damage to you.\n{T}: Add {C}{C}.'); ok(mc);
+    const crypt = await onField(g, a, mc); for (let i = 0; i < 6; i++) { const l = a.life; await g.runEffects(mc.triggers[0].effects, { source: crypt, controller: a, targets: [] }); assert.equal(l - a.life, g.lastFlip.lost * 3); }
+  });
+  await test('flip until you lose; "for each flip you won"; flip X coins (Crazed Firecat, Flock of Rabid Sheep); Krark\'s Thumb keeps the better flip', async () => {
+    const g = game(); const [a] = g.players;
+    const ff = card('Crazed Firecat', 'Creature — Elemental Cat', 'When Crazed Firecat enters, flip a coin until you lose a flip. Put a +1/+1 counter on Crazed Firecat for each flip you won.', { power: '4', toughness: '4' }); ok(ff);
+    const c = await onField(g, a, ff); await g.flushEvents();
+    assert.equal(c.counters.p1p1 || 0, g.lastFlip.won); assert.equal(g.lastFlip.lost, 1);
+    const sh = spell('Flip X coins. For each flip you win, create a 2/2 green Sheep creature token named Rabid Sheep.'); assert.deepEqual(sh.unhandled, []);
+    await g.runEffects(sh.effects, { source: src(g, a), controller: a, targets: [], x: 6 });
+    assert.equal(g.lastFlip.results.length, 6); assert.equal(a.battlefield.filter((q) => /Rabid Sheep/.test(q.def.name)).length, g.lastFlip.won);
+    const kt = card("Krark's Thumb", 'Legendary Artifact', 'If you would flip a coin, instead flip two coins and ignore one.'); ok(kt);
+    await onField(g, a, kt); let w = 0; for (let i = 0; i < 200; i++) w += g.flipCoins(a, 1, null).won;
+    assert.ok(w > 130, `about 75% wins with the Thumb (${w}/200)`);
+  });
+  await test('Mutalith Vortex Beast: one flip per opponent — draw for wins, 3 damage to the opponent of each lost flip; "whenever you win a coin flip"', async () => {
+    const g = game(); const [a, b] = g.players;
+    const mvb = card('Mutalith Vortex Beast', 'Creature — Mutant', 'When Mutalith Vortex Beast enters, flip a coin for each opponent you have. For each flip you win, draw a card. For each flip you lose, Mutalith Vortex Beast deals 3 damage to that player.', { power: '3', toughness: '3' });
+    ok(mvb);
+    const ts = card('Tavern Scoundrel Test', 'Creature — Human Rogue', 'Whenever you win a coin flip, create two Treasure tokens.', { power: '1', toughness: '3' }); ok(ts);
+    await onField(g, a, ts);
+    for (let i = 0; i < 4; i++) {
+      const h = a.hand.length; const life = b.life; const tr = named(a, 'Treasure').length;
+      const c = await onField(g, a, mvb); await g.flushEvents();
+      const f = g.lastFlip; assert.equal(f.results.length, 1);
+      assert.equal(a.hand.length - h, f.won); assert.equal(life - b.life, f.lost * 3); assert.equal(named(a, 'Treasure').length - tr, f.won * 2);
+      g.remove(c);
+    }
+  });
+  await test('dice: a d20 result table, the better of two d20, "whenever you roll one or more dice", an extra die (Pixie Guide)', async () => {
+    const g = game(); const [a, b] = g.players;
+    const og = spell('Roll a d20.\n1—9 | Create a Treasure token.\n10—19 | Create two Treasure tokens.\n20 | Create three Treasure tokens.'); assert.deepEqual(og.unhandled, []);
+    for (let i = 0; i < 10; i++) {
+      const tr = named(a, 'Treasure').length; await g.runEffects(og.effects, { source: src(g, a), controller: a, targets: [] });
+      const r = g.lastRoll.result; assert.equal(named(a, 'Treasure').length - tr, r <= 9 ? 1 : r <= 19 ? 2 : 3);
+    }
+    const two = spell('Roll two d20 and ignore the lower roll.'); assert.deepEqual(two.unhandled, []);
+    const bd = card('Brazen Dwarf', 'Creature — Dwarf Shaman', 'Whenever you roll one or more dice, Brazen Dwarf deals 1 damage to each opponent.', { power: '3', toughness: '1' }); ok(bd);
+    await onField(g, a, bd); const life = b.life;
+    await g.runEffects(two.effects, { source: src(g, a), controller: a, targets: [] }); await g.flushEvents();
+    assert.equal(g.lastRoll.rolls.length, 1); assert.equal(b.life, life - 1, 'one trigger for one roll instruction');
+    const pg = card('Pixie Guide', 'Creature — Faerie', 'Flying\nGrant an Advantage — If you would roll one or more dice, instead roll that many dice plus one and ignore the lowest roll.', { power: '1', toughness: '3' }); ok(pg);
+    await onField(g, a, pg); g.rollDice(a, 20, 1, null); assert.match(g.logLines.at(-1).msg, /\+1, lowest ignored/);
+  });
+  await test('at random: discard (Hymn to Tourach), return a creature card (Haunted Fengraf), two creature cards to the battlefield; a person isn\'t asked', async () => {
+    const g = game(); const [a, b] = g.players;
+    const hy = spell('Target player discards two cards at random.'); assert.deepEqual(hy.unhandled, []); assert.ok(hy.effects[0].random);
+    b.ctrl.chooseCards = async () => { throw new Error('should be random'); }; a.ctrl.chooseCards = b.ctrl.chooseCards;
+    b.hand.length = 0; for (let i = 0; i < 5; i++) g.put(g.makeCard(bears('B' + i), b), b, 'hand');
+    await g.runEffects(hy.effects, { source: src(g, a), controller: a, targets: [P(b)] });
+    assert.equal(b.hand.length, 3); assert.ok(g.logLines.some((l) => /^At random: B\d, B\d\.$/.test(l.msg)));
+    a.graveyard.length = 0; g.put(g.makeCard(bears('Dead Bear'), a), a, 'graveyard'); g.put(g.makeCard(card('Dead Spell', 'Instant', ''), a), a, 'graveyard');
+    const hf = spell('Return a creature card at random from your graveyard to your hand.'); assert.deepEqual(hf.unhandled, []);
+    const h = a.hand.length; await g.runEffects(hf.effects, { source: src(g, a), controller: a, targets: [] });
+    assert.equal(a.hand.length, h + 1); assert.equal(a.hand.at(-1).def.name, 'Dead Bear');
+    for (let i = 0; i < 3; i++) g.put(g.makeCard(bears('Grave ' + i), a), a, 'graveyard');
+    const mm = spell('Return two creature cards at random from your graveyard to the battlefield.'); assert.deepEqual(mm.unhandled, []);
+    await g.runEffects(mm.effects, { source: src(g, a), controller: a, targets: [] });
+    assert.equal(a.battlefield.filter((q) => /^Grave/.test(q.def.name)).length, 2);
+    const dr = spell('Draw two cards, then discard a card at random.'); assert.deepEqual(dr.unhandled, []);
+    const n = a.hand.length; await g.runEffects(dr.effects, { source: src(g, a), controller: a, targets: [] }); assert.equal(a.hand.length, n + 1);
+  });
+  await test('"Choose an opponent." makes that player the one the next sentence means; "choose a player at random"', async () => {
+    const g = game(); const [a, b] = g.players;
+    const sp = spell('Choose an opponent. That player sacrifices a creature.'); assert.deepEqual(sp.unhandled, []);
+    const t = await onField(g, b, bears('Theirs'));
+    await g.runEffects(sp.effects, { source: src(g, a), controller: a, targets: [] }); assert.equal(t.zone, 'graveyard');
+    const rp = spell('Choose a player at random. That player loses 1 life.'); assert.deepEqual(rp.unhandled, []);
+    const tot = a.life + b.life; await g.runEffects(rp.effects, { source: src(g, a), controller: a, targets: [] }); assert.equal(a.life + b.life, tot - 1);
+  });
+  await test('"as long as ~ is equipped / monstrous / renowned": the bonus turns on and off with the state', async () => {
+    const g = game(); const [a] = g.players;
+    const ag = card('Auriok Glaivemaster', 'Creature — Human Soldier', 'As long as Auriok Glaivemaster is equipped, it gets +1/+1 and has first strike.', { power: '1', toughness: '1' }); ok(ag);
+    const c = await onField(g, a, ag); assert.equal(g.power(c), 1); assert.ok(!g.hasKw(c, 'first strike'));
+    const bs = await equip(g, a, card('Bonesplitter', 'Artifact — Equipment', 'Equipped creature gets +2/+0.\nEquip {1}'), c);
+    assert.equal(g.power(c), 4); assert.equal(g.toughness(c), 2); assert.ok(g.hasKw(c, 'first strike'));
+    bs.attachedTo = null; assert.equal(g.power(c), 1); assert.ok(!g.hasKw(c, 'first strike'));
+    const fl = card('Fleecemane Lion', 'Creature — Cat', '{3}{G}{W}: Monstrosity 1.\nAs long as Fleecemane Lion is monstrous, it has hexproof and indestructible.', { power: '3', toughness: '3' }); ok(fl);
+    const lion = await onField(g, a, fl); assert.ok(!g.hasKw(lion, 'hexproof'));
+    await g.runEffects(fl.activated[0].effects, { source: lion, controller: a, targets: [] });
+    assert.ok(g.hasKw(lion, 'hexproof') && g.hasKw(lion, 'indestructible'));
+    const rk = card('Raksha Golden Cub', 'Legendary Creature — Cat', 'Vigilance\nAs long as Raksha Golden Cub is equipped, Cat creatures you control get +2/+2 and have double strike.', { power: '3', toughness: '4' }); ok(rk);
+    const r = await onField(g, a, rk); assert.equal(g.power(lion), 4, 'monstrosity 1'); bs.attachedTo = r;
+    assert.equal(g.power(lion), 6); assert.ok(g.hasKw(lion, 'double strike')); bs.attachedTo = null; assert.equal(g.power(lion), 4);
+    const gc = card('Goblin Glory Chaser', 'Creature — Goblin Warrior', 'Renown 1\nAs long as Goblin Glory Chaser is renowned, it has menace.', { power: '1', toughness: '1' }); ok(gc);
+    const gg = await onField(g, a, gc); assert.ok(!g.hasKw(gg, 'menace'));
+    for (let i = 0; i < 2; i++) await g.runEffects(gc.triggers[0].effects, { source: gg, controller: a, targets: [], subject: gg });
+    assert.ok(g.hasKw(gg, 'menace')); assert.equal(gg.counters.p1p1, 1, 'renown only once');
+  });
+  await test('equipped creature conditions and lists: Champion\'s Helm, Tenza, Gavel, Colossus Hammer, Whispersilk Cloak, Sigiled Sword, Winged Boots, Wrecking Ball Arm', async () => {
+    const g = game(); const [a, b] = g.players;
+    const legend = await onField(g, a, card('Legend', 'Legendary Creature — Human', '', { power: '2', toughness: '2' })); const plain = await onField(g, a, bears());
+    const ch = card("Champion's Helm", 'Artifact — Equipment', 'Equipped creature gets +2/+2.\nAs long as equipped creature is legendary, it has hexproof.\nEquip {1}'); ok(ch);
+    const h = await equip(g, a, ch, plain); assert.ok(!g.hasKw(plain, 'hexproof')); h.attachedTo = legend; assert.ok(g.hasKw(legend, 'hexproof')); h.attachedTo = null;
+    const tz = card("Tenza, Godo's Maul", 'Legendary Artifact — Equipment', "Equipped creature gets +1/+1. As long as it's legendary, it gets an additional +2/+2. As long as it's red, it has trample.\nEquip {1}"); ok(tz);
+    const t = await equip(g, a, tz, legend); assert.equal(g.power(legend), 5); assert.ok(!g.hasKw(legend, 'trample')); t.attachedTo = plain; assert.equal(g.power(plain), 3); t.attachedTo = null;
+    const gv = card('Gavel of the Righteous', 'Artifact — Equipment', 'Equipped creature gets +1/+1 for each counter on Gavel of the Righteous.\nAs long as Gavel of the Righteous has four or more counters on it, equipped creature has double strike.\nEquip {3}');
+    const gav = await equip(g, a, gv, plain); assert.ok(!g.hasKw(plain, 'double strike')); gav.counters.charge = 2; gav.counters.p1p1 = 2; assert.ok(g.hasKw(plain, 'double strike')); gav.attachedTo = null;
+    const flyer = await onField(g, a, card('Flyer', 'Creature — Bird', 'Flying', { power: '1', toughness: '1' }));
+    const hm = card('Colossus Hammer', 'Artifact — Equipment', 'Equipped creature gets +10/+10 and loses flying.\nEquip {8}'); ok(hm);
+    const ham = await equip(g, a, hm, flyer); assert.equal(g.power(flyer), 11); assert.ok(!g.hasKw(flyer, 'flying')); ham.attachedTo = null; assert.ok(g.hasKw(flyer, 'flying'));
+    const wc = card('Whispersilk Cloak', 'Artifact — Equipment', "Equipped creature can't be blocked and has shroud.\nEquip {2}"); ok(wc);
+    const cl = await equip(g, a, wc, plain); const blocker = await onField(g, b, bears('Blocker'));
+    assert.ok(!g.canBlock(blocker, plain) && g.hasKw(plain, 'shroud')); cl.attachedTo = null; assert.ok(g.canBlock(blocker, plain));
+    const sv = card('Sigiled Sword of Valeron', 'Artifact — Equipment', 'Equipped creature gets +2/+0, has vigilance, and is a Knight in addition to its other types.\nEquip {3}'); ok(sv);
+    await equip(g, a, sv, plain); assert.ok(g.hasSubtype(plain, 'knight') && g.hasKw(plain, 'vigilance') && g.power(plain) === 4);
+    const wb = card('Winged Boots', 'Artifact — Equipment', 'Equipped creature has flying and ward {4}.\nEquip {1}'); ok(wb);
+    await equip(g, a, wb, legend); assert.equal(g.wardTax(legend), 4); assert.ok(g.hasKw(legend, 'flying'));
+    const wa = card('Wrecking Ball Arm', 'Artifact — Equipment', "Equipped creature has base power and toughness 7/7 and can't be blocked by creatures with power 2 or less.\nEquip {2}"); ok(wa);
+    const arm = await equip(g, a, wa, flyer); assert.equal(g.power(flyer), 7); assert.ok(!g.canBlock(blocker, flyer)); arm.attachedTo = null;
+  });
+  await test('graveyard always-on (Anger), Curses (Forsaken, Predation, Fool\'s Wisdom), Timber Paladin, Orochi Merge-Keeper, Conqueror\'s Flail', async () => {
+    const g = game(); const [a, b] = g.players;
+    const an = card('Anger', 'Creature — Incarnation', 'Haste\nAs long as Anger is in your graveyard and you control a Mountain, creatures you control have haste.', { power: '2', toughness: '1' }); ok(an);
+    const bear = await onField(g, a, bears()); g.put(g.makeCard(an, a), a, 'graveyard'); assert.ok(!g.hasKw(bear, 'haste'));
+    const mt = await onField(g, a, makeDef(trim(byName.Mountain))); assert.ok(g.hasKw(bear, 'haste'), 'Mountain + Anger in graveyard');
+    g.remove(mt); assert.ok(!g.hasKw(bear, 'haste'));
+    const fs = card('Curse of the Forsaken', 'Enchantment — Aura Curse', 'Enchant player\nWhenever a creature attacks enchanted player, its controller gains 1 life.'); ok(fs);
+    const pr = card('Curse of Predation', 'Enchantment — Aura Curse', 'Enchant player\nWhenever a creature attacks enchanted player, put a +1/+1 counter on it.'); ok(pr);
+    for (const d of [fs, pr]) { const cu = await onField(g, a, d); cu.flags.enchantedPlayer = b.id; }
+    const life = a.life; await g.fireTriggers('attacks', { subject: bear, player: a, defender: b, that: b }); await g.flushEvents();
+    assert.equal(a.life, life + 1); assert.equal(bear.counters.p1p1, 1);
+    const fw = card("Curse of Fool's Wisdom", 'Enchantment — Aura Curse', 'Enchant player\nWhenever enchanted player draws a card, they lose 2 life and you gain 2 life.'); ok(fw);
+    const cw = await onField(g, a, fw); cw.flags.enchantedPlayer = b.id; g.turn = Math.max(1, g.turn); const bl = b.life; const al = a.life;
+    await g.draw(b, 1); await g.flushEvents(); assert.equal(b.life, bl - 2); assert.equal(a.life, al + 2);
+    const tp = card('Timber Paladin', 'Creature — Dryad Knight', 'As long as Timber Paladin is enchanted by exactly one Aura, it has base power and toughness 3/3.\nAs long as Timber Paladin is enchanted by exactly two Auras, it has base power and toughness 5/5 and vigilance.\nAs long as Timber Paladin is enchanted by three or more Auras, it has base power and toughness 10/10, vigilance, and trample.', { power: '1', toughness: '1' }); ok(tp);
+    const pal = await onField(g, a, tp); const aura = () => { const x = g.makeCard(card('Aura', 'Enchantment — Aura', 'Enchant creature'), a); g.put(x, a, 'battlefield'); x.attachedTo = pal; };
+    aura(); assert.equal(g.power(pal), 3); aura(); assert.equal(g.power(pal), 5); assert.ok(g.hasKw(pal, 'vigilance')); aura(); assert.equal(g.power(pal), 10); assert.ok(g.hasKw(pal, 'trample'));
+    const om = card('Orochi Merge-Keeper', 'Creature — Snake Druid', 'Ninjutsu {1}{G}\nAs long as Orochi Merge-Keeper is modified, it has "{T}: Add {G}{G}."', { power: '2', toughness: '2' }); ok(om);
+    const ork = await onField(g, a, om); assert.equal(g.grantsFor(ork).length, 0); ork.counters.p1p1 = 1; assert.equal(g.grantsFor(ork)[0].mana.length, 1);
+    const cf = card("Conqueror's Flail", 'Artifact — Equipment', "Equipped creature gets +1/+1 for each color among permanents you control.\nAs long as Conqueror's Flail is attached to a creature, your opponents can't cast spells during your turn.\nEquip {2}");
+    assert.ok(cf.statics.some((s) => s.kind === 'noOppCastMyTurn' && s.cond?.k === 'state'));
+    const ts = card('Thunderstaff', 'Artifact', 'As long as Thunderstaff is untapped, if a creature would deal combat damage to you, prevent 1 of that damage.\n{2}, {T}: Attacking creatures get +1/+0 until end of turn.'); ok(ts);
+    const staff = await onField(g, b, ts); const hitter = await onField(g, a, bears('Hitter', '3')); const l0 = b.life;
+    g.dealDamage(hitter, { kind: 'player', player: b }, 3, { combat: true }); assert.equal(b.life, l0 - 2);
+    staff.tapped = true; g.dealDamage(hitter, { kind: 'player', player: b }, 3, { combat: true }); assert.equal(b.life, l0 - 5);
+  });
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
