@@ -76,20 +76,25 @@ export function explainCond(c) {
     countersAmong: `there are ${c.min} or more counters among artifacts and creatures you control`,
     topIs: `the top card of your library is ${/^[aeiou]/.test(c.what || '') ? 'an' : 'a'} ${c.what}${/^(white|blue|black|red|green|colorless|multicolored)$/.test(c.what || '') ? '' : ' card'}`,
     anyOf: (c.of || []).map((q) => explainCond(q)).join(' or ') || 'either condition is true',
-    attackedWithSub: `you attacked with a ${c.sub || 'creature'} this turn`, enteredSub: `a ${c.sub || 'creature'} entered the battlefield under your control this turn`,
+    attackedWithSub: `you attacked with a ${c.sub || 'creature'} this turn`, enteredSub: `${c.min > 1 ? c.min + ' or more' : c.other ? 'another' : 'a'} ${c.sub || 'creature'} entered the battlefield under ${c.opp ? "an opponent's" : 'your'} control this turn`,
     commander: 'you control your commander', myTurn: "it's your turn", notMyTurn: "it's not your turn", kicked: 'it was kicked', notKicked: "it wasn't kicked",
     x: `X is ${c.min} or more`, life: c.max != null ? `you have ${c.max} or less life` : `you have ${c.min} or more life`, hand: c.max === 0 ? 'you have no cards in hand' : `you have ${c.max ?? c.min} cards in hand`,
     count: c.max === 0 ? `you control no ${c.what}` : `you control ${c.min ?? 1} or more ${c.what}${c.other ? ' (other than this)' : ''}`, gy: `there are ${c.min} or more ${c.what} in your graveyard`,
     createdToken: "you've created a token this turn", castMain: 'you cast it during your main phase', castNoncreature: "you've cast a noncreature spell this turn", castCount: `you've cast ${c.min} or more spells this turn`, selfUntapped: 'this card is untapped',
     declareAttackersStep: "it's the declare attackers step",
-    attacked: 'you attacked this turn', monarch: "you're the monarch", notMonarch: "you're not the monarch", fullParty: 'you have a full party', gainedLife: `you gained ${c.min} or more life this turn`,
+    attacked: c.min > 1 ? `you attacked with ${c.min} or more creatures this turn` : 'you attacked this turn', monarch: "you're the monarch", notMonarch: "you're not the monarch", fullParty: 'you have a full party', gainedLife: `you gained ${c.min} or more life this turn`,
     behind: `an opponent controls more ${c.what} than you`, didIt: 'you did the step before', notDid: "the step before couldn't be done", level: `it's at level ${c.is}`,
     greatestPower: 'you control the creature with the greatest power', selfPower: `this creature has power ${c.min} or more`, lastExiledType: `the exiled card was a ${c.what}`,
     castFromHandCrowd: `you cast it from your hand and there are ${c.min}+ other creatures on the battlefield`, thatAttackedYou: 'that player attacked you during their last turn',
     gift: 'the gift was promised', oppLife: `an opponent has ${c.max} or less life`, spentAtLeast: `at least ${c.n} ${c.color === 'C' ? 'colorless' : COLOR[c.color]} mana was spent to cast it`, attackPower: `you attacked with total power ${c.min} or more`, oppCount: `an opponent controls ${c.min} or more ${c.what}s`,
     lifeAboveStart: `you have at least ${c.n} life more than your starting life total`,
     uniqueName: "it doesn't share a name with another creature you control or a creature card in your graveyard",
-    diedThisTurn: `a ${c.what} died under ${c.any ? 'anyone\'s' : 'your'} control this turn`,
+    diedThisTurn: c.min > 1 ? `${c.min} or more creatures died this turn` : `${c.other ? 'another' : 'a'} ${c.what} died under ${c.any ? 'anyone\'s' : 'your'} control this turn`,
+    // v1.115: the turn record
+    dmgTaken: `${c.opp ? 'an opponent' : 'a player'} was dealt ${c.min} or more damage this turn`, combatDmgBy: `a player was dealt combat damage by a ${c.what} this turn`,
+    leftBf: `a ${c.what} you controlled left the battlefield this turn`, oppCast: 'an opponent has cast a spell this turn', descended: 'you descended this turn (a permanent card was put into your graveyard)',
+    sacrificed: `you've sacrificed a ${c.what} this turn`, selfCombatDmgPlayer: 'it dealt combat damage to a player this turn', ringBearer: 'this creature is your Ring-bearer', ringTempted: `the Ring has tempted you ${c.min} or more times this game`,
+    oppExcess: "a creature or planeswalker an opponent controlled was dealt excess damage this turn", selfDealt: `this card has dealt ${c.min} or more damage this turn`,
     evolve: 'the entering creature has more power or more toughness than this card (evolve)', training: 'it attacks with another creature with greater power (training)',
     dethrone: 'it attacks the player with the most life or tied for most (dethrone)',
     not: `not (${explainCond(c.c)})`, all: (c.of || []).map(explainCond).join(' and ') || 'all of these hold', cityBlessing: "you have the city's blessing (ascend)",
@@ -221,7 +226,11 @@ const E = {
   returnOnDeath: (e) => `choose ${whoText(e)}; if it dies this turn, return it to its owner's hand`, reviveDiedThisTurn: (e) => `return up to ${e.n} creature cards that died this turn to the battlefield`,
   exileGy: (e) => `exile ${e.upTo ? 'up to ' : ''}${e.n} ${e.filter || ''} card(s) from ${e.opp ? "an opponent's" : 'a'} graveyard`, exileAll: (e) => `exile all ${describeFilter(e.filter)}`,
   exileSelf: () => 'exile this card', exileSelfNow: () => 'exile this card', sacSelfNow: () => 'sacrifice this card', shuffleSelf: () => 'shuffle this card into its owner\'s library', shuffleSelfIntoLibrary: () => 'shuffle this card into its owner\'s library',
-  flicker: (e) => `exile ${whoText(e)}, then return it to the battlefield`, chaosWarp: (e) => `${whoText(e)}'s owner shuffles it into their library and reveals the top card; a permanent card goes onto the battlefield`,
+  flicker: (e) => `exile ${whoText(e)}, then return it to the battlefield${e.tapped ? ' tapped' : ''} under ${e.yours ? 'your' : "its owner's"} control${e.p1p1 ? ' with a +1/+1 counter on it' : ''}`,
+  // v1.115: turn history effects
+  untapAttackers: (e) => (e.now ? 'untap all attacking creatures' : 'untap all creatures that attacked this turn'),
+  returnFromBfTurn: (e) => `return to your hand every ${e.what} card put into your graveyard from the battlefield this turn`,
+  countersEntered: (e) => `put ${e.n} +1/+1 counter(s) on each ${e.what ? e.what + ' ' : ''}creature that entered${e.mine ? ' under your control' : ''} this turn`, chaosWarp: (e) => `${whoText(e)}'s owner shuffles it into their library and reveals the top card; a permanent card goes onto the battlefield`,
   destroyAll: (e) => `destroy all ${describeFilter(e.filter)}`, destroyNotChosen: () => "destroy all creatures that aren't of a chosen type", bounceAll: (e) => `return all ${describeFilter(e.filter)} to their owners' hands`,
   bounceOwn: (e) => `return a ${e.filter} you control to its owner's hand`, tapAllOpp: () => 'tap all creatures your opponents control', sacThenReanimate: (e) => `choose ${e.n} creature cards in your graveyard, sacrifice a creature, and if you do, return them to the battlefield${e.tapped ? ' tapped' : ''}`, revealCastShared: () => "reveal the top card of your library; if it's a creature card that shares a creature type with a creature you control, you may cast it for free, otherwise put it on the bottom", noMaxHandGame: () => 'you have no maximum hand size for the rest of the game', fog: (e) => (e.creatures ? 'prevent all damage creatures would deal this turn' : 'prevent all combat damage this turn'),
   edict: (e) => `${whoText(e) || 'each opponent'} sacrifice${e.who === 'you' ? '' : 's'} a ${describeFilter(e.filter).replace(/s$/, '')}`, sacOwn: (e) => `sacrifice a ${e.filter}`,
@@ -312,7 +321,7 @@ export const EVENTS = {
   cycled: 'a card is cycled', ringTempts: 'the Ring tempts you', targetedByAbility: 'one or more of your creatures become the target of an activated ability', tapped: 'becomes tapped', dealtDamage: 'is dealt damage', countersPut: '+1/+1 counters are put on it', playerAttacked: 'the enchanted player is attacked',
   becameTarget: "becomes the target of an opponent's spell or ability", dealsDamagePlayer: 'deals damage to a player', landPlayed: 'plays a land', dealsDamage: 'deals damage', combatDamageCreature: 'deals combat damage to a creature', becameTargetSpell: 'becomes the target of a spell',
   sourceDamageOnce: 'deals damage (once for each batch of damage)',
-  cardToGy: 'a card is put into a graveyard from anywhere', discarded: 'a card is discarded', surveil: 'you surveil',
+  cardToGy: 'a card is put into a graveyard from anywhere', abilityActivated: 'an ability (mana abilities too) is activated', discarded: 'a card is discarded', surveil: 'you surveil',
 };
 export function explainTrigger(t) {
   return (t?.on || []).map((o) => {
@@ -320,7 +329,7 @@ export function explainTrigger(t) {
       o.color ? String(COLOR[o.color] || '').toLowerCase() : '', o.countSubtype ? `${cap(o.countSubtype)} (one or more)` : o.subtype ? typeName(o.subtype) : (o.types || []).join(' or ') || (o.event === 'sourceDamageOnce' ? 'source' : '') || (['etb', 'dies', 'attacks', 'leaves'].includes(o.event) ? 'creature' : ''),
       o.chosenOf ? 'of the chosen type' : '', o.withKw ? `with ${o.withKw}` : '', o.minPower != null ? `with power ${o.minPower}+` : '', o.withCounter ? 'with a counter' : '',
       o.scope === 'you' ? 'you control' : o.scope === 'opponent' ? 'an opponent controls' : ''].filter(Boolean).join(' ');
-    const extra = [o.fromGy ? 'while this card is in your graveyard' : '', o.fromHand ? 'from your hand' : '', o.castFilter ? `(${o.castFilter} spells)` : '', o.nth ? `(${o.nth === 2 ? 'second' : o.nth + 'th'} card each turn)` : '', o.attacksYou ? '(attacking you)' : ''].filter(Boolean).join(' ');
+    const extra = [o.fromGy ? 'while this card is in your graveyard' : '', o.fromHand ? 'from your hand' : '', o.castFilter ? `(${o.castFilter} spells)` : '', o.nth ? `(${o.nth === 1 ? 'first' : o.nth === 2 ? 'second' : o.nth === 3 ? 'third' : o.nth + 'th'} ${o.event === 'cast' ? 'spell' : 'card'} each turn)` : '', o.firstTime || o.firstTurn ? '(the first time each turn)' : '', o.firstAttack ? '(first attack each turn)' : '', o.dmgBySelf ? '(a creature this card dealt damage to this turn)' : '', o.attacksYou ? '(attacking you)' : ''].filter(Boolean).join(' ');
     const phase = ['upkeep', 'drawstep', 'endstep', 'combat', 'main1', 'main2'].includes(o.event);
     return phase ? `at the beginning of ${o.scope === 'you' ? 'your' : o.scope === 'opponent' ? "each opponent's" : 'each'} ${EVENTS[o.event]}` : `${who ? who + ' ' : ''}${EVENTS[o.event] || o.event}${extra ? ' ' + extra : ''}`;
   }).join(' or ');

@@ -1,5 +1,6 @@
 // Every creature type (Comprehensive Rules 205.3m), lower case, for "choose a creature type".
 // The chooser also accepts any typed name, so a type missing here can still be picked.
+// v1.115: types printed on newer cards (Marvel Heroes/Villains, Star Trek, Final Fantasy) added from the card data.
 export const CREATURE_TYPES = `advisor aetherborn alien ally angel antelope ape archer archon armadillo army artificer assassin
 assembly-worker astartes atog aurochs avatar azra badger balloon barbarian bard basilisk bat bear beast beaver beeble beholder
 berserker bird bison blinkmoth boar bringer brushwagg camarid camel capybara caribou carrier cat centaur cephalid chimera citizen
@@ -17,4 +18,6 @@ samurai sand saproling satyr scarecrow scientist scion scorpion scout sculpture 
 sheep siren skeleton skunk slith sliver sloth slug snail snake soldier soltari spawn specter spellshaper sphinx spider spike spirit
 splinter sponge squid squirrel starfish surrakar survivor synth tentacle tetravite thalakos thopter thrull tiefling time-lord
 toy treefolk trilobite triskelavite troll turtle tyranid unicorn vampire varmint vedalken volver wall walrus warlock warrior
-weasel weird werewolf whale wizard wolf wolverine wombat worm wraith wurm yeti zombie zubera`.split(/\s+/).filter(Boolean);
+weasel weird werewolf whale wizard wolf wolverine wombat worm wraith wurm yeti zombie zubera
+hero villain sorcerer officer klingon borg spy gamma vulcan symbiote kree inhuman moogle android utrom ferengi cyborg betazoid
+killbot trill seal skrull bajoran hedgehog cardassian eternal lemur romulan gorn orion`.split(/\s+/).filter(Boolean);

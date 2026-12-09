@@ -267,6 +267,7 @@ export async function executePayment(game, player, plan) {
     const c = s.ability.cost;
     if (s.infinite) continue; // looped as often as needed and left untapped
     if (c.tap) { s.perm.tapped = true; game.queueEvent?.('tapped', { subject: s.perm, player }); }
+    if (!s.convoke) game.abilityActivated?.(player, s.perm, true); // v1.115: a mana ability was activated (Elrond, Moon-Reader)
     if (c.life) game.loseLife(player, c.life, null, true);
     payCounterCost(game, s.perm, s.ability);
     afterMana(game, s.perm, s.ability);
@@ -300,6 +301,7 @@ export async function tapForMana(game, player, perm, color) {
   if (!src) return false;
   const c = src.ability.cost;
   if (c.tap) { perm.tapped = true; game.queueEvent?.('tapped', { subject: perm, player }); }
+  game.abilityActivated?.(player, perm, true); // v1.115
   if (c.life) game.loseLife(player, c.life, null, true);
   payCounterCost(game, perm, src.ability);
   // Mana from artifacts sits at the front of the pool count so Coin of Mastery can see it.

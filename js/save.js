@@ -70,7 +70,7 @@ export function snapshot(game, extra = {}, opts = {}) {
     game: {
       turn: game.turn, active: game.active, phase: game.phase, resumePoint: game.resumePoint, ts: game.ts,
       rng: game.rng.getState(), settings: game.settings, over: game.over, winner: game.winner ? game.winner.index : null, monarch: game.monarch ? game.monarch.index : null,
-      log: game.logLines.slice(-(opts.logN || 200)), stats: game.stats,
+      log: game.logLines.slice(-(opts.logN || 200)), stats: game.stats, hist: game.hist, ghist: game.ghist, // v1.115: turn history
     },
     ...extra,
   });
@@ -89,6 +89,7 @@ export function restoreInto(game, snap, makeCtrl, defCache) {
   });
   if (!game.players.length) {
     game.players = snap.players.map((sp, i) => ({ id: 'p' + i, index: i, library: [], hand: [], graveyard: [], exile: [], command: [], battlefield: [] }));
+    game.players.forEach((pl) => game.bindHist?.(pl));
   }
   game.players.forEach((pl, i) => {
     const sp = snap.players[i];
@@ -120,6 +121,7 @@ export function restoreInto(game, snap, makeCtrl, defCache) {
   game.monarch = g.monarch != null ? game.players[g.monarch] : null;
   game.logLines = clone(g.log) || [];
   if (g.stats) game.stats = clone(g.stats);
+  game.hist = g.hist ? clone(g.hist) : game.newHist(); game.ghist = clone(g.ghist) || { combatDmg: [] };
   bumpIds(snap.cards.map((c) => c.id));
   return game;
 }

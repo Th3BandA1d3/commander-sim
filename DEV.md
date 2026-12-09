@@ -608,3 +608,35 @@ All randomness uses the game's seeded `this.rng`, so the same seed replays the s
   creature/land/permanent; conditional quoted abilities (Orochi Merge-Keeper, Kosei, Careful Cultivation); Tenza's
   multi-sentence line; Curses ("whenever a creature attacks enchanted player", "that attacking player may …", "whenever
   enchanted player draws a card"); Thunderstaff (`preventToYou`); Conqueror's Flail and attack taxes with a condition.
+
+## v1.115: turn history tracker, and flicker cards return again
+- **Turn record** (`Game.th`, engine.js "turn history"): one plain-JSON record per turn (`newHist`), replaced whenever the turn
+  number changes and saved with the game (`save.js`). It holds: permanents that left the battlefield (`left`: last-known card via
+  `lookOf`, controller, destination, sacrificed, which sources had damaged it), cards put into graveyards from anywhere (`toGy`:
+  from hand = discarded, from library = milled), permanents that entered (`entered`), spells cast (`casts`: nth per player, from
+  which zone, mana value, X, commander), damage (`damage`: source, player or permanent, controller, combat, excess), attacks
+  (`attacks`: attackers and opponents attacked, per combat), life gained/lost and cards drawn per player, tokens created, crews,
+  activated abilities (mana abilities too), and once-each-turn keys. The old per-player fields (`lifeLostTurn`, `lifeGainedTurn`,
+  `drawsThisTurn`, `tokensCreatedTurn`, `noncreatureCastTurn`, `attackedTurn`, `attackedOpps`) are accessors on it (`bindHist`);
+  `diedTurn`/`leftGy`/`enteredWith`/`attackedWith` were folded in. Game record: `ghist.combatDmg` ("dealt combat damage this game by
+  a creature named ~"). Queries: `histList` / `histCount`, `attackersThisTurn`, `oppsAttackedThisTurn`, `dmgToPlayerThisTurn`.
+- **Conditions**: attacked with N or more creatures, an opponent was dealt N damage, combat damage by a Zombie, a/another/N X entered
+  under your/an opponent's control, a permanent you controlled left (revolt), N or more / no creatures died, another X died, an
+  opponent lost life, you've cast N X spells, an opponent has cast a spell, descended, sacrificed, it attacked / dealt combat damage
+  to a player, ~ has dealt N damage, excess damage to an opponent's creature (Rith), Ring-bearer and "tempted you N times this game".
+  "… unless <condition>" and "<effect> if <condition>" sentences; "If X, instead …" replaces the whole sentence before it; an
+  intervening "if" on a trigger covers all of its sentences; a phase trigger that returns "~ from your graveyard" works from there.
+- **Counts** (counts.js): spells cast this turn (of a type, "other", from anywhere other than your hand), creatures that died (under
+  your control), life gained / lost, cards drawn / discarded / milled, greatest number drawn by an opponent, opponents attacked,
+  players who lost life, opponents dealt combat damage by ~ or a Dragon, cards put into your graveyard (from hand or library),
+  creatures that crewed it, players being attacked.
+- **Triggers**: "your/their second (third…) [type] spell each turn" (`nth`, filtered), "your first X spell each turn" now counts
+  only X spells, "gain life / discard / land cards to your graveyard for the first time each turn", "a creature dealt damage by ~
+  this turn dies", "attacks for the first time each turn", "whenever you activate an ability of a creature" (Elrond); "triggers only
+  once each turn" is per ability (was per card). Cost: "the first/second X spell you cast each turn costs {N} less"; Mayhem.
+- **Flicker fix**: "Exile …, then return it/that card/those cards to the battlefield [tapped] under its owner's/your control [with
+  a +1/+1 counter]" is one `flicker` effect (Daydream, Spaceshift, Planar Incision, Cloudshift, Ephemerate, Ghostly Flicker …); the
+  return was silently dropped before because the exile rule swallowed the rest of the sentence. The exile/destroy/tap/"X target"
+  rules no longer swallow ", then …" (Trostani's Judgment, Stall Out, Spread the Sickness …), and "create a Treasure token for each …"
+  counts again (it made one token).
+- Tests: `tests/tokens.mjs` → "Turn history (v1.115)".

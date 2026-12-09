@@ -223,7 +223,9 @@ await test('Liliana −3: +X/+X on your creature, -X/-X on an opponent\'s (X = S
 await test('Aetherflux Reservoir counts the spells you cast this turn', async () => {
   const g = game(); clear(g); const a = g.players[0];
   const fx = await onField(g, a, D('flux'));
-  g.stats.cast.push({ p: a.index, name: 'A', turn: g.turn }, { p: a.index, name: 'B', turn: g.turn }, { p: a.index, name: 'Old', turn: g.turn - 1 });
+  // v1.115: spells cast this turn come from the turn record (g.th); last turn's spell isn't in it.
+  const rec = (name, n) => ({ p: a.index, c: { name, types: ['instant'], subtypes: [], supertypes: [], colors: [] }, from: 'hand', n });
+  g.turn = 2; g.th.casts.push(rec('A', 1), rec('B', 2));
   const l0 = a.life; await g.runEffects(fx.def.triggers[0].effects, { source: fx, controller: a, targets: [] });
   assert.equal(a.life, l0 + 2);
 });
