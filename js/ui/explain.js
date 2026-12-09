@@ -94,6 +94,8 @@ export function explainCond(c) {
     dethrone: 'it attacks the player with the most life or tied for most (dethrone)',
     not: `not (${explainCond(c.c)})`, all: (c.of || []).map(explainCond).join(' and ') || 'all of these hold', cityBlessing: "you have the city's blessing (ascend)",
     leftGy: `a ${c.what ? c.what + ' ' : ''}card left your graveyard this turn`, namedSelf: `you control ${c.min} or more ${c.what}s with this card's name`,
+    countPhrase: c.max === 0 ? `there are no ${String(c.phrase).replace(/ on the battlefield$/, ' on the battlefield')}` : `there are ${c.min} or more ${c.phrase}`,
+    oppMoreLife: 'an opponent has more life than you', subjectPT: `that creature is ${c.p}/${c.t}`, thatHand: 'that player has no cards in hand',
     selfAttacking: 'this card is attacking', selfCounters: `this card has ${c.min} or more ${c.kind} counters`,
     kindredAtCast: `you control a ${cap(c.subtype)} or have one in hand (counts as revealing it)`, selfAttacked: 'this card attacked this turn',
   };
@@ -171,7 +173,7 @@ const E = {
   multCounters: (e) => `multiply the +1/+1 counters on ${whoText(e)} by ${e.mult}`, monstrosity: (e) => `monstrosity ${e.n}: if not monstrous yet, +${e.n} counters and becomes monstrous`,
   adapt: (e) => `adapt ${e.n}: ${e.n} +1/+1 counters if it has none`, bolster: (e) => `bolster ${num(e.n)}: counters on your creature with the least toughness`, amass: (e) => `amass ${cap(e.sub)} ${num(e.n)}`,
   levelUp: (e) => `level up to level ${e.to}`, proliferate: () => 'proliferate (one more of each counter on any number of permanents/players)', incubate: (e) => `incubate ${many(e)} (an Incubator token you can turn into a Phyrexian)`,
-  energy: (e) => `you get ${e.n} energy`, monarch: () => 'you become the monarch', populate: () => 'populate (copy a creature token you control)', explore: (e) => `${whoText(e) || 'it'} explores`,
+  energy: (e) => `you get ${e.n} energy`, experience: (e) => `you get ${e.n} experience counter(s)`, monarch: () => 'you become the monarch', populate: () => 'populate (copy a creature token you control)', explore: (e) => `${whoText(e) || 'it'} explores`,
   connive: (e) => `${whoText(e) || 'it'} connives (draw, discard, +1/+1 counter if a nonland was discarded)`, discover: (e) => `discover ${num(e.n)}`, manifest: (e) => (e.forPrev ? 'its controller manifests the top card of their library' : 'manifest the top card of your library'),
   role: (e) => `create a ${cap(e.role)} Role token attached to ${whoText(e)}`, goad: (e) => (e.all ? "goad all creatures you don't control" : `goad ${whoText(e)}`),
   dig: (e) => `look at the top ${num(e.n)} cards, take ${e.take || 1}${e.filter ? ` ${e.filter}` : ''} (to ${e.dest || 'hand'}), the rest ${e.rest || 'to the bottom'}`,
@@ -263,6 +265,8 @@ const E = {
   gainControl: (e) => `${e.toThat ? 'that player gains' : 'gain'} control of ${e.attached ? 'the equipped/enchanted creature' : whoText(e)}${e.eot ? ' until end of turn' : e.whileSource ? ' for as long as you control this card' : ''}`,
   gainControlAll: (e) => `gain control of all ${e.filter}s${e.who === 'that' ? ' that player controls' : ''}`, gyToTop: (e) => `put a ${e.filter || ''} card from your graveyard on top of your library`.replace('  ', ' '),
   sacUnless: (e) => `sacrifice this card unless you sacrifice a ${e.filter}`,
+  sacUnlessPay: (e) => `pay ${e.cost} or sacrifice this card`,
+  discardUpTo: (e) => `discard ${e.n >= 99 ? 'any number of' : `up to ${e.n}`} cards`,
   sacAllColored: () => 'each player sacrifices every permanent that has a colour', copyEachToken: () => 'for each creature token you control, create a copy of it',
   copySelfToken: () => 'create a token copy of this card', castCommanderFree: () => 'you may cast your commander from the command zone without paying its mana cost (tax still applies)',
   revealTop: () => 'reveal the top card of your library', revealedToBattlefield: (e) => `you may put the revealed card onto the battlefield if it's a permanent with mana value ${e.maxCmc} or less`,
@@ -288,6 +292,7 @@ export function explainEffect(e) {
 
 // Trigger events.
 export const EVENTS = {
+  unblocked: 'attacks and isn\'t blocked',
   nthCounter: 'its Nth +1/+1 counter is put on it (e.g. the tenth)', counterAny: 'you put one or more counters on another creature',
   chapter: 'a lore counter reaches this chapter (Saga)',
   etb: 'enters', landToGy: 'one or more land cards are put into your graveyard', dies: 'dies', attacks: 'attacks', combatDamage: 'deals combat damage to a player', combatDamageOnce: 'deal combat damage to a player (once per combat)', cast: 'a spell is cast',
@@ -317,7 +322,8 @@ export function explainStatic(st) {
   const bits = [pt, (st.keywords || []).map((k) => (k === 'goadedAura' ? 'goaded' : k)).join(', ')].filter(Boolean).join(' and ');
   const cond = st.cond ? ` (only while ${explainCond(st.cond)})` : '';
   const S = {
-    selfAllColors: () => 'this card is all colors', kira: () => 'the first time each turn one of your creatures becomes the target of a spell or ability, that spell or ability is countered',
+    selfAllColors: () => 'this card is all colors', playerHexproof: () => "you have hexproof (opponents' spells and abilities can't target you)",
+    playerShroud: () => "you have shroud (no spell or ability can target you)", kira: () => 'the first time each turn one of your creatures becomes the target of a spell or ability, that spell or ability is countered',
     castFromGyOnce: () => `once during each of your turns, you may cast a ${st.filter} spell from your graveyard`,
     evadeGreater: () => "this creature can't be blocked by creatures with greater power",
     dmgToOppPlus: () => `${st.other ? 'other sources' : 'sources'} you control deal ${st.plus || 1} more damage to opponents and their permanents`,

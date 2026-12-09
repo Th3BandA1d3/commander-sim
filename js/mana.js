@@ -74,6 +74,7 @@ export function manaSources(game, player, opts = {}) {
       const produce = a.dynamic === '@colorsAmong' ? COLORS.filter((k) => player.battlefield.some((q) => colOf(q).includes(k))).map((k) => [k])
         : a.dynamic === '@amongLegendaryCP' || a.dynamic === '@amongLegendary' ? (legCols(a.dynamic === '@amongLegendaryCP').length ? [legCols(a.dynamic === '@amongLegendaryCP')] : [])
         : a.dynamic === '@greatestPower' ? Array.from({ length: Math.max(0, ...player.battlefield.filter((q) => game.isCreature(q)).map((q) => game.power(q))) }, () => COLORS)
+        : String(a.dynamic || '').startsWith('count:') ? Array.from({ length: Math.max(0, game.countFor ? game.countFor(player, a.dynamic.slice(6), p) : 0) }, () => a.produce[0]) // v1.113
         : a.dynamic ? Array.from({ length: a.dynamic === '@power' ? Math.max(0, game.power(p)) : p.counters[a.dynamic] || 0 }, () => a.produce[0]) : a.produce;
       const net = produce.length - (a.cost.mana ? costTotal(a.cost.mana) : 0);
       if (net <= 0) continue;

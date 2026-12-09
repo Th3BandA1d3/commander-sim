@@ -10,6 +10,7 @@ export const PREDEFINED = {
   blood: art('Blood', null, '{1}, {T}, Discard a card, Sacrifice this artifact: Draw a card.'),
   gold: art('Gold', null, 'Sacrifice this artifact: Add one mana of any color.'),
   powerstone: art('Powerstone', null, "{T}: Add {C}. This mana can't be spent to cast a nonartifact spell."),
+  vibranium: art('Vibranium', null, "Indestructible\n{T}: Add {C}. This mana can't be spent to cast a nonartifact spell."), // v1.113 (Marvel)
   map: art('Map', null, '{1}, {T}, Sacrifice this artifact: Target creature you control explores. Activate only as a sorcery.'),
   junk: art('Junk', null, '{T}, Sacrifice this artifact: Exile the top card of your library. You may play that card this turn. Activate only as a sorcery.'),
   lander: art('Lander', null, '{2}, {T}, Sacrifice this token: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.'),

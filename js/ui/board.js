@@ -330,6 +330,7 @@ export class GameView {
         <span class="stats">
           ${p.poison ? `<span class="stat poison" title="Poison">☣${p.poison}</span>` : ''}
           ${p.energy ? `<span class="stat" title="Energy">⚡${p.energy}</span>` : ''}
+          ${p.experience ? `<span class="stat" title="Experience counters">✦${p.experience}</span>` : ''}
           ${p.dungeon ? `<span class="stat" title="Dungeon: ${h(p.dungeon.name)} — in ${h(p.dungeon.room)}">🏰</span>` : ''}${p.emblems?.length ? `<span class="stat" title="Emblem${p.emblems.length > 1 ? 's' : ''}: ${h(p.emblems.map((z) => z.text).join(' · '))}">✦${p.emblems.length > 1 ? p.emblems.length : ''}</span>` : ''}
           ${cmdDmg ? `<span class="stat" title="Most commander damage taken">⚔${cmdDmg}</span>` : ''}
           ${p.goldfish ? `<span class="stat">${p.sparring ? 'fights back' : 'target dummy'}</span>` : `${fan}

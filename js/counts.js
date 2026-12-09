@@ -10,12 +10,14 @@
 import { CREATURE_TYPES } from './data/creature-types.js';
 
 // "the number of Dragons you control." → "dragons you control"
-export const normCount = (text) => String(text || '').toLowerCase().replace(/\.$/, '').replace(/^(the number of|twice the number of|each|a|an) /, '').trim();
+export const normCount = (text) => String(text || '').toLowerCase().replace(/\.$/, '').replace(/^(the number of|twice the number of|each|a|an) /, '').trim()
+  // v1.113: "creature you control with flying" (Aven Gagglemaster, Skycat Sovereign) = "creature with flying you control".
+  .replace(/^(.+?) you control with (flying|defender|reach|trample|deathtouch|lifelink|vigilance|haste|menace|first strike|double strike|hexproof|indestructible)$/, '$1 with $2 you control');
 
 // Words a card filter may use ("legendary Dragon creatures", "nonland permanents", "artifacts or enchantments").
 const TYPES = ['creature', 'land', 'artifact', 'enchantment', 'instant', 'sorcery', 'planeswalker', 'battle', 'kindred', 'tribal'];
 const OTHER_SUBTYPES = `plains island swamp mountain forest desert gate lair locus mine power-plant tower urza's cave sphere town
-equipment vehicle treasure food clue blood map powerstone junk gold fortification contraption attraction spacecraft
+equipment vehicle treasure food clue blood map powerstone vibranium junk gold fortification contraption attraction spacecraft
 aura saga shrine curse cartouche class rune room case role background shard
 ajani chandra garruk jace liliana nissa sorin teferi ugin vraska elspeth gideon karn nahiri sarkhan tamiyo tezzeret`;
 const SUBTYPES = new Set([...CREATURE_TYPES, ...OTHER_SUBTYPES.split(/\s+/)].filter(Boolean));
@@ -34,6 +36,8 @@ const wordOk = (w) => {
 export const filterOk = (f) => String(f || '').replace(/,/g, ' ').split(/\s+/).every(wordOk);
 
 const isLand = (c) => (c.def.types || []).includes('land');
+const WORDN = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+const wordN = (w) => (/^\d+$/.test(w) ? +w : WORDN[w] ?? null);
 // "tapped land", "untapped creature", "creature with defender" → the plain filter plus the extra words (v1.112).
 const KW_WITH = ['flying', 'defender', 'reach', 'trample', 'deathtouch', 'lifelink', 'vigilance', 'haste', 'menace', 'first strike', 'double strike', 'hexproof', 'indestructible'];
 function permExtras(text) {
@@ -50,7 +54,7 @@ export const COUNT_RULES = [
     re: /^(.+?) (?:plus (?:the number of )?|and each )(.+)$/, ok: (m) => !!countRule(m[1]) && !!countRule(m[2]),
     count: (g, pl, m, self) => [m[1], m[2]].reduce((s, part) => { const h = countRule(part); return s + (h ? h.rule.count(g, pl, h.m, self, h.t) : 0); }, 0) },
   { id: 'greatestPower', label: 'the greatest power among your creatures (or all creatures)', example: 'the greatest power among creatures you control',
-    re: /^(?:the )?greatest power among (.+)$/, count: (g, pl, m) => {
+    re: /^(?:the )?greatest power among (.+)$/, ok: (m) => !/^creature cards? in your graveyard$/.test(m[1]), count: (g, pl, m) => {
       const pool = /you control/.test(m[1]) ? pl.battlefield : g.allPerms();
       // "non-Human creatures you control" (Return of the Wildspeaker, v1.73)
       const ex = /\bnon-?([a-z]+) creatures?\b/.exec(m[1]); const skip = ex && !['token', 'legendary'].includes(ex[1]) ? ex[1] : null;
@@ -58,7 +62,26 @@ export const COUNT_RULES = [
     } },
   // Inspiring Call (v1.73)
   { id: 'withP1P1', label: 'your creatures with a +1/+1 counter on them', example: 'creature you control with a +1/+1 counter on it',
-    re: /^creatures? you control with (?:a |one or more )?\+1\/\+1 counters? on (?:it|them)$/, count: (g, pl) => pl.battlefield.filter((p) => g.isCreature(p) && (p.counters?.p1p1 || 0) > 0).length },
+    re: /^(other )?creatures? you control with (?:a |one or more )?\+1\/\+1 counters? on (?:it|them)$/, count: (g, pl, m, self) => pl.battlefield.filter((p) => g.isCreature(p) && (p.counters?.p1p1 || 0) > 0 && !(m[1] && p === self)).length },
+  { id: 'experience', label: 'experience counters you have', example: 'experience counter you have', re: /^experience counters? you have$/, count: (g, pl) => pl.experience || 0 },
+  // v1.113: Wolfcaller's Howl "your opponents with four or more cards in hand"; Heidegger "opponents who control more creatures than you";
+  // Carrion Grub "the greatest power among creature cards in your graveyard"; Prophet of the Scarab "A or B, whichever is greater".
+  { id: 'oppsWithHand', label: 'opponents with N or more cards in hand', example: 'your opponents with four or more cards in hand',
+    re: /^(?:your )?opponents with (\w+) or more cards in hand$/, ok: (m) => wordN(m[1]) != null, count: (g, pl, m) => g.opponents(pl).filter((o) => o.hand.length >= wordN(m[1])).length },
+  { id: 'oppsAhead', label: 'opponents who control more creatures (or lands) than you', example: 'opponents who control more creatures than you',
+    re: /^opponents who control more (creatures|lands|artifacts) than you$/, count: (g, pl, m) => { const k = (q) => q.battlefield.filter((c) => (m[1] === 'creatures' ? g.isCreature(c) : (c.def.types || []).includes(m[1].slice(0, -1)))).length; return g.opponents(pl).filter((o) => k(o) > k(pl)).length; } },
+  { id: 'greatestPowerGy', label: 'the greatest power among creature cards in your graveyard', example: 'the greatest power among creature cards in your graveyard',
+    re: /^(?:the )?greatest power among creature cards in your graveyard$/, count: (g, pl) => Math.max(0, ...pl.graveyard.filter((c) => c.def.isCreature).map((c) => parseInt(c.def.power, 10) || 0)) },
+  { id: 'greater', label: 'the greater of two counts ("… or …, whichever is greater")', example: 'zombies you control or the number of zombie cards in your graveyard, whichever is greater',
+    re: /^(.+?) or (?:the number of )?(.+), whichever is greater$/, ok: (m) => !!countRule(m[1]) && !!countRule(m[2]),
+    count: (g, pl, m, self) => Math.max(...[m[1], m[2]].map((part) => { const h = countRule(part); return h ? h.rule.count(g, pl, h.m, self, h.t) : 0; })) },
+  // v1.113: Mycosynth Fiend "for each poison counter your opponents have".
+  { id: 'oppPoison', label: 'poison counters your opponents have', example: 'poison counter your opponents have',
+    re: /^poison counters? (?:your opponents have|each opponent has|among your opponents)$/, count: (g, pl) => g.opponents(pl).reduce((s, o) => s + (o.poison || 0), 0) },
+  // v1.113: Bighorner Rancher "the greatest toughness among other creatures you control".
+  { id: 'greatestToughness', label: 'the greatest toughness among your creatures', example: 'the greatest toughness among creatures you control',
+    re: /^(?:the )?greatest toughness among (other )?creatures (you control|on the battlefield)$/,
+    count: (g, pl, m, self) => Math.max(0, ...(m[2] === 'you control' ? pl.battlefield : g.allPerms()).filter((p) => g.isCreature(p) && !(m[1] && p === self)).map((p) => g.toughness(p))) },
   { id: 'totalPower', label: 'the total power of your creatures', example: 'the total power of creatures you control',
     re: /^(?:the )?total power of (.+)$/, ok: (m) => !/\bgoaded\b/.test(m[1]), count: (g, pl) => pl.battlefield.filter((p) => g.isCreature(p)).reduce((s, p) => s + Math.max(0, g.power(p)), 0) },
   // Aetherflux Reservoir (v1.71): the spell being cast counts too.

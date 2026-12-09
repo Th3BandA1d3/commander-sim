@@ -174,6 +174,7 @@ export class Game {
   enterBonusFor(e, c) { return e.enterBonus && c.def.isCreature && this.defHasSubtype(c.def, e.enterBonus.subtype, c.owner) ? { p1p1: e.enterBonus.n } : {}; }
   equipFits(ab, c) { return (!ab.subtype || this.hasSubtype(c, ab.subtype)) && (!ab.legendary || c.def.isLegendary) && (!ab.commander || c.isCommander) && (!ab.worthy || (c.def.isLegendary && !this.hasSubtype(c, 'villain') && this.colorsOf(c).some((k) => k === 'R' || k === 'W'))); } // worthy: legendary non-Villain, red and/or white
   playerHexproof(pl) { return pl.battlefield.some((src) => src.def.statics.some((st) => st.youHexproof && (!st.cond || this.condMet(pl, st.cond, src)))); }
+  playerShroud(pl) { return pl.battlefield.some((src) => src.def.statics.some((st) => st.youShroud)); } // v1.113 (Ivory Mask)
   flashGranted(pl, def) {
     for (const q of this.alive) for (const src of q.battlefield) for (const st of src.def.statics) if (st.kind === 'flashFor' && (st.any || q === pl) && (st.all ? !st.whileTapped || src.tapped : this.defHasSubtype(def, st.subtype, pl))) return true;
     return false;
@@ -236,6 +237,8 @@ export class Game {
       case 'target': return players;
       case 'prevPlayer': return (ctx.targets || []).flat().filter((z) => z?.kind === 'player' && !z.player.lost).map((z) => z.player);
       case 'that': return [ctx.that].filter((q) => q && !q.lost);
+      case 'prevController': return [...new Set((ctx.memo?.prev || []).map((z) => z.controller))].filter((q) => q && !q.lost); // v1.113
+      case 'prevOwner': return [...new Set((ctx.memo?.prev || []).map((z) => z.perm?.owner || z.controller))].filter((q) => q && !q.lost);
       case 'defending': { const d = this.combat?.attackers.find((a) => a.attacker === source)?.defender; return d && !d.lost && d.battlefield ? [d] : []; }
       default: return [pl];
     }
@@ -307,7 +310,7 @@ export class Game {
     // Duplicant: the power and toughness of the last creature card exiled with it.
     if (p.flags?.imprinted && p.def.statics.some((st) => st.kind === 'duplicant')) b = [parseInt(p.flags.imprinted.power, 10) || 0, parseInt(p.flags.imprinted.toughness, 10) || 0];
     const cda = p.def.statics.find((s) => s.kind === 'cdaPT');
-    if (cda) { const k = this.countFor(p.controller, cda.count, p) * (cda.twice ? 2 : 1); b = [k, cda.which === 'both' ? k + (cda.plusT || 0) : b[1]]; }
+    if (cda) { const k = this.countFor(p.controller, cda.count, p) * (cda.twice ? 2 : 1); b = cda.which === 'toughness' ? [b[0], k] : [k, cda.which === 'both' ? k + (cda.plusT || 0) : b[1]]; }
     if (mods.base) b = mods.base;
     return b;
   }
@@ -430,6 +433,11 @@ export class Game {
   condMet(pl, c, source, x = 0, ctx = null) {
     switch (c.k) {
       case 'not': return !this.condMet(pl, c.c, source, x, ctx);
+      // v1.113: "no creatures are on the battlefield", "your opponents control no creatures"; "an opponent has more life than you"; "that player has no cards in hand".
+      case 'countPhrase': { const k = this.countFor(pl, c.phrase, source); return (c.min == null || k >= c.min) && (c.max == null || k <= c.max); }
+      case 'subjectPT': { const sj = ctx?.subject; return !!sj && sj.zone === 'battlefield' && this.power(sj) === c.p && this.toughness(sj) === c.t; }
+      case 'oppMoreLife': return this.opponents(pl).some((o) => o.life > pl.life);
+      case 'thatHand': { const who = ctx?.that || ctx?.memo?.that; return !!who && who.hand.length <= c.max; }
       case 'totalTough': return pl.battlefield.filter((q) => this.isCreature(q)).reduce((n2, q) => n2 + Math.max(0, this.toughness(q)), 0) >= c.min;
       case 'wasCast': return !!source?.flags?.wasCast;
       case 'subjectStrictlyBiggest': { const sj = ctx?.subject; if (!sj || sj.zone !== 'battlefield') return false; const pw = this.power(sj); return this.allPerms().every((q) => q === sj || !this.isCreature(q) || this.power(q) < pw); }
@@ -1734,7 +1742,7 @@ export class Game {
     if (!spec) return [];
     const out = [];
     if (spec.playersOnly || spec.players || spec.any) {
-      for (const p of this.alive) if (!(spec.opponentOnly && p === controller) && !(p !== controller && this.playerHexproof(p))) out.push({ kind: 'player', player: p });
+      for (const p of this.alive) if (!(spec.opponentOnly && p === controller) && !(p !== controller && this.playerHexproof(p)) && !this.playerShroud(p)) out.push({ kind: 'player', player: p });
       if (spec.playersOnly) return out;
     }
     for (const p of this.allPerms()) {
@@ -2806,10 +2814,13 @@ export class Game {
     if (e.cond && !this.condMet(pl, e.cond, source, ctx.x || 0, ctx)) return;
     if (e.mayDraw && !pl.isAI && !(await pl.ctrl.yesNo(this, pl, `Draw a card (${source?.def?.name || 'trigger'})?`, source))) return;
     if (e.xFrom === 'attackingPower') x = (this.combat?.attackers || []).reduce((n2, a) => n2 + Math.max(0, this.power(a.attacker)), 0);
-    if (e.xCount && !String(e.xCount).startsWith('@') && !/^(other )?[a-z]+s?$/.test(e.xCount)) x = this.countFor(pl, e.xCount, source) * (e.xMul || 1);
+    // v1.113: "for each tapped creature target opponent controls": counted from the targeted player's side.
+    if (e.xFor === 'defending' || e.xFor === 'that') { const tp = this.whoList({ who: e.xFor }, ctx, pl, [], source)[0]; x = tp ? this.countFor(tp, e.xCount, null) * (e.xMul || 1) : 0; }
+    else if (e.xFor === 'target') { const tp = (t || []).find((z) => z?.kind === 'player')?.player || (ctx.targets || []).flat().find((z) => z?.kind === 'player')?.player; x = tp ? this.countFor(tp, e.xCount, null) * (e.xMul || 1) : 0; }
+    else if (e.xCount && !String(e.xCount).startsWith('@') && !/^(other )?[a-z]+s?$/.test(e.xCount)) x = this.countFor(pl, e.xCount, source) * (e.xMul || 1);
     else if (e.xCount === '@discarded') x = ctx.memo?.discarded || 0;
     else if (e.xCount === '@lifeLost') x = ctx.memo?.lifeLost || 0;
-    else if (e.xCount === '@prevCmc') x = (ctx.memo?.prev || []).reduce((s2, z) => s2 + (z.perm?.def?.cmc || 0), 0);
+    else if (e.xCount === '@prevCmc') x = (ctx.memo?.prev || []).length ? (ctx.memo.prev).reduce((s2, z) => s2 + (z.perm?.def?.cmc || 0), 0) : ctx.memo?.revealed?.def?.cmc || 0; // v1.113: or the card just revealed (Dark Confidant)
     else if (e.xCount === '@destroyed') x = ctx.memo?.destroyed || 0;
     else if (e.xCount === '@amount') x = ctx.amount ?? ctx.memo?.returnedCount ?? 0; // "that many": the trigger's amount, or the cards just returned (Vengeful Regrowth)
     else if (e.xCount === '@blockers') x = ctx.blockers || 0;
@@ -2827,16 +2838,25 @@ export class Game {
     else if (e.xCount === '@targetPower') { const tp = (t || []).find((z) => z?.kind === 'perm')?.perm || ctx.subject; x = tp && tp.zone === 'battlefield' ? Math.max(0, this.power(tp)) : 0; }
     else if (e.xCount === '@spellMv') x = ctx.subject?.def?.cmc || 0;
     else if (e.xCount === '@chosenTypeCount') { const ty = ctx.memo?.chosenType || source?.flags?.chosenType; x = ty ? pl.battlefield.filter((p) => this.hasSubtype(p, ty)).length : 0; }
-    else if (e.xCount === '@prevMv') x = ctx.memo?.prev?.[0]?.perm?.def?.cmc ?? ctx.subject?.def?.cmc ?? 0;
+    else if (e.xCount === '@prevMv') x = ctx.memo?.prev?.[0]?.perm?.def?.cmc ?? ctx.memo?.revealed?.def?.cmc ?? ctx.subject?.def?.cmc ?? 0;
     else if (e.xCount === '@subjectP1P1') x = ctx.subject ? (ctx.subject.zone === 'battlefield' ? ctx.subject.counters.p1p1 || 0 : ctx.subject.lastCounters?.p1p1 || 0) : 0;
     // Off the battlefield (a dies trigger, Termagant Swarm): its last known power — printed power plus its counters.
     else if (e.xCount === '@selfPower') x = source?.zone === 'battlefield' ? Math.max(0, this.power(source)) : Math.max(0, (parseInt(source?.def?.power, 10) || 0) + (source?.lastCounters?.p1p1 || 0) - (source?.lastCounters?.m1m1 || 0));
+    // v1.113: "its power" — the creature an earlier part of the ability targeted, else the trigger's creature, else this card.
+    else if (e.xCount === '@itsPower') {
+      const pv = (ctx.memo?.prev || [])[0]; const sj = ctx.subject;
+      if (pv?.perm) x = pv.perm.zone === 'battlefield' ? Math.max(0, this.power(pv.perm)) : Math.max(0, pv.power || 0);
+      else if (sj && sj !== source && sj.def?.isCreature && (sj.zone === 'battlefield' || sj.zone === 'graveyard')) x = sj.zone === 'battlefield' ? Math.max(0, this.power(sj)) : Math.max(0, parseInt(sj.def.power, 10) || 0);
+      else x = source?.zone === 'battlefield' ? Math.max(0, this.power(source)) : Math.max(0, (parseInt(source?.def?.power, 10) || 0) + (source?.lastCounters?.p1p1 || 0) - (source?.lastCounters?.m1m1 || 0));
+    }
+    else if (e.xCount === '@lastCardPower') x = Math.max(0, parseInt(this.lastAffected?.def?.power, 10) || 0); // v1.113 (Mirkwood Elk)
     else if (e.xCount === '@selfToughness') x = source?.zone === 'battlefield' ? Math.max(0, this.toughness(source)) : 0;
     else if (e.xCount === '@targetSpellMv') x = (ctx.targets || []).flat().find((z) => z?.kind === 'spell')?.item?.card?.def?.cmc ?? ctx.memo?.spellMv ?? 0;
     else if (e.xCount === '@lastCountersAll') x = Object.values(source?.zone === 'battlefield' ? source.counters : source?.lastCounters || {}).reduce((a2, b2) => a2 + (b2 || 0), 0);
     else if (e.xCount === '@oppsAttacked') x = this.countPer(pl, 'opponent you attacked this turn');
     else if (e.xCount) x = (e.xCount === '@sacPower' ? (ctx.sacPower || 0) : e.xCount === '@hand' ? pl.hand.length : e.xCount === '@life' ? pl.life : pl.battlefield.filter((p) => this.cardMatchesText(p.def, e.xCount.replace(/s$/, '').replace(/^(other )?/, ''))).length) * (e.xMul || 1);
     if (e.xHalf) x = e.xHalf === 'up' ? Math.ceil(x / 2) : Math.floor(x / 2);
+    if (e.xTimes) x *= e.xTimes; // v1.113: "equal to twice its power" (Duggan)
     if (e.who === 'sameTarget') { const prev = (ctx.targets || []).flat().filter((z) => z?.kind === 'player').map((z) => z.player); for (const p of prev) this.loseLife(p, this.num(e.n, x), source); return; }
     if (e.who === 'that' && ctx.that) {
       if (e.type === 'loseLife') { this.loseLife(ctx.that, this.num(e.n, x), source); return; }
@@ -2846,7 +2866,7 @@ export class Game {
     let perms = (t || []).filter((z) => z?.kind === 'perm' && z.perm.zone === 'battlefield').map((z) => z.perm);
     // "…that creature" / "…it": the permanent targeted by the previous sentence, or the trigger's subject.
     if (e.onCreated) { const cr = [...(ctx.memo?.created || []), ...(ctx.memo?.reanimated || [])].filter((p) => p.zone === 'battlefield'); perms = cr.length ? cr : (ctx.memo?.prev || []).map((z) => z.perm).filter((p) => p?.zone === 'battlefield'); }
-    if (e.onPrev) { const prev = (ctx.memo?.prev || []).map((z) => z.perm).filter((p) => p?.zone === 'battlefield'); perms = prev.length ? prev : [ctx.victim || ctx.subject].filter((p) => p?.zone === 'battlefield'); }
+    if (e.onPrev) { const prev = (ctx.memo?.prev || []).map((z) => z.perm).filter((p) => p?.zone === 'battlefield'); const rean = (ctx.memo?.reanimated || []).filter((p) => p.zone === 'battlefield'); perms = prev.length ? prev : rean.length ? rean : [ctx.victim || ctx.subject].filter((p) => p?.zone === 'battlefield'); } // v1.113: or the card just returned (Defy Death)
     const players = (t || []).filter((z) => z?.kind === 'player' && !z.player.lost).map((z) => z.player);
     switch (e.type) {
       case 'noop': return;
@@ -3320,11 +3340,19 @@ export class Game {
         return;
       }
       case 'poison': {
-        const who = e.who === 'that' ? [ctx.that].filter(Boolean) : e.who === 'eachOpponent' ? this.opponents(pl) : players;
+        const who = e.who === 'that' ? [ctx.that].filter(Boolean) : e.who === 'eachOpponent' ? this.opponents(pl) : ['prevPlayer', 'each', 'defending'].includes(e.who) ? this.whoList(e, ctx, pl, players, source) : players;
         for (const p of who) if (p && !p.lost) { p.poison = (p.poison || 0) + n; this.log(`${p.name} gets ${n} poison (${p.poison}).`); }
         return;
       }
-      case 'loseHalf': { const vs = e.who === 'eachOpponent' ? this.opponents(pl) : [e.who === 'that' ? ctx.that : pl]; for (const v of vs) if (v && !v.lost) this.loseLife(v, e.down ? Math.floor(v.life / 2) : Math.ceil(v.life / 2), source); return; }
+      case 'loseHalf': { const vs = e.who === 'eachOpponent' ? this.opponents(pl) : e.who === 'each' ? [...this.alive] : [e.who === 'that' ? ctx.that : pl]; const dv = e.div || 2; for (const v of vs) if (v && !v.lost) this.loseLife(v, e.down ? Math.floor(v.life / dv) : Math.ceil(v.life / dv), source); return; }
+      case 'discardUpTo': { // v1.113: "Discard up to two cards, then draw that many cards"
+        const k = Math.min(n, pl.hand.length); if (ctx.memo) ctx.memo.discarded = 0; if (!k) return;
+        const cards = await pl.ctrl.chooseCards(this, pl, { title: `Discard up to ${k} card(s)`, cards: pl.hand, min: 0, max: k, purpose: 'discard' });
+        for (const c of cards || []) await this.moveCard(c, 'graveyard');
+        if (ctx.memo) ctx.memo.discarded = (cards || []).length; this.log(`${pl.name} discards ${(cards || []).length}.`);
+        return;
+      }
+      case 'experience': pl.experience = (pl.experience || 0) + n; this.log(`${pl.name} gets ${n} experience counter${n === 1 ? '' : 's'} (${pl.experience}).`); return; // v1.113
       case 'attachSelfToCreated': { const tk = (ctx.memo?.created || []).filter((c) => c.zone === 'battlefield').pop(); if (tk && source.zone === 'battlefield') { source.attachedTo = tk; this.log(`${source.def.name} is attached to ${tk.def.name}.`); } return; }
       case 'kwCounter': for (const p of perms) { this.addCounters(p, 'kw:' + e.kw, 1); this.log(`${p.def.name} gets a ${e.kw} counter.`); } return;
       case 'setBase': { const list = e.who === 'self' ? [source].filter((p) => p?.zone === 'battlefield') : (ctx.memo?.prev || []).map((z) => z.perm).filter((p) => p?.zone === 'battlefield'); for (const p of (list.length ? list : perms)) { p.temp.push({ p: 0, t: 0, base: [e.p, e.t] }); this.log(`${p.def.name} has base power and toughness ${e.p}/${e.t} until end of turn.`); } return; }
@@ -3823,7 +3851,7 @@ export class Game {
       case 'gainLife': if (/^@subject/.test(e.n)) { const sj = ctx.subject; const v = sj ? (e.n === '@subjectToughness' ? this.toughness(sj) : this.power(sj)) : 0; this.gainLife(pl, v); return; }
         if (e.who === 'each') { for (const q of this.alive) { this.gainLife(q, n); } return; }
         // v1.112: "target player gains 3 life" goes to that player (it used to go to you), and other players by word.
-        if (['target', 'prevPlayer', 'that', 'eachOpponent', 'defending'].includes(e.who)) { for (const q of this.whoList(e, ctx, pl, players, source)) this.gainLife(q, n); return; }
+        if (['target', 'prevPlayer', 'that', 'eachOpponent', 'defending', 'prevController', 'prevOwner'].includes(e.who)) { for (const q of this.whoList(e, ctx, pl, players, source)) this.gainLife(q, n); return; }
         this.gainLife(pl, e.perOpponent ? n * this.opponents(pl).length : n);
         if (e.alsoThat && ctx.that && ctx.that !== pl && !ctx.that.lost) { this.gainLife(ctx.that, n); }
         return;
@@ -4030,6 +4058,12 @@ export class Game {
         this.lastDid = false;
         const cands = e.group ? pl.battlefield.filter((c) => c !== (e.other ? source : null) && this.matchesFilter(c, e.group, pl, source) && (e.group.types.includes('creature') ? this.isCreature(c) : true)) : pl.battlefield.filter((c) => (e.filter === 'creature or land' ? this.isCreature(c) || this.isLand(c) : e.filter === 'creature' ? this.isCreature(c) : e.filter === 'permanent' ? true : e.filter === 'nonland permanent' ? !this.isLand(c) : c.def.types.includes(e.filter)));
         if (!cands.length) return;
+        if (e.count > 1) { // v1.113: "Sacrifice two lands" (Lotus Field)
+          const k = Math.min(e.count, cands.length);
+          const picks = k === cands.length ? cands.slice() : await pl.ctrl.chooseCards(this, pl, { title: `Sacrifice ${k} ${e.filter}s`, cards: cands, min: k, max: k, purpose: 'sacrifice' });
+          for (const c of picks || []) { this.log(`${pl.name} sacrifices ${c.def.name}.`); await this.sacrifice(c); }
+          this.lastDid = (picks || []).length === e.count; return;
+        }
         const [c] = await pl.ctrl.chooseCards(this, pl, { title: `Sacrifice a ${e.filter}`, cards: cands, min: 1, max: 1, purpose: 'sacrifice' });
         if (c) { if (ctx.memo) ctx.memo.sacPower = this.isCreature(c) ? this.power(c) : 0; this.log(`${pl.name} sacrifices ${c.def.name}.`); await this.sacrifice(c); this.lastDid = true; }
         return;
@@ -4089,6 +4123,15 @@ export class Game {
           if (toGy) { this.remove(top); this.put(top, pl, 'graveyard'); }
           this.log(`${p.def.name} explores: reveals ${top.def.name}${toGy ? ' (to graveyard)' : ''} and gets a +1/+1 counter.`);
         }
+        return;
+      }
+      // v1.113: "Sacrifice ~ unless you pay {G}{G}" (Krosan Cloudscraper, Sunken City): pay if you can and want to, or sacrifice it.
+      case 'sacUnlessPay': {
+        if (source?.zone !== 'battlefield') return;
+        const cost = parseCost(e.cost);
+        const plan = planPayment(this, pl, cost, 0, 0, { artifact: true });
+        if (plan && (await pl.ctrl.yesNo(this, pl, `${source.def.name}: pay ${e.cost}? If you don't, it's sacrificed.`, source))) { await executePayment(this, pl, plan); this.log(`${pl.name} pays ${e.cost} for ${source.def.name}.`); return; }
+        this.log(`${pl.name} sacrifices ${source.def.name}.`); await this.sacrifice(source);
         return;
       }
       case 'payOrStop': {
@@ -4724,6 +4767,8 @@ export class Game {
         if (this.hasKw(a.attacker, 'flanking')) for (const b of a.blockers) if (!this.hasKw(b, 'flanking')) { b.temp.push({ p: -1, t: -1 }); this.log(`${b.def.name} gets -1/-1 (flanking).`); }
         for (const b of a.blockers) await this.fireTriggers('blocks', { subject: b, player: d, that: a.attacker });
       }
+      // v1.113: "Whenever ~ attacks and isn't blocked" (Guiltfeeder).
+      for (const a of mine) if (!a.blockers.length && a.attacker.zone === 'battlefield') await this.fireTriggers('unblocked', { subject: a.attacker, player: pl, that: d });
     }
     this.io.update();
     // Combat tricks: defenders first, then the attacker.
