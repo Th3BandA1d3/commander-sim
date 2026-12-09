@@ -4230,7 +4230,7 @@ console.log('Randomness and state conditions (v1.114)');
   });
 }
 
-console.log('Turn history (v1.115)');
+console.log('Turn history (v1.116)');
 {
   const bears = (n = 'Grizzly Bears', pt = '2', extra = {}) => card(n, 'Creature — Bear', '', { power: pt, toughness: pt, ...extra });
   const ok = (d) => assert.deepEqual(unhandledOf(d), [], d.name);
@@ -4379,6 +4379,42 @@ console.log('Turn history (v1.115)');
     assert.deepEqual(ca.spell.effects[1].cond, { k: 'not', c: { k: 'attacked' } });
   });
 }
+console.log('\nAbility tokens (v1.116)');
+await test('an ability token grants the keyword, and "until end of turn" ones go away in cleanup', async () => {
+  const g = game(); const [a] = g.players;
+  const bear = await onField(g, a, card('Grizzly Bears', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  assert.ok(!g.hasKw(bear, 'double strike'));
+  assert.ok(g.addManualKeyword(bear, 'double strike', true)); assert.ok(g.hasKw(bear, 'double strike'));
+  assert.ok(g.addManualKeyword(bear, 'indestructible', false)); assert.ok(g.hasKw(bear, 'indestructible'));
+  assert.ok(!g.addManualKeyword(bear, 'indestructible', true), 'no duplicate token');
+  assert.deepEqual(g.manualKeywords(bear), [{ kw: 'double strike', eot: true }, { kw: 'indestructible', eot: false }]);
+  await g.runPhase(a, 'cleanup');
+  assert.ok(!g.hasKw(bear, 'double strike'), 'end-of-turn token removed');
+  assert.ok(g.hasKw(bear, 'indestructible'), 'token that stays is kept');
+  await g.runPhase(g.players[1], 'untap'); assert.ok(g.hasKw(bear, 'indestructible'), 'kept through the next turn');
+});
+await test('ability tokens work in the rules: haste, indestructible, protection; removing one and leaving play clear it', async () => {
+  const g = game(); const [a, b] = g.players;
+  const bear = await onField(g, a, card('Grizzly Bears', 'Creature — Bear', '', { power: '2', toughness: '2' })); bear.sick = true;
+  g.addManualKeyword(bear, 'haste'); assert.ok(g.hasKw(bear, 'haste'));
+  g.addManualKeyword(bear, 'indestructible', false); bear.damage = 5; await g.checkSBA(); assert.equal(bear.zone, 'battlefield', 'indestructible survives lethal damage');
+  bear.damage = 0;
+  g.addManualKeyword(bear, 'prot:W', false); assert.ok(g.keywords(bear).has('prot:W'));
+  assert.ok(g.removeManualKeyword(bear, 'prot:W')); assert.ok(!g.keywords(bear).has('prot:W'));
+  assert.ok(!g.removeManualKeyword(bear, 'prot:W'), 'nothing left to remove');
+  g.removeManualKeyword(bear, 'indestructible'); bear.damage = 5; await g.checkSBA(); assert.equal(bear.zone, 'graveyard');
+  assert.equal(g.manualKeywords(bear).length, 0, 'tokens gone when it leaves the battlefield');
+  assert.ok(!g.addManualKeyword(bear, 'flying'), 'only permanents on the battlefield get tokens');
+});
+await test('ability tokens survive save and load', async () => {
+  const g = game(); const [a] = g.players;
+  const bear = await onField(g, a, card('Grizzly Bears', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  g.addManualKeyword(bear, 'flying', false); g.addManualKeyword(bear, 'lifelink', true);
+  const g2 = gameFromSnapshot(JSON.parse(JSON.stringify(snapshot(g))), { io: g.io });
+  const b2 = g2.players[0].battlefield.find((c) => c.def.name === 'Grizzly Bears');
+  assert.ok(g2.hasKw(b2, 'flying') && g2.hasKw(b2, 'lifelink'));
+  assert.deepEqual(g2.manualKeywords(b2).map((m) => m.eot), [false, true]);
+});
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

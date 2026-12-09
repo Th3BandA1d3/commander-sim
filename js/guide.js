@@ -192,7 +192,7 @@ export const GUIDE = [
       <li><b>Stuck?</b> Tap 💡 <b>Hint</b>. The coach suggests a good move and explains why.</li>
       <li><b>Play a card:</b> cards that glow in your hand can be played now. Drag one onto your side of the table, or tap it and pick what to do.</li>
       <li><b>Read a card:</b> press and hold any card to see it large. If it has two sides, tap ⟲ to flip it.</li>
-      <li><b>Card menu:</b> tap a card on the table to use its abilities, add counters, move it, and more. <b>Rulings</b> there shows official answers to common rules questions about it.</li>
+      <li><b>Card menu:</b> tap a card on the table to use its abilities, add counters or ability tokens (flying, haste, indestructible and more, for this turn or to stay), move it, and more. <b>Rulings</b> there shows official answers to common rules questions about it.</li>
       <li><b>See other players:</b> tap an empty spot on anyone's area to zoom in on it. Use the name buttons at the top to switch players, and <b>⊞ Table</b> to see everyone again.</li>
       <li><b>Attack:</b> tap your creatures to choose attackers, pick who they attack at the top, then confirm. A creature that arrived this turn can't attack yet (it shows a "z").</li>
       <li><b>Block:</b> when you're attacked, tap one of your creatures, then tap the attacker it should stand in front of.</li>

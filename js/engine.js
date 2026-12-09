@@ -28,6 +28,18 @@ const GRANTED_KW_TRIGGERS = { etb: ['evolve'], cast: ['prowess'], attacks: ['mel
 const COLOR_OF = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
 // v1.114: does a condition (or any part of it) have this kind?
 function condHas(c, k) { if (!c || typeof c !== 'object') return false; if (c.k === k) return true; return condHas(c.c, k) || (Array.isArray(c.of) && c.of.some((q) => condHas(q, k))); }
+// Ability tokens a player can put on a permanent by hand (v1.116). Keys are the engine's keyword names.
+export const ABILITY_TOKENS = [
+  ['flying', 'Flying'], ['first strike', 'First strike'], ['double strike', 'Double strike'], ['deathtouch', 'Deathtouch'],
+  ['lifelink', 'Lifelink'], ['trample', 'Trample'], ['vigilance', 'Vigilance'], ['haste', 'Haste'], ['menace', 'Menace'],
+  ['reach', 'Reach'], ['indestructible', 'Indestructible'], ['hexproof', 'Hexproof'], ['shroud', 'Shroud'],
+  ['infect', 'Infect'], ['defender', 'Defender'], ['cantblock', "Can't block"],
+  ['prot:W', 'Protection from white'], ['prot:U', 'Protection from blue'], ['prot:B', 'Protection from black'],
+  ['prot:R', 'Protection from red'], ['prot:G', 'Protection from green'],
+];
+const ABILITY_LABEL = Object.fromEntries(ABILITY_TOKENS);
+export function kwName(k) { return ABILITY_LABEL[k] || k[0].toUpperCase() + k.slice(1); }
+export function kwLabel(k) { return kwName(k).toLowerCase(); }
 export const PHASES = ['untap', 'upkeep', 'draw', 'main1', 'combat', 'main2', 'end', 'cleanup'];
 export const PHASE_LABEL = { untap: 'Untap', upkeep: 'Upkeep', draw: 'Draw', main1: 'Main 1', combat: 'Combat', main2: 'Main 2', end: 'End', cleanup: 'Cleanup' };
 const ZONES = ['library', 'hand', 'graveyard', 'exile', 'command', 'battlefield'];
@@ -732,6 +744,24 @@ export class Game {
     return s;
   }
   hasKw(p, k) { return this.keywords(p).has(k); }
+
+  // Ability tokens (v1.116): keywords a player adds by hand from a card's Manual adjustments. They're stored as temp
+  // effects, so saves, online play, "loses all abilities" and leaving the battlefield treat them like any granted keyword.
+  // "Until end of turn" ones go away in cleanup; ones that stay are kept (until: 'manual') until removed or the card leaves.
+  manualKeywords(p) { return (p.temp || []).filter((t) => t.manualKw).map((t) => ({ kw: t.keywords[0], eot: !t.until })); }
+  addManualKeyword(p, kw, eot = true) {
+    if (!p || p.zone !== 'battlefield' || this.manualKeywords(p).some((m) => m.kw === kw)) return false;
+    p.temp.push({ p: 0, t: 0, keywords: [kw], manualKw: true, ...(eot ? {} : { until: 'manual' }) });
+    this.log(`(Manual) ${p.def.name} gains ${kwLabel(kw)}${eot ? ' until end of turn' : ''}.`);
+    return true;
+  }
+  removeManualKeyword(p, kw) {
+    const before = p.temp.length;
+    p.temp = p.temp.filter((t) => !(t.manualKw && t.keywords[0] === kw));
+    if (p.temp.length === before) return false;
+    this.log(`(Manual) ${p.def.name} loses the ${kwLabel(kw)} token.`);
+    return true;
+  }
 
   // ---------- zones ----------
   put(card, pl, zone, top = true) {

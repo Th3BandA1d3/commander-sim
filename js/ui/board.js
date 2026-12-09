@@ -1,7 +1,7 @@
 // Game screen: renders the table and implements the human player's controller.
 // The engine awaits promises from HumanController; the UI resolves them from taps and buttons.
 import { quickActions } from '../quick.js';
-import { Game, PHASES, PHASE_LABEL, INF_LIFE, LOOP_CAP } from '../engine.js';
+import { Game, PHASES, PHASE_LABEL, INF_LIFE, LOOP_CAP, ABILITY_TOKENS, kwLabel, kwName } from '../engine.js';
 const lifeTxt = (n) => (n >= INF_LIFE ? '∞' : n);
 import { manaSources, tapForMana, planWith, paySources, costLabel } from '../mana.js';
 import { CREATURE_TYPES } from '../data/creature-types.js';
@@ -249,9 +249,11 @@ export class GameView {
     const ctr = Object.entries(c.counters).filter(([, v]) => v).map(([k, v]) => `<span class="ctr ctr-${k}">${k === 'p1p1' ? '+' : k === 'm1m1' ? '−' : k === 'loyalty' ? '◆' : ''}${v}</span>`).join('');
     const sick = c.zone === 'battlefield' && cre && c.sick && !g.hasKw(c, 'haste') && c.controller === g.activePlayer() ? '<span class="sick" title="Summoning sick">z</span>' : '';
     const eq = (c.attachedTo ? '<span class="att" title="Attached">⛓</span>' : '') + (c.zone === 'battlefield' && c.flags?.ringBearer ? `<span class="ring" title="Ring-bearer — the Ring has ${c.controller?.ringLevel || 0} of 4 abilities">💍${c.controller?.ringLevel || ''}</span>` : '');
+    const mkw = c.zone === 'battlefield' && c.temp?.length ? g.manualKeywords(c) : [];
+    const abt = mkw.length ? `<span class="abt" title="Ability tokens: ${h(mkw.map((x) => kwName(x.kw)).join(', '))}">✦${mkw.length > 1 ? mkw.length : ''}</span>` : '';
     const blk = m?.kind === 'block' && m.assign.has(c) ? `<span class="blk">blocks ${h(m.assign.get(c).def.name)}</span>` : '';
     const face = img ? `<img src="${h(img)}" alt="${h(d.name)}" loading="lazy" draggable="false">` : `<div class="txt">${manaCost(d.manaCostStr)}<b>${h(d.name)}</b><small>${h(d.typeLine.replace('Token ', ''))}</small><small>${manaSymbols(h(d.oracle.slice(0, 60).replace(/\{[^}]*$/, '')))}</small></div>`;
-    return `<div class="${cls}" data-card="${c.id}" ${extra}>${face}${pt}${ctr}${sick}${eq}${blk}</div>`;
+    return `<div class="${cls}" data-card="${c.id}" ${extra}>${face}${pt}${ctr}${sick}${eq}${abt}${blk}</div>`;
   }
 
   groupLands(cards) {
@@ -752,6 +754,7 @@ export class GameView {
     if (kwSet.has('noabilities')) kw.push('has lost its abilities');
     const CN = { p1p1: '+1/+1', m1m1: '−1/−1', loyalty: 'Loyalty' };
     const counters = Object.entries(c.counters).filter(([, v]) => v > 0);
+    const myKw = onBf ? g.manualKeywords(c) : [];
     const tokens = (d.tokenParts || []).filter((t) => t.id);
     const legal = d.legal ? `<span class="legal ${d.legal}">Commander: ${h(d.legal.replace('_', ' '))}</span>` : '';
     const s = sheet(`
@@ -772,6 +775,9 @@ export class GameView {
         ${src && !c.tapped ? `<div class="acts">${[...new Set(src.units.flat())].map((col) => `<button class="btn ghost" data-mana="${col}">Tap for ${sym(col)}</button>`).join('')}</div>` : ''}
         ${onBf ? `<div class="ctrrow">${counters.map(([k, v]) => `<span class="ctrchip"><button data-ctr="${h(k)}" data-v="-1" aria-label="Remove">−</button><b>${v}</b> ${h(CN[k] || k)}<button data-ctr="${h(k)}" data-v="1" aria-label="Add">+</button></span>`).join('')}
           <select class="addctr" aria-label="Add a counter"><option value="">+ Counter…</option>${['p1p1', 'm1m1', 'loyalty', 'charge', 'shield', 'stun', 'lore', 'time', 'oil', 'other'].map((k) => `<option value="${k}">${CN[k] || k[0].toUpperCase() + k.slice(1)}</option>`).join('')}</select></div>` : ''}
+        ${onBf ? `<div class="ctrrow kwrow">${myKw.map((x) => `<span class="ctrchip kwchip">✦ ${h(kwName(x.kw))}${x.eot ? ' <small>this turn</small>' : ''}<button data-unkw="${h(x.kw)}" aria-label="Remove ${h(kwLabel(x.kw))}">✕</button></span>`).join('')}
+          <select class="addkw" aria-label="Add an ability token"><option value="">+ Ability…</option>${ABILITY_TOKENS.filter(([k]) => !myKw.some((x) => x.kw === k)).map(([k, l]) => `<option value="${h(k)}">${h(l)}</option>`).join('')}</select>
+          <select class="kwdur" aria-label="How long"><option value="eot">Until end of turn</option><option value="stay"${this.kwDur === 'stay' ? ' selected' : ''}>Stays</option></select></div>` : ''}
         ${onBf && tokens.length ? `<div class="acts">${tokens.map((t) => `<button class="btn ghost" data-tok="${h(t.id)}">Create ${h(t.name)} token</button>`).join('')}</div>` : ''}
         ${mine || onBf ? `<details class="manual"><summary>Manual adjustments</summary>
           <div class="grid">
@@ -799,11 +805,18 @@ export class GameView {
       if (k === 'other') k = 'counter';
       this.markUndo(); g.adjustCounter(c, k, 1); g.checkSBA(); s.close(); this.render(); this.cardSheet(c);
     });
+    s.el.querySelector('.kwdur')?.addEventListener('change', (e) => { this.kwDur = e.target.value; }); // remembered for the next token
+    s.el.querySelector('.addkw')?.addEventListener('change', (e) => {
+      const k = e.target.value; if (!k) return;
+      const eot = s.el.querySelector('.kwdur')?.value !== 'stay';
+      this.markUndo(); g.addManualKeyword(c, k, eot); s.close(); this.render(); this.cardSheet(c);
+    });
     s.el.addEventListener('click', async (e) => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.flagcard != null) { s.close(); reportIssue({ game: this.game, card: c.isToken ? '' : c.def.name, oracle: c.def.oracle }); return; }
       if (b.dataset.devcard != null) { s.close(); cardLab(c.def.name, { onSaved: () => this.applyCardEdit(c.def.name) }); return; }
       if (b.dataset.a != null) { const a = acts[+b.dataset.a]; s.close(); const m = this.mode; if (m && (m.kind === 'main' || m.kind === 'instant')) { this.mode = null; this.render(); m.resolve(a); } return; }
+      if (b.dataset.unkw) { this.markUndo(); g.removeManualKeyword(c, b.dataset.unkw); s.close(); this.render(); if (c.zone === 'battlefield') this.cardSheet(c); return; }
       if (b.dataset.ctr) { this.markUndo(); g.adjustCounter(c, b.dataset.ctr, +b.dataset.v); await g.checkSBA(); s.close(); this.render(); if (c.zone === 'battlefield') this.cardSheet(c); return; }
       if (b.dataset.tok) {
         b.disabled = true;
