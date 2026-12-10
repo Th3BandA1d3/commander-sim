@@ -6,7 +6,7 @@ import { trim } from '../js/scryfall.js';
 import { Game } from '../js/engine.js';
 import { AIController } from '../js/ai.js';
 import { planPayment } from '../js/mana.js';
-import { snapshot, restoreInto, gameFromSnapshot, defKey } from '../js/save.js';
+import { snapshot, restoreInto, gameFromSnapshot, defKey, unstickSnapshot } from '../js/save.js';
 import { withArt, printRow, setArt, pendingArtFromImport, hasArt, artToResolve, rememberPrecon, usePreconArt, useDefaultArt, useCollectorArt, pickCollector, preconSets, isPreconDeck } from '../js/art.js';
 import { unhandledOf } from '../js/cards.js';
 import { CARDS, byName, monoDeck } from './fixtures.mjs';
@@ -246,6 +246,27 @@ await test('snapshot mid-game, resume in a fresh game, play to the end', async (
   assert.ok(g2.over);
   for (const p of g2.players) for (const z of ['library', 'hand', 'graveyard', 'exile', 'command', 'battlefield']) for (const c of p[z]) assert.equal(c.zone, z);
   console.log('     resumed game winner:', w?.name, '· snapshot', Math.round(json.length / 1024), 'KB');
+});
+await test('Unstick: a game frozen mid-turn carries on in a fresh engine (v1.117)', async () => {
+  // Freeze the engine on a step that never finishes (what a stuck "Resolving…" looks like).
+  let frozen = null; let assists = 0;
+  const ps = decks().slice(0, 2).map(([n, d]) => mkP(n, d, 'normal'));
+  const g = new Game({ players: ps, seed: 11, settings: { maxTurns: 40 }, io: { pace: () => (++assists >= 25 ? new Promise(() => { frozen = true; }) : undefined) } });
+  g.run();
+  for (let k = 0; k < 400 && !frozen && !g.over; k++) await new Promise((r) => setTimeout(r, 5));
+  assert.ok(frozen, `the game froze (paces ${assists}, over ${g.over}, turn ${g.turn})`);
+  // A spell sitting on the stack goes back to its owner's hand.
+  const pl = g.players[0]; const sp = pl.hand.find((c) => !c.def.types.includes('land'));
+  if (sp) { g.remove(sp); sp.zone = 'stack'; g.stack.push({ id: 'sx', kind: 'spell', card: sp, controller: pl, chosen: { targets: [], effects: [] } }); }
+  const { snap, resumePoint } = unstickSnapshot(g);
+  assert.equal(g.stack.length, 0);
+  if (sp) assert.ok(pl.hand.includes(sp) && sp.zone === 'hand', 'the stuck spell went back to hand');
+  assert.ok(resumePoint.phase);
+  const g2 = gameFromSnapshot(JSON.parse(JSON.stringify(snap)), { io: {}, makeCtrl: (sp2) => new AIController(sp2.diff || 'normal') });
+  const turn = g2.turn;
+  await g2.run({ resume: true });
+  assert.ok(g2.over, 'the fresh game finished');
+  assert.ok(g2.turn > turn, 'play went on past the stuck turn');
 });
 await test('undo restores state in place, keeping player objects', async () => {
   const ps = decks().slice(0, 2).map(([n, d]) => mkP(n, d));

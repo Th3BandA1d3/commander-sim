@@ -7,6 +7,10 @@ import { APP_VERSION, REPO, ghToken } from '../devfixes.js';
 import { autocomplete } from '../scryfall.js';
 import { readSave } from '../save.js';
 
+// The player community (v1.117): talk with other players and the owner, suggest fixes and ideas.
+export const COMMUNITY_URL = 'https://www.reddit.com/r/CommanderRealms/';
+export const communityLink = (cls = 'btn ghost', label = '💬 Community on Reddit — r/CommanderRealms') => `<a class="${cls}" href="${COMMUNITY_URL}" target="_blank" rel="noopener">${label}</a>`;
+
 const FLAGS = 'edhsim.flags.v1'; // this device's own flagged issues
 const INBOX = 'edhsim.inbox.v1'; // reports received for review (the owner's device)
 export const KINDS = [['card', 'A card did the wrong thing'], ['rules', 'A rules problem (not one card)'], ['bug', 'Something broke or froze'], ['idea', 'An idea or wish']];
@@ -61,7 +65,7 @@ export function reportText(r, { from } = {}) {
 export function reportIssue({ game, card = '', texts = [], oracle = '', onDone } = {}) {
   const ctx = context(game);
   const s = sheet(`<h3>🚩 Report an issue</h3>
-    <p class="hint">Flag anything that played wrong. Your reports go to the app's owner to review.</p>
+    <p class="hint">Flag anything that played wrong. Your reports go to the app's owner to review. Want to talk it over or suggest something? Post on <a href="${COMMUNITY_URL}" target="_blank" rel="noopener">r/CommanderRealms</a>.</p>
     <label class="field">What kind of problem?<select name="kind">${KINDS.map(([v, l]) => `<option value="${v}" ${card && v === 'card' ? 'selected' : ''}>${h(l)}</option>`).join('')}</select></label>
     <label class="field">Which card? <small>(optional)</small><input name="card" list="rp-cards" autocomplete="off" placeholder="Card name" value="${h(card)}"><datalist id="rp-cards"></datalist></label>
     ${texts.length ? `<p class="hint">Text the game couldn't do on its own: <i>${h(texts.join(' '))}</i></p>` : ''}
@@ -112,7 +116,10 @@ export async function sendFlags({ who } = {}) {
 // ---- Settings section ----
 export function reportSettingsHtml() {
   const all = flags(); const todo = all.filter((f) => !f.sent);
-  return `<h4 id="reports">Report issues</h4>
+  return `<h4 id="community">Community</h4>
+    <p class="hint">Join r/CommanderRealms on Reddit to chat with other players and the owner, share decks, report bugs and suggest new features.</p>
+    <div class="acts col">${communityLink('btn go')}</div>
+    <h4 id="reports">Report issues</h4>
     <p class="hint">Playtesting? Flag anything that plays wrong — from here, the ☰ menu in a game, a card's details, or a "Manual step" box. Flags are kept on this phone until you send them; they go to the owner to review.</p>
     <div class="acts col"><button type="button" class="btn go" data-rk="new">🚩 Report an issue</button>${todo.length ? `<button type="button" class="btn ghost" data-rk="send">Send ${todo.length} flagged issue${todo.length > 1 ? 's' : ''} to the owner</button>` : ''}</div>
     ${all.length ? `<ul class="devlist flaglist">${all.slice(0, 20).map((f) => `<li><div class="dt"><b>${h(f.card || kindLabel(f.kind))}</b></div><small>${h(f.what.slice(0, 110))}</small><span class="tag ${f.sent ? 'ok' : 'todo'}">${f.sent ? 'sent' : 'not sent'}</span><span class="rowbtns"><button type="button" class="btn ghost small" data-rdel="${h(f.id)}">Remove</button></span></li>`).join('')}</ul>` : ''}`;

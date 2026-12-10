@@ -1211,3 +1211,4 @@ details.fxself > summary small { font-weight: 400; color: var(--muted); }
 .builder .tabwhat { margin: 4px 0 6px; }
 details.builder > .tabs.small { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 details.builder > .tabs.small button { padding: 8px 4px; }
+a.btn { text-decoration: none; color: inherit; }

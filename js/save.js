@@ -126,6 +126,23 @@ export function restoreInto(game, snap, makeCtrl, defCache) {
   return game;
 }
 
+// Failsafe "Unstick game" (v1.117): save a game whose engine has stopped moving so a fresh engine can carry on.
+// The board is kept as it is. Spells still on the stack go back to their owner's hand (a commander to the command
+// zone); copies and abilities just end. A main phase restarts its actions; any other step moves on to the next one.
+export function unstickSnapshot(game, extra = {}) {
+  for (const it of [...game.stack]) {
+    const c = it.card;
+    if (it.kind !== 'spell' || it.isCopy || !c || c.zone !== 'stack' || c.isToken) continue;
+    game.put(c, c.owner, c.isCommander ? 'command' : 'hand');
+  }
+  game.stack = [];
+  const order = ['untap', 'upkeep', 'draw', 'main1', 'combat', 'main2', 'end', 'cleanup'];
+  const i = order.indexOf(game.phase);
+  const resumePoint = ['main1', 'main2'].includes(game.phase) ? { phase: game.phase, started: true } : { phase: order[Math.min(i + 1, order.length - 1)] || 'main1', started: false };
+  const rp = game.resumePoint; game.resumePoint = resumePoint;
+  try { return { snap: snapshot(game, extra), resumePoint }; } finally { game.resumePoint = rp; }
+}
+
 export function gameFromSnapshot(snap, { io, makeCtrl, defCache }) {
   const g = new Game({ players: [], io, settings: snap.game.settings });
   return restoreInto(g, snap, makeCtrl, defCache);

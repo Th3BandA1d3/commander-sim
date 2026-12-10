@@ -4,7 +4,7 @@ import { STARTERS, starterByKey, loadStarterDeck } from './starters.js';
 import { devOn, devUnlocked, lockDev, checkDevCode, recordFound, APP_VERSION } from './devfixes.js';
 import { hostRoom, joinRoom, newCode, cleanCode, RemoteController } from './net.js';
 import { readFriends, writeFriends, addFriend, removeFriend, isFriend, isActive, agoText, sortPlayers, startFriends, friendsNet, cleanName as cleanPlayerName } from './friends.js';
-import { reportIssue, flags, reportSettingsHtml, bindReportSettings, importFromHash } from './ui/report.js';
+import { reportIssue, flags, reportSettingsHtml, bindReportSettings, importFromHash, COMMUNITY_URL } from './ui/report.js';
 import { devScreen, devUnlock } from './ui/devui.js';
 import { parseDeckText, deckToText, deckCount } from './deckparse.js';
 import { loadPublishedFixes } from './devfixes.js';
@@ -164,6 +164,7 @@ function home() {
     </div>
     ${ds.length ? `<h3 class="sub">Recent decks</h3><div class="decklist">${ds.slice(0, 3).map(deckRow).join('')}</div>` : `<p class="hint center">Start by building a deck from scratch, importing a list from ManaBox, Moxfield or Archidekt, or scanning your cards. New to Commander? Try <b>Learn</b>.</p>`}
     <div class="homefoot">
+      <a class="linkbtn" href="${COMMUNITY_URL}" target="_blank" rel="noopener">💬 r/CommanderRealms</a>
       <button class="linkbtn" data-k="report">🚩 Report an issue${unsent ? ` (${unsent} not sent)` : ''}</button>
       ${devUnlocked() ? '<button class="linkbtn" data-go="dev">🛠 Dev</button>' : ''}
     </div>

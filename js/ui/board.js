@@ -8,13 +8,13 @@ import { CREATURE_TYPES } from '../data/creature-types.js';
 import { $, h, sheet, toast, manaSymbols, manaCost, sym } from './dom.js';
 import { sleep } from '../util.js';
 import { AIController } from '../ai.js';
-import { snapshot, restoreInto, gameFromSnapshot, writeSave, clearSave } from '../save.js';
+import { snapshot, restoreInto, gameFromSnapshot, writeSave, clearSave, unstickSnapshot } from '../save.js';
 import { addHistory, listHistory } from '../storage.js';
 import { checkAchievements } from '../achievements.js';
 import { roles } from '../analysis.js';
 import { devOn, devUnlocked, recordFound, checkDevCode, cardOverride } from '../devfixes.js';
 import { fixEditor, devUnlock, cardLab } from './devui.js';
-import { reportIssue } from './report.js';
+import { reportIssue, communityLink } from './report.js';
 import { ser, deser, netSnapshot, applyNetSnapshot, boardRows, boardDiff, applyBoardDiff } from '../net.js';
 import { parseAbilities } from '../cards.js';
 import { tokenById, rulings } from '../scryfall.js';
@@ -31,6 +31,7 @@ export const MATS = { felt: 'Felt', midnight: 'Midnight', ocean: 'Ocean', ember:
 const ZONE_LABEL = { hand: 'Hand', graveyard: 'Graveyard', exile: 'Exile', library: 'Library', command: 'Command zone', battlefield: 'Battlefield' };
 
 const TOKEN_CACHE = new Map();
+const STUCK_MS = 15000; // no engine activity for this long, with nothing for you to answer = probably stuck
 const SCROLL_CLASSES = ['hand', 'opps', 'seat', 'mid', 'row', 'nonland', 'lands', 'cz'];
 const scrollKey = (el) => [...el.classList].filter((c) => SCROLL_CLASSES.includes(c)).join('.');
 
@@ -52,9 +53,9 @@ export class GameView {
     this.undo = []; this.saveTimer = null; this.ptr = null; this.suppressClick = false;
     this.human = new HumanController(this);
     const io = {
-      log: (msg, cls) => { if (cls === 'big' && !this.dead && / is out: | wins!|draw\./.test(msg || '')) toast(msg, 3200); if (!this.dead) this.chatter(msg || ''); this.queueRender(); },
-      update: () => this.queueRender(),
-      pace: async (pl) => { if (this.dead) await new Promise(() => {}); if (this.watch) { this.queueRender(); if (this.watch.mode === 'paced') await this.watchWait(this.watch.speed * 0.5); else await sleep(40); return; } if (pl?.isAI) { this.queueRender(); await sleep(this.settings.aiSpeed); } },
+      log: (msg, cls) => { this.beat(); if (cls === 'big' && !this.dead && / is out: | wins!|draw\./.test(msg || '')) toast(msg, 3200); if (!this.dead) this.chatter(msg || ''); this.queueRender(); },
+      update: () => { this.beat(); this.queueRender(); },
+      pace: async (pl) => { this.beat(); if (this.dead) await new Promise(() => {}); if (this.watch) { this.queueRender(); if (this.watch.mode === 'paced') await this.watchWait(this.watch.speed * 0.5); else await sleep(40); return; } if (pl?.isAI) { this.queueRender(); await sleep(this.settings.aiSpeed); } },
       assist: (info) => { if (info.player?.ctrl?.remote) return info.player.ctrl.assist(info); for (const t of info.texts || []) recordFound({ card: info.source?.def?.name, text: t, oracle: info.source?.def?.oracle, typeLine: info.source?.def?.typeLine, where: 'game' }); return this.human.assist(info); },
       noteUnhandled: (card, texts) => { for (const t of texts) recordFound({ card: card.def.name, text: t, oracle: card.def.oracle, typeLine: card.def.typeLine, where: 'game' }); },
       gameOver: (w) => { clearSave(); if (this.online?.role === 'host') this.online.link.send({ t: 'over', w: w ? w.index : null, snap: this.netSnap() }); this.gameOver(w); },
@@ -64,6 +65,7 @@ export class GameView {
       firstRoll: (info) => this.firstRoll(info),
       fetchToken: (id) => (TOKEN_CACHE.has(id) ? TOKEN_CACHE.get(id) : TOKEN_CACHE.set(id, tokenById(id).catch(() => null)).get(id)),
     };
+    this.io = io;
     if (online?.role === 'guest') {
       // The guest's phone keeps a mirror of the host's game; it never runs the engine itself.
       this.defCache = new Map();
@@ -87,6 +89,9 @@ export class GameView {
     this.bindPointer();
     this.keyH = (e) => this.onKey(e);
     document.addEventListener('keydown', this.keyH);
+    this.lastBeat = performance.now(); this.stuck = false;
+    // Failsafe watchdog (v1.117): notices when the game has stopped moving with nothing for you to answer.
+    if (!online && !this.watch && !this.tutorial) this.dog = setInterval(() => this.checkStuck(), 2000);
     this.render();
   }
 
@@ -150,7 +155,7 @@ export class GameView {
   destroy() {
     if (this.dead) return;
     this.dead = true;
-    clearTimeout(this.saveTimer);
+    clearTimeout(this.saveTimer); clearInterval(this.dog);
     document.querySelectorAll('.peek, .dragghost, .sheet-wrap').forEach((x) => x.remove());
     document.removeEventListener('keydown', this.keyH);
     this.root.removeEventListener('click', this.onClickH);
@@ -160,7 +165,51 @@ export class GameView {
   }
 
   start() {
-    this.game.run({ resume: !!this.resumed }).catch((e) => { console.error(e); toast('Engine error: ' + e.message, 6000); this.game.log('Engine error: ' + e.message, 'warn'); this.render(); });
+    const g = this.game;
+    g.run({ resume: !!this.resumed }).catch((e) => { if (g !== this.game || this.dead) return; console.error(e); toast('Engine error: ' + e.message, 6000); g.log('Engine error: ' + e.message, 'warn'); if (this.dog) this.stuck = true; this.render(); });
+  }
+
+  // ---------- failsafe: a game stuck on "Resolving…" (v1.117) ----------
+  // beat(): the engine did something (a log line, a board update, an AI step, a prompt). checkStuck() runs every 2 s:
+  // if nothing has happened for STUCK_MS and the game isn't waiting on you, the prompt bar offers "Unstick".
+  beat() { this.lastBeat = performance.now(); if (this.stuck) { this.stuck = false; this.queueRender(); } }
+  checkStuck() {
+    const g = this.game;
+    if (this.dead || g.over || !g.turn || this.mode || this.stuck || document.querySelector('.sheet-wrap, .roll-wrap')) return; // a choice or the first-player roll is open: the game is waiting on you
+    if (performance.now() - this.lastBeat < STUCK_MS) return;
+    this.stuck = true; this.render();
+  }
+  unstickSheet() {
+    if (this.online || this.watch || this.tutorial || this.game.over) return toast("Unstick isn't available in this game.");
+    if (!this.game.turn) return toast('The game is still being set up. If it never starts, use Save & leave and start a new game.', 5000);
+    const s = sheet(`<h3>Unstick the game?</h3><p>Use this when the game has stopped moving. The board stays exactly as it is. Anything still waiting on the stack is cancelled (spells go back to their owner's hand) and play carries on from ${['main1', 'main2'].includes(this.game.phase) ? 'the start of this main phase' : 'the next step'}.</p><div class="acts"><button class="btn ghost" data-k="no">Cancel</button><button class="btn go" data-k="yes">Unstick</button></div>`);
+    s.el.addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (!b) return; s.close(); if (b.dataset.k === 'yes') this.unstick(); });
+  }
+  unstick() {
+    const old = this.game; const meIdx = this.me?.index ?? 0;
+    // 1–2. Clear the stack and save the board with a safe place to carry on from (js/save.js).
+    let snap; let resumePoint;
+    try { ({ snap, resumePoint } = unstickSnapshot(old, this.meta())); } catch (e) { console.error(e); return toast("Couldn't unstick: " + e.message, 6000); }
+    // 3. Build a fresh engine from it (with a fresh controller for you).
+    const oldHuman = this.human; const human = new HumanController(this); human.skipToEnd = oldHuman.skipToEnd;
+    let fresh;
+    try { fresh = gameFromSnapshot(snap, { io: this.io, makeCtrl: (sp) => (sp.isAI ? new AIController(sp.diff || 'normal', sp.style) : human) }); } catch (e) { console.error(e); return toast("Couldn't unstick: " + e.message, 6000); }
+    // 4. Freeze the old engine run for good: whatever it was waiting on can never wake it up and touch the new game.
+    const never = () => new Promise(() => {});
+    old.io = new Proxy({}, { get: () => never });
+    for (const [k, d] of Object.entries(Object.getOwnPropertyDescriptors(HumanController.prototype))) if (k !== 'constructor' && typeof d.value === 'function') oldHuman[k] = never;
+    old.over = true;
+    // 5. Swap in the fresh game and start it.
+    document.querySelectorAll('.sheet-wrap, .peek, .dragghost').forEach((x) => x.remove());
+    this.mode = null; this.stuck = false; this.undo = []; this.coachCard = null; this.fxPrev = null; this.htmlCache.clear(); this.anim.clear();
+    this.human = human; this.game = fresh;
+    this.me = this.game.players[meIdx];
+    this.game.log(`Game unstuck — carrying on from ${PHASE_LABEL[resumePoint.phase] || resumePoint.phase}.`, 'warn');
+    this.beat(); this.resumed = true;
+    this.autosave(this.game);
+    this.render();
+    this.start();
+    toast('Game unstuck');
   }
 
   // ---------- autosave & undo ----------
@@ -214,7 +263,7 @@ export class GameView {
 
   queueRender() { if (this.ptr) { this.renderDeferred = true; return; } if (this.pending || this.dead) return; this.pending = true; requestAnimationFrame(() => { this.pending = false; this.render(); }); }
 
-  setMode(m) { if (this.dead) return; this.coachCard = null; this.mode = m; this.modeAt = performance.now(); this.render(); if (m?.kind === 'main' && !this.tipsShown) { this.tipsShown = true; if (this.tutorial) this.tutorialIntro(); else this.firstGameTips(); } }
+  setMode(m) { if (this.dead) return; this.beat(); this.coachCard = null; this.mode = m; this.modeAt = performance.now(); this.render(); if (m?.kind === 'main' && !this.tipsShown) { this.tipsShown = true; if (this.tutorial) this.tutorialIntro(); else this.firstGameTips(); } }
 
   findCard(id) {
     for (const p of this.game.players) for (const z of ['battlefield', 'hand', 'graveyard', 'exile', 'command', 'library']) { const c = p[z].find((x) => x.id === id); if (c) return c; }
@@ -379,6 +428,7 @@ export class GameView {
     const waitFor = this.online?.role === 'host' && g.players.find((p) => p.ctrl?.remote && p.ctrl.waiting.size);
     if (!m && this.online?.link.closed) return `<div class="prompt warn"><p>${this.online.role === 'guest' ? 'Lost the connection to the host.' : 'Your friend disconnected — an AI plays their seat.'}</p></div>`;
     if (!m && waitFor) return `<div class="prompt quiet"><p>Waiting for <b>${h(waitFor.name)}</b>…</p></div>`;
+    if (!m && this.stuck) return `<div class="prompt warn"><p><b>The game seems stuck.</b> Nothing has happened for a while.</p><div class="btns"><button class="btn ghost" data-ui="menu">Menu</button><button class="btn go" data-ui="unstick">⚡ Unstick</button></div></div>`;
     if (!m) return `<div class="prompt quiet"><p>${opp ? `${h(g.activePlayer().name)} is playing…` : g.turn === 0 ? 'Shuffling and dealing…' : 'Resolving…'}</p></div>`;
     const btn = (id, label, cls = '') => `<button class="btn ${cls}" data-ui="${id}">${label}</button>`;
     switch (m.kind) {
@@ -407,7 +457,14 @@ export class GameView {
     }
   }
 
+  // A drawing error must never leave an old screen up while the game waits for an answer you can't see.
   render() {
+    try { this.renderBoard(); } catch (e) {
+      console.error(e);
+      if (this.renderErr !== e.message) { this.renderErr = e.message; this.game?.log(`Display problem: ${e.message}. If the game stops, use ☰ → Unstick game.`, 'warn'); toast('Display problem — if the game stops, use ☰ → Unstick game', 5000); }
+    }
+  }
+  renderBoard() {
     const g = this.game; const me = this.me;
     if (!me || this.dead) return;
     if (this.online) this.netTick();
@@ -711,6 +768,7 @@ export class GameView {
     const done = (v) => { const r = m.resolve; this.mode = null; this.render(); r(v); };
     switch (id) {
       case 'menu': return this.menuSheet();
+      case 'unstick': return this.unstickSheet();
       case 'undo': return this.doUndo();
       case 'legend': return this.legendSheet();
       case 'log': this.logOpen = !this.logOpen; return this.render();
@@ -1553,6 +1611,8 @@ export class GameView {
       <button class="btn ghost" data-k="anim">Animations: ${this.settings.animations !== false ? 'On' : 'Off'}</button>
       <button class="btn ghost" data-k="speed">AI speed: ${this.settings.aiSpeed < 300 ? 'Fast' : this.settings.aiSpeed < 900 ? 'Normal' : 'Slow'}</button>
       <button class="btn ghost" data-k="report">Report an issue</button>
+      ${communityLink('btn ghost', '💬 Community (Reddit)')}
+      ${this.tutorial ? '' : '<button class="btn ghost" data-k="unstick">Unstick game</button>'}
       <button class="btn ghost" data-k="concede">Concede</button>
       <button class="btn ghost" data-k="exit">Save &amp; leave</button></div><p class="hint">Games save automatically. Resume from the home screen.</p>`);
     s.el.addEventListener('click', (e) => {
@@ -1568,6 +1628,7 @@ export class GameView {
       if (k === 'anim') { this.settings.animations = this.settings.animations === false; fx.setFx(this.settings.animations); toast(`Animations ${this.settings.animations ? 'on' : 'off'}`); }
       if (k === 'speed') { this.settings.aiSpeed = this.settings.aiSpeed < 300 ? 650 : this.settings.aiSpeed < 900 ? 1200 : 150; toast('AI speed changed'); }
       if (k === 'report') reportIssue({ game: this.game });
+      if (k === 'unstick') this.unstickSheet();
       if (k === 'concede') this.human.yesNo(this.game, this.me, 'Concede this game? The AIs will finish it without you.').then((y) => { if (y) this.concede(); });
       if (k === 'exit' && this.gauntlet && !this.game.over) {
         // Leaving a Gauntlet game part-way counts as losing the round (otherwise it would be a free retry).
