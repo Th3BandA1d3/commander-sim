@@ -5,21 +5,35 @@ import { Game } from './engine.js';
 import { AIController, GoldfishController } from './ai.js';
 
 // decks: [{ name, commanders: [scryfallCard], cards: [scryfallCard] }]; decks[0] is the deck under test.
-// opts: { games, seed, difficulty, goldfish, maxTurns, mulligan, onGame(result, i) }
+// opts: { games, seed, difficulty, goldfish, maxTurns, mulligan, onGame(result, i), startAt, onBeat(), gameLimitMs }
+// Failsafe (v1.118): a game that runs past gameLimitMs (default 60 s; a normal one takes well under a second) is ended
+// and recorded as skipped, and the batch moves on. onBeat() fires as the engine works, so a watcher outside (the
+// page, for the Web Worker) can tell a busy batch from a frozen one. startAt resumes a batch at that game number.
+export const GAME_LIMIT_MS = 60000;
 export async function runBatch(decks, opts = {}) {
   const defs = decks.map((d) => ({ name: d.name, commanders: d.commanders.map(makeDef), cards: d.cards.map(makeDef) }));
   const results = [];
   const games = opts.games || 10;
-  for (let i = 0; i < games; i++) {
+  for (let i = opts.startAt || 0; i < games; i++) {
     if (opts.shouldStop?.()) break;
     const seed = (opts.seed || Date.now()) + i * 101;
     const players = [{ name: defs[0].name, isAI: true, ctrl: new AIController(opts.myDifficulty || 'hard'), deck: defs[0] }];
     if (opts.goldfish) players.push({ name: 'Goldfish', isAI: true, goldfish: true, ctrl: new GoldfishController(), deck: { commanders: [], cards: [] } });
     else defs.slice(1).forEach((d, k) => players.push({ name: d.name, isAI: true, ctrl: new AIController(opts.difficulty || 'normal'), deck: d }));
     // Rotate seats so the tested deck doesn't always sit in the same position.
-    const game = new Game({ players, seed, settings: { maxTurns: opts.maxTurns || (opts.goldfish ? 20 : 30), mulligan: opts.mulligan || 'commander' }, io: { assist: async () => {} } });
-    let error = null;
-    try { await game.run(); } catch (e) { error = String(e.message || e); }
+    const limit = opts.gameLimitMs || GAME_LIMIT_MS; const deadline = Date.now() + limit;
+    let timedOut = false;
+    // Every engine signal counts as a heartbeat; past the deadline it tells the engine the game is over so it stops.
+    const beat = () => {
+      if (!timedOut && Date.now() > deadline) { timedOut = true; game.over = true; }
+      if (!timedOut || Date.now() < deadline + 10000) opts.onBeat?.(); // still looping 10 s after that: go quiet so the watcher restarts us
+    };
+    const game = new Game({ players, seed, settings: { maxTurns: opts.maxTurns || (opts.goldfish ? 20 : 30), mulligan: opts.mulligan || 'commander' }, io: { assist: async () => {}, log: beat, update: beat, pace: beat } });
+    let error = null; let timer;
+    // A game waiting on something that never finishes is cut off by the timer instead.
+    const stall = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('stuck')), limit); });
+    try { await Promise.race([game.run(), stall]); } catch (e) { error = String(e.message || e); } finally { clearTimeout(timer); }
+    if (timedOut || error === 'stuck') { error = `Game ${i + 1} got stuck and was skipped`; game.over = true; const never = () => new Promise(() => {}); game.io = new Proxy({}, { get: () => never }); }
     const me = game.players[0];
     const st = game.stats;
     const rounds = Math.max(...game.players.map((p) => p.turnsTaken || 0));
@@ -42,7 +56,9 @@ export async function runBatch(decks, opts = {}) {
   return summarise(results, opts);
 }
 
-export function summarise(results, opts = {}) {
+export function summarise(all, opts = {}) {
+  // Games that hit an engine error or got stuck are skipped: they don't count toward any of the numbers.
+  const results = all.filter((r) => !r.error);
   const n = results.length || 1;
   const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
   const wins = results.filter((r) => r.won);
@@ -71,7 +87,7 @@ export function summarise(results, opts = {}) {
     mostCast: cards.sort((a, b) => b.games - a.games).slice(0, 12),
     bestCards: cards.filter((c) => c.games >= Math.max(2, n * 0.15)).sort((a, b) => b.lift - a.lift).slice(0, 8),
     deadCards: [...stuck].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([name, k]) => ({ name, games: k })),
-    errors: results.filter((r) => r.error).map((r) => r.error),
-    results,
+    errors: all.filter((r) => r.error).map((r) => r.error),
+    results: all,
   };
 }

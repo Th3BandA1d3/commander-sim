@@ -247,6 +247,21 @@ await test('snapshot mid-game, resume in a fresh game, play to the end', async (
   for (const p of g2.players) for (const z of ['library', 'hand', 'graveyard', 'exile', 'command', 'battlefield']) for (const c of p[z]) assert.equal(c.zone, z);
   console.log('     resumed game winner:', w?.name, '· snapshot', Math.round(json.length / 1024), 'KB');
 });
+await test('Deck test batch: a frozen game is skipped and the batch carries on (v1.118)', async () => {
+  const { runBatch } = await import('../js/sim.js');
+  const d = monoDeck('Krenko, Mob Boss', 'R', ['Raging Goblin', 'Shivan Dragon']);
+  const run0 = Game.prototype.run; let calls = 0;
+  Game.prototype.run = function (...a) { return ++calls === 2 ? new Promise(() => {}) : run0.apply(this, a); }; // game 2 never finishes
+  let sum; const seen = [];
+  try { sum = await runBatch([{ name: 'Krenko', commanders: d.commanders, cards: d.cards }], { games: 4, goldfish: true, seed: 3, gameLimitMs: 300, onGame: (r, i) => seen.push(i) }); }
+  finally { Game.prototype.run = run0; }
+  assert.deepEqual(seen, [0, 1, 2, 3], 'every game reported, in order');
+  assert.equal(sum.errors.length, 1); assert.match(sum.errors[0], /Game 2 got stuck/);
+  assert.equal(sum.results.length, 4); assert.equal(sum.games, 3); assert.ok(sum.results.filter((r) => !r.error).length === 3, 'the stuck game is left out of the numbers');
+  // Resuming a batch part-way (what the page does after replacing a frozen worker).
+  const later = []; await runBatch([{ name: 'Krenko', commanders: d.commanders, cards: d.cards }], { games: 4, goldfish: true, seed: 3, startAt: 2, onGame: (r, i) => later.push(i) });
+  assert.deepEqual(later, [2, 3]);
+});
 await test('Unstick: a game frozen mid-turn carries on in a fresh engine (v1.117)', async () => {
   // Freeze the engine on a step that never finishes (what a stuck "Resolving…" looks like).
   let frozen = null; let assists = 0;

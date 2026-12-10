@@ -4,6 +4,9 @@ import { listHistory, addHistory, clearHistory } from '../storage.js';
 import { $, h, sheet, toast, pips, manaCost } from './dom.js';
 import { shuffle } from '../util.js';
 import { openHold } from './hold.js';
+import { summarise } from '../sim.js';
+
+const STALL_MS = 20000; // test worker silent this long = frozen: replace it and carry on from the next game
 import { facesOf, FLIP_BADGE } from '../faces.js';
 
 const COLOR_NAME = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };
@@ -20,7 +23,7 @@ export class DeckLab {
     this.simMode = 'goldfish'; this.simGames = 25; this.simDiff = 'normal';
     this.render();
   }
-  destroy() { this.worker?.terminate(); this.worker = null; if (this.root.onclick === this.clickH) { this.root.onclick = null; this.root.onkeydown = null; } }
+  destroy() { clearInterval(this.simDog); this.worker?.terminate(); this.worker = null; if (this.root.onclick === this.clickH) { this.root.onclick = null; this.root.onkeydown = null; } }
 
   render() {
     const a = this.analysis; const d = this.deck;
@@ -129,7 +132,7 @@ export class DeckLab {
       ${s.goldfish ? '' : `<h4>Cards that showed up in wins</h4>${cards(s.bestCards, (c) => `won ${Math.round(c.rate * 100)}% of ${c.games} games it was cast`)}`}
       <h4>Most-cast cards</h4>${cards(s.mostCast.slice(0, 8), (c) => `cast in ${c.games} of ${s.games} games`)}
       <h4>Often stuck in hand at the end</h4>${cards(s.deadCards, (c) => `${c.games} games`)}
-      ${s.errors.length ? `<p class="warnline">${s.errors.length} game(s) hit an engine error and were skipped.</p>` : ''}
+      ${s.errors.length ? `<p class="warnline">${s.errors.length} game(s) froze or hit an engine error and were skipped. They aren't counted in these numbers.</p>` : ''}
     </section>`;
   }
 
@@ -150,17 +153,36 @@ export class DeckLab {
         this.running = null; this.result = summary; this.render();
         addHistory({ deckId: this.deck.id, kind: goldfish ? 'goldfish' : 'sim', games: summary.games, winRate: summary.winRate, avgKillRound: summary.avgKillRound, avgPlace: summary.avgPlace, opponents: goldfish ? [] : decks.slice(1).map((d) => d.name) });
       };
-      try {
-        this.worker = new Worker(new URL('../simworker.js', import.meta.url), { type: 'module' });
-        this.worker.onmessage = (e) => {
-          const m = e.data;
-          if (m.type === 'game') { if (this.running) { this.running.done = m.i + 1; this.updateProgress(); } }
-          if (m.type === 'done') { this.worker.terminate(); this.worker = null; finish(m.summary); }
-          if (m.type === 'error') { this.worker.terminate(); this.worker = null; this.running = null; toast('Test failed: ' + m.message, 6000); this.render(); }
+      // Failsafe (v1.118): the page keeps every game's result as it arrives and watches the worker's heartbeat. If
+      // the worker goes quiet for STALL_MS (a game frozen hard enough that it can't stop itself), the worker is
+      // replaced and the batch carries on from the next game, keeping everything played so far.
+      const results = []; let restarts = 0;
+      const launch = (startAt) => {
+        let w;
+        try { w = new Worker(new URL('../simworker.js', import.meta.url), { type: 'module' }); } catch { return this.runInline(decks, opts, finish); }
+        this.worker = w; let lastBeat = Date.now();
+        const end = () => { clearInterval(this.simDog); this.simDog = null; w.terminate(); if (this.worker === w) this.worker = null; };
+        this.simDog = setInterval(() => {
+          if (this.worker !== w) return end();
+          if (Date.now() - lastBeat < STALL_MS) return;
+          end();
+          const i = results.length;
+          results.push({ i, error: `Game ${i + 1} got stuck and was skipped`, cast: [], stuck: [], lands: [] });
+          if (this.running) { this.running.done = i + 1; this.updateProgress(); }
+          if (this.stopFlag || i + 1 >= total || ++restarts > 10) return finish(summarise(results.filter(Boolean), opts));
+          launch(i + 1);
+        }, 2000);
+        w.onmessage = (e) => {
+          const m = e.data; lastBeat = Date.now();
+          if (m.type === 'game') { results[m.i] = m.r; if (this.running) { this.running.done = m.i + 1; this.updateProgress(); } }
+          if (m.type === 'done') { end(); finish(summarise(results.filter(Boolean), opts)); }
+          if (m.type === 'error') { end(); this.running = null; toast('Test failed: ' + m.message, 6000); this.render(); }
         };
-        this.worker.onerror = (e) => { e.preventDefault?.(); this.worker?.terminate(); this.worker = null; this.runInline(decks, opts, finish); };
-        this.worker.postMessage({ type: 'run', decks, opts });
-      } catch { this.runInline(decks, opts, finish); }
+        w.onerror = (e) => { e.preventDefault?.(); end(); if (!results.length) this.runInline(decks, opts, finish); else finish(summarise(results.filter(Boolean), opts)); };
+        w.postMessage({ type: 'run', decks, opts: { ...opts, startAt } });
+      };
+      this.stopFlag = false;
+      launch(0);
     };
     start();
   }
