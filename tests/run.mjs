@@ -371,6 +371,21 @@ const fakeRelay = () => {
     bob.gotInvite(old); assert.equal(got.length, 0, 'expired');
     for (const k of Object.keys(phones)) phones[k].net.stop(false);
   });
+  await test('invite: a phone whose connection dropped still gets the invite (catch-up and reconnect, v1.119)', async () => {
+    as('ann', (n) => n.start('v9')); as('bob', (n) => n.start('v9'));
+    bob.since -= 5; // started a few seconds ago
+    const got = []; bob.on('invite', (m) => got.push(m));
+    for (const s of bob.subs) s.close(); // phone went to the background: live connection gone, no error
+    await as('ann', (n) => n.invite(bob.pk, 'ZX9QP'));
+    assert.equal(got.length, 0, 'the dropped subscription hears nothing');
+    await bob.catchUp();
+    assert.equal(got.length, 1, 'heartbeat catch-up finds it'); assert.equal(got[0].code, 'ZX9QP');
+    await bob.catchUp(); assert.equal(got.length, 1, 'not shown twice');
+    await as('bob', (n) => n.wake());
+    await as('ann', (n) => n.invite(bob.pk, 'QW3RT'));
+    assert.equal(got.length, 2, 'after waking, live invites arrive again'); assert.equal(got[1].code, 'QW3RT');
+    for (const k of Object.keys(phones)) phones[k].net.stop(false);
+  });
   delete globalThis.localStorage;
 }
 

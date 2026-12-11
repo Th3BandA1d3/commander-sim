@@ -99,15 +99,47 @@ export class FriendsNet {
   }
   start(version) {
     this.version = version; this.stop(false);
+    this.since = now() - 60; // never look further back than this launch
     this.announce().catch(() => {});
-    this.timer = setInterval(() => { if (typeof document === 'undefined' || document.visibilityState !== 'hidden') this.announce().catch(() => {}); }, BEAT_MS);
-    const since = now() - 60;
-    const sub = (t, fn) => { const f = { kinds: [KIND], '#p': [this.pk], '#t': [t], since }; const p = { onevent: fn }; this.subs.push(this.pool.subscribe ? this.pool.subscribe(this.relays, f, p) : this.pool.subscribeMany(this.relays, [f], p)); };
+    this.listen();
+    // Heartbeat: re-send presence and pick up any invite a dropped connection missed (v1.119).
+    this.timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      this.announce().catch(() => {}); if (this.dead) this.listen(); this.catchUp();
+    }, BEAT_MS);
+    // Phones cut the connection when the app goes to the background or the network changes, and the
+    // relay pool doesn't re-subscribe on its own. Coming back: reconnect and catch up straight away.
+    this.wakeFn = () => { if (typeof document === 'undefined' || document.visibilityState !== 'hidden') this.wake(); };
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.wakeFn);
+    if (typeof window !== 'undefined') window.addEventListener('online', this.wakeFn);
+  }
+  // (Re)open the live subscriptions for invites and answers addressed to us.
+  listen() {
+    for (const s of this.subs) { try { s.close(); } catch { /* ignore */ } } this.subs = []; this.dead = false; const gen = this.gen = (this.gen || 0) + 1;
+    const since = Math.max(this.since, now() - INVITE_TTL);
+    const sub = (t, fn) => {
+      const f = { kinds: [KIND], '#p': [this.pk], '#t': [t], since };
+      const p = { onevent: fn, onclose: () => { if (gen === this.gen) this.dead = true; } };
+      this.subs.push(this.pool.subscribe ? this.pool.subscribe(this.relays, f, p) : this.pool.subscribeMany(this.relays, [f], p));
+    };
     sub(`${APP}-invite`, (ev) => this.gotInvite(ev));
     sub(`${APP}-answer`, (ev) => this.gotAnswer(ev));
   }
+  // Ask the relays directly for recent invites/answers to us. Ones already seen are skipped by id.
+  async catchUp() {
+    try {
+      const since = Math.max(this.since, now() - INVITE_TTL);
+      const evs = await this.pool.querySync(this.relays, { kinds: [KIND], '#p': [this.pk], since, limit: 50 });
+      for (const ev of evs.sort((a, b) => a.created_at - b.created_at)) {
+        const t = ((ev.tags || []).find((x) => x[0] === 't') || [])[1];
+        if (t === `${APP}-invite`) this.gotInvite(ev); else if (t === `${APP}-answer`) this.gotAnswer(ev);
+      }
+    } catch { /* offline; the next heartbeat tries again */ }
+  }
+  wake() { this.announce().catch(() => {}); this.listen(); return this.catchUp(); }
   stop(offline = true) {
     clearInterval(this.timer); this.timer = null;
+    if (this.wakeFn) { if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.wakeFn); if (typeof window !== 'undefined') window.removeEventListener('online', this.wakeFn); this.wakeFn = null; }
     for (const s of this.subs) { try { s.close(); } catch { /* ignore */ } } this.subs = [];
     if (offline) this.announce('offline').catch(() => {});
   }
