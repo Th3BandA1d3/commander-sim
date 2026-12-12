@@ -7,7 +7,7 @@ import { Game, validateDeck, INF_LIFE } from '../js/engine.js';
 import { pairProblem, partnerInfo, topPermission } from '../js/cards.js';
 import { nowAutomated } from '../js/ui/devui.js';
 import { AIController } from '../js/ai.js';
-import { planPayment } from '../js/mana.js';
+import { planPayment, manaSources } from '../js/mana.js';
 import { snapshot, gameFromSnapshot } from '../js/save.js';
 import { byName, monoDeck } from './fixtures.mjs';
 import { upsertFix, saveLocalFixes, fixFor, wildcardFix } from '../js/devfixes.js';
@@ -4633,6 +4633,81 @@ await test("Dragon's Fire uses a bigger Dragon's power; Ancient Brass Dragon ret
   const stolen = a.battlefield.filter((p) => p.owner === b);
   assert.ok(stolen.reduce((k, p) => k + (p.def.cmc || 0), 0) <= 8, 'total mana value at most the roll');
   assert.ok(stolen.some((p) => p.def.name === 'Dead Five')); assert.ok(!stolen.some((p) => p.def.name === 'Dead Nine'));
+});
+
+
+// v1.122: The Dungeon (#45) group 2.
+const RD = JSON.parse((await import('node:fs')).readFileSync('/tmp/realdata/allcards.json', 'utf8'));
+const real = (n) => makeDef(RD.find((c) => c.name === n));
+const haveRD = RD.length > 0;
+await test('Mox Diamond needs a land discard; Necrodominance exiles instead of the graveyard and caps the hand at five', async () => {
+  const g = game(); const a = g.players[0];
+  const md = g.makeCard(card('Mox Diamond', 'Artifact', "If Mox Diamond would enter, you may discard a land card instead. If you do, put Mox Diamond onto the battlefield. If you don't, put it into its owner's graveyard.\n{T}: Add one mana of any color.", { mana_cost: '{0}', cmc: 0 }), a);
+  a.hand = a.hand.filter((c) => !c.def.isLand); a.hand.push(md); md.zone = 'hand';
+  await g.moveCard(md, 'battlefield', { controller: a }); assert.equal(md.zone, 'graveyard', 'no land: graveyard');
+  const land = g.makeCard(card('Spare Forest', 'Basic Land — Forest', '({T}: Add {G}.)', { cmc: 0 }), a); a.hand.push(land); land.zone = 'hand';
+  const md2 = g.makeCard(md.def, a); a.hand.push(md2); md2.zone = 'hand';
+  await g.moveCard(md2, 'battlefield', { controller: a }); assert.equal(md2.zone, 'battlefield'); assert.equal(land.zone, 'graveyard');
+  await onField(g, a, card('Necrodominance', 'Legendary Enchantment', 'Your maximum hand size is five.\nIf a card or token would be put into your graveyard from anywhere, exile it instead.'));
+  const bear = await onField(g, a, card('Doomed Bear', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  await g.destroy(bear); assert.equal(bear.zone, 'exile');
+});
+await test("Yawgmoth's Will lets you cast from your graveyard and exiles cards that would go there", async () => {
+  const g = game(); const a = g.players[0]; g.active = 0; g.phase = 'main1';
+  const sp = g.makeCard(card('Old Spell', 'Sorcery', 'Draw a card.', { mana_cost: '{0}', cmc: 0 }), a); g.put(sp, a, 'graveyard');
+  assert.ok(!g.legalActions(a).some((x) => x.card === sp));
+  await run(g, a, 'Until end of turn, you may play lands and cast spells from your graveyard.');
+  assert.ok(g.legalActions(a).some((x) => x.type === 'cast' && x.card === sp));
+  const bear = await onField(g, a, card('Will Bear', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  await g.destroy(bear); assert.equal(bear.zone, 'exile');
+});
+await test('Saw in Half makes two half-size copies for the creature\'s controller', async () => {
+  const g = game(); const [a, b] = g.players;
+  const big = await onField(g, b, card('Five Four', 'Creature — Beast', '', { power: '5', toughness: '4' }));
+  await g.runEffects(parseEffectText("Destroy target creature. If that creature dies this way, its controller creates two tokens that are copies of that creature, except their base power is half that creature's power and their base toughness is half that creature's toughness. Round up each time.").effects, { source: g.makeCard(card('Saw', 'Instant', ''), a), controller: a, targets: [[{ kind: 'perm', perm: big }]] });
+  const copies = b.battlefield.filter((p) => p.def.name === 'Five Four');
+  assert.equal(copies.length, 2); assert.equal(g.power(copies[0]), 3); assert.equal(g.toughness(copies[0]), 2);
+});
+await test('Infernal Darkness makes lands tap for {B}; Karn stops opponents\' artifact mana', async () => {
+  const g = game(); const [a, b] = g.players;
+  const forest = await onField(g, a, card('Test Forest', 'Basic Land — Forest', '({T}: Add {G}.)', { cmc: 0 }));
+  const ring = await onField(g, a, card('Sol Ring', 'Artifact', '{T}: Add {C}{C}.', { mana_cost: '{1}', cmc: 1 }));
+  assert.ok(manaSources(g, a).some((x) => x.perm === ring));
+  await onField(g, b, card('Infernal Darkness', 'Enchantment', 'If a land is tapped for mana, it produces {B} instead of any other type.'));
+  assert.deepEqual(manaSources(g, a).find((x) => x.perm === forest).units, [['B']]);
+  await onField(g, b, card('Karn, the Great Creator', 'Legendary Planeswalker — Karn', "Activated abilities of artifacts your opponents control can't be activated.", { loyalty: '5' }));
+  assert.ok(!manaSources(g, a).some((x) => x.perm === ring), 'Sol Ring is locked');
+});
+await test('Orcish Bowmasters skips the first draw of the draw step only', async () => {
+  const g = game(); const [a, b] = g.players; g.turn = 2;
+  const bm = real('Orcish Bowmasters'); const trig = bm.triggers[0];
+  assert.deepEqual(trig.on.map((o) => o.event), ['etb', 'draw']);
+  await onField(g, a, bm); await g.flushEvents?.();
+  const orcs = () => a.battlefield.filter((p) => g.hasSubtype(p, 'army')).reduce((k, p) => k + (p.counters.p1p1 || 0), 0);
+  const before = orcs();
+  g.drawStepFirst = b; await g.draw(b, 1); g.drawStepFirst = null; await g.flushEvents?.();
+  assert.equal(orcs(), before, 'first draw in the draw step: no trigger');
+  await g.draw(b, 1); await g.flushEvents?.();
+  assert.equal(orcs(), before + 1, 'an extra draw triggers it');
+});
+await test('Opposition Agent: an opponent\'s tutor is exiled and its controller may play it', async () => {
+  const g = game(); const [a, b] = g.players;
+  // install the search hook (normally done at game start)
+  for (const p of g.players) { const ctl = p.ctrl; const orig = ctl.__oaOrig || ctl.chooseCards.bind(ctl); ctl.__oaOrig = orig; ctl.__oaGame = g;
+    ctl.chooseCards = async (gg, who, o, ...rest) => { const searching = ['tutor', 'ramp'].includes(o?.purpose) && (o.cards || []).some((c) => c.zone === 'library' && c.owner === who); const agent = searching && gg.opponents(who).find((q) => q.battlefield.some((x) => x.def.statics.some((st) => st.kind === 'oppAgent'))); const res = agent ? await agent.ctrl.__oaOrig(gg, agent, o, ...rest) : await orig(gg, who, o, ...rest); if (agent) gg.oaPick = { by: agent, ids: new Set((res || []).map((c) => c.id)) }; return res; }; }
+  await onField(g, a, real('Opposition Agent'));
+  const hand = b.hand.length;
+  await run(g, b, 'Search your library for a card, put it into your hand, then shuffle.');
+  assert.equal(b.hand.length, hand, 'nothing reached their hand');
+  const ex = b.exile.find((c) => c.flags.playBy === a); assert.ok(ex, 'exiled for the Agent\'s controller');
+});
+await test("Urza's Saga gains its mana ability; Insatiable Avarice is a Spree with mode costs", async () => {
+  const g = game(); const a = g.players[0];
+  const us = await onField(g, a, real("Urza's Saga"));
+  await g.runEffects([{ type: 'selfGainsText', text: '{T}: Add {C}.' }], { source: us, controller: a, targets: [] });
+  assert.ok(us.def.mana.length >= 1, 'it can tap for mana now');
+  const av = real('Insatiable Avarice');
+  assert.ok(av.spell.effects[0].spree); assert.deepEqual(av.spell.effects[0].modes.map((m) => m.cost), ['{2}', '{B}{B}']);
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -45,6 +45,7 @@ export function manaSources(game, player, opts = {}) {
   const allType = game.allPerms().flatMap((c) => c.def.statics.filter((s) => s.kind === 'allLandsType'));
   for (const p of player.battlefield) {
     if (opts.only && !opts.only.has(p)) continue;
+    if (game.karnLocked?.(player, p)) continue; // v1.122: Karn — opponents' artifact mana abilities can't be activated
     let abilities = p.def.mana || [];
     { const gg = game.grantsFor ? game.grantsFor(p) : []; if (gg.length) abilities = abilities.concat(gg.flatMap((x) => x.mana)); }
     // Ramos, Dragon Engine: "Remove five +1/+1 counters from Ramos: Add {W}{W}{U}{U}{B}{B}{R}{R}{G}{G}. Activate only once each turn."
@@ -57,6 +58,7 @@ export function manaSources(game, player, opts = {}) {
       if ((p.counters?.[c.removeCounter.kind] || 0) < Math.max(1, c.removeCounter.n)) return;
       abilities = [...abilities, { cost: { removeCounter: c.removeCounter }, produce: ef[0].symbols.map((k) => [k]), actIdx: idx, oncePerTurn: ab.oncePerTurn }];
     });
+    if (player.rainTurn === game.turn && game.isLand(p)) abilities = [...abilities, { cost: { sacSelf: true }, produce: [['B']] }]; // v1.122: Rain of Filth
     if (emblemMana.length && game.isLand(p)) for (const z of emblemMana) if (z.sub === 'land' || game.hasSubtype(p, z.sub)) abilities = [...abilities, { cost: { tap: true }, produce: z.symbols.map((k) => [k]) }];
     if (grant.length && game.isCreature(p) && Object.values(p.counters).some((v) => v > 0)) abilities = [...abilities, ...grant.map((g) => ({ cost: { tap: true }, produce: [g.color ? [g.color] : COLORS] }))];
     if (!abilities.length && allType.length && game.isLand(p)) abilities = [{ cost: { tap: true }, produce: [[]] }];
@@ -71,7 +73,8 @@ export function manaSources(game, player, opts = {}) {
       // Bloom Tender: one mana of each colour among permanents you control.
       const colOf = (q) => (game.colorsOf ? game.colorsOf(q) : q.def.colors || []);
       const legCols = (cp) => COLORS.filter((k) => player.battlefield.some((q) => q.def.isLegendary && (!cp || game.isCreature(q) || q.def.types.includes('planeswalker')) && colOf(q).includes(k)));
-      const produce = a.dynamic === '@colorsAmong' ? COLORS.filter((k) => player.battlefield.some((q) => colOf(q).includes(k))).map((k) => [k])
+      const impCols = a.dynamic === '@imprintColors' ? [...new Set((game.exiledWith ? game.exiledWith(p) : []).flatMap((c) => c.def.colors || []))] : null; // v1.122: Chrome Mox
+      const produce = a.dynamic === '@luck' ? (p.counters?.luck ? [COLORS] : [['C']]) : impCols ? (impCols.length ? [impCols] : []) : a.dynamic === '@colorsAmong' ? COLORS.filter((k) => player.battlefield.some((q) => colOf(q).includes(k))).map((k) => [k])
         : a.dynamic === '@amongLegendaryCP' || a.dynamic === '@amongLegendary' ? (legCols(a.dynamic === '@amongLegendaryCP').length ? [legCols(a.dynamic === '@amongLegendaryCP')] : [])
         : a.dynamic === '@greatestPower' ? Array.from({ length: Math.max(0, ...player.battlefield.filter((q) => game.isCreature(q)).map((q) => game.power(q))) }, () => COLORS)
         : String(a.dynamic || '').startsWith('count:') ? Array.from({ length: Math.max(0, game.countFor ? game.countFor(player, a.dynamic.slice(6), p) : 0) }, () => a.produce[0]) // v1.113
@@ -96,7 +99,7 @@ export function manaSources(game, player, opts = {}) {
       if (game.infiniteNoted !== `${p.id}:${game.turn}`) { game.infiniteNoted = `${p.id}:${game.turn}`; game.log?.(`${p.def.name} makes more {C} than it costs to untap: ${player.name} has infinite colorless mana.`, 'big'); }
       continue;
     }
-    const flex = new Set(best.units.flat()).size;
+    let flex = new Set(best.units.flat()).size;
     let pref = 0;
     if (game.isLand(p)) pref = flex === 1 ? 0 : 1;
     else if (game.isCreature(p)) pref = 3;
@@ -107,6 +110,8 @@ export function manaSources(game, player, opts = {}) {
     if (best.a.cost.sacSelf) pref = 5;
     if (best.a.cost.removeCounter) pref = 6; // spend Ramos's counters last
     if (best.a.cost.life) pref += 1;
+    // Infernal Darkness (v1.122): "If a land is tapped for mana, it produces {B} instead of any other type."
+    if (best.a.cost.tap && game.isLand(p) && game.allPerms().some((q) => q.def.statics.some((st) => st.kind === 'landsMakeB'))) { best.units = best.units.map(() => ['B']); flex = 1; }
     out.push({ perm: p, ability: best.a, units: best.units, pref, flex });
   }
   // Convoke: each untapped creature can pay for one mana of its colour or one generic mana.

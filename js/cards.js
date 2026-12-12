@@ -729,6 +729,19 @@ export function parseEffectText(text, depth = 0) {
   // v1.122: Dimir Machinations — "Look at the top three cards of target player's library. Exile any number of those cards, then put the rest back in any order."
   { const dm = /^look at the top (\w+) cards of target player's library\. exile any number of those cards, then put the rest back in any order\.?$/i.exec(t);
     if (dm) return { effects: [{ type: 'lookExileTop', n: wordToNum(dm[1].toLowerCase(), 3), target: { playersOnly: true, count: 1 } }], unhandled: [] }; }
+  // v1.122: Saw in Half.
+  if (/^destroy target creature\. if that creature dies this way, its controller creates two tokens that are copies of that creature, except their base power is half that creature's power and their base toughness is half that creature's toughness\. round up each time\.?$/i.test(t)) return { effects: [{ type: 'destroy', target: parseTarget('target creature') }, { type: 'sawInHalf' }], unhandled: [] };
+  // v1.122: Praetor's Grasp, Hoarding Broodlord, Beseech the Mirror — a card exiled face down that you may play.
+  if (/^search target opponent's library for a card and exile it face down\. then that player shuffles\. you may look at and play that card for as long as it remains exiled\.?$/i.test(t)) return { effects: [{ type: 'tutorExilePlay', opp: true, target: { playersOnly: true, opponentOnly: true, count: 1 } }], unhandled: [] };
+  if (/^search your library for a card, exile it face down, then shuffle\. for as long as that card remains exiled, you may play it\.?$/i.test(t)) return { effects: [{ type: 'tutorExilePlay' }], unhandled: [] };
+  if (/^search your library for a card, exile it face down, then shuffle\. if ~ was bargained, you may cast the exiled card without paying its mana cost if that spell's mana value is (\d+) or less\. put the exiled card into your hand if it wasn't cast this way\.?$/i.test(t)) return { effects: [{ type: 'beseech', mv: +/(\d+) or less/.exec(t)[1] }], unhandled: [] };
+  // v1.122: Braids, Arisen Nightmare.
+  if (/^you may sacrifice an artifact, creature, enchantment, land, or planeswalker\. if you do, each opponent may sacrifice a permanent that shares a card type with it\. for each opponent who doesn't, that player loses (\d+) life and you draw a card\.?$/i.test(t)) return { effects: [{ type: 'braids', life: +/loses (\d+) life/i.exec(t)[1] }], unhandled: [] };
+  // v1.122: Karn -2 — "You may reveal an artifact card you own from outside the game or choose a face-up artifact card you own in exile. Put that card into your hand."
+  if (/^you may reveal an artifact card you own from outside the game or choose a face-up artifact card you own in exile\. put that card into your hand\.?$/i.test(t)) return { effects: [{ type: 'karnWish' }], unhandled: [] };
+  // v1.122: Necrodominance / Dauthi Voidwalker.
+  if (/^you may pay any amount of life\. if you do, draw that many cards\.?$/i.test(t)) return { effects: [{ type: 'payLifeDraw' }], unhandled: [] };
+  if (/^choose an exiled card an opponent owns with a void counter on it\. you may play it this turn without paying its mana cost\.?$/i.test(t)) return { effects: [{ type: 'dauthiPlay' }], unhandled: [] };
   const dig = parseDig(t);
   let fm;
   if (dig) return { effects: [dig], unhandled: [] };
@@ -791,6 +804,12 @@ export function parseEffectText(text, depth = 0) {
     const modes = rest.map((r) => ({ text: r, ...parseEffectText(r) }));
     return { effects: [{ type: 'modal', modes, pick: wordToNum(fm[1].toLowerCase(), 1), repeat: true }], unhandled: [] };
   }
+  // v1.122: Spree — "+{2} — <mode>" lines: choose one or more, and each chosen mode adds its cost.
+  { const lines = t.split(/\n+/).map((x) => x.trim()).filter(Boolean);
+    if (lines.length && lines.every((x) => /^\+((?:\{[^}]+\})+) — /.test(x))) {
+      const modes = lines.map((x) => { const mm = /^\+((?:\{[^}]+\})+) — (.+)$/.exec(x); return { text: `${mm[1]} — ${mm[2]}`, cost: mm[1], ...parseEffectText(mm[2], depth + 1) }; });
+      return { effects: [{ type: 'modal', modes, pick: -1, spree: true }], unhandled: [] };
+    } }
   if (/choose (one|two|three|one or more|one or both|any number)\b[^•]*•/i.test(t)) {
     const [head, ...rest] = t.split('•').map((s) => s.trim());
     // Named modes ("• Jump Kick — Destroy target artifact."): the name is flavour, the rules text follows the dash.
@@ -1030,6 +1049,22 @@ rule(/^(?:you may )?cast (creature )?spells this turn as though they had flash$/
 rule(/^each player discards their hand$/, () => ({ type: 'discardHandAll' }));
 rule(/^(?:draw a card, then )?put ~ on top of its owner's library$/, (m) => (/^draw/.test(m[0]) ? [{ type: 'draw', n: 1, who: 'you' }, { type: 'selfToTop' }] : { type: 'selfToTop' }));
 rule(/^until end of turn, creatures target player controls lose all abilities and have base power and toughness (\d+)\/(\d+)$/, (m) => ({ type: 'spoilAll', p: +m[1], t: +m[2], target: { playersOnly: true, count: 1 } }));
+rule(/^(if you cast it, )?you gain protection from everything until your next turn$/, (m) => ({ type: 'protEverything', ifCast: !!m[1] })); // v1.122: The One Ring
+rule(/^an opponent gains control of ~$/, () => ({ type: 'giveSelfToOpponent' })); // v1.122: Wishclaw Talisman
+// v1.122: Yawgmoth's Will (the exile part is done by the same effect, for this turn).
+rule(/^(?:until end of turn, )?(?:you may )?play lands and cast spells from your graveyard(?: this turn)?$/, () => ({ type: 'yawgWill' }));
+rule(/^if a card would be put into your graveyard from anywhere this turn, exile that card instead$/, () => ({ type: 'noop' }));
+rule(/^(?:you may )?exile an? (nonartifact, nonland|nonland|[a-z]+) card from your hand$/, (m) => ({ type: 'imprintFromHand', filter: m[1] })); // v1.122: Chrome Mox (imprint)
+// v1.122: Urza's Saga — chapters that give it an ability; chapter III's cheap-artifact tutor.
+rule(/^~ gains "(.+)"$/, (m) => ({ type: 'selfGainsText', text: m[1].replace(/'/g, '"').replace(/^\{t\}/, '{T}').replace(/\{c\}/g, '{C}') }));
+rule(/^search your library for an artifact card with mana cost \{0\} or \{1\}, put it onto the battlefield, then shuffle$/, () => ({ type: 'tutor', filter: 'artifact', dest: 'battlefield', maxMv: 1 }));
+rule(/^until end of turn, lands you control gain "sacrifice (?:~|this land): add \{b\}\.?"$/, () => ({ type: 'rainOfFilth' })); // v1.122: Rain of Filth
+// v1.122: Karn, the Great Creator; Tezzeret, Cruel Captain; Mastermind's Acquisition.
+rule(/^until your next turn, (up to one target noncreature artifact) becomes an artifact creature with power and toughness each equal to its mana value$/, (m) => ({ type: 'animateMv', target: parseTarget(m[1]) }));
+rule(/^put a card you own from outside the game into your hand$/, () => ({ type: 'outsideGame' }));
+rule(/^if it's an artifact creature, put a \+1\/\+1 counter on it$/, () => ({ type: 'counterIfArtCreature' }));
+rule(/^you get an emblem with "at the beginning of combat on your turn, put three \+1\/\+1 counters on target artifact you control\. if it's not a creature, it becomes a 0\/0 robot artifact creature\.?"$/, () => ({ type: 'emblem', emblem: 'tezzCombat', text: 'At the beginning of combat on your turn, put three +1/+1 counters on target artifact you control. If it\'s not a creature, it becomes a 0/0 Robot artifact creature.' }));
+rule(/^counter the triggering spell$/, () => ({ type: 'counterSubjectSpell' }));
 rule(/^after this phase, there is an additional combat phase$/, () => ({ type: 'extraCombat' }));
 // v1.121: The Incredible Hulk — "untap him and there is an additional combat phase after this phase".
 rule(/^untap (?:~|him|her|it) and (?:after this phase, )?there is an additional combat phase(?: after this phase)?$/, () => [{ type: 'untap', who: 'self' }, { type: 'extraCombat' }]);
@@ -1263,6 +1298,7 @@ rule(/^return any number of target nonland permanents with total mana value (\d+
 // Yosei, the Morning Star
 rule(/^target player skips their next untap step$/, () => ({ type: 'skipUntapPlayer', target: { playersOnly: true, count: 1 } }));
 // Unite the Coalition: "Target permanent phases out." (it's treated as though it doesn't exist until its controller's next untap step)
+rule(/^((?:up to one )?target (?:creature|nonland permanent|artifact|creature you control))(?: of your choice)? phases out$/, (m) => ({ type: 'phaseOut', target: parseTarget(m[1]) })); // v1.122: Talon Gates
 rule(/^target permanent phases out$/, () => ({ type: 'phaseOut', target: { types: ['permanent'], controller: null, count: 1 } }));
 // Cloudstone Curio
 rule(/^return another permanent you control that shares a permanent type with it to its owner's hand$/, () => ({ type: 'bounceSharedType' }));
@@ -1625,6 +1661,7 @@ function parseManaProduce(s, ci) {
   if (/^x mana in any combination of colou?rs, where x is the greatest power among creatures you control$/i.test(s)) { const r = [COLORS]; r.dynamic = '@greatestPower'; return r; }
   // Mox Amber, Plaza of Heroes: one mana of a colour among your legendary permanents (none: no mana).
   if (/^one mana of any colou?r among legendary creatures and planeswalkers you control$/i.test(s)) { const r = [COLORS]; r.dynamic = '@amongLegendaryCP'; return r; }
+  if (/^one mana of any of the exiled card's colou?rs$/i.test(s)) { const r = [COLORS]; r.dynamic = '@imprintColors'; return r; } // v1.122: Chrome Mox
   if (/^one mana of any colou?r among legendary permanents you control$/i.test(s)) { const r = [COLORS]; r.dynamic = '@amongLegendary'; return r; }
   // v1.113: "Add an amount of {G} equal to the greatest power among creatures you control" (Bighorner Rancher);
   // "Add X mana in any combination of colors, where X is the number of creatures with defender you control" (Axebane Guardian).
@@ -1930,6 +1967,7 @@ export function parseAbilities(def) {
     let m;
     // Bloom Tender: "{T}: For each color among permanents you control, add one mana of that color."
     if (/^\{t\}: for each colou?r among permanents you control, add one mana of that colou?r\.?\s*$/.test(lower.trim())) { def.mana.push({ cost: parseActivatedCost('{T}'), produce: [['W']], dynamic: '@colorsAmong', text: raw }); continue; }
+    if (/^\{t\}: add \{c\}\. if ~ has a luck counter on it, instead add one mana of any colou?r\.?\s*$/.test(lower.trim())) { def.mana.push({ cost: parseActivatedCost('{T}'), produce: [['C']], dynamic: '@luck', text: raw }); continue; } // v1.122: Gemstone Caverns
     const manaRe = /(Sacrifice (?:this [a-z]+|~)|\{T\}(?:, [^:]+)?|\{[^}]+\}(?:\{[^}]+\})*, \{T\}(?:, [^:]+)?|\{[0-9WUBRGC]\}(?:\{[^}]+\})*): Add ((?:X mana of any one colou?r, where X is [^.]+?'s power)|[^.]+)\.?/i;
     if ((m = manaRe.exec(raw)) && !/^\[/.test(raw) && raw.slice(0, m.index).split('"').length % 2 === 1) {
       const produce = parseManaProduce(m[2], def.ci);
@@ -1953,6 +1991,8 @@ export function parseAbilities(def) {
     if ((m = /^(?:strive — )?(?:~|this spell) costs ((?:\{[^}]+\})+) more to cast for each target beyond the first\.?$/.exec(lower))) { def.strive = m[1].toUpperCase(); continue; }
     // Leylines (v1.43): "If ~ is in your opening hand, you may begin the game with it on the battlefield."
     if (/^if ~ is in your opening hand, you may begin the game with it on the battlefield\.?$/.test(lower)) { def.flags.leyline = true; continue; }
+    if ((m = /^(\{[^}]+\}(?:\{[^}]+\})*): put ~ from your hand onto the battlefield\.?$/.exec(lower))) { def.handPut = m[1]; continue; } // v1.122: Talon Gates of Madara
+    if (/^if ~ is in your opening hand and you're not the starting player, you may begin the game with ~ on the battlefield with a luck counter on it\. if you do, exile a card from your hand\.?$/.test(lower)) { def.flags.gemstone = true; continue; } // v1.122
     // v1.122: Dragon's Fire — the optional reveal/choose is folded into the damage (see '@revealPower').
     if (/^as an additional cost to cast ~, you may reveal an? [a-z]+ card from your hand or choose an? [a-z]+ you control\.?$/.test(lower)) continue;
     // Converge (Crystalline Crawler): a +1/+1 counter for each color of mana spent to cast it (v1.43).
@@ -1962,6 +2002,8 @@ export function parseAbilities(def) {
     if (/^as ~ enters(?: the battlefield)?, choose a creature type\.?$/.test(lower)) { def.flags.choosesType = true; continue; }
     // Cloud Key (v1.71): "As ~ enters, choose artifact, creature, enchantment, instant, or sorcery."
     if ((m = /^as ~ enters(?: the battlefield)?, choose ((?:(?:artifact|creature|enchantment|instant|sorcery|land|planeswalker|battle),? )+or (?:artifact|creature|enchantment|instant|sorcery|land|planeswalker|battle))\.?$/.exec(lower))) { def.flags.choosesCardType = m[1].split(/,? (?:or )?|, /).map((x) => x.trim()).filter(Boolean); continue; }
+    // v1.122: Force of Despair — "If it's not your turn, you may exile a black card from your hand rather than pay ~'s mana cost."
+    if ((m = /^(if it's not your turn, )?you may exile an? (white|blue|black|red|green) card from your hand rather than pay (?:~|this spell)'s mana cost\.?$/.exec(lower))) { def.altPitch = { color: { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' }[m[2]], notYourTurn: !!m[1] }; continue; }
     // Snuff Out (v1.71): "If you control a Swamp, you may pay 4 life rather than pay this spell's mana cost."
     if ((m = /^(?:if you control an? ([a-z]+), )?you may pay (\d+) life rather than pay (?:~|this spell)'s mana cost\.?$/.exec(lower))) { def.altLife = { n: +m[2], need: m[1] || null }; continue; }
     // Defiler of Flesh (v1.71) and its cycle: pay 2 life instead of one coloured pip of matching permanent spells.
@@ -2259,6 +2301,11 @@ function parseTrigger(p) {
   if ((m = /^whenever ~ deals combat damage to a creature, (.+)$/.exec(l))) return trig({ event: 'combatDamageCreature', self: true }, m[1]);
   if ((m = /^whenever an opponent sacrifices (?:a|an) (nontoken )?(permanent|creature|artifact|land|enchantment), (.+)$/.exec(l))) return trig({ event: 'sacrificed', scope: 'opponent', nontoken: !!m[1], ...(m[2] === 'permanent' ? {} : { types: [m[2]] }) }, m[3]);
   if ((m = /^when(?:ever)? ~ becomes the target of a spell, (.+)$/.exec(l))) return trig({ event: 'becameTargetSpell', self: true }, m[1]);
+  // v1.122: Orcish Bowmasters — "When ~ enters and whenever an opponent draws a card except the first one they draw in each of their draw steps, …"
+  if ((m = /^when ~ enters and whenever an opponent draws a card except the first one they draw in each of their draw steps, (.+)$/.exec(l))) return trig([{ event: 'etb', self: true }, { event: 'draw', scope: 'opponent', notDrawStepFirst: true }], m[1]);
+  // v1.122: Chalice of the Void / Vexing Bauble — counter the spell that was just cast.
+  if ((m = /^whenever a player casts a spell with mana value equal to the number of ([a-z]+) counters on ~, counter that spell$/.exec(l))) return trig({ event: 'cast', scope: 'any', castFilter: null, mvEqCounters: m[1] }, 'counter the triggering spell');
+  if (/^whenever a player casts a spell, if no mana was spent to cast it, counter that spell$/.test(l)) return trig({ event: 'cast', scope: 'any', castFilter: null, noManaSpent: true }, 'counter the triggering spell');
   // v1.122: City of Traitors — "When you play another land, sacrifice ~."
   if ((m = /^when(?:ever)? you play another land, (.+)$/.exec(l))) return trig({ event: 'landPlayed', scope: 'you', other: true }, m[1]);
   // v1.121: Gargos, Vicious Watcher — "Whenever a creature you control becomes the target of a spell, …".
@@ -2533,6 +2580,19 @@ function parseStatic(l) {
   // (copying activated abilities with {X} is not done yet).
   if (/^whenever you cast a permanent spell with a mana cost that contains \{x\}, double the value of x$/.test(l)) return { kind: 'doubleXPermanent' };
   if (/^whenever you cast an instant or sorcery spell or activate an ability, if that spell's mana cost or that ability's activation cost contains \{x\}, copy that spell or ability(?:\. you may choose new targets for the copy)?$/.test(l)) return { kind: 'copyXSpell' };
+  if ((m = /^your maximum hand size is (\w+)$/.exec(l))) return { kind: 'maxHand', n: wordToNum(m[1], 7) }; // v1.122: Necrodominance
+  if (/^spells you cast from exile have convoke$/.test(l)) return { kind: 'convokeFromExile' }; // v1.122: Hoarding Broodlord
+  if (/^if a land is tapped for mana, it produces \{b\} instead of any other type$/.test(l)) return { kind: 'landsMakeB' }; // v1.122: Infernal Darkness
+  if ((m = /^cumulative upkeep\s*[—-]\s*pay ((?:\{[^}]+\})+)(?: and (\d+) life)?$/.exec(l))) return { kind: 'cumUpkeep', mana: m[1], life: m[2] ? +m[2] : 0 };
+  if (/^activated abilities of artifacts your opponents control can't be activated$/.test(l)) return { kind: 'karnLock' }; // v1.122: Karn
+  // v1.122: Opposition Agent (spending mana as though it were any color isn't done).
+  if (/^you control your opponents while they're searching their libraries$/.test(l)) return { kind: 'oppAgent' };
+  if (/^while an opponent is searching their library, they exile each card they find\. you may play those cards for as long as they remain exiled, and you may spend mana as though it were mana of any colou?r to cast them$/.test(l)) return { kind: 'noop' };
+  // v1.122: Mox Diamond / Lake of the Dead.
+  if ((m = /^if ~ would enter, (?:you may )?(discard|sacrifice) an? ([a-z ]+?)(?: card)? instead\. if you do, put ~ onto the battlefield\. if you don't, put it into its owner's graveyard$/.exec(l))) return { kind: 'etbOrElse', act: m[1], what: m[2].replace(/ card$/, '') };
+  // v1.122: Necrodominance / Dauthi Voidwalker graveyard replacements.
+  if (/^if a card or token would be put into your graveyard from anywhere, exile it instead$/.test(l)) return { kind: 'gyToExileYours' };
+  if (/^if a card would be put into an opponent's graveyard from anywhere, instead exile it with a void counter on it$/.test(l)) return { kind: 'voidExile' };
   // v1.121: Hooded Hydra — "As ~ is turned face up, put five +1/+1 counters on it." (face up from a manifest)
   if ((m = /^as ~ is turned face up, put (\w+) \+1\/\+1 counters? on (?:it|~)$/.exec(l))) return { kind: 'faceUpCounters', n: wordToNum(m[1], 1) };
   // v1.121: Herald of Secret Streams — "Creatures you control with +1/+1 counters on them can't be blocked."
@@ -2727,7 +2787,7 @@ function parseStatic(l) {
   if (/^a deck can have (?:any number of|up to \w+) cards named ~$/.test(l)) return { kind: 'deckRule' };
   if ((m = /^~ enters (?:the battlefield )?with (?:a|an|one) (\+1\/\+1|charge) counter on it for each time it was kicked$/.exec(l))) return { kind: 'etbCounters', n: '@kicks', counter: m[1] === 'charge' ? 'charge' : 'p1p1' };
   if ((m = /^~ enters (?:the battlefield )?with (?:a|an|one) (\+1\/\+1|charge) counter on it for each (.+)$/.exec(l)) && countable(m[2])) return { kind: 'etbCounters', n: '@count', count: m[2], counter: m[1] === 'charge' ? 'charge' : 'p1p1' };
-  if ((m = /^~ enters (?:the battlefield )?with (\w+) (charge|oil|loyalty|time|quest|lore|storage|gem|ki|study|fade|age|verse|shield|stun) counters? on (?:it|him|her)$/.exec(l))) return { kind: 'etbCounters', n: m[1], counter: m[2] };
+  if ((m = /^~ enters (?:the battlefield )?with (\w+) (charge|oil|loyalty|time|quest|lore|storage|gem|ki|study|fade|age|verse|shield|stun|wish|luck|burden|void) counters? on (?:it|him|her)$/.exec(l))) return { kind: 'etbCounters', n: m[1], counter: m[2] };
   // Roles and other Auras/Equipment.
   if ((m = /^(?:enchanted|equipped) creature has base power and toughness (\d+)\/(\d+)(?: and has ([a-z ,]+))?$/.exec(l))) return { kind: 'attached', p: 0, t: 0, keywords: kwList(m[3]), base: [+m[1], +m[2]] };
   if ((m = /^(?:enchanted|equipped) creature gets \+(\d+)\/\+(\d+) for each (.+)$/.exec(l))) return { kind: 'attached', p: 0, t: 0, keywords: [], perEach: { p: +m[1], t: +m[2], count: m[3] } };
