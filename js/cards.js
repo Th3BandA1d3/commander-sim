@@ -341,6 +341,8 @@ rule(/^counter target (.*?)spell unless its controller pays \{(\d+)\}$/, (m) => 
 rule(/^(?:then )?counter (?:up to one )?target (.*?)spell unless its controller pays (\{x\}|twice \{x\}|mana equal to the greatest power among creatures you control)$/, (m) => ({ type: 'counter', filter: m[1].trim(), unlessPay: m[2] === '{x}' ? 'x' : m[2] === 'twice {x}' ? '2x' : '@greatestPower', ...(/up to one/.test(m[0]) ? { upTo: true } : {}) }));
 rule(/^if that spell is countered this way, exile it instead of putting it into its owner's graveyard$/, () => ({ type: 'counterExileMark' }));
 // Abzan Charm, Armament Dragon: "Distribute two +1/+1 counters among one or two target creatures (you control)."
+// v1.121: Vastwood Hydra (dies) — "you may distribute a number of +1/+1 counters equal to the number of +1/+1 counters on ~ among any number of creatures you control".
+rule(/^(?:you may )?distribute a number of \+1\/\+1 counters equal to the number of \+1\/\+1 counters on ~ among any number of creatures you control$/, () => ({ type: 'distributeSelfCounters' }));
 rule(/^distribute (two|three|four|five|\d+) \+1\/\+1 counters among (one or two|one, two, or three|one, two, three, or four|any number of) target creatures?( you control)?$/, (m) => { const n = wordToNum(m[1]); const k = /four/.test(m[2]) ? 4 : /three/.test(m[2]) ? 3 : /two/.test(m[2]) ? 2 : n; return { type: 'distribute', n, target: { types: ['creature'], controller: m[3] ? 'you' : null, count: k, upTo: true, min: 1 } }; });
 // Naya Charm: "Tap all creatures target player controls."
 rule(/^tap all creatures target player controls$/, () => ({ type: 'tapAllOf', target: { playersOnly: true, count: 1, types: [] } }));
@@ -714,6 +716,8 @@ export function parseEffectText(text, depth = 0) {
   // v1.114: Tariel, Reckoner of Souls — a random creature card from target opponent's graveyard onto the battlefield under your control.
   { const tm = /^choose (?:a|an) ([a-z ]+?) card at random from target (opponent|player)'s graveyard\. put that card onto the battlefield under your control\.?$/i.exec(t);
     if (tm) return { effects: [{ type: 'reanimate', filter: tm[1].toLowerCase(), dest: 'battlefield', from: 'target', random: true, target: { playersOnly: true, opponentOnly: tm[2].toLowerCase() === 'opponent', count: 1 } }], unhandled: [] }; }
+  // v1.121: Villainous Wealth — exile the top X of an opponent's library, then cast any number of them with mana value X or less for free.
+  if (/^target opponent exiles the top x cards of their library\. you may cast any number of spells with mana value x or less from among them without paying their mana costs\.?$/i.test(t)) return { effects: [{ type: 'villainousWealth', target: { playersOnly: true, opponentOnly: true, count: 1 } }], unhandled: [] };
   const dig = parseDig(t);
   let fm;
   if (dig) return { effects: [dig], unhandled: [] };
@@ -1003,6 +1007,10 @@ rule(/^untap all attacking creatures and after this phase, there is an additiona
 // v1.121: Hydroid Krasis — "you gain half X life and draw half X cards. Round down each time."
 rule(/^you gain half x life and draw half x cards$/, () => [{ type: 'gainLife', n: 'x', xHalf: 'down' }, { type: 'draw', n: 'x', who: 'you', xHalf: 'down' }]);
 rule(/^round down each time$/, () => ({ type: 'noop' }));
+// v1.121: Pemmin's Aura — "Enchanted creature gets +1/-1 or -1/+1 until end of turn." (the controller picks one)
+rule(/^(enchanted|equipped) creature gets ([+-]\d+)\/([+-]\d+) or ([+-]\d+)\/([+-]\d+) until end of turn$/, (m) => ({ type: 'pumpEither', a: [m[2], m[3]], b: [m[4], m[5]] }));
+// v1.121: Finale of Revelation — "shuffle your graveyard into your library".
+rule(/^shuffle your graveyard into your library$/, () => ({ type: 'shuffleGyIntoLib' }));
 rule(/^after this phase, there is an additional combat phase$/, () => ({ type: 'extraCombat' }));
 // v1.121: The Incredible Hulk — "untap him and there is an additional combat phase after this phase".
 rule(/^untap (?:~|him|her|it) and (?:after this phase, )?there is an additional combat phase(?: after this phase)?$/, () => [{ type: 'untap', who: 'self' }, { type: 'extraCombat' }]);
@@ -2015,6 +2023,8 @@ export function parseAbilities(def) {
       def.triggers.push({ on: [{ event: 'chapter', self: true, n: ns }], optional: false, oncePerTurn: false, ...parseEffectText(m[2]), text: raw });
       continue;
     }
+    // v1.121: Unbound Flourishing's lines are handled in the cast step (always-on), not as triggers.
+    if (/^whenever you cast (?:a permanent spell with a mana cost|an instant or sorcery spell or activate an ability, if that spell's mana cost)/.test(lower)) { const st0 = parseStatic(lower); if (st0) { def.statics.push({ ...st0, text: raw }); continue; } }
     // Triggers
     const trig = parseTrigger(stripReminder(para).replace(/^[A-Z][a-z'!]+(?: [a-zA-Z0-9'!]+)*(?: \([^)]*\))?\s+—\s+/, ''));
     if (trig) { def.triggers.push({ ...trig, text: raw }); continue; }
@@ -2225,6 +2235,8 @@ function parseTrigger(p) {
   if ((m = /^whenever ~ deals combat damage to a creature, (.+)$/.exec(l))) return trig({ event: 'combatDamageCreature', self: true }, m[1]);
   if ((m = /^whenever an opponent sacrifices (?:a|an) (nontoken )?(permanent|creature|artifact|land|enchantment), (.+)$/.exec(l))) return trig({ event: 'sacrificed', scope: 'opponent', nontoken: !!m[1], ...(m[2] === 'permanent' ? {} : { types: [m[2]] }) }, m[3]);
   if ((m = /^when(?:ever)? ~ becomes the target of a spell, (.+)$/.exec(l))) return trig({ event: 'becameTargetSpell', self: true }, m[1]);
+  // v1.121: Gargos, Vicious Watcher — "Whenever a creature you control becomes the target of a spell, …".
+  if ((m = /^whenever (.+?) becomes the target of a spell, (.+)$/.exec(l))) { const subj = parseSubject(m[1]); if (subj) return trig({ event: 'becameTargetSpell', ...subj }, m[2]); }
   // Goldspan Dragon (v1.84): "Whenever ~ attacks or becomes the target of a spell, …"
   if ((m = /^whenever ~ attacks or becomes the target of a spell, (.+)$/.exec(l))) return trig([{ event: 'attacks', self: true }, { event: 'becameTargetSpell', self: true }], m[1]);
   // The Gitrog Monster (v1.43): "Whenever one or more land cards are put into your graveyard from anywhere, …"
@@ -2487,6 +2499,16 @@ function parseStatic(l) {
   // Graaz, Unstoppable Juggernaut (v1.87): group "attack each combat if able", "can't be blocked by Walls",
   // and "Other creatures you control have base power and toughness 5/3 and are Juggernauts in addition to their other creature types."
   if ((m = /^(.+?) attack each combat if able$/.exec(l)) && !/\b(?:have|has|gets?|and)\b/.test(m[1])) { const f = parseGroup(m[1]); if (f) return { kind: 'groupMustAttack', filter: f }; }
+  // v1.121: Protean Hydra — damage removes that many +1/+1 counters; each removed counter comes back as two at the next end step
+  // (counted when damage removes them, which is how they almost always come off).
+  if (/^if damage would be dealt to ~, prevent that damage and remove that many \+1\/\+1 counters from (?:it|~)$/.test(l)) return { kind: 'phantom', many: true };
+  if ((m = /^whenever a \+1\/\+1 counter is removed from ~, put (\w+) \+1\/\+1 counters on it at the beginning of the next end step$/.exec(l))) return { kind: 'regrowOnRemove', n: wordToNum(m[1], 2) };
+  // v1.121: Unbound Flourishing — doubles X on permanent spells; copies instant and sorcery spells with {X}
+  // (copying activated abilities with {X} is not done yet).
+  if (/^whenever you cast a permanent spell with a mana cost that contains \{x\}, double the value of x$/.test(l)) return { kind: 'doubleXPermanent' };
+  if (/^whenever you cast an instant or sorcery spell or activate an ability, if that spell's mana cost or that ability's activation cost contains \{x\}, copy that spell or ability(?:\. you may choose new targets for the copy)?$/.test(l)) return { kind: 'copyXSpell' };
+  // v1.121: Hooded Hydra — "As ~ is turned face up, put five +1/+1 counters on it." (face up from a manifest)
+  if ((m = /^as ~ is turned face up, put (\w+) \+1\/\+1 counters? on (?:it|~)$/.exec(l))) return { kind: 'faceUpCounters', n: wordToNum(m[1], 1) };
   // v1.121: Herald of Secret Streams — "Creatures you control with +1/+1 counters on them can't be blocked."
   if ((m = /^((?:other )?creatures you control(?: with .+?)?) can't be blocked$/.exec(l))) { const f = parseGroup(m[1]); if (f) return { kind: 'anthem', filter: f, p: 0, t: 0, keywords: ['unblockable'] }; }
   if ((m = /^(.+? you control) can't be blocked by ([a-z]+?)s$/.exec(l))) { const f = parseGroup(m[1]); if (f) return { kind: 'groupEvadeBy', filter: f, by: m[2] }; }

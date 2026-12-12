@@ -4505,5 +4505,60 @@ await test('Hydroid Krasis: gain half X life and draw half X cards, rounded down
   assert.equal(a.life, life + 2); assert.equal(a.hand.length, hand + 2);
 });
 
+
+// v1.121: Zaxara deck check (#52), group 2.
+const zx = (text, name = 'Z ' + text.slice(0, 20), type = 'Creature — Hydra', extra = {}) => card(name, type, text, { power: '0', toughness: '0', ...extra });
+await test('Finale of Revelation: X below 10 just draws; X of 10 shuffles the graveyard back, draws and lifts the hand limit', async () => {
+  const g = game(); const a = g.players[0];
+  const FIN = 'Draw X cards. If X is 10 or more, instead shuffle your graveyard into your library, draw X cards, untap up to five lands, and you have no maximum hand size for the rest of the game.';
+  for (let i = 0; i < 3; i++) g.put(g.makeCard(card('Gy ' + i, 'Sorcery', ''), a), a, 'graveyard');
+  let h = a.hand.length; await runX(g, a, FIN, 3);
+  assert.equal(a.hand.length, h + 3); assert.equal(a.graveyard.length, 3); assert.ok(!a.noMaxHand);
+  h = a.hand.length; const lib = a.library.length; await runX(g, a, FIN, 10);
+  assert.equal(a.hand.length, h + 10); assert.equal(a.graveyard.length, 0); assert.equal(a.library.length, lib + 3 - 10); assert.ok(a.noMaxHand);
+});
+await test('Protean Hydra: damage removes that many counters, and twice as many come back at the end step', async () => {
+  const g = game(); const [a, b] = g.players;
+  const ph = await onField(g, a, zx("If damage would be dealt to Protean Hydra, prevent that damage and remove that many +1/+1 counters from it.\nWhenever a +1/+1 counter is removed from Protean Hydra, put two +1/+1 counters on it at the beginning of the next end step.", 'Protean Hydra'));
+  const pinger = await onField(g, b, card('Test Pinger', 'Creature — Goblin', '', { power: '1', toughness: '1' }));
+  g.addCounters(ph, 'p1p1', 5);
+  g.dealDamage(pinger, { kind: 'perm', perm: ph }, 3);
+  assert.equal(ph.counters.p1p1, 2); assert.equal(ph.flags.regrowOwed, 6);
+});
+await test('Vastwood Hydra: when it dies its +1/+1 counters are spread over your creatures', async () => {
+  const g = game(); const a = g.players[0];
+  const vh = await onField(g, a, zx('When Vastwood Hydra dies, you may distribute a number of +1/+1 counters equal to the number of +1/+1 counters on Vastwood Hydra among any number of creatures you control.', 'Vastwood Hydra'));
+  const bear = await onField(g, a, card('Friend Bear', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  g.addCounters(vh, 'p1p1', 4);
+  await g.destroy(vh); await g.flushEvents();
+  assert.equal(bear.counters.p1p1, 4);
+});
+await test("Pemmin's Aura: the AI picks +1/-1 unless that would kill the creature", async () => {
+  const g = game(); const a = g.players[0];
+  const aura = makeDef({ name: "Pemmin's Aura", type_line: 'Enchantment — Aura', oracle_text: '{1}: Enchanted creature gets +1/-1 or -1/+1 until end of turn.', oracle_id: 'o:pemmin', cmc: 3, color_identity: ['U'], mana_cost: '{1}{U}{U}' });
+  const eff = aura.activated[0].effects; assert.equal(eff[0].type, 'pumpEither');
+  const big = await onField(g, a, card('Big Bear', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  const tiny = await onField(g, a, card('Tiny Elf', 'Creature — Elf', '', { power: '1', toughness: '1' }));
+  await g.runEffects(eff, { source: { def: { name: "Pemmin's Aura" }, attachedTo: big }, controller: a, targets: [] });
+  await g.runEffects(eff, { source: { def: { name: "Pemmin's Aura" }, attachedTo: tiny }, controller: a, targets: [] });
+  assert.equal(g.power(big), 3); assert.equal(g.toughness(big), 1);
+  assert.equal(g.power(tiny), 0); assert.equal(g.toughness(tiny), 2);
+});
+await test('Villainous Wealth: exiles the top X of an opponent and casts the cheap ones for free', async () => {
+  const g = game(); const [a, b] = g.players;
+  const stats = a.battlefield.length;
+  await g.runEffects(makeDef({ name: 'Villainous Wealth', type_line: 'Sorcery', oracle_text: 'Target opponent exiles the top X cards of their library. You may cast any number of spells with mana value X or less from among them without paying their mana costs.', oracle_id: 'o:vw', cmc: 3, color_identity: ['B', 'G', 'U'] }).spell.effects,
+    { source: { def: { name: 'Villainous Wealth' } }, controller: a, targets: [[{ kind: 'player', player: b }]], x: 4 });
+  const exiled = b.exile.length + g.stack.length + a.battlefield.length - stats;
+  assert.ok(exiled >= 1, 'cards were exiled or cast');
+  assert.ok(g.stack.every((it) => it.controller === a), 'the caster controls the free spells');
+});
+await test('Gargos and Unbound Flourishing read as the right trigger and abilities', async () => {
+  const gg = makeDef({ name: 'Gargos, Vicious Watcher', type_line: 'Legendary Creature — Hydra', oracle_text: "Whenever a creature you control becomes the target of a spell, Gargos, Vicious Watcher fights up to one target creature you don't control.", oracle_id: 'o:gargos', cmc: 4, color_identity: ['G'], power: '8', toughness: '7' });
+  assert.equal(gg.triggers[0].on[0].event, 'becameTargetSpell'); assert.equal(gg.triggers[0].effects[0].type, 'fight');
+  const uf = makeDef({ name: 'Unbound Flourishing', type_line: 'Enchantment', oracle_text: "Whenever you cast a permanent spell with a mana cost that contains {X}, double the value of X.\nWhenever you cast an instant or sorcery spell or activate an ability, if that spell's mana cost or that ability's activation cost contains {X}, copy that spell or ability. You may choose new targets for the copy.", oracle_id: 'o:uf', cmc: 3, color_identity: ['G'] });
+  assert.deepEqual(uf.statics.map((x) => x.kind), ['doubleXPermanent', 'copyXSpell']); assert.equal(uf.triggers.length, 0);
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -1046,8 +1046,11 @@ export class Game {
     }
     // Unbreathing Horde, Phantom creatures (v1.88): prevent the damage and remove a +1/+1 counter instead.
     if (target.kind === 'perm' && target.perm.zone === 'battlefield' && target.perm.def.statics.some((st) => st.kind === 'phantom') && !target.perm.temp?.some((t) => t.keywords?.includes('noabilities'))) {
-      const ph = target.perm; if (ph.counters.p1p1 > 0) ph.counters.p1p1 -= 1;
-      this.log(`${ph.def.name}: ${n} damage prevented — it loses a +1/+1 counter (${ph.counters.p1p1 || 0} left).`); return 0;
+      const ph = target.perm; const many = ph.def.statics.some((st) => st.kind === 'phantom' && st.many);
+      const gone = Math.min(ph.counters.p1p1 || 0, many ? n : 1); ph.counters.p1p1 = (ph.counters.p1p1 || 0) - gone;
+      // Protean Hydra (v1.121): each counter removed comes back as two at the beginning of the next end step.
+      const regrow = ph.def.statics.find((st) => st.kind === 'regrowOnRemove'); if (regrow && gone) ph.flags.regrowOwed = (ph.flags.regrowOwed || 0) + gone * regrow.n;
+      this.log(`${ph.def.name}: ${n} damage prevented — it loses ${gone === 1 ? 'a +1/+1 counter' : `${gone} +1/+1 counters`} (${ph.counters.p1p1 || 0} left).`); return 0;
     }
     // Moonmist (v1.121): combat damage from creatures other than the listed types is prevented this turn.
     if (combat && this.fogExcept?.turn === this.turn && srcPerm && this.isCreature(srcPerm) && !this.fogExcept.subtypes.some((t) => this.hasSubtype(srcPerm, t))) return 0;
@@ -1232,6 +1235,8 @@ export class Game {
     this.leaveBattlefield(tk); this.remove(tk); tk.zone = 'gone';
     this.remove(c); delete c.flags.manifested; c.controller = pl; c.zone = null; this.put(c, pl, 'battlefield'); c.ts = ++this.ts;
     Object.assign(c, { counters: keep.counters, tapped: keep.tapped, damage: keep.damage, sick: false });
+    // Hooded Hydra (v1.121): "As ~ is turned face up, put five +1/+1 counters on it."
+    for (const st of c.def.statics) if (st.kind === 'faceUpCounters') c.counters.p1p1 = (c.counters.p1p1 || 0) + st.n;
     if (atk) this.combat.attackers.push({ ...atk, attacker: c, blockers: [] });
     this.log(`${pl.name} turns a face-down creature face up: ${c.def.name}.`, 'big'); this.io.update();
     return true;
@@ -1484,6 +1489,8 @@ export class Game {
       case 'end':
         for (const c of pl.exile.filter((q) => q.flags.toHandAtEnd)) { delete c.flags.toHandAtEnd; delete c.flags.faceDown; this.remove(c); this.put(c, pl, 'hand'); this.log(`${pl.name} puts a card exiled face down into their hand.`); }
         await this.fireTriggers('endstep', { player: pl });
+        // Protean Hydra (v1.121): counters it lost come back doubled.
+        for (const q of this.alive) for (const p of q.battlefield) if (p.flags.regrowOwed) { const k = p.flags.regrowOwed; delete p.flags.regrowOwed; this.addCounters(p, 'p1p1', k); this.log(`${p.def.name} gets ${k} +1/+1 counters.`); }
         // Gift of Immortality: "Return ~ to the battlefield attached to that creature at the beginning of the next end step."
         for (const r of this.endReturns?.splice(0) || []) {
           const aura = this.players.flatMap((q) => q.graveyard).find((c) => c.id === r.aura); const to = this.allPerms().find((q) => q.id === r.to);
@@ -2290,6 +2297,10 @@ export class Game {
       if (tp?.st.onCast?.length) await this.runEffects(tp.st.onCast, { source: tp.src || card, controller: pl, targets: [] });
     }
     this.remove(card); card.zone = 'stack';
+    // Unbound Flourishing (v1.121): X is doubled for each one you control (permanent spells with {X} in their mana cost).
+    const xInCost = /\{X\}/.test(def.manaCost || def.sf?.mana_cost || '');
+    const ufCount = (kind) => pl.battlefield.reduce((k, q) => k + q.def.statics.filter((st) => st.kind === kind).length, 0);
+    if (xInCost && def.isPermanentCard && x > 0 && ufCount('doubleXPermanent')) { const k = ufCount('doubleXPermanent'); x *= 2 ** k; this.log(`X is doubled${k > 1 ? ` ${k} times` : ''} (X=${x}).`); }
     const item = { id: uid('s'), kind: 'spell', card, controller: pl, x, chosen, attachTo, kicks, revealedMv: card.def.addCost && /^reveal/.test(card.def.addCost) ? this.revealedMv : undefined, flashback: altMode === 'flashback' || (altMode === 'escape' && !def.isPermanentCard), artifactMana, spell: def.halves && altMode ? this.spellFor(def, altMode) : undefined, fromHand, enchantPlayer };
     item.spent = opts.free ? [] : [...(pl.lastSpent || [])];
     if (altMode === 'citadel') { this.loseLife(pl, def.cmc || 0, card, true); this.log(`${pl.name} pays ${def.cmc || 0} life for ${def.name} instead of its mana cost.`); }
@@ -2326,6 +2337,12 @@ export class Game {
       this.avoidTargets = null;
       for (const z of (ch?.targets || []).flat().filter(Boolean)) used.add(z.perm || z.player);
       if (ch) { this.stack.push({ id: uid('s'), kind: 'spell', card: copyCard, controller: pl, x: item.x, chosen: ch, isCopy: true }); this.log(`A copy of ${def.name} is put on the stack.`); }
+    }
+    // Unbound Flourishing (v1.121): instant and sorcery spells with {X} are copied (new targets allowed).
+    if (xInCost && def.spell && !def.isPermanentCard && !card.isCopy) for (let i = 0; i < ufCount('copyXSpell'); i++) {
+      const copyCard = { ...card, id: uid('c'), isCopy: true, flags: {} };
+      const ch = await this.chooseForEffects(pl, item.chosen.effects, copyCard, item.x);
+      if (ch) { this.stack.push({ id: uid('s'), kind: 'spell', card: copyCard, controller: pl, x: item.x, chosen: ch, isCopy: true }); this.log(`Unbound Flourishing copies ${def.name}.`); }
     }
     this.log(`${pl.name} casts ${def.name}${x ? ` (X=${x})` : ''}${this.describeTargets(chosen.targets)}.`, 'cast');
     this.io.update();
@@ -3856,6 +3873,23 @@ export class Game {
         if (k) this.log(`(${k} of that mana can only be spent on ${e.only} spells.)`);
         return;
       }
+      case 'villainousWealth': {
+        const opp = players.find((q) => q && !q.lost) || this.opponents(pl)[0]; if (!opp) return;
+        const top = opp.library.slice(-x).reverse();
+        for (const c of top) await this.moveCard(c, 'exile');
+        this.log(`${opp.name} exiles the top ${top.length} cards of their library.`);
+        const pool = top.filter((c) => c.zone === 'exile' && !c.def.isLand && c.def.cmc <= x);
+        if (!pool.length) return;
+        const picks = pl.isAI ? [...pool].sort((a2, b2) => b2.def.cmc - a2.def.cmc)
+          : await pl.ctrl.chooseCards(this, pl, { title: `Cast any of these for free (mana value ${x} or less)`, cards: pool, min: 0, max: pool.length, purpose: 'tutor', source });
+        for (const c of picks || []) {
+          if (this.over || c.zone !== 'exile') continue;
+          if (!this.castHasTargets(pl, c)) { this.log(`${c.def.name} has no legal targets right now.`); continue; }
+          this.log(`${pl.name} casts ${c.def.name} for free.`);
+          await this.castSpell(pl, c, { free: true });
+        }
+        return;
+      }
       // Hideaway: play the card exiled with this land for free.
       case 'playHideaway': {
         const c = this.exiledWith(source)[0]; if (!c) { this.log(`${source?.def?.name || 'Hideaway'}: nothing exiled with it.`); return; }
@@ -4207,6 +4241,18 @@ export class Game {
         for (let i = 0; i < k; i++) { const c = await this.createToken(pl, { kind: 'incubator', name: 'Incubator' }, x, source); this.addCounters(c, 'p1p1', n); }
         this.log(`${pl.name} incubates ${n}.`);
         return;
+      }
+      case 'shuffleGyIntoLib': {
+        const cards = [...pl.graveyard]; for (const c of cards) await this.moveCard(c, 'library');
+        this.shuffleLibrary(pl); this.log(`${pl.name} shuffles their graveyard (${cards.length} cards) into their library.`); return;
+      }
+      case 'pumpEither': {
+        // Pemmin's Aura (v1.121): pick one of two boosts. The AI takes the first unless it would kill the creature.
+        const cr = source?.attachedTo; if (!cr || cr.zone !== 'battlefield') return;
+        const okA = this.toughness(cr) + +e.a[1] - (cr.damage || 0) > 0;
+        const first = pl.isAI ? okA : await pl.ctrl.yesNo(this, pl, `${cr.def.name}: ${e.a.join('/')}? (No gives ${e.b.join('/')})`, cr);
+        const [p2, t2] = first ? e.a : e.b;
+        return this.runEffect({ type: 'pump', p: p2, t: t2, keywords: [], who: 'attached' }, ctx);
       }
       case 'transformAll': {
         // Moonmist (v1.121): every double-faced permanent of that type turns over; other cards are left alone.
@@ -4575,6 +4621,17 @@ export class Game {
         }
         return;
       // ---- v1.43 (Ramos deck) ----
+      case 'distributeSelfCounters': {
+        // Vastwood Hydra (v1.121): its +1/+1 counters (as it last existed) spread over creatures you choose.
+        const n = ((source?.zone === 'battlefield' ? source.counters : source?.lastCounters) || {}).p1p1 || 0;
+        const mine = pl.battlefield.filter((p) => this.isCreature(p) && p !== source); if (!n || !mine.length) return;
+        const list = pl.isAI ? [...mine].sort((a2, b2) => this.power(b2) - this.power(a2)).slice(0, Math.min(3, n))
+          : await pl.ctrl.chooseCards(this, pl, { title: `Spread ${n} +1/+1 counters among creatures you control (evenly)`, cards: mine, min: 0, max: n }, source);
+        if (!list?.length) return;
+        const per = list.map(() => Math.floor(n / list.length)); for (let i = 0; i < n % list.length; i++) per[i]++;
+        list.forEach((p, i) => { if (per[i]) this.addCounters(p, 'p1p1', per[i]); });
+        this.log(`${source?.def?.name || 'An effect'} distributes ${n} +1/+1 counters: ${list.map((p, i) => `${per[i]} on ${p.def.name}`).join(', ')}.`); return;
+      }
       case 'distribute': {
         const list = perms.filter((p) => p.zone === 'battlefield'); if (!list.length) return;
         const per = list.map(() => Math.floor(e.n / list.length)); for (let i = 0; i < e.n % list.length; i++) per[i]++;
