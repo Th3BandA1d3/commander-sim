@@ -2,7 +2,7 @@
 import { ACHIEVEMENTS, unlocked } from './achievements.js';
 import { STARTERS, starterByKey, loadStarterDeck } from './starters.js';
 import { devOn, devUnlocked, lockDev, checkDevCode, recordFound, APP_VERSION } from './devfixes.js';
-import { hostRoom, joinRoom, newCode, cleanCode, RemoteController } from './net.js';
+import { hostRoom, joinRoom, newCode, cleanCode, RemoteController, deadLink } from './net.js';
 import { readFriends, writeFriends, addFriend, removeFriend, isFriend, isActive, agoText, sortPlayers, startFriends, friendsNet, cleanName as cleanPlayerName } from './friends.js';
 import { reportIssue, flags, reportSettingsHtml, bindReportSettings, importFromHash, COMMUNITY_URL } from './ui/report.js';
 import { devScreen, devUnlock } from './ui/devui.js';
@@ -24,7 +24,7 @@ import { DeckLab } from './ui/lab.js';
 import { listDecks, getDeck, saveDeck, deleteDeck, getSettings, saveSettings, listHistory, listBinders, addBinder, renameBinder, setBinderOpen, setBinderStyle, setDeckStyle, setBinderPages, setDeckPages, moveBinder, deleteBinder, binderOf, moveDeckToBinder, duplicateDeck, DECK_SORTS, sortDecks, deckOrder, saveDeckOrder, setDeckBinder, orderBinders, sortBindersAZ } from './storage.js';
 import { $, h, sheet, toast, pips, download, manaCost, sym, manaSymbols } from './ui/dom.js';
 import { GameView, SLEEVES, MATS } from './ui/board.js';
-import { readSave, clearSave } from './save.js';
+import { readSave, clearSave, readPvp, clearPvp, duelLine } from './save.js';
 import { Scanner } from './ui/scanner.js';
 import { installHold, openHold, setArtLookup } from './ui/hold.js';
 import { applyTheme, CUSTOM_DEFAULT, CUSTOM_PRESETS } from './theme.js';
@@ -130,7 +130,10 @@ function home() {
   for (const d of seedCustomDecks(listDecks, saveDeck)) toast(`Added "${d.title}" to My decks`, 4000);
   const ds = listDecks();
   const sv = readSave();
-  const resume = sv && !sv.game?.over ? `<button class="btn go big resume" data-k="resume">Resume game<small>Round ${sv.meta?.round || '?'} · ${h((sv.meta?.players || []).map((p) => `${p.name} ${p.lost ? '✕' : p.life}`).join(' · '))}</small></button>` : '';
+  const resume = sv && !sv.game?.over ? `<button class="btn go big resume" data-k="resume">Resume game vs AI<small>${h(duelLine(sv.meta))}</small></button>` : '';
+  // v1.120: one saved online duel too (host: reopen it; guest: rejoin the host).
+  const pv = readPvp();
+  const duel = pv ? `<button class="btn go big resume" data-k="duel">${pv.role === 'host' ? `Resume duel vs ${h(pv.guestName)}` : `Rejoin duel vs ${h(pv.hostName)}`}<small>${h(duelLine(pv.meta))}</small></button>` : '';
   const tile = (go, icon, label, sub, cls = '') => `<button class="tile ${cls}" data-go="${go}"><span class="ti">${icon}</span><b>${label}</b><small>${sub}</small></button>`;
   const run = currentRun(); const unsent = flags().filter((f) => !f.sent).length;
   const achN = ACHIEVEMENTS.filter((a) => unlocked()[a.id]).length;
@@ -143,8 +146,8 @@ function home() {
       <p>Play your decks against AI opponents in a quick game of Commander.</p>
     </div>
     <div class="menu">
-      ${resume}
-      <button class="btn ${resume ? 'ghost' : 'go'} big" data-go="setup">${resume ? 'New game' : '▶ Play'}</button>
+      ${resume}${duel}
+      <button class="btn ${resume || duel ? 'ghost' : 'go'} big" data-go="setup">${resume || duel ? 'New game' : '▶ Play'}</button>
       <button class="btn ghost guidebtn" data-go="guide">📖 Guide <small>how to use every part of the app</small></button>
       ${needsBackupNudge(ds.length) ? '<button class="btn ghost warnbtn" data-k="backup">⚠ Back up your decks <small>deleting the app deletes them</small></button>' : ''}
     </div>
@@ -171,6 +174,7 @@ function home() {
   </div>${tabBar()}`;
   bindNav();
   app.querySelector('[data-k=resume]')?.addEventListener('click', () => resumeGame(sv));
+  app.querySelector('[data-k=duel]')?.addEventListener('click', () => (pv.role === 'host' ? resumeDuel(pv) : rejoinDuel(pv)));
   app.querySelector('[data-k=report]')?.addEventListener('click', () => (flags().some((f) => !f.sent) ? go('settings', 'reports') : reportIssue({ onDone: () => go('home') })));
   app.querySelector('[data-k=backup]')?.addEventListener('click', () => go('settings', 'backup'));
 }
@@ -183,6 +187,75 @@ function resumeGame(snap) {
     view.start();
   } catch (e) { console.error(e); toast("Couldn't resume that game: " + e.message, 6000); clearSave(); go('home'); }
 }
+
+// ---------- saved duels (v1.120): one vs AI and one online duel can wait to be finished later ----------
+// Starting a new game of the same kind replaces the saved one, so ask first.
+function okToReplaceAi() {
+  const sv = readSave(); if (!sv || sv.game?.over) return true;
+  if (!confirm(`You have a saved game vs AI (${duelLine(sv.meta)}). Only one can be saved: starting a new game replaces it. Start anyway?`)) return false;
+  clearSave(); return true;
+}
+function okToReplaceDuel() {
+  const pv = readPvp(); if (!pv) return true;
+  if (!confirm(`You have a saved duel vs ${pv.role === 'host' ? pv.guestName : pv.hostName} (${duelLine(pv.meta)}). Only one online duel can be saved: a new one replaces it. Start a new one anyway?`)) return false;
+  clearPvp(); return true;
+}
+// Host: reopen the duel on the same game code and wait for the other player to rejoin.
+async function resumeDuel(rec) {
+  closeOnline();
+  const b = busy('Reopening the duel…');
+  const holder = {};
+  let peer = null;
+  // The online service can hold on to the code for up to a minute after the app was closed: keep trying.
+  for (let i = 0; i < 12 && !peer; i++) {
+    try { peer = await hostRoom(rec.code, (link) => holder.view?.acceptRejoin(link)); } catch (e) {
+      if (!/taken/.test(e.message)) { b.close(); toast(e.message, 6000); return; }
+      b.set(`Reopening the duel… (the code is still being released, ${i + 1}/12)`, (i + 1) / 12); await new Promise((r) => setTimeout(r, 5000));
+    }
+  }
+  if (!peer) { b.close(); toast('Couldn\'t reopen the duel yet. Try again in a minute.', 6000); return; }
+  b.close(); app.innerHTML = '';
+  try {
+    const remote = new RemoteController(null, { game: () => holder.view.game, onSnap: () => holder.view.netSnap(), onChange: () => holder.view?.queueRender() });
+    const leave = () => { try { peer.destroy(); } catch { /* ignore */ } };
+    const view = holder.view = new GameView(app, { snapshot: rec.snap, settings, deckId: rec.deckId, online: { role: 'host', link: deadLink(), peer, code: rec.code, seat: rec.seat, remote }, onExit: () => { leave(); go('home'); }, onRematch: () => { leave(); go('online'); } });
+    setActive(view);
+    view.start();
+    toast(`Waiting for ${rec.guestName} to rejoin. Code: ${rec.code}`, 6000);
+    inviteBack(rec);
+  } catch (e) { console.error(e); try { peer.destroy(); } catch { /* ignore */ } toast("Couldn't reopen that duel: " + e.message, 6000); clearPvp(); go('home'); }
+}
+// Host: if the other player is a Friends contact who's online, send them an invite back to the same code.
+async function inviteBack(rec) {
+  try {
+    const net = friendsNet(); if (!net) return;
+    const p = (friendsCache.list || []).find((x) => String(x.name).trim().toLowerCase() === String(rec.guestName).trim().toLowerCase() && isActive(x));
+    if (p) { await net.invite(p.pk, rec.code); toast(`Invite sent to ${p.name}`); }
+  } catch { /* they can still rejoin from Home */ }
+}
+// Guest: connect to the host's code again and take our seat back.
+async function rejoinDuel(rec) {
+  closeOnline();
+  const b = busy(`Looking for ${rec.hostName}'s duel…`);
+  let link;
+  try { link = await joinRoom(rec.code); } catch { b.close(); toast(`${rec.hostName} hasn't reopened the duel yet. Ask them to tap "Resume duel" on Home, then try again.`, 7000); return; }
+  link.send({ t: 'rejoin', name: rec.name, v: APP_VERSION });
+  const tm = setTimeout(() => { b.close(); link.close(); toast('The host didn\'t answer. Try again in a moment.', 6000); }, 15000);
+  link.on('refuse', (m) => { clearTimeout(tm); b.close(); link.close(); toast(m.msg, 7000); if (/ended/.test(m.msg)) { clearPvp(); if (!active) go('home'); } });
+  link.on('start', (m) => {
+    clearTimeout(tm); b.close(); link.handlers.start = [];
+    startGuestView(link, m, rec.code, rec.deckId);
+  });
+}
+// Guest: show the host's game (a new one, or a duel we rejoined).
+function startGuestView(link, m, code, deckId) {
+  app.innerHTML = ''; const prev = active; active = null; prev?.destroy?.();
+  const view = new GameView(app, { settings, deckId, online: { role: 'guest', link, seat: m.seat, snap: m.snap, code }, onExit: () => go('home'), onRematch: () => go('online') });
+  setActive(view);
+  if (m.rejoin) toast('Back in the duel!');
+}
+// The "Rejoin" button on a game screen that lost the host.
+document.addEventListener('duelrejoin', (e) => rejoinDuel(e.detail));
 function bindNav() {
   app.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => go(b.dataset.go, b.dataset.arg)));
 }
@@ -1090,6 +1163,7 @@ export function guideHtml(st) {
 }
 
 async function startLearnGame(key, mode) {
+  if (!okToReplaceAi()) return;
   const st = starterByKey(key);
   const b = busy('Shuffling your starter deck…');
   try {
@@ -1143,7 +1217,7 @@ async function startTutorial(key) {
       { name: p.name, isAI: true, ctrl: new TutorialPartner(tut), deck: partnerDeck(t, defOf), deckName: p.deckName, color: SEAT_COLORS[1] },
     ];
     b.close();
-    clearSave();
+    // (v1.120: a tutorial isn't saved, so it leaves your saved game vs AI alone)
     app.innerHTML = '';
     const prev = active; active = null; prev?.destroy?.();
     const tutSettings = { ...settings, coach: true, myAssist: 'notice', stopForInstants: true, aiSpeed: Math.max(settings.aiSpeed || 0, 900), mulligan: 'none', stacked: stackedSettings(t) };
@@ -1158,6 +1232,7 @@ async function startTutorial(key) {
 // You (with the card in hand, lands on the battlefield and more copies in the library) vs a dummy that never acts but
 // has a few creatures out to target, block and fight.
 async function testCard(name) {
+  if (!okToReplaceAi()) return;
   const b = busy('Setting up the test table…');
   try {
     const sf = await fuzzy(name); if (!sf) throw new Error(`Couldn't find ${name}.`);
@@ -1223,6 +1298,7 @@ async function deckForSel(sel) {
 }
 // "Test this deck": a practice table (you vs a goldfish that never acts) or a quick game against one normal AI.
 async function testDeck(sel, mode = 'table') {
+  if (!okToReplaceAi()) return;
   const b = busy('Setting up the game…');
   try {
     const deck = await deckForSel(sel);
@@ -1329,6 +1405,7 @@ async function startWatch(again = false) {
 
 let lastGame = null;
 async function startGame(again = false) {
+  if (!again && !okToReplaceAi()) return;
   const st = setupState;
   const b = busy('Preparing decks…');
   try {
@@ -1428,7 +1505,7 @@ async function playGauntletRound() {
       { name: settings.name || 'You', isAI: false, deck: myDefs, deckName: mine.title, color: SEAT_COLORS[0] },
       ...seats.map((s2, i) => ({ name: s2.name, isAI: true, ctrl: new AIController(L.diff, s2.style), deck: s2.defs, deckName: s2.deckName, color: SEAT_COLORS[i + 1] })),
     ];
-    b.close(); clearSave(); app.innerHTML = '';
+    b.close(); app.innerHTML = '';
     const prev = active; active = null; prev?.destroy?.();
     const view = new GameView(app, {
       players, settings, deckId: mine.id, onExit: () => go('gauntlet'), onRematch: () => playGauntletRound(),
@@ -1567,6 +1644,8 @@ function onlineView(arg) {
     body.querySelector('[data-k=connect]').onclick = async () => {
       const code = cleanCode(body.querySelector('[name=code]').value); const stEl = body.querySelector('.status');
       if (code.length < 4) { toast('Enter the code from the host\'s screen'); return; }
+      const pv = readPvp(); if (pv?.role === 'guest' && pv.code === code) { rejoinDuel(pv); return; } // that's our saved duel: take our seat back
+      if (!okToReplaceDuel()) return;
       const myDeck = onlineDeck(st.deck); if (myDeck && deckCount(myDeck) !== 100 && !confirm(`Your deck has ${deckCount(myDeck)} cards, not 100. The host's game will refuse it unless a card in it allows that size. Join anyway?`)) return;
       stEl.textContent = 'Connecting…';
       try {
@@ -1578,9 +1657,7 @@ function onlineView(arg) {
         link.on('loading', (m) => { stEl.textContent = m.msg; });
         link.on('start', (m) => {
           link.handlers.start = []; online = null;
-          app.innerHTML = ''; const prev = active; active = null; prev?.destroy?.();
-          const view = new GameView(app, { settings, deckId: st.deck === 'random' ? null : st.deck, online: { role: 'guest', link, seat: m.seat, snap: m.snap }, onExit: () => go('home'), onRematch: () => go('online') });
-          setActive(view);
+          startGuestView(link, m, code, st.deck === 'random' ? null : st.deck);
         });
         link.on('close', () => { if (online?.link === link) { stEl.textContent = 'The host closed the game.'; online = null; } });
       } catch (e) { stEl.textContent = e.message; }
@@ -1589,11 +1666,13 @@ function onlineView(arg) {
     else if (code0) body.querySelector('[data-k=connect]').click();
   };
   const showHost = async () => {
+    if (!okToReplaceDuel()) return;
     const code = newCode();
     body.innerHTML = `<p class="status hint">Opening a game…</p>`;
     try {
       const o = online = { role: 'host', code, guest: null, invited: new Map() };
       o.peer = await hostRoom(code, (link) => {
+        if (o.view) { o.view.acceptRejoin(link); return; } // the duel has started: only a rejoin is welcome
         if (online !== o) { link.close(); return; }
         link.on('hello', (m) => {
           if (m.v !== APP_VERSION) { link.send({ t: 'refuse', msg: `Your app is ${m.v} but the host has ${APP_VERSION}. Close the app completely and open it again to update, then rejoin.` }); toast(`${m.name} has an older version (${m.v}) — they need to reopen the app.`, 6000); return; }
@@ -1690,7 +1769,7 @@ async function startOnline(o, myName) {
     b.close();
     const link = g2.link; online = null; // the game owns the connection now
     app.innerHTML = ''; const prev = active; active = null; prev?.destroy?.();
-    const view = holder.view = new GameView(app, { players, settings, deckId: st.deck === 'random' ? null : st.deck, online: { role: 'host', link, peer: o.peer }, onExit: () => { try { o.peer.destroy(); } catch { /* ignore */ } go('home'); }, onRematch: () => { try { o.peer.destroy(); } catch { /* ignore */ } go('online'); } });
+    const view = o.view = holder.view = new GameView(app, { players, settings, deckId: st.deck === 'random' ? null : st.deck, online: { role: 'host', link, peer: o.peer, code: o.code }, onExit: () => { try { o.peer.destroy(); } catch { /* ignore */ } go('home'); }, onRematch: () => { try { o.peer.destroy(); } catch { /* ignore */ } go('online'); } });
     setActive(view);
     link.send({ t: 'start', seat: 1, snap: view.netSnap() });
     view.start();

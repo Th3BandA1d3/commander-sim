@@ -226,19 +226,38 @@ export function applyBoardDiff(g, d) {
 }
 
 // ---------- the guest's seat on the host: forwards every decision to the guest's phone ----------
+// v1.120: when the guest's connection drops, their seat waits for them instead of going to an AI straight away. The
+// questions it was asking stay pending and are asked again when they rejoin (setLink). letAI() hands the seat to an AI.
 const METHODS = ['keepHand', 'chooseCards', 'chooseTargets', 'chooseModes', 'chooseX', 'yesNo', 'chooseColor', 'chooseCreatureType', 'commanderToCommandZone', 'mainAction', 'instantAction', 'respond', 'declareAttackers', 'declareBlockers', 'assist'];
+// A stand-in for "no connection yet" (a duel reopened from a save, before the guest is back).
+export function deadLink() { return { open: false, closed: true, handlers: {}, on() { return this; }, send() { return false; }, raw() {}, close() {} }; }
 export class RemoteController {
   constructor(link, { game, onSnap, onLeave, onChange }) {
-    this.onChange = onChange; this.link = link; this.remote = true; this.difficulty = 'online'; this.getGame = game; this.onSnap = onSnap; this.waiting = new Map(); this.n = 0; this.ai = null;
-    link.on('answer', (m) => { const w = this.waiting.get(m.id); if (w) { this.waiting.delete(m.id); w(m.v); } });
-    link.on('close', () => { this.ai = new AIController('normal'); for (const [id, w] of this.waiting) { this.waiting.delete(id); w({ $ai: 1 }); } onLeave?.(); });
+    this.onChange = onChange; this.onLeave = onLeave; this.remote = true; this.difficulty = 'online'; this.getGame = game; this.onSnap = onSnap; this.waiting = new Map(); this.n = 0; this.ai = null;
+    this.link = null; this.away = true;
     for (const m of METHODS) this[m] = (...args) => this.call(m, args);
+    if (link && !link.closed) this.setLink(link);
+  }
+  // A (new) connection to the guest: ask again whatever is still waiting for an answer.
+  setLink(link) {
+    const old = this.link; this.link = link; this.away = false; this.ai = null;
+    if (old && old !== link) { try { old.close(); } catch { /* ignore */ } }
+    link.on('answer', (m) => { if (this.link !== link) return; const w = this.waiting.get(m.id); if (w) { this.waiting.delete(m.id); w.res(m.v); } });
+    link.on('close', () => { if (this.link !== link) return; this.away = true; this.onLeave?.(); this.onChange?.(); });
+    for (const [id, w] of this.waiting) this.send(id, w);
+  }
+  send(id, w) { const g = this.getGame(); this.link.send({ t: 'ask', id, m: w.m, a: ser(w.args, g), snap: this.onSnap() }); }
+  // Stop waiting: an AI plays the seat from now on (until the guest rejoins).
+  letAI() {
+    this.ai ||= new AIController('normal');
+    for (const [id, w] of this.waiting) { this.waiting.delete(id); w.res({ $ai: 1 }); }
+    this.onChange?.();
   }
   async call(m, args) {
     const g = this.getGame();
-    if (this.ai || !this.link.open) return this.fallback(m, args);
+    if (this.ai) return this.fallback(m, args);
     const id = ++this.n;
-    const v = await new Promise((res) => { this.waiting.set(id, res); this.link.send({ t: 'ask', id, m, a: ser(args, g), snap: this.onSnap() }); this.onChange?.(); });
+    const v = await new Promise((res) => { const w = { res, m, args }; this.waiting.set(id, w); if (!this.away && this.link?.open) this.send(id, w); this.onChange?.(); });
     this.onChange?.();
     if (v && v.$ai) return this.fallback(m, args);
     if (m === 'assist') return true;

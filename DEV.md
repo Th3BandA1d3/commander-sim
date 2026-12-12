@@ -640,3 +640,25 @@ All randomness uses the game's seeded `this.rng`, so the same seed replays the s
   rules no longer swallow ", then …" (Trostani's Judgment, Stall Out, Spread the Sickness …), and "create a Treasure token for each …"
   counts again (it made one token).
 - Tests: `tests/tokens.mjs` → "Turn history (v1.115)".
+
+## v1.120: saved duels, and the "dark screen, Resolving…" stall
+- **Stall fix** (`checkStuck` in js/ui/board.js): a choice sheet only counts as "waiting on you" when it's on screen
+  (`sheetShown`). A dark sheet backdrop with no sheet showing used to switch the failsafe off for good, so the game sat on
+  "Resolving…" with nothing to tap. Now, after `STUCK_MS` of no activity, the check slides the sheet up again; if it's still
+  hidden 2 s later it removes the dark layer and offers ⚡ Unstick.
+- **Saved duels**: two save slots, one each. vs AI = `edhsim.save.v1` (as before); online = `edhsim.save.pvp.v1`
+  (`writePvp`/`readPvp`/`clearPvp` in js/save.js). Starting a new game of the same kind asks first (`okToReplaceAi`,
+  `okToReplaceDuel` in js/app.js). Tutorials and Gauntlet rounds no longer delete the vs-AI save (they aren't saved themselves).
+- Host's slot: `{ role: 'host', code, seat, guestName, meta, snap }`, written by `autosave`/`saveNow` → `writeSlot()`.
+  Guest's slot: `{ role: 'guest', code, seat, name, hostName, meta }` (`saveGuestDuel`, refreshed every few seconds of snaps).
+  Ending the game or conceding clears it. Home shows "Resume duel vs X" (host) or "Rejoin duel vs X" (guest).
+- **Disconnects**: `RemoteController` (js/net.js) no longer hands a dropped guest's seat to an AI. Pending questions wait
+  (`waiting` holds `{ res, m, args }`) and are asked again by `setLink(newLink)`. The host's prompt bar offers
+  "Let an AI play them" (`letAI()`) or "Save & leave". A rejoin gives the seat back even after an AI took it.
+- **Rejoining**: the guest connects to the same code and sends `{ t: 'rejoin', name, v }`. The host's peer routes new
+  connections to `GameView.acceptRejoin` once the game has started (`o.view`), checks the name and version, sends a fresh
+  `start` (`rejoin: true`, full card data), rebinds the link (`bindHostLink`) and re-asks pending questions.
+- **Host reopens**: `resumeDuel` hosts the saved code again (retrying for up to a minute while the online service frees
+  it), restores the game with the guest's seat on a `RemoteController` with no connection yet (`deadLink()`), and sends a
+  Friends invite to the same code if that player is online. `rejoinDuel` is the guest side; typing the saved code in Join does the same.
+- Tests: tests/run.mjs "Saved duels (v1.120)".

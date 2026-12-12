@@ -528,5 +528,45 @@ await test('binders: a deck is in one binder at a time; duplicates start outside
   });
 }
 
+console.log('Saved duels (v1.120)');
+{
+  const { RemoteController, deadLink } = await import('../js/net.js');
+  const { writeSave, readSave, writePvp, readPvp, clearPvp, duelLine } = await import('../js/save.js');
+  class FakeLink { constructor() { this.h = {}; this.sent = []; this.open = true; this.closed = false; } on(t, f) { (this.h[t] ||= []).push(f); return this; } emit(t, m) { (this.h[t] || []).forEach((f) => f(m)); } send(o) { this.sent.push(o); return true; } close() { if (this.closed) return; this.closed = true; this.open = false; this.emit('close'); } }
+  const g = { players: [], stack: [] };
+  const mk = (link) => new RemoteController(link, { game: () => g, onSnap: () => ({ s: 1 }) });
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  await test('a dropped guest keeps their seat: the question waits and is asked again when they rejoin', async () => {
+    const a = new FakeLink(); const rc = mk(a);
+    let got; const p = rc.yesNo('Keep?').then((v) => { got = v; });
+    assert.equal(a.sent.length, 1); const id = a.sent[0].id;
+    a.close(); await tick();
+    assert.equal(rc.away, true); assert.equal(rc.ai, null, 'no AI takes over by itself'); assert.equal(got, undefined); assert.equal(rc.waiting.size, 1);
+    const b = new FakeLink(); rc.setLink(b);
+    assert.equal(b.sent.length, 1); assert.equal(b.sent[0].id, id, 'the same question, asked again'); assert.equal(b.sent[0].m, 'yesNo');
+    a.emit('answer', { id, v: false }); await tick(); assert.equal(got, undefined, 'answers from the old connection are ignored');
+    b.emit('answer', { id, v: true }); await p; assert.equal(got, true); assert.equal(rc.waiting.size, 0);
+  });
+  await test('"Let an AI play them" answers what was waiting, and a rejoin takes the seat back', async () => {
+    const rc = mk(deadLink()); assert.equal(rc.away, true);
+    const p = rc.assist({}); await tick(); assert.equal(rc.waiting.size, 1, 'a reopened duel waits for the guest');
+    rc.letAI(); assert.equal(await p, true); assert.ok(rc.ai);
+    const c = new FakeLink(); rc.setLink(c); assert.equal(rc.ai, null); assert.equal(rc.away, false);
+    rc.yesNo('?'); assert.equal(c.sent.length, 1, 'after rejoining, questions go to the guest again');
+  });
+  await test('one vs-AI game and one online duel are saved separately', () => {
+    const mem = {}; globalThis.localStorage = { getItem: (k) => mem[k] ?? null, setItem: (k, v) => { mem[k] = String(v); }, removeItem: (k) => { delete mem[k]; } };
+    const meta = { round: 3, players: [{ name: 'Me', life: 31 }, { name: 'Sam', life: 0, lost: true }] };
+    writeSave({ meta, game: {} });
+    writePvp({ role: 'host', code: 'K7Q2M', seat: 1, guestName: 'Sam', meta, snap: { meta } });
+    assert.equal(readPvp().code, 'K7Q2M'); assert.equal(readSave().meta.round, 3);
+    writePvp({ role: 'guest', code: 'ABCDE', seat: 1, name: 'Me', hostName: 'Ana', meta });
+    assert.equal(readPvp().hostName, 'Ana', 'a new duel replaces the old one (one at a time)');
+    clearPvp(); assert.equal(readPvp(), null); assert.ok(readSave(), 'clearing the duel leaves the vs-AI game alone');
+    assert.equal(duelLine(meta), 'Round 3 · Me 31 · Sam ✕');
+    delete globalThis.localStorage;
+  });
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -153,3 +153,15 @@ const KEY = 'edhsim.save.v1';
 export function writeSave(snap) { try { localStorage.setItem(KEY, JSON.stringify(snap)); return true; } catch { return false; } }
 export function readSave() { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } }
 export function clearSave() { try { localStorage.removeItem(KEY); } catch { /* ignore */ } }
+
+// ---------- saved duels you can resume later (v1.120) ----------
+// Two slots: the vs-AI slot above (edhsim.save.v1) and one online (PvP) slot. A new game of the same kind replaces it.
+// The PvP slot holds, on the host's phone, { role: 'host', code, seat, guestName, snap } (the host's phone runs the game,
+// so it keeps the whole board); on the guest's phone, { role: 'guest', code, seat, name, hostName, meta } (just enough to
+// find the host again and show the duel on Home).
+const PVP_KEY = 'edhsim.save.pvp.v1';
+export function writePvp(rec) { try { localStorage.setItem(PVP_KEY, JSON.stringify({ ...rec, at: Date.now() })); return true; } catch { return false; } }
+export function readPvp() { try { const r = JSON.parse(localStorage.getItem(PVP_KEY)); return r && r.code ? r : null; } catch { return null; } }
+export function clearPvp() { try { localStorage.removeItem(PVP_KEY); } catch { /* ignore */ } }
+// A one-line summary for Home and the "replace it?" questions.
+export function duelLine(meta) { return `Round ${meta?.round || '?'} · ${(meta?.players || []).map((p) => `${p.name} ${p.lost ? '✕' : p.life}`).join(' · ')}`; }
