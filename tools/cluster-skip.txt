@@ -1,0 +1,4 @@
+# Phrasings the nightly card-fix run decided not to automate (one per line, exactly as tools/clusters.mjs prints them).
+# Add a short reason after " # ". Remove a line to have the run try it again.
+remove ~ from your deck before playing if you're not playing for ante # ante cards are banned in Commander
+{M}{M} — N/N # Un-set host/augment joke cards, not legal in Commander
