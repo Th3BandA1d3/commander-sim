@@ -4462,5 +4462,48 @@ await test('The Incredible Hulk: Enrage adds a counter; while attacking it also 
   assert.equal(g.extraCombats, 1, 'one more combat');
 });
 
+
+// v1.121: Zaxara deck check (#52).
+const runX = (g, pl, text, x) => g.runEffects(makeDef({ name: 'Test Spell', type_line: 'Sorcery', oracle_text: text, oracle_id: 'xx' + text, cmc: 1, color_identity: [] }).spell.effects, { source: { def: { name: 'Test Spell' } }, controller: pl, targets: [], x });
+await test('Zaxara deck: counter-unless-pay wordings read as X, twice X and greatest power', async () => {
+  const fx = (t) => parseEffectText(t).effects;
+  assert.equal(fx('Counter target spell unless its controller pays {X}.')[0].unlessPay, 'x');
+  assert.equal(fx("Counter target spell unless its controller pays twice {X}.")[0].unlessPay, '2x');
+  const rm = fx('Put X +1/+1 counters on target creature you control. Then counter up to one target spell unless its controller pays mana equal to the greatest power among creatures you control.');
+  assert.equal(rm[1].unlessPay, '@greatestPower'); assert.ok(rm[1].upTo);
+  assert.equal(fx("Counter target spell unless its controller pays {X}. If that spell is countered this way, exile it instead of putting it into its owner's graveyard.")[1].type, 'counterExileMark');
+});
+await test('Curse of the Swine: each exiled creature gives its controller a 2/2 Boar', async () => {
+  const g = game(); const [a, b] = g.players;
+  const c1 = await onField(g, b, card('Bear One', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  const c2 = await onField(g, b, card('Bear Two', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  const fx = makeDef({ name: 'Curse of the Swine', type_line: 'Sorcery', oracle_text: 'Exile X target creatures. For each creature exiled this way, its controller creates a 2/2 green Boar creature token.', oracle_id: 'o:swine', cmc: 2, color_identity: ['U'] }).spell.effects;
+  await g.runEffects(fx, { source: { def: { name: 'Curse of the Swine' } }, controller: a, targets: [[{ kind: 'perm', perm: c1 }, { kind: 'perm', perm: c2 }]], x: 2 });
+  assert.equal(c1.zone, 'exile'); assert.equal(c2.zone, 'exile');
+  assert.equal(b.battlefield.filter((p) => /^Boar/.test(p.def.name)).length, 2);
+  assert.equal(a.battlefield.filter((p) => /^Boar/.test(p.def.name)).length, 0);
+});
+await test("Erebos's Intervention: exiles up to twice X cards from graveyards (not permanents)", async () => {
+  const g = game(); const [a, b] = g.players;
+  const bear = await onField(g, b, card('Field Bear', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  for (let i = 0; i < 5; i++) g.put(g.makeCard(card('Dead ' + i, 'Creature — Zombie', '', { power: '1', toughness: '1' }), b), b, 'graveyard');
+  await runX(g, a, 'Exile up to twice X target cards from graveyards.', 2);
+  assert.equal(b.graveyard.length, 1, 'four cards exiled');
+  assert.equal(bear.zone, 'battlefield');
+});
+await test('Herald of Secret Streams: creatures with +1/+1 counters are unblockable', async () => {
+  const g = game(); const a = g.players[0];
+  await onField(g, a, card('Herald of Secret Streams', 'Creature — Merfolk Warrior', "Creatures you control with +1/+1 counters on them can't be blocked.", { power: '2', toughness: '3' }));
+  const plain = await onField(g, a, card('Plain Bear', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  const grown = await onField(g, a, card('Grown Bear', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  g.addCounters(grown, 'p1p1', 1);
+  assert.ok(g.hasKw(grown, 'unblockable')); assert.ok(!g.hasKw(plain, 'unblockable'));
+});
+await test('Hydroid Krasis: gain half X life and draw half X cards, rounded down', async () => {
+  const g = game(); const a = g.players[0]; const life = a.life; const hand = a.hand.length;
+  await runX(g, a, 'You gain half X life and draw half X cards. Round down each time.', 5);
+  assert.equal(a.life, life + 2); assert.equal(a.hand.length, hand + 2);
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

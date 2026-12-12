@@ -2924,7 +2924,7 @@ export class Game {
   // ---------- effects ----------
   async runEffects(effects, ctx) {
     this.lastAffected = null; // "if it was an artifact" looks at what the earlier part of this ability affected
-    const memo = { prev: [], exiled: [] };
+    const memo = { prev: [], exiled: [], all: effects };
     for (let i = 0; i < effects.length; i++) {
       if (this.over) return;
       const t = ctx.targets?.[i] || [];
@@ -4109,15 +4109,21 @@ export class Game {
         for (const z of t) if (z?.kind === 'spell' && this.stack.includes(z.item)) {
           const it = z.item;
           if (this.uncounterable(it)) { this.log(`${it.card.def.name} can't be countered.`); continue; }
-          if (e.unlessPay) { const who = it.controller; const cost = parseCost(`{${e.unlessPay}}`); const plan = planPayment(this, who, cost, 0, 0);
-            if (plan && (who.isAI || await who.ctrl.yesNo(this, who, `Pay {${e.unlessPay}} so ${it.card.def.name} isn't countered?`, it.card))) { await executePayment(this, who, plan); this.log(`${who.name} pays {${e.unlessPay}}; ${it.card.def.name} isn't countered.`); continue; } }
+          // v1.121: the amount can be X, twice X, or the greatest power among the caster's creatures (Repulsive Mutation).
+          const due = e.unlessPay === 'x' ? x : e.unlessPay === '2x' ? 2 * x : e.unlessPay === '@greatestPower' ? Math.max(0, ...pl.battlefield.filter((q) => this.isCreature(q)).map((q) => this.power(q))) : e.unlessPay;
+          if (e.unlessPay && due > 0) { const who = it.controller; const cost = parseCost(`{${due}}`); const plan = planPayment(this, who, cost, 0, 0);
+            if (plan && (who.isAI || await who.ctrl.yesNo(this, who, `Pay {${due}} so ${it.card.def.name} isn't countered?`, it.card))) { await executePayment(this, who, plan); this.log(`${who.name} pays {${due}}; ${it.card.def.name} isn't countered.`); continue; } }
           this.stack.splice(this.stack.indexOf(it), 1); it.countered = true;
           this.log(`${it.card.def.name} is countered.`, 'big');
-          it.card.zone = null; this.put(it.card, it.card.owner, 'graveyard');
+          // Syncopate (v1.121): "If that spell is countered this way, exile it instead".
+          const exileIt = ctx.memo?.all?.some((f) => f.type === 'counterExileMark');
+          it.card.zone = null; this.put(it.card, it.card.owner, exileIt ? 'exile' : 'graveyard');
+          if (exileIt) this.log(`${it.card.def.name} is exiled.`);
           if (it.card.isCommander) await this.moveCard(it.card, 'command');
         }
         return;
       }
+      case 'counterExileMark': return;
       case 'gainLife': if (/^@subject/.test(e.n)) { const sj = ctx.subject; const v = sj ? (e.n === '@subjectToughness' ? this.toughness(sj) : this.power(sj)) : 0; this.gainLife(pl, v); return; }
         if (e.who === 'each') { for (const q of this.alive) { this.gainLife(q, n); } return; }
         // v1.112: "target player gains 3 life" goes to that player (it used to go to you), and other players by word.
@@ -4746,9 +4752,11 @@ export class Game {
         return;
       }
       case 'exileGy': {
+        const cnt = e.n === 'x' ? x : e.n === '2x' ? 2 * x : e.n;
+        if (!(cnt > 0)) return;
         const pool = (e.opp ? this.opponents(pl) : this.players).flatMap((q) => q.graveyard).filter((c) => (!e.filter || this.cardMatchesText(c.def, e.filter)) && (!e.fromBfTurn || c.diedTurn === this.turn));
         if (!pool.length) return;
-        const pick = pl.isAI ? [...pool].sort((a2, b2) => (b2.owner !== pl) - (a2.owner !== pl) || (b2.def.isCreature - a2.def.isCreature) || b2.def.cmc - a2.def.cmc).slice(0, e.n) : await pl.ctrl.chooseCards(this, pl, { title: 'Exile a card from a graveyard', cards: pool, min: e.upTo ? 0 : 1, max: e.n, purpose: 'exile' });
+        const pick = pl.isAI ? [...pool].sort((a2, b2) => (b2.owner !== pl) - (a2.owner !== pl) || (b2.def.isCreature - a2.def.isCreature) || b2.def.cmc - a2.def.cmc).slice(0, cnt) : await pl.ctrl.chooseCards(this, pl, { title: 'Exile a card from a graveyard', cards: pool, min: e.upTo ? 0 : 1, max: cnt, purpose: 'exile' });
         for (const c of pick) { await this.moveCard(c, 'exile'); this.lastExiledGy = c; this.lastAffected = c; this.log(`${c.def.name} is exiled from a graveyard.`); }
         return;
       }

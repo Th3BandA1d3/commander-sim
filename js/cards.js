@@ -126,7 +126,8 @@ const R = [];
 const rule = (re, fn) => R.push([re, fn]);
 
 // ---- common precon wordings (v27) ----
-rule(/^exile (?:up to (one|two|three) )?target (.*?)cards? from (?:a|any|an opponent's|your) graveyards?( that (?:was|were) put there from the battlefield this turn)?$/, (m) => ({ type: 'exileGy', n: m[1] ? wordToNum(m[1]) : 1, upTo: !!m[1], filter: m[2].trim(), opp: /opponent/.test(m[0]), ...(m[3] ? { fromBfTurn: true } : {}) })); // v1.115: Lobelia
+// v1.121: Erebos's Intervention — "up to twice X target cards from graveyards" (also "up to X").
+rule(/^exile (?:up to (one|two|three|four|five|x|twice x) )?target (.*?)cards? from (?:(?:a|any|an opponent's|your) )?graveyards?( that (?:was|were) put there from the battlefield this turn)?$/, (m) => ({ type: 'exileGy', n: m[1] === 'x' ? 'x' : m[1] === 'twice x' ? '2x' : m[1] ? wordToNum(m[1]) : 1, upTo: !!m[1], filter: m[2].trim(), opp: /opponent/.test(m[0]), ...(m[3] ? { fromBfTurn: true } : {}) })); // v1.115: Lobelia
 rule(/^if it was (?:an? )?([a-z ]+?)(?: card)?, (.+)$/, (m) => { const r = parseEffectText(m[2][0].toUpperCase() + m[2].slice(1) + '.', 2); if (r.unhandled.length || !r.effects.length) return null; return r.effects.map((e) => ({ ...e, cond: { k: 'lastExiledType', what: m[1] } })); });
 // Soul-Guide Lantern / Bojuka Bog / Tormod's Crypt: exile whole graveyards.
 rule(/^exile (each opponent's graveyard|all graveyards|each player's graveyard|target player's graveyard|target opponent's graveyard)$/, (m) => (/^target/.test(m[1]) ? { type: 'exileWholeGy', who: 'target', target: { playersOnly: true, count: 1, ...(/opponent/.test(m[1]) ? { opponentOnly: true } : {}) } } : { type: 'exileWholeGy', who: /opponent/.test(m[1]) ? 'eachOpponent' : 'each' }));
@@ -335,6 +336,10 @@ rule(/^return all (.+?) to their owners'? hands$/, (m) => ({ type: 'bounceAll', 
 // ---- v1.43 (Ramos deck) ----
 // Izzet / Temur Charm, Mana Leak: "Counter target noncreature spell unless its controller pays {2}."
 rule(/^counter target (.*?)spell unless its controller pays \{(\d+)\}$/, (m) => ({ type: 'counter', filter: m[1].trim(), unlessPay: +m[2] }));
+// v1.121 (Zaxara deck): Condescend / Syncopate "pays {X}", Thassa's Intervention "pays twice {X}",
+// Repulsive Mutation "pays mana equal to the greatest power among creatures you control" (up to one target).
+rule(/^(?:then )?counter (?:up to one )?target (.*?)spell unless its controller pays (\{x\}|twice \{x\}|mana equal to the greatest power among creatures you control)$/, (m) => ({ type: 'counter', filter: m[1].trim(), unlessPay: m[2] === '{x}' ? 'x' : m[2] === 'twice {x}' ? '2x' : '@greatestPower', ...(/up to one/.test(m[0]) ? { upTo: true } : {}) }));
+rule(/^if that spell is countered this way, exile it instead of putting it into its owner's graveyard$/, () => ({ type: 'counterExileMark' }));
 // Abzan Charm, Armament Dragon: "Distribute two +1/+1 counters among one or two target creatures (you control)."
 rule(/^distribute (two|three|four|five|\d+) \+1\/\+1 counters among (one or two|one, two, or three|one, two, three, or four|any number of) target creatures?( you control)?$/, (m) => { const n = wordToNum(m[1]); const k = /four/.test(m[2]) ? 4 : /three/.test(m[2]) ? 3 : /two/.test(m[2]) ? 2 : n; return { type: 'distribute', n, target: { types: ['creature'], controller: m[3] ? 'you' : null, count: k, upTo: true, min: 1 } }; });
 // Naya Charm: "Tap all creatures target player controls."
@@ -612,6 +617,8 @@ rule(/^proliferate$/, () => ({ type: 'proliferate' }));
 rule(/^~ deals damage to you equal to .+$|^~ doesn't untap.*$|^(they|it) can't be regenerated$|^sacrifice it unless you pay .+$|^(then )?if you control (four|\d+) or more lands, untap that land$|^if it's a permanent card, (they|its owner) (may )?puts? it onto the battlefield$|^you may play (them|that card|those cards|it)( this turn| until (the )?end of (your next )?turn| until the end of your next turn)?$|^(until (the )?end of (your next )?turn, )?you may play (that card|them|those cards)$|^(then )?put the rest on the bottom of your library in a random order$|^this ability triggers only once each turn$/, () => ({ type: 'noop' }));
 rule(/^(its|their) controllers? gains? life equal to its power$/, () => ({ type: 'prevGainPower' }));
 rule(/^(its|their) controllers? may search (their|his or her) library for a basic land card, put (it|that card) onto the battlefield( tapped)?,? then shuffle$/, (m) => ({ type: 'prevRamp', tapped: !!m[4] }));
+// v1.121: Curse of the Swine — "For each creature exiled this way, its controller creates a 2/2 green Boar creature token."
+rule(/^for each (?:creature|permanent) (?:exiled|destroyed|sacrificed) this way, its controller creates (.+)$/, (m) => { const e = parseOne('create ' + m[1]); return e ? e.map((x) => ({ ...x, forPrev: true })) : null; });
 rule(/^(its|their) controllers? (creates? .+)$/, (m) => { const e = parseOne(m[2].replace(/^creates/, 'create')); return e ? e.map((x) => ({ ...x, forPrev: true })) : null; });
 rule(/^(its|their) controllers? draws? (a|one|two|\d+) cards?$/, (m) => ({ type: 'draw', n: m[2], who: 'prev' }));
 rule(/^exile ~$/, () => ({ type: 'exileSelf' }));
@@ -993,6 +1000,9 @@ rule(/^choose a nonland permanent you don't control, then each other player choo
 rule(/^destroy all other nonland permanents$/, () => ({ type: 'noop' }));
 rule(/^each player other than its controller creates a token that's a copy of it$/, () => ({ type: 'copyForOthers' }));
 rule(/^untap all attacking creatures and after this phase, there is an additional combat phase$/, () => [{ type: 'untapAttackers' }, { type: 'extraCombat' }]);
+// v1.121: Hydroid Krasis — "you gain half X life and draw half X cards. Round down each time."
+rule(/^you gain half x life and draw half x cards$/, () => [{ type: 'gainLife', n: 'x', xHalf: 'down' }, { type: 'draw', n: 'x', who: 'you', xHalf: 'down' }]);
+rule(/^round down each time$/, () => ({ type: 'noop' }));
 rule(/^after this phase, there is an additional combat phase$/, () => ({ type: 'extraCombat' }));
 // v1.121: The Incredible Hulk — "untap him and there is an additional combat phase after this phase".
 rule(/^untap (?:~|him|her|it) and (?:after this phase, )?there is an additional combat phase(?: after this phase)?$/, () => [{ type: 'untap', who: 'self' }, { type: 'extraCombat' }]);
@@ -2477,6 +2487,8 @@ function parseStatic(l) {
   // Graaz, Unstoppable Juggernaut (v1.87): group "attack each combat if able", "can't be blocked by Walls",
   // and "Other creatures you control have base power and toughness 5/3 and are Juggernauts in addition to their other creature types."
   if ((m = /^(.+?) attack each combat if able$/.exec(l)) && !/\b(?:have|has|gets?|and)\b/.test(m[1])) { const f = parseGroup(m[1]); if (f) return { kind: 'groupMustAttack', filter: f }; }
+  // v1.121: Herald of Secret Streams — "Creatures you control with +1/+1 counters on them can't be blocked."
+  if ((m = /^((?:other )?creatures you control(?: with .+?)?) can't be blocked$/.exec(l))) { const f = parseGroup(m[1]); if (f) return { kind: 'anthem', filter: f, p: 0, t: 0, keywords: ['unblockable'] }; }
   if ((m = /^(.+? you control) can't be blocked by ([a-z]+?)s$/.exec(l))) { const f = parseGroup(m[1]); if (f) return { kind: 'groupEvadeBy', filter: f, by: m[2] }; }
   if ((m = /^other creatures you control have base power and toughness (\d+)\/(\d+)(?: and are ([a-z]+?)s in addition to their other creature types)?$/.exec(l))) return { kind: 'groupBase', base: [+m[1], +m[2]], ...(m[3] ? { addSub: m[3] } : {}) };
   if ((m = /^(\w+?)s can't be blocked except by (\w+?)s$/.exec(l))) return { kind: 'blockOnlyBy', subtype: m[1], by: m[2] };
