@@ -4710,5 +4710,81 @@ await test("Urza's Saga gains its mana ability; Insatiable Avarice is a Spree wi
   assert.ok(av.spell.effects[0].spree); assert.deepEqual(av.spell.effects[0].modes.map((m) => m.cost), ['{2}', '{B}{B}']);
 });
 
+
+// v1.122: Limited Edition Alpha (easy group).
+await test('Alpha: the Laces recolor, Living Lands animates Forests, Plague Rats counts itself', async () => {
+  const g = game(); const [a, b] = g.players;
+  const bear = await onField(g, b, card('Green Bear', 'Creature — Bear', '', { power: '2', toughness: '2', colors: ['G'] }));
+  await g.runEffects(real('Chaoslace').spell.effects, { source: g.makeCard(real('Chaoslace'), a), controller: a, targets: [[{ kind: 'perm', perm: bear }]] });
+  assert.deepEqual(g.colorsOf(bear), ['R']);
+  const forest = await onField(g, a, card('Test Forest', 'Basic Land — Forest', '({T}: Add {G}.)', { cmc: 0 }));
+  assert.ok(!g.isCreature(forest));
+  await onField(g, a, real('Living Lands'));
+  assert.ok(g.isCreature(forest)); assert.equal(g.power(forest), 1); assert.equal(g.toughness(forest), 1);
+  const r1 = await onField(g, a, real('Plague Rats')); await onField(g, b, real('Plague Rats'));
+  assert.equal(g.power(r1), 2);
+});
+await test('Alpha: Juggernaut evades Walls, Ironclaw Orcs can\'t block power 2+', async () => {
+  const g = game(); const [a, b] = g.players;
+  const jug = await onField(g, a, real('Juggernaut'));
+  const wall = await onField(g, b, card('Test Wall', 'Creature — Wall', 'Defender', { power: '0', toughness: '5', keywords: ['Defender'] }));
+  const orc = await onField(g, b, real('Ironclaw Orcs'));
+  const bear = await onField(g, a, card('Small Bear', 'Creature — Bear', '', { power: '1', toughness: '1' }));
+  assert.ok(!g.canBlock(wall, jug)); assert.ok(!g.canBlock(orc, jug)); assert.ok(g.canBlock(orc, bear));
+});
+await test('Alpha: Stasis skips untapping; Meekstone keeps big creatures tapped; Winter Orb untaps one land', async () => {
+  const g = game(); const a = g.players[0]; g.active = 0;
+  const big = await onField(g, a, card('Big Ogre', 'Creature — Ogre', '', { power: '4', toughness: '4' }));
+  const small = await onField(g, a, card('Small Elf', 'Creature — Elf', '', { power: '1', toughness: '1' }));
+  const l1 = await onField(g, a, card('Forest A', 'Basic Land — Forest', '({T}: Add {G}.)', { cmc: 0 }));
+  const l2 = await onField(g, a, card('Forest B', 'Basic Land — Forest', '({T}: Add {G}.)', { cmc: 0 }));
+  const meek = await onField(g, a, real('Meekstone')); const orb = await onField(g, a, real('Winter Orb'));
+  for (const p of [big, small, l1, l2]) p.tapped = true;
+  await g.runPhase(a, 'untap', false);
+  assert.ok(big.tapped, 'Meekstone'); assert.ok(!small.tapped); assert.equal([l1, l2].filter((l) => !l.tapped).length, 1, 'Winter Orb');
+  for (const p of [big, small, l1, l2]) p.tapped = true; void meek; void orb;
+  await onField(g, a, real('Stasis'));
+  await g.runPhase(a, 'untap', false);
+  assert.ok(small.tapped && l1.tapped && l2.tapped, 'Stasis');
+});
+await test('Alpha: Conservator and Circle of Protection prevent damage; Force of Nature hits unless paid', async () => {
+  const g = game(); const [a, b] = g.players;
+  const red = await onField(g, b, card('Red Imp', 'Creature — Imp', '', { power: '3', toughness: '1', colors: ['R'] }));
+  const life = a.life;
+  await run(g, a, 'Prevent the next 2 damage that would be dealt to you this turn.');
+  g.dealDamage(red, { kind: 'player', player: a }, 3); assert.equal(a.life, life - 1);
+  await run(g, a, 'The next time a red source of your choice would deal damage to you this turn, prevent that damage.');
+  g.dealDamage(red, { kind: 'player', player: a }, 3); assert.equal(a.life, life - 1);
+  const fon = await onField(g, a, real('Force of Nature')); const l2 = a.life;
+  await g.runEffects([{ type: 'unlessPayDmg', n: 8, cost: '{G}{G}{G}{G}' }], { source: fon, controller: a, targets: [] });
+  assert.equal(a.life, l2 - 8, 'no forests to pay with, so 8 damage');
+});
+await test('Alpha: Manabarbs pings for each land tapped for mana; Mana Flare, Sunglasses and Conversion change the mana', async () => {
+  const g = game(); const [a, b] = g.players;
+  const m1 = await onField(g, a, card('Mtn', 'Basic Land — Mountain', '({T}: Add {R}.)', { cmc: 0 }));
+  const p1 = await onField(g, a, card('Pln', 'Basic Land — Plains', '({T}: Add {W}.)', { cmc: 0 }));
+  await onField(g, b, real('Sunglasses of Urza')); await onField(g, a, real('Sunglasses of Urza'));
+  assert.deepEqual(manaSources(g, a).find((x) => x.perm === p1).units, [['W', 'R']]);
+  await onField(g, b, real('Mana Flare'));
+  assert.equal(manaSources(g, a).find((x) => x.perm === m1).units.length, 2);
+  await onField(g, b, real('Conversion'));
+  assert.ok(manaSources(g, a).find((x) => x.perm === m1).units.every((u) => u.includes('W')));
+  await onField(g, b, real('Manabarbs')); const life = a.life;
+  const plan = planPayment(g, a, { generic: 1, W: 0, U: 0, B: 0, R: 0, G: 0, C: 0, X: 0, hybrid: [], phyrexian: [] }); assert.ok(plan);
+  const { executePayment } = await import('../js/mana.js'); await executePayment(g, a, plan);
+  assert.equal(a.life, life - 1);
+});
+await test('Alpha: Ankh of Mishra, Karma and Channel', async () => {
+  const g = game(); const [a, b] = g.players; g.turn = 3;
+  const ankh = real('Ankh of Mishra'); assert.equal(ankh.triggers[0].effects[0].type, 'dmgSubjectCtl');
+  await onField(g, a, ankh); const life = b.life;
+  await onField(g, b, card('Swampy', 'Basic Land — Swamp', '({T}: Add {B}.)', { cmc: 0 })); await g.flushEvents();
+  assert.equal(b.life, life - 2);
+  const karma = await onField(g, a, real('Karma'));
+  await g.runEffects([{ type: 'dmgThatPlayerCount', what: 'swamp' }], { source: karma, controller: a, targets: [], player: b });
+  await run(g, a, 'Until end of turn, any time you could activate a mana ability, you may pay 1 life. If you do, add {C}.');
+  assert.ok(manaSources(g, a).some((x) => x.channel));
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -739,6 +739,8 @@ export function parseEffectText(text, depth = 0) {
   if (/^you may sacrifice an artifact, creature, enchantment, land, or planeswalker\. if you do, each opponent may sacrifice a permanent that shares a card type with it\. for each opponent who doesn't, that player loses (\d+) life and you draw a card\.?$/i.test(t)) return { effects: [{ type: 'braids', life: +/loses (\d+) life/i.exec(t)[1] }], unhandled: [] };
   // v1.122: Karn -2 — "You may reveal an artifact card you own from outside the game or choose a face-up artifact card you own in exile. Put that card into your hand."
   if (/^you may reveal an artifact card you own from outside the game or choose a face-up artifact card you own in exile\. put that card into your hand\.?$/i.test(t)) return { effects: [{ type: 'karnWish' }], unhandled: [] };
+  // v1.122 (Alpha): Channel.
+  if (/^until end of turn, any time you could activate a mana ability, you may pay 1 life\. if you do, add \{c\}\.?$/i.test(t)) return { effects: [{ type: 'channel' }], unhandled: [] };
   // v1.122: Necrodominance / Dauthi Voidwalker.
   if (/^you may pay any amount of life\. if you do, draw that many cards\.?$/i.test(t)) return { effects: [{ type: 'payLifeDraw' }], unhandled: [] };
   if (/^choose an exiled card an opponent owns with a void counter on it\. you may play it this turn without paying its mana cost\.?$/i.test(t)) return { effects: [{ type: 'dauthiPlay' }], unhandled: [] };
@@ -1064,6 +1066,21 @@ rule(/^until your next turn, (up to one target noncreature artifact) becomes an 
 rule(/^put a card you own from outside the game into your hand$/, () => ({ type: 'outsideGame' }));
 rule(/^if it's an artifact creature, put a \+1\/\+1 counter on it$/, () => ({ type: 'counterIfArtCreature' }));
 rule(/^you get an emblem with "at the beginning of combat on your turn, put three \+1\/\+1 counters on target artifact you control\. if it's not a creature, it becomes a 0\/0 robot artifact creature\.?"$/, () => ({ type: 'emblem', emblem: 'tezzCombat', text: 'At the beginning of combat on your turn, put three +1/+1 counters on target artifact you control. If it\'s not a creature, it becomes a 0/0 Robot artifact creature.' }));
+// v1.122 (Alpha) effects.
+rule(/^target spell or permanent becomes (white|blue|black|red|green)$/, (m) => ({ type: 'setColor', color: { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' }[m[1]], target: parseTarget('target permanent') }));
+rule(/^~ deals (\d+) damage to that (?:land|creature|artifact|enchantment|permanent)'s controller$/, (m) => ({ type: 'dmgSubjectCtl', n: m[1] }));
+rule(/^~ deals damage equal to that creature's toughness to the creature's controller$/, () => ({ type: 'dmgSubjectCtl', n: '@subjToughness' }));
+rule(/^~ deals damage to that player equal to the number of (swamp|forest|island|mountain|plains)s? they control$/, (m) => ({ type: 'dmgThatPlayerCount', what: m[1] }));
+rule(/^~ deals (\d+) damage to you unless you pay ((?:\{[^}]+\})+)$/, (m) => ({ type: 'unlessPayDmg', n: +m[1], cost: m[2] }));
+rule(/^unless you pay ((?:\{[^}]+\})+), tap ~ and sacrifice a land of an opponent's choice$/, (m) => ({ type: 'unlessPayHordes', cost: m[1] }));
+rule(/^destroy that creature at the beginning of the next end step$/, () => ({ type: 'atEnd', act: 'destroy', onPrev: true }));
+rule(/^~ becomes an? (\d+)\/(\d+) [a-z]+ artifact creature until end of combat$/, (m) => ({ type: 'animateSelfEOC', p: +m[1], t: +m[2] }));
+rule(/^prevent the next (\d+) damage that would be dealt to you this turn$/, (m) => ({ type: 'preventNextYou', n: +m[1] }));
+rule(/^the next time an? (white|blue|black|red|green) source of your choice would deal damage to you this turn, prevent that damage$/, (m) => ({ type: 'copShield', color: { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' }[m[1]] }));
+rule(/^look at target player's hand$/, () => ({ type: 'lookHand', target: { playersOnly: true, count: 1 } }));
+rule(/^tap all lands target player controls and that player loses all unspent mana$/, () => ({ type: 'manaShort', target: { playersOnly: true, count: 1 } }));
+rule(/^if that player doesn't, they tap all lands with mana abilities they control and lose all unspent mana$/, () => ({ type: 'powerSinkMark' }));
+rule(/^destroy the creatures in combat with it at end of combat$/, () => ({ type: 'basilisk' }));
 rule(/^counter the triggering spell$/, () => ({ type: 'counterSubjectSpell' }));
 rule(/^after this phase, there is an additional combat phase$/, () => ({ type: 'extraCombat' }));
 // v1.121: The Incredible Hulk — "untap him and there is an additional combat phase after this phase".
@@ -2089,6 +2106,8 @@ export function parseAbilities(def) {
       def.triggers.push({ on: [{ event: 'chapter', self: true, n: ns }], optional: false, oncePerTurn: false, ...parseEffectText(m[2]), text: raw });
       continue;
     }
+    // v1.122 (Alpha): Manabarbs, Mana Flare, Gauntlet of Might — handled by the mana payer, not as triggers.
+    if (/^whenever (?:a player taps a land for mana|an? (?:mountain|forest|island|swamp|plains) is tapped for mana), /.test(lower)) { const st0 = parseStatic(lower.replace(/\.$/, '')); if (st0) { def.statics.push({ ...st0, text: raw }); continue; } }
     // v1.121: Unbound Flourishing's lines are handled in the cast step (always-on), not as triggers.
     if (/^whenever you cast (?:a permanent spell with a mana cost|an instant or sorcery spell or activate an ability, if that spell's mana cost)/.test(lower)) { const st0 = parseStatic(lower); if (st0) { def.statics.push({ ...st0, text: raw }); continue; } }
     // Triggers
@@ -2301,6 +2320,9 @@ function parseTrigger(p) {
   if ((m = /^whenever ~ deals combat damage to a creature, (.+)$/.exec(l))) return trig({ event: 'combatDamageCreature', self: true }, m[1]);
   if ((m = /^whenever an opponent sacrifices (?:a|an) (nontoken )?(permanent|creature|artifact|land|enchantment), (.+)$/.exec(l))) return trig({ event: 'sacrificed', scope: 'opponent', nontoken: !!m[1], ...(m[2] === 'permanent' ? {} : { types: [m[2]] }) }, m[3]);
   if ((m = /^when(?:ever)? ~ becomes the target of a spell, (.+)$/.exec(l))) return trig({ event: 'becameTargetSpell', self: true }, m[1]);
+  // v1.122 (Alpha): Lifetap — "Whenever a Forest an opponent controls becomes tapped, …"; Cockatrice / Thicket Basilisk.
+  if ((m = /^whenever (an? [a-z]+ an opponent controls) becomes tapped, (.+)$/.exec(l))) { const subj = parseSubject(m[1]); if (subj) return trig({ event: 'tapped', ...subj }, m[2]); }
+  if (/^whenever ~ blocks or becomes blocked by a non-wall creature, destroy that creature at end of combat$/.test(l)) return trig([{ event: 'blocks', self: true }, { event: 'blocked', self: true }], 'destroy the creatures in combat with it at end of combat');
   // v1.122: Orcish Bowmasters — "When ~ enters and whenever an opponent draws a card except the first one they draw in each of their draw steps, …"
   if ((m = /^when ~ enters and whenever an opponent draws a card except the first one they draw in each of their draw steps, (.+)$/.exec(l))) return trig([{ event: 'etb', self: true }, { event: 'draw', scope: 'opponent', notDrawStepFirst: true }], m[1]);
   // v1.122: Chalice of the Void / Vexing Bauble — counter the spell that was just cast.
@@ -2588,6 +2610,21 @@ function parseStatic(l) {
   // v1.122: Opposition Agent (spending mana as though it were any color isn't done).
   if (/^you control your opponents while they're searching their libraries$/.test(l)) return { kind: 'oppAgent' };
   if (/^while an opponent is searching their library, they exile each card they find\. you may play those cards for as long as they remain exiled, and you may spend mana as though it were mana of any colou?r to cast them$/.test(l)) return { kind: 'noop' };
+  // v1.122 (Alpha): Conversion, Juggernaut, Stasis, Ironclaw Orcs, Living Lands, Kormus Bell, Sunglasses of Urza, Gloom, Smoke, Winter Orb, Meekstone, Plague Rats.
+  if ((m = /^all (mountains|forests|islands|swamps|plains) are (plains|islands|swamps|mountains|forests)$/.exec(l))) { const to = { forests: 'forest', swamps: 'swamp', islands: 'island', mountains: 'mountain', plains: 'plains' }[m[2]]; return { kind: 'landBecomes', from: { forests: 'forest', swamps: 'swamp', islands: 'island', mountains: 'mountain', plains: 'plains' }[m[1]], to, color: { forest: 'G', swamp: 'B', island: 'U', mountain: 'R', plains: 'W' }[to] }; }
+  if ((m = /^~ can't be blocked by ([a-z]+?)s$/.exec(l))) return { kind: 'selfEvadeBy', by: m[1] };
+  if (/^players skip their untap steps$/.test(l)) return { kind: 'stasis' };
+  if ((m = /^~ can't block creatures with power (\d+) or greater$/.exec(l))) return { kind: 'cantBlockPowerGE', n: +m[1] };
+  if ((m = /^all (forests|swamps|islands|mountains|plains) are 1\/1 (?:(white|blue|black|red|green) )?creatures that are still lands$/.exec(l))) return { kind: 'landsAreCreatures', sub: { forests: 'forest', swamps: 'swamp', islands: 'island', mountains: 'mountain', plains: 'plains' }[m[1]], color: m[2] ? { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' }[m[2]] : null };
+  if (/^you may spend white mana as though it were red mana$/.test(l)) return { kind: 'whiteAsRed' };
+  if ((m = /^activated abilities of (white|blue|black|red|green) (enchantment|artifact|creature)s cost \{(\d+)\} more to activate$/.exec(l))) return { kind: 'abilityTax', color: { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' }[m[1]], type: m[2], n: +m[3] };
+  if ((m = /^players can't untap more than one (creature|land) during their untap steps$/.exec(l))) return { kind: 'untapOne', what: m[1] };
+  if (/^as long as ~ is untapped, players can't untap more than one land during their untap steps$/.test(l)) return { kind: 'untapOne', what: 'land', whileUntapped: true };
+  if ((m = /^creatures with power (\d+) or greater don't untap during their controllers' untap steps$/.exec(l))) return { kind: 'meekstone', n: +m[1] };
+  if (/^~'s power and toughness are each equal to the number of creatures named ~ on the battlefield$/.test(l)) return { kind: 'cdaNamed' };
+  if (/^whenever a player taps a land for mana, ~ deals 1 damage to that player$/.test(l)) return { kind: 'manabarbs', n: 1 };
+  if (/^whenever a player taps a land for mana, that player adds one mana of any type that land produced$/.test(l)) return { kind: 'manaFlare' };
+  if ((m = /^whenever an? (mountain|forest|island|swamp|plains) is tapped for mana, its controller adds an additional \{([wubrg])\}$/.exec(l))) return { kind: 'extraLandManaAll', sub: m[1], color: m[2].toUpperCase() };
   // v1.122: Mox Diamond / Lake of the Dead.
   if ((m = /^if ~ would enter, (?:you may )?(discard|sacrifice) an? ([a-z ]+?)(?: card)? instead\. if you do, put ~ onto the battlefield\. if you don't, put it into its owner's graveyard$/.exec(l))) return { kind: 'etbOrElse', act: m[1], what: m[2].replace(/ card$/, '') };
   // v1.122: Necrodominance / Dauthi Voidwalker graveyard replacements.

@@ -110,10 +110,21 @@ export function manaSources(game, player, opts = {}) {
     if (best.a.cost.sacSelf) pref = 5;
     if (best.a.cost.removeCounter) pref = 6; // spend Ramos's counters last
     if (best.a.cost.life) pref += 1;
+    // Sunglasses of Urza (v1.122): white mana can be spent as though it were red. Mana Flare: one more mana of a type the land made.
+    // Gauntlet of Might: a Mountain tapped for mana adds an additional {R}.
+    if (player.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'whiteAsRed'))) best = { ...best, units: best.units.map((u) => (u.includes('W') && !u.includes('R') ? [...u, 'R'] : u)) };
+    if (best.a.cost.tap && game.isLand(p)) { const all = game.allPerms().flatMap((q) => q.def.statics);
+      if (all.some((st) => st.kind === 'manaFlare') && best.units.length) best = { ...best, units: [...best.units, ...all.filter((st) => st.kind === 'manaFlare').map(() => best.units[0])] };
+      for (const st of all) if (st.kind === 'extraLandManaAll' && game.hasSubtype(p, st.sub)) best = { ...best, units: [...best.units, [st.color]] }; }
+    // Conversion / Evil Presence-style (v1.122): "All Mountains are Plains" — those lands tap for the new type's color instead.
+    if (best.a.cost.tap && game.isLand(p)) for (const q of game.allPerms()) for (const st of q.def.statics) if (st.kind === 'landBecomes' && game.hasSubtype(p, st.from)) best = { ...best, units: best.units.map(() => [st.color]) };
     // Infernal Darkness (v1.122): "If a land is tapped for mana, it produces {B} instead of any other type."
     if (best.a.cost.tap && game.isLand(p) && game.allPerms().some((q) => q.def.statics.some((st) => st.kind === 'landsMakeB'))) { best.units = best.units.map(() => ['B']); flex = 1; }
     out.push({ perm: p, ability: best.a, units: best.units, pref, flex });
   }
+  // Channel (v1.122): until end of turn, pay 1 life for {C} any time (kept to 20 and to your life minus 1; used last).
+  if (player.channelTurn === game.turn) { const k = Math.min(20, Math.max(0, player.life - 1)); const ch = { def: { name: 'Channel', statics: [], activated: [], types: [] }, counters: {}, flags: {}, zone: 'channel' };
+    for (let i = 0; i < k; i++) out.push({ perm: ch, ability: { cost: { life: 1 } }, units: [['C']], pref: 8, flex: 1, channel: true }); }
   // Convoke: each untapped creature can pay for one mana of its colour or one generic mana.
   // Improvise (v1.43): each untapped artifact can pay for one generic mana.
   if (opts.convoke === 'improvise') {
@@ -271,8 +282,8 @@ export async function executePayment(game, player, plan) {
   for (const s of plan.sources) {
     const c = s.ability.cost;
     if (s.infinite) continue; // looped as often as needed and left untapped
-    if (c.tap) { s.perm.tapped = true; game.queueEvent?.('tapped', { subject: s.perm, player }); }
-    if (!s.convoke) game.abilityActivated?.(player, s.perm, true); // v1.115: a mana ability was activated (Elrond, Moon-Reader)
+    if (c.tap) { s.perm.tapped = true; game.queueEvent?.('tapped', { subject: s.perm, player }); if (!s.convoke && game.isLand(s.perm)) game.landTappedForMana?.(player, s.perm); }
+    if (!s.convoke && !s.channel) game.abilityActivated?.(player, s.perm, true); // v1.115: a mana ability was activated (Elrond, Moon-Reader)
     if (c.life) game.loseLife(player, c.life, null, true);
     payCounterCost(game, s.perm, s.ability);
     afterMana(game, s.perm, s.ability);
