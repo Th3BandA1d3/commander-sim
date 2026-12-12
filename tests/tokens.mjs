@@ -4416,5 +4416,51 @@ await test('ability tokens survive save and load', async () => {
   assert.deepEqual(g2.manualKeywords(b2).map((m) => m.eot), [false, true]);
 });
 
+
+// v1.121: Bruce Banner // The Incredible Hulk and Moonmist.
+const bruceDef = () => makeDef({ name: 'Bruce Banner // The Incredible Hulk', layout: 'transform', oracle_id: 'o:bruce', cmc: 1, color_identity: ['G', 'R', 'U'], keywords: ['Reach', 'Trample', 'Enrage'],
+  type_line: 'Legendary Creature — Human Scientist Hero // Legendary Creature — Gamma Berserker Hero',
+  card_faces: [
+    { name: 'Bruce Banner', mana_cost: '{U}', type_line: 'Legendary Creature — Human Scientist Hero', power: '1', toughness: '1', oracle_text: '{X}{X}, {T}: Draw X cards. Activate only as a sorcery.\n{2}{R}{R}{G}{G}: Transform Bruce Banner. Activate only as a sorcery.' },
+    { name: 'The Incredible Hulk', mana_cost: '', type_line: 'Legendary Creature — Gamma Berserker Hero', power: '8', toughness: '8', oracle_text: "Reach, trample\nEnrage — Whenever The Incredible Hulk is dealt damage, put a +1/+1 counter on him. If he's attacking, untap him and there is an additional combat phase after this phase." }] });
+const MOONMIST = 'Transform all Humans. Prevent all combat damage that would be dealt this turn by creatures other than Werewolves and Wolves. (Only double-faced cards can be transformed.)';
+await test('Moonmist transforms Bruce Banner into The Incredible Hulk, leaving other Humans alone', async () => {
+  const g = game(); const a = g.players[0];
+  const bruce = await onField(g, a, bruceDef());
+  const plain = await onField(g, a, card('Plain Human', 'Creature — Human Soldier', '', { power: '2', toughness: '2' }));
+  await run(g, a, MOONMIST);
+  assert.equal(bruce.def.name, 'The Incredible Hulk');
+  assert.equal(g.power(bruce), 8);
+  assert.equal(plain.def.name, 'Plain Human');
+});
+await test('Moonmist prevents combat damage except from Werewolves and Wolves', async () => {
+  const g = game(); const [a, b] = g.players;
+  const bear = await onField(g, a, card('Test Bear', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  const wolf = await onField(g, a, card('Test Wolf', 'Creature — Wolf', '', { power: '2', toughness: '2' }));
+  await run(g, a, MOONMIST);
+  const life = b.life;
+  g.dealDamage(bear, { kind: 'player', player: b }, 2, { combat: true });
+  assert.equal(b.life, life, 'bear damage prevented');
+  g.dealDamage(wolf, { kind: 'player', player: b }, 2, { combat: true });
+  assert.equal(b.life, life - 2, 'wolf damage goes through');
+  g.dealDamage(bear, { kind: 'player', player: b }, 1);
+  assert.equal(b.life, life - 3, 'noncombat damage is not prevented');
+});
+await test('The Incredible Hulk: Enrage adds a counter; while attacking it also untaps him and adds a combat', async () => {
+  const g = game(); const [a, b] = g.players;
+  const pinger = await onField(g, b, card('Test Pinger', 'Creature — Goblin', '', { power: '1', toughness: '1' }));
+  const hulk = await onField(g, a, bruceDef());
+  await g.runEffects([{ type: 'transformSelf' }], { source: hulk, controller: a, targets: [] });
+  assert.equal(hulk.def.name, 'The Incredible Hulk');
+  g.dealDamage(pinger, { kind: 'perm', perm: hulk }, 2); await g.flushEvents();
+  assert.equal(hulk.counters.p1p1, 1);
+  assert.ok(!g.extraCombats, 'no extra combat when not attacking');
+  hulk.tapped = true; g.combat = { attacker: a, attackers: [{ attacker: hulk, defender: b, blockers: [] }] };
+  g.dealDamage(pinger, { kind: 'perm', perm: hulk }, 2); await g.flushEvents();
+  assert.equal(hulk.counters.p1p1, 2);
+  assert.equal(hulk.tapped, false, 'untapped');
+  assert.equal(g.extraCombats, 1, 'one more combat');
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

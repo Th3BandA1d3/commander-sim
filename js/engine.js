@@ -1049,6 +1049,8 @@ export class Game {
       const ph = target.perm; if (ph.counters.p1p1 > 0) ph.counters.p1p1 -= 1;
       this.log(`${ph.def.name}: ${n} damage prevented — it loses a +1/+1 counter (${ph.counters.p1p1 || 0} left).`); return 0;
     }
+    // Moonmist (v1.121): combat damage from creatures other than the listed types is prevented this turn.
+    if (combat && this.fogExcept?.turn === this.turn && srcPerm && this.isCreature(srcPerm) && !this.fogExcept.subtypes.some((t) => this.hasSubtype(srcPerm, t))) return 0;
     // Ethereal Haze (v1.84): damage from creatures is prevented this turn.
     if (this.fogCreaturesTurn === this.turn && srcPerm && srcPerm.zone === 'battlefield' && this.isCreature(srcPerm)) return 0;
     // Twinflame Tyrant (v1.84): a source you control deals double damage to opponents and their permanents.
@@ -4200,6 +4202,14 @@ export class Game {
         this.log(`${pl.name} incubates ${n}.`);
         return;
       }
+      case 'transformAll': {
+        // Moonmist (v1.121): every double-faced permanent of that type turns over; other cards are left alone.
+        const who = e.yours ? [pl] : this.alive;
+        const list = who.flatMap((q) => q.battlefield.filter((p) => this.hasSubtype(p, e.subtype) && (p.frontDef || ['transform', 'double_faced_token'].includes(p.def.sf?.layout))));
+        if (!list.length) { this.log(`No double-faced ${e.subtype}s to transform.`); return; }
+        for (const p of list) await this.runEffects([{ type: 'transformSelf' }], { source: p, controller: p.controller, targets: [] });
+        return;
+      }
       case 'transformSelf': {
         if (source?.def?.subtypes.includes('incubator') || source?.def?.name === 'Incubator') {
           const d = makeDef({ ...PHYREXIAN, oracle_id: 'token:phyrexian', cmc: 0, color_identity: [] }); d.isTokenDef = true;
@@ -4296,7 +4306,8 @@ export class Game {
         return;
       }
       case 'noMaxHandGame': pl.noMaxHand = true; this.log(`${pl.name} has no maximum hand size for the rest of the game.`); return;
-      case 'fog': if (e.creatures) { this.fogCreaturesTurn = this.turn; this.log('All damage creatures would deal this turn will be prevented.'); } this.fogTurn = this.turn; if (!e.creatures) this.log('All combat damage this turn will be prevented.'); return;
+      case 'fog': if (e.except?.length) { this.fogExcept = { turn: this.turn, subtypes: e.except }; this.log(`Combat damage from creatures other than ${e.except.map((x) => x[0].toUpperCase() + x.slice(1) + 's').join(' and ')} will be prevented this turn.`); return; }
+        if (e.creatures) { this.fogCreaturesTurn = this.turn; this.log('All damage creatures would deal this turn will be prevented.'); } this.fogTurn = this.turn; if (!e.creatures) this.log('All combat damage this turn will be prevented.'); return;
       case 'pumpOpp': for (const o of this.opponents(pl)) for (const p of o.battlefield) if (this.isCreature(p)) p.temp.push({ p: this.signed(e.p, x), t: this.signed(e.t, x) }); return;
       case 'bolster': {
         const mine = pl.battlefield.filter((p) => this.isCreature(p)); if (!mine.length) return;

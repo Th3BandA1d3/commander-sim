@@ -504,6 +504,10 @@ rule(new RegExp(`^put ${NUM} \\+1/\\+1 counters? on that ([a-z]+) and ${NUM} \\+
 rule(new RegExp(`^put ${NUM} \\+1/\\+1 counters? on that (?!creature$)([a-z]+)$`), (m) => ({ type: 'counters', n: m[1], who: 'subject' }));
 rule(/^(target .+?) can't be blocked this turn$/, (m) => { const t = parseTarget(m[1]); return t && { type: 'pump', p: '+0', t: '+0', keywords: ['unblockable'], target: t }; });
 rule(/^prevent all combat damage that would be dealt this turn$/, () => ({ type: 'fog' }));
+// v1.121: Moonmist — "Prevent all combat damage that would be dealt this turn by creatures other than Werewolves and Wolves."
+rule(/^prevent all combat damage that would be dealt this turn by creatures other than ([a-z]+?)s?(?:,? (?:and|or) ([a-z]+?)s?)?$/, (m) => ({ type: 'fog', except: [m[1], m[2]].filter(Boolean).map((x) => x.replace(/ve$/, 'f')) }));
+// v1.121: Moonmist — "Transform all Humans." (only double-faced cards turn over).
+rule(/^transform all ([a-z]+?)s?( you control)?$/, (m) => ({ type: 'transformAll', subtype: m[1], yours: !!m[2] }));
 // Ethereal Haze (v1.84): all damage creatures would deal this turn, combat or not.
 rule(/^prevent all damage that would be dealt by creatures this turn$/, () => ({ type: 'fog', creatures: true }));
 rule(/^creatures your opponents control get ([+-]\d+|[+-]x)\/([+-]\d+|[+-]x) until end of turn$/, (m) => ({ type: 'pumpOpp', p: m[1], t: m[2] }));
@@ -990,6 +994,9 @@ rule(/^destroy all other nonland permanents$/, () => ({ type: 'noop' }));
 rule(/^each player other than its controller creates a token that's a copy of it$/, () => ({ type: 'copyForOthers' }));
 rule(/^untap all attacking creatures and after this phase, there is an additional combat phase$/, () => [{ type: 'untapAttackers' }, { type: 'extraCombat' }]);
 rule(/^after this phase, there is an additional combat phase$/, () => ({ type: 'extraCombat' }));
+// v1.121: The Incredible Hulk — "untap him and there is an additional combat phase after this phase".
+rule(/^untap (?:~|him|her|it) and (?:after this phase, )?there is an additional combat phase(?: after this phase)?$/, () => [{ type: 'untap', who: 'self' }, { type: 'extraCombat' }]);
+rule(/^there is an additional combat phase after this phase$/, () => ({ type: 'extraCombat' }));
 rule(/^exile the top card of your library face down$/, () => ({ type: 'intetExile' }));
 rule(/^(?:you may )?look at that card for as long as it remains exiled$/, () => ({ type: 'noop' }));
 rule(/^(?:you may )?play that card without paying its mana cost for as long as ~ remains on the battlefield$/, () => ({ type: 'noop' }));
@@ -1396,7 +1403,8 @@ export function parseCond(c) {
   if ((m = /^(?:an opponent|that player|target opponent|defending player) controls more (creatures|lands) than you$/.exec(c))) return { k: 'behind', what: m[1] };
   if ((m = /^an? ((?:creature |land |artifact )?)card left your graveyard this turn$/.exec(c))) return { k: 'leftGy', what: m[1].trim() };
   if ((m = /^you control (twenty|\d+|[a-z]+) or more (artifacts|creatures|lands|enchantments)$/.exec(c))) return { k: 'count', what: m[2], min: wordToNum(m[1], 1) };
-  if (/^~ is attacking$/.test(c)) return { k: 'selfAttacking' };
+  // v1.121: The Incredible Hulk — "If he's attacking, …" (a pronoun for the card itself).
+  if (/^(?:~ is|~'s|he's|he is|she's|she is) attacking$/.test(c)) return { k: 'selfAttacking' };
   if ((m = /^at least (\w+) (colorless|white|blue|black|red|green) mana was spent to cast (?:~|this spell|it)$/.exec(c))) return { k: 'spentAtLeast', n: wordToNum(m[1], 1), color: { colorless: 'C', white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' }[m[2]] };
   if ((m = /^an opponent controls (\w+) or more ([a-z ]+?)s?$/.exec(c))) return { k: 'oppCount', what: m[2], min: wordToNum(m[1], 1) };
   if ((m = /^you have at least (\w+) life more than your starting life total$/.exec(c))) return { k: 'lifeAboveStart', n: wordToNum(m[1], 1) };
