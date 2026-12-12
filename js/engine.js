@@ -268,6 +268,7 @@ export class Game {
   playerHexproof(pl) { return pl.battlefield.some((src) => src.def.statics.some((st) => st.youHexproof && (!st.cond || this.condMet(pl, st.cond, src)))); }
   playerShroud(pl) { return pl.battlefield.some((src) => src.def.statics.some((st) => st.youShroud)); } // v1.113 (Ivory Mask)
   flashGranted(pl, def) {
+    if (pl.flashTurn?.turn === this.turn && (!pl.flashTurn.creature || def.isCreature)) return true; // Emergence Zone (v1.122)
     for (const q of this.alive) for (const src of q.battlefield) for (const st of src.def.statics) if (st.kind === 'flashFor' && (st.any || q === pl) && (st.all ? !st.whileTapped || src.tapped : this.defHasSubtype(def, st.subtype, pl))) return true;
     return false;
   }
@@ -1617,7 +1618,9 @@ export class Game {
     // Defiler of Flesh (v1.71): pay 2 life instead of one coloured pip of a matching permanent spell (one per Defiler).
     let lifePips = 0;
     if (!mode) for (const src of pl.battlefield) for (const st of src.def.statics) if (st.kind === 'lifeForPip' && cost[st.color] > 0 && this.pipFilterMatches(st.filter, def) && pl.life > st.life * (lifePips + 1)) { cost[st.color]--; lifePips++; this._lifePip = st; }
-    for (const o of this.opponents(pl)) for (const src of o.battlefield) for (const st of src.def.statics) if (st.kind === 'costTax' && this.castFilterMatches(st.filter, card)) cost.generic += st.n;
+    for (const o of this.opponents(pl)) for (const src of o.battlefield) for (const st of src.def.statics) if (st.kind === 'costTax' && !st.all && this.castFilterMatches(st.filter, card)) cost.generic += st.n;
+    // Thorn of Amethyst / Defense Grid (v1.122): taxes on every player's spells (Defense Grid only off your own turn).
+    for (const src of this.allPerms()) for (const st of src.def.statics) if (st.kind === 'costTax' && st.all && (!st.offTurn || this.activePlayer() !== pl) && this.castFilterMatches(st.filter, card)) cost.generic += st.n;
     if (def.kw?.undaunted || def.keywords.has('undaunted')) reduce += this.opponents(pl).length;
     cost.generic = Math.max(0, cost.generic - reduce);
     let delve = 0;
@@ -1641,6 +1644,7 @@ export class Game {
   }
   canPayAddCost(pl, card) {
     const a = card.def.addCost; if (!a) return true;
+    if (/^discard a card or pay/.test(a)) return pl.hand.some((c) => c !== card) || pl.life > +/\d+/.exec(a)[0]; // Bitter Triumph (v1.122)
     if (/^discard/.test(a)) return pl.hand.filter((c) => c !== card).length >= (/two/.test(a) ? 2 : 1);
     if (/^sacrifice/.test(a)) { const what = a.replace(/^sacrifice (a|an|another) /, ''); return pl.battlefield.some((c) => this.cardMatchesText(c.def, what) || (what === 'creature' && this.isCreature(c))); }
     if (/^pay x life/.test(a)) return pl.life > 1;
@@ -1650,6 +1654,15 @@ export class Game {
   }
   async payAddCost(pl, card) {
     const a = card.def.addCost; if (!a) return;
+    // Bitter Triumph (v1.122): "discard a card or pay 3 life".
+    if (/^discard a card or pay/.test(a)) {
+      const life = +/\d+/.exec(a)[0]; const hand = pl.hand.filter((c) => c !== card);
+      const canLife = pl.life > life;
+      const discard = !canLife || (hand.length && (pl.isAI ? pl.life <= 15 : await pl.ctrl.yesNo(this, pl, `${card.def.name}: discard a card? (No pays ${life} life)`, card)));
+      if (discard && hand.length) { const d = pl.isAI ? [[...hand].sort((x1, x2) => (x2.def.isLand - x1.def.isLand) || x1.def.cmc - x2.def.cmc)[0]] : await pl.ctrl.chooseCards(this, pl, { title: `Discard a card to cast ${card.def.name}`, cards: hand, min: 1, max: 1, purpose: 'discard' }); for (const x of d) await this.moveCard(x, 'graveyard'); }
+      else this.loseLife(pl, life, card, true);
+      return;
+    }
     if (/^discard/.test(a)) {
       const n = /two/.test(a) ? 2 : 1;
       const d = await pl.ctrl.chooseCards(this, pl, { title: `Discard ${n} card(s) to cast ${card.def.name}`, cards: pl.hand.filter((c) => c !== card), min: n, max: n, purpose: 'discard' });
@@ -1745,6 +1758,8 @@ export class Game {
       const su = c.def.kw?.suspend; if (!su || !(sorc || c.def.types.includes('instant') || c.def.keywords.has('flash'))) continue;
       if (this.canAfford(pl, parseCost(su.cost))) acts.push({ type: 'suspend', card: c, label: `Suspend ${c.def.name} (${su.n} time counters, ${su.cost.toUpperCase()})` });
     }
+    // Transmute (v1.122): pay, discard this card: search for a card with the same mana value. Sorcery speed only.
+    if (sorc) for (const c of pl.hand) { const tc = c.def.kw?.transmute; if (typeof tc === 'string' && this.canAfford(pl, parseCost(tc))) acts.push({ type: 'cycle', card: c, kind: 'transmute', cost: tc, label: `Transmute ${c.def.name} (${tc.toUpperCase()})` }); }
     // Cycling and landcycling (instant speed, from hand).
     for (const c of pl.hand) {
       const k = Object.keys(c.def.kw || {}).find((x) => /cycling$/.test(x));
@@ -2630,7 +2645,14 @@ export class Game {
     this.log(`${pl.name} ${kind === 'cycling' ? 'cycles' : 'uses ' + kind + ' on'} ${card.def.name}.`);
     await this.moveCard(card, 'graveyard');
     if (kind === 'cycling') await this.draw(pl, 1);
-    else {
+    else if (kind === 'transmute') {
+      const mv = card.def.cmc || 0; const cands = pl.library.filter((c) => (c.def.cmc || 0) === mv);
+      if (cands.length) {
+        const [c] = await pl.ctrl.chooseCards(this, pl, { title: `Transmute: search for a card with mana value ${mv}`, cards: cands, min: 0, max: 1, purpose: 'tutor' });
+        if (c) { this.remove(c); this.put(c, pl, 'hand'); this.log(`${pl.name} reveals ${c.def.name} and puts it into their hand.`); }
+      }
+      this.shuffleLibrary(pl);
+    } else {
       const type = kind === 'basic landcycling' ? 'basic land' : kind === 'landcycling' ? 'land' : kind.replace(/cycling$/, '');
       const cands = pl.library.filter((c) => (type === 'basic land' ? c.def.isLand && c.def.supertypes.includes('basic') : type === 'land' ? c.def.isLand : c.def.subtypes.includes(type) || c.def.types.includes(type)));
       if (cands.length) {
@@ -3128,6 +3150,8 @@ export class Game {
     else if (e.xCount === '@selfToughness') x = source?.zone === 'battlefield' ? Math.max(0, this.toughness(source)) : 0;
     else if (e.xCount === '@targetSpellMv') x = (ctx.targets || []).flat().find((z) => z?.kind === 'spell')?.item?.card?.def?.cmc ?? ctx.memo?.spellMv ?? 0;
     else if (e.xCount === '@lastCountersAll') x = Object.values(source?.zone === 'battlefield' ? source.counters : source?.lastCounters || {}).reduce((a2, b2) => a2 + (b2 || 0), 0);
+    // Dragon's Fire (v1.122): the base amount, or the power of a Dragon in your hand or on your battlefield if higher.
+    else if (e.xCount === '@revealPower') x = Math.max(e.xBase || 0, ...pl.hand.filter((c) => c.def.subtypes?.includes(e.xSub)).map((c) => +(c.def.power ?? c.def.sf?.power) || 0), ...pl.battlefield.filter((p) => this.isCreature(p) && this.hasSubtype(p, e.xSub)).map((p) => this.power(p)));
     else if (e.xCount === '@oppsAttacked') x = this.countPer(pl, 'opponent you attacked this turn');
     else if (e.xCount) x = (e.xCount === '@sacPower' ? (ctx.sacPower || 0) : e.xCount === '@hand' ? pl.hand.length : e.xCount === '@life' ? pl.life : pl.battlefield.filter((p) => this.cardMatchesText(p.def, e.xCount.replace(/s$/, '').replace(/^(other )?/, ''))).length) * (e.xMul || 1);
     if (e.xHalf) x = e.xHalf === 'up' ? Math.ceil(x / 2) : Math.floor(x / 2);
@@ -4245,6 +4269,38 @@ export class Game {
       case 'shuffleGyIntoLib': {
         const cards = [...pl.graveyard]; for (const c of cards) await this.moveCard(c, 'library');
         this.shuffleLibrary(pl); this.log(`${pl.name} shuffles their graveyard (${cards.length} cards) into their library.`); return;
+      }
+      case 'reanimateTotalMv': {
+        // Ancient Brass Dragon (v1.122): any number of creature cards from all graveyards, total mana value at most the roll.
+        const cap = ctx.memo?.dieRoll ?? this.lastRoll?.result ?? 0;
+        const pool = this.alive.flatMap((q) => q.graveyard).filter((c) => c.def.isCreature && (c.def.cmc || 0) <= cap);
+        if (!pool.length) return;
+        let picks;
+        if (pl.isAI) { picks = []; let left = cap; for (const c of [...pool].sort((a2, b2) => b2.def.cmc - a2.def.cmc)) if ((c.def.cmc || 0) <= left) { picks.push(c); left -= c.def.cmc || 0; } }
+        else { picks = await pl.ctrl.chooseCards(this, pl, { title: `Return creature cards with total mana value ${cap} or less`, cards: pool, min: 0, max: pool.length, purpose: 'tutor', source }) || [];
+          let tot = 0; picks = picks.filter((c) => (tot += c.def.cmc || 0) <= cap); }
+        for (const c of picks) { this.log(`${c.def.name} returns to the battlefield under ${pl.name}'s control.`); await this.moveCard(c, 'battlefield', { controller: pl }); }
+        return;
+      }
+      case 'flashThisTurn': pl.flashTurn = { turn: this.turn, creature: !!e.creature && !(pl.flashTurn?.turn === this.turn && !pl.flashTurn.creature) }; this.log(`${pl.name} may cast ${e.creature ? 'creature ' : ''}spells as though they had flash this turn.`); return;
+      case 'discardHandAll': for (const q of this.alive) { const k = q.hand.length; for (const c of [...q.hand]) await this.moveCard(c, 'graveyard'); this.log(`${q.name} discards their hand (${k}).`); } return;
+      case 'selfToTop': { if (!source || !['battlefield', 'hand', 'graveyard'].includes(source.zone)) return; await this.moveCard(source, 'library'); const lib = source.owner.library; const i = lib.indexOf(source); if (i >= 0 && i !== lib.length - 1) { lib.splice(i, 1); lib.push(source); } this.log(`${source.def.name} is put on top of its owner's library.`); return; }
+      case 'spoilAll': for (const q of players) for (const p of q.battlefield.filter((c) => this.isCreature(c))) p.temp.push({ p: 0, t: 0, base: [e.p, e.t], keywords: ['noabilities'] }); if (players.length) this.log(`Creatures ${players[0].name} controls lose all abilities and are ${e.p}/${e.t} until end of turn.`); return;
+      case 'peerAbyss': for (const q of players) { const d = Math.ceil(q.library.length / 2); const l = Math.ceil(Math.max(0, q.life) / 2); await this.draw(q, d); this.loseLife(q, l, source); this.log(`${q.name} draws ${d} and loses ${l} life.`); } return;
+      case 'finalParting': {
+        const pool = [...pl.library]; if (!pool.length) return;
+        const pick = pl.isAI ? [...pool].sort((a2, b2) => (a2.def.isLand - b2.def.isLand) || b2.def.cmc - a2.def.cmc).slice(0, 2)
+          : await pl.ctrl.chooseCards(this, pl, { title: 'Final Parting: choose two cards (the first goes to your hand, the second to your graveyard)', cards: pool, min: Math.min(2, pool.length), max: 2, purpose: 'tutor', source });
+        if (pick[0]) { await this.moveCard(pick[0], 'hand'); this.log(`${pl.name} puts a card into their hand.`); }
+        if (pick[1]) { await this.moveCard(pick[1], 'graveyard'); this.log(`${pl.name} puts ${pick[1].def.name} into their graveyard.`); }
+        this.shuffleLibrary(pl); return;
+      }
+      case 'lookExileTop': {
+        const q = players[0] || pl; const top = q.library.slice(-e.n).reverse(); if (!top.length) return;
+        const pick = pl.isAI ? (q === pl ? top.filter((c) => c.def.isLand && pl.battlefield.filter((p) => this.isLand(p)).length >= 6) : top.filter((c) => !c.def.isLand))
+          : await pl.ctrl.chooseCards(this, pl, { title: `Top ${top.length} of ${q.name}'s library: choose any to exile`, cards: top, min: 0, max: top.length, purpose: 'look', source });
+        for (const c of pick) await this.moveCard(c, 'exile');
+        this.log(`${pl.name} looks at the top ${top.length} cards of ${q.name}'s library and exiles ${pick.length}.`); return;
       }
       case 'pumpEither': {
         // Pemmin's Aura (v1.121): pick one of two boosts. The AI takes the first unless it would kill the creature.

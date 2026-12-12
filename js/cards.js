@@ -13,7 +13,7 @@ const PREDEF_KINDS = ['treasure', 'food', 'clue', 'map', 'blood', 'gold', 'power
 const NUM = '(a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|x|\\d+)';
 const KEYWORDS = ['nonbasic landwalk', 'swampwalk', 'islandwalk', 'forestwalk', 'mountainwalk', 'plainswalk', 'flying', 'reach', 'trample', 'deathtouch', 'lifelink', 'vigilance', 'haste', 'first strike', 'double strike', 'menace', 'defender', 'hexproof', 'indestructible', 'flash', 'shroud', 'ward', 'infect', 'protection', 'prowess', 'unblockable', 'fear', 'intimidate', 'skulk', 'wither', 'undying', 'persist', 'exalted', 'changeling', 'devoid', 'partner', 'cascade', 'convoke', 'improvise', 'storm', 'rebound', 'split second', 'horsemanship', 'shadow', 'flanking', 'banding', 'living weapon', 'myriad', 'melee', 'battle cry', 'extort', 'training', 'riot', 'unleash', 'ascend', 'evolve', 'mentor', 'dethrone', 'decayed', 'ravenous', 'backup', 'offspring', 'gift', 'umbra armor', 'totem armor', 'for mirrodin!', 'job select', 'delve', 'undaunted', 'demonstrate'];
 // Keyword abilities with a cost or number ("Cycling {2}", "Crew 3", "Flashback {1}{R}", "Toxic 2").
-const COST_KW = /^(replicate|cycling|basic landcycling|(?:plains|island|swamp|mountain|forest|wastes)cycling|landcycling|typecycling|[a-z]+cycling|flashback|crew|kicker|multikicker|evoke|encore|morph|megamorph|disguise|mutate|squad|toxic|annihilator|afflict|bushido|rampage|ninjutsu|unearth|embalm|eternalize|escape|foretell|blitz|dash|madness|miracle|emerge|bestow|level up|reconfigure|equip|station|hideaway|bloodthirst|fabricate|modular|graft|amplify|tribute|outlast|scavenge|adapt|craft|plot|spree|bargain|casualty|ward|affinity for artifacts|affinity for [a-z]+s|partner with [^,]+|choose a background|friends forever|doctor's companion|companion|saddle|exhaust|harmonize|warp|impending|buyback|offspring)\b ?(.*)$/;
+const COST_KW = /^(replicate|transmute|cycling|basic landcycling|(?:plains|island|swamp|mountain|forest|wastes)cycling|landcycling|typecycling|[a-z]+cycling|flashback|crew|kicker|multikicker|evoke|encore|morph|megamorph|disguise|mutate|squad|toxic|annihilator|afflict|bushido|rampage|ninjutsu|unearth|embalm|eternalize|escape|foretell|blitz|dash|madness|miracle|emerge|bestow|level up|reconfigure|equip|station|hideaway|bloodthirst|fabricate|modular|graft|amplify|tribute|outlast|scavenge|adapt|craft|plot|spree|bargain|casualty|ward|affinity for artifacts|affinity for [a-z]+s|partner with [^,]+|choose a background|friends forever|doctor's companion|companion|saddle|exhaust|harmonize|warp|impending|buyback|offspring)\b ?(.*)$/;
 
 export function parseCost(str) {
   const c = { generic: 0, W: 0, U: 0, B: 0, R: 0, G: 0, C: 0, X: 0, hybrid: [], phyrexian: [] };
@@ -718,6 +718,17 @@ export function parseEffectText(text, depth = 0) {
     if (tm) return { effects: [{ type: 'reanimate', filter: tm[1].toLowerCase(), dest: 'battlefield', from: 'target', random: true, target: { playersOnly: true, opponentOnly: tm[2].toLowerCase() === 'opponent', count: 1 } }], unhandled: [] }; }
   // v1.121: Villainous Wealth — exile the top X of an opponent's library, then cast any number of them with mana value X or less for free.
   if (/^target opponent exiles the top x cards of their library\. you may cast any number of spells with mana value x or less from among them without paying their mana costs\.?$/i.test(t)) return { effects: [{ type: 'villainousWealth', target: { playersOnly: true, opponentOnly: true, count: 1 } }], unhandled: [] };
+  // v1.122: Dragon's Fire — "~ deals 3 damage to target creature or planeswalker. If you revealed a Dragon card or chose a Dragon as you cast ~,
+  // ~ deals damage equal to the power of that card or creature instead." The best of the two is used.
+  { const dm = /^~ deals (\d+) damage to (target [a-z ]+?)\. if you revealed an? ([a-z]+) card or chose an? [a-z]+ as you cast ~, ~ deals damage equal to the power of that card or creature instead\.?$/i.exec(t);
+    if (dm) { const r = parseOne(`~ deals x damage to ${dm[2].toLowerCase()}`); if (r) return { effects: r.map((e) => (e.n === 'x' ? { ...e, xCount: '@revealPower', xBase: +dm[1], xSub: dm[3].toLowerCase() } : e)), unhandled: [] }; } }
+  // v1.122: Peer into the Abyss — "Target player draws cards equal to half the number of cards in their library and loses half their life. Round up each time."
+  if (/^target player draws cards equal to half the number of cards in their library and loses half their life\. round up each time\.?$/i.test(t)) return { effects: [{ type: 'peerAbyss', target: { playersOnly: true, count: 1 } }], unhandled: [] };
+  // v1.122: Final Parting — "Search your library for two cards. Put one into your hand and the other into your graveyard. Then shuffle."
+  if (/^search your library for two cards\. put one into your hand and the other into your graveyard\. then shuffle\.?$/i.test(t)) return { effects: [{ type: 'finalParting' }], unhandled: [] };
+  // v1.122: Dimir Machinations — "Look at the top three cards of target player's library. Exile any number of those cards, then put the rest back in any order."
+  { const dm = /^look at the top (\w+) cards of target player's library\. exile any number of those cards, then put the rest back in any order\.?$/i.exec(t);
+    if (dm) return { effects: [{ type: 'lookExileTop', n: wordToNum(dm[1].toLowerCase(), 3), target: { playersOnly: true, count: 1 } }], unhandled: [] }; }
   const dig = parseDig(t);
   let fm;
   if (dig) return { effects: [dig], unhandled: [] };
@@ -1011,6 +1022,14 @@ rule(/^round down each time$/, () => ({ type: 'noop' }));
 rule(/^(enchanted|equipped) creature gets ([+-]\d+)\/([+-]\d+) or ([+-]\d+)\/([+-]\d+) until end of turn$/, (m) => ({ type: 'pumpEither', a: [m[2], m[3]], b: [m[4], m[5]] }));
 // v1.121: Finale of Revelation — "shuffle your graveyard into your library".
 rule(/^shuffle your graveyard into your library$/, () => ({ type: 'shuffleGyIntoLib' }));
+// v1.122: Ancient Brass Dragon — after a d20 roll, creature cards from any graveyards with total mana value up to the result.
+rule(/^(?:when you do, )?put any number of target creature cards with total mana value x or less from graveyards onto the battlefield under your control, where x is the result$/, () => ({ type: 'reanimateTotalMv' }));
+// v1.122: Emergence Zone / Winding Canyons — "You may cast [creature] spells this turn as though they had flash."
+rule(/^(?:you may )?cast (creature )?spells this turn as though they had flash$/, (m) => ({ type: 'flashThisTurn', creature: !!m[1] }));
+// v1.122 (The Dungeon deck): Mindslicer, Sensei's Divining Top, Sudden Spoiling.
+rule(/^each player discards their hand$/, () => ({ type: 'discardHandAll' }));
+rule(/^(?:draw a card, then )?put ~ on top of its owner's library$/, (m) => (/^draw/.test(m[0]) ? [{ type: 'draw', n: 1, who: 'you' }, { type: 'selfToTop' }] : { type: 'selfToTop' }));
+rule(/^until end of turn, creatures target player controls lose all abilities and have base power and toughness (\d+)\/(\d+)$/, (m) => ({ type: 'spoilAll', p: +m[1], t: +m[2], target: { playersOnly: true, count: 1 } }));
 rule(/^after this phase, there is an additional combat phase$/, () => ({ type: 'extraCombat' }));
 // v1.121: The Incredible Hulk — "untap him and there is an additional combat phase after this phase".
 rule(/^untap (?:~|him|her|it) and (?:after this phase, )?there is an additional combat phase(?: after this phase)?$/, () => [{ type: 'untap', who: 'self' }, { type: 'extraCombat' }]);
@@ -1934,6 +1953,8 @@ export function parseAbilities(def) {
     if ((m = /^(?:strive — )?(?:~|this spell) costs ((?:\{[^}]+\})+) more to cast for each target beyond the first\.?$/.exec(lower))) { def.strive = m[1].toUpperCase(); continue; }
     // Leylines (v1.43): "If ~ is in your opening hand, you may begin the game with it on the battlefield."
     if (/^if ~ is in your opening hand, you may begin the game with it on the battlefield\.?$/.test(lower)) { def.flags.leyline = true; continue; }
+    // v1.122: Dragon's Fire — the optional reveal/choose is folded into the damage (see '@revealPower').
+    if (/^as an additional cost to cast ~, you may reveal an? [a-z]+ card from your hand or choose an? [a-z]+ you control\.?$/.test(lower)) continue;
     // Converge (Crystalline Crawler): a +1/+1 counter for each color of mana spent to cast it (v1.43).
     if (/^(?:converge — )?~ enters with a \+1\/\+1 counter on it for each colou?r of mana spent to cast it\.?$/.test(lower)) { def.flags.sunburst = true; continue; }
     // Suspend N—{cost}: exile it from hand with N time counters; remove one each upkeep; cast it free when the last is removed.
@@ -1971,7 +1992,7 @@ export function parseAbilities(def) {
       if (tr && !tr.unhandled.length) { def.statics.push({ kind: 'attached', p: +m[1], t: +m[2], keywords: kwList(m[3]), grant: { ...tr, text: m[4] }, text: raw }); continue; }
     }
     if ((m = /^(?:~|this spell) costs \{(\d+)\} less to cast if (.+?)\.?$/.exec(lower))) { def.selfReduceIf = { cond: m[2], n: +m[1] }; continue; }
-    if ((m = /^as an additional cost to cast (?:~|this spell), (discard (?:a|one|two) cards?|sacrifice (?:a|an|another) [a-z ]+|pay (\d+|x) life|reveal (?:a|an) [a-z ]+ card from your hand)\.?$/.exec(lower))) { def.addCost = m[1]; continue; }
+    if ((m = /^as an additional cost to cast (?:~|this spell), (discard a card or pay \d+ life|discard (?:a|one|two) cards?|sacrifice (?:a|an|another) [a-z ]+|pay (\d+|x) life|reveal (?:a|an) [a-z ]+ card from your hand)\.?$/.exec(lower))) { def.addCost = m[1]; continue; }
     if (/^(?:~|this spell) can't be countered\.?$/.test(lower)) { def.flags.uncounterable = true; continue; }
     if (/^(?:~ can be your commander|partner with .*|you have no maximum hand size)\.?$/.test(lower)) { if (/no maximum/.test(lower)) def.flags.noMaxHand = true; continue; }
     if (/^~ attacks each (combat|turn) if able\.?$/.test(lower)) { def.flags.mustAttack = true; continue; }
@@ -2001,6 +2022,9 @@ export function parseAbilities(def) {
     if ((m = /^spells you cast that share a card type with the exiled card cost \{(\d+)\} less to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costReduce', filter: '@imprintShare', n: +m[1], text: raw }); continue; }
     if ((m = /^(?:([a-z ,]+?) )?spells cost \{(\d+)\} less to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costReduce', filter: (m[1] || '').trim(), n: +m[2], all: true, text: raw }); continue; }
     if ((m = /^(?:([a-z ,]+?) )?spells you cast(?: that [^.]*)? cost \{(\d+)\} less to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costReduce', filter: (m[1] || '').trim().replace(/^([a-z]+) and ([a-z]+)$/, '$1 or $2'), n: +m[2], text: raw }); continue; }
+    // v1.122: Thorn of Amethyst "Noncreature spells cost {1} more to cast." (everyone); Defense Grid "Each spell costs {3} more to cast except during its controller's turn."
+    if ((m = /^(?:([a-z ,]+?) )?spells cost \{(\d+)\} more to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costTax', all: true, filter: (m[1] || '').trim(), n: +m[2], text: raw }); continue; }
+    if ((m = /^each spell costs \{(\d+)\} more to cast except during its controller's turn\.?$/.exec(lower))) { def.statics.push({ kind: 'costTax', all: true, offTurn: true, filter: '', n: +m[1], text: raw }); continue; }
     if ((m = /^(?:([a-z ,]+?) )?spells your opponents cast cost \{(\d+)\} more to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costTax', filter: (m[1] || '').trim(), n: +m[2], text: raw }); continue; }
     if (/^(this spell|~) can't be copied|^~ can block only creatures with flying/.test(lower)) continue;
 
@@ -2235,6 +2259,8 @@ function parseTrigger(p) {
   if ((m = /^whenever ~ deals combat damage to a creature, (.+)$/.exec(l))) return trig({ event: 'combatDamageCreature', self: true }, m[1]);
   if ((m = /^whenever an opponent sacrifices (?:a|an) (nontoken )?(permanent|creature|artifact|land|enchantment), (.+)$/.exec(l))) return trig({ event: 'sacrificed', scope: 'opponent', nontoken: !!m[1], ...(m[2] === 'permanent' ? {} : { types: [m[2]] }) }, m[3]);
   if ((m = /^when(?:ever)? ~ becomes the target of a spell, (.+)$/.exec(l))) return trig({ event: 'becameTargetSpell', self: true }, m[1]);
+  // v1.122: City of Traitors — "When you play another land, sacrifice ~."
+  if ((m = /^when(?:ever)? you play another land, (.+)$/.exec(l))) return trig({ event: 'landPlayed', scope: 'you', other: true }, m[1]);
   // v1.121: Gargos, Vicious Watcher — "Whenever a creature you control becomes the target of a spell, …".
   if ((m = /^whenever (.+?) becomes the target of a spell, (.+)$/.exec(l))) { const subj = parseSubject(m[1]); if (subj) return trig({ event: 'becameTargetSpell', ...subj }, m[2]); }
   // Goldspan Dragon (v1.84): "Whenever ~ attacks or becomes the target of a spell, …"

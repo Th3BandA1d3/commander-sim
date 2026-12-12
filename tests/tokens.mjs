@@ -4560,5 +4560,80 @@ await test('Gargos and Unbound Flourishing read as the right trigger and abiliti
   assert.deepEqual(uf.statics.map((x) => x.kind), ['doubleXPermanent', 'copyXSpell']); assert.equal(uf.triggers.length, 0);
 });
 
+
+// v1.122: The Dungeon (#45) group 1 and Tiamat (#30).
+await test('Thorn of Amethyst taxes everyone; Defense Grid only taxes spells cast off their own turn', async () => {
+  const g = game(); const [a, b] = g.players; g.active = 0;
+  const bolt = g.makeCard(card('Test Bolt', 'Instant', 'Draw a card.', { mana_cost: '{R}', cmc: 1 }), a);
+  const bear = g.makeCard(card('Test Bear', 'Creature — Bear', '', { mana_cost: '{1}{G}', cmc: 2, power: '2', toughness: '2' }), a);
+  const total = (c) => costTotal(g.castCost(c).cost);
+  const base = [total(bolt), total(bear)];
+  const thorn = await onField(g, b, card('Thorn of Amethyst', 'Artifact', 'Noncreature spells cost {1} more to cast.'));
+  assert.equal(total(bolt), base[0] + 1); assert.equal(total(bear), base[1]);
+  g.put(g.makeCard(card('Thorn Two', 'Artifact', 'Noncreature spells cost {1} more to cast.'), a), a, 'battlefield');
+  assert.equal(total(bolt), base[0] + 2, 'your own Thorn taxes you too');
+  await onField(g, b, card('Defense Grid', 'Artifact', "Each spell costs {3} more to cast except during its controller's turn."));
+  assert.equal(total(bear), base[1], 'no Defense Grid tax on your own turn');
+  g.active = 1; assert.equal(total(bear), base[1] + 3, 'taxed on an opponent\'s turn');
+  void thorn;
+});
+await test('Emergence Zone lets you cast spells as though they had flash this turn', async () => {
+  const g = game(); const a = g.players[0];
+  const def = card('Slow Bear', 'Creature — Bear', '', { power: '2', toughness: '2' });
+  assert.ok(!g.flashGranted(a, def));
+  await run(g, a, 'You may cast spells this turn as though they had flash.');
+  assert.ok(g.flashGranted(a, def));
+});
+await test('Mindslicer, Peer into the Abyss, Sudden Spoiling and Sensei\'s Top effects', async () => {
+  const g = game(); const [a, b] = g.players;
+  await run(g, a, 'Each player discards their hand.');
+  assert.equal(a.hand.length, 0); assert.equal(b.hand.length, 0);
+  const lib = a.library.length; const life = a.life;
+  await g.runEffects(makeDef({ name: 'Peer into the Abyss', type_line: 'Sorcery', oracle_text: 'Target player draws cards equal to half the number of cards in their library and loses half their life. Round up each time.', oracle_id: 'o:peer', cmc: 7, color_identity: ['B'] }).spell.effects, { source: { def: { name: 'Peer' } }, controller: a, targets: [[{ kind: 'player', player: a }]] });
+  assert.equal(a.hand.length, Math.ceil(lib / 2)); assert.equal(a.life, life - Math.ceil(life / 2));
+  const bear = await onField(g, b, card('Flying Bear', 'Creature — Bear', 'Flying', { power: '4', toughness: '4', keywords: ['Flying'] }));
+  await g.runEffects(makeDef({ name: 'Sudden Spoiling', type_line: 'Instant', oracle_text: 'Until end of turn, creatures target player controls lose all abilities and have base power and toughness 0/2.', oracle_id: 'o:spoil', cmc: 3, color_identity: ['B'] }).spell.effects, { source: { def: { name: 'Spoil' } }, controller: a, targets: [[{ kind: 'player', player: b }]] });
+  assert.equal(g.power(bear), 0); assert.equal(g.toughness(bear), 2); assert.ok(!g.hasKw(bear, 'flying'));
+  const top = await onField(g, a, makeDef({ name: "Sensei's Divining Top", type_line: 'Artifact', oracle_text: "{T}: Draw a card, then put Sensei's Divining Top on top of its owner's library.", oracle_id: 'o:top', cmc: 1, color_identity: [], mana_cost: '{1}' }));
+  const h = a.hand.length;
+  await g.runEffects(top.def.activated[0].effects, { source: top, controller: a, targets: [] });
+  assert.equal(a.hand.length, h + 1); assert.equal(a.library[a.library.length - 1], top);
+});
+await test('City of Traitors is sacrificed when you play another land', async () => {
+  const g = game(); const a = g.players[0]; g.active = 0;
+  const city = makeDef({ name: 'City of Traitors', type_line: 'Land', oracle_text: 'When you play another land, sacrifice City of Traitors.\n{T}: Add {C}{C}.', oracle_id: 'o:city', cmc: 0, color_identity: [] });
+  assert.equal(city.triggers[0].on[0].event, 'landPlayed'); assert.ok(city.triggers[0].on[0].other);
+});
+await test('Final Parting, Dimir Machinations and Transmute', async () => {
+  const g = game(); const [a, b] = g.players; g.active = 0; g.phase = 'main1';
+  const h = a.hand.length; const gy = a.graveyard.length;
+  await run(g, a, 'Search your library for two cards. Put one into your hand and the other into your graveyard. Then shuffle.');
+  assert.equal(a.hand.length, h + 1); assert.equal(a.graveyard.length, gy + 1);
+  const ex = b.exile.length;
+  await g.runEffects(makeDef({ name: 'Dimir Machinations', type_line: 'Sorcery', oracle_text: "Look at the top three cards of target player's library. Exile any number of those cards, then put the rest back in any order.", oracle_id: 'o:dm', cmc: 3, color_identity: ['B'] }).spell.effects, { source: { def: { name: 'DM' } }, controller: a, targets: [[{ kind: 'player', player: b }]] });
+  assert.ok(b.exile.length >= ex);
+  const sm = makeDef({ name: 'Shred Memory', type_line: 'Instant', oracle_text: 'Exile up to four target cards from a single graveyard.\nTransmute {1}{B}{B}', oracle_id: 'o:sm', cmc: 2, color_identity: ['B'], mana_cost: '{1}{B}' });
+  assert.equal(sm.kw.transmute.toLowerCase(), '{1}{b}{b}');
+});
+await test("Dragon's Fire uses a bigger Dragon's power; Ancient Brass Dragon returns creatures up to the roll", async () => {
+  const g = game(); const [a, b] = g.players;
+  const df = makeDef({ name: "Dragon's Fire", type_line: 'Instant', oracle_text: "As an additional cost to cast this spell, you may reveal a Dragon card from your hand or choose a Dragon you control.\nDragon's Fire deals 3 damage to target creature or planeswalker. If you revealed a Dragon card or chose a Dragon as you cast this spell, Dragon's Fire deals damage equal to the power of that card or creature instead.", oracle_id: 'o:df', cmc: 2, color_identity: ['R'], mana_cost: '{1}{R}' });
+  assert.equal(unhandledOf(df).length, 0);
+  const big = await onField(g, b, card('Big Wall', 'Creature — Wall', '', { power: '0', toughness: '6' }));
+  const dfc = g.makeCard(df, a);
+  await g.runEffects(df.spell.effects, { source: dfc, controller: a, targets: [[{ kind: 'perm', perm: big }]] });
+  assert.equal(big.zone, 'battlefield', '3 damage does not kill a 0/6');
+  const big2 = await onField(g, b, card('Big Wall 2', 'Creature — Wall', '', { power: '0', toughness: '6' }));
+  await onField(g, a, card('Test Dragon', 'Creature — Dragon', 'Flying', { power: '6', toughness: '6', keywords: ['Flying'] }));
+  await g.runEffects(df.spell.effects, { source: dfc, controller: a, targets: [[{ kind: 'perm', perm: big2 }]] });
+  await g.checkSBA(); assert.notEqual(big2.zone, 'battlefield', 'a 6-power Dragon makes it 6 damage');
+  for (const [n, mv] of [['Dead Two', 2], ['Dead Five', 5], ['Dead Nine', 9]]) g.put(g.makeCard(card(n, 'Creature — Zombie', '', { power: '1', toughness: '1', cmc: mv }), b), b, 'graveyard');
+  g.lastRoll = { result: 8 };
+  await run(g, a, 'Put any number of target creature cards with total mana value X or less from graveyards onto the battlefield under your control, where X is the result.');
+  const stolen = a.battlefield.filter((p) => p.owner === b);
+  assert.ok(stolen.reduce((k, p) => k + (p.def.cmc || 0), 0) <= 8, 'total mana value at most the roll');
+  assert.ok(stolen.some((p) => p.def.name === 'Dead Five')); assert.ok(!stolen.some((p) => p.def.name === 'Dead Nine'));
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

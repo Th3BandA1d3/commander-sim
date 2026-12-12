@@ -324,6 +324,7 @@ export class AIController {
     }
     if (a.type === 'cycle') {
       const d = a.card.def; const lands = pl.battlefield.filter((p) => g.isLand(p)).length;
+      if (a.kind === 'transmute') return lands >= (d.cmc || 0) + 4 ? 0.8 + rnd : -1; // v1.122: late game, trade it for the best card of that mana value
       if (/land/.test(a.kind)) return lands < 6 && !pl.hand.some((c) => c.def.isLand) ? 3 + rnd : -1;
       return d.cmc > lands + 2 || (d.isLand && lands >= 7) ? 1.5 + rnd : -1;
     }
