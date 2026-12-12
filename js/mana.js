@@ -118,6 +118,8 @@ export function manaSources(game, player, opts = {}) {
       for (const st of all) if (st.kind === 'extraLandManaAll' && game.hasSubtype(p, st.sub)) best = { ...best, units: [...best.units, [st.color]] }; }
     // Conversion / Evil Presence-style (v1.122): "All Mountains are Plains" — those lands tap for the new type's color instead.
     if (best.a.cost.tap && game.isLand(p)) for (const q of game.allPerms()) for (const st of q.def.statics) if (st.kind === 'landBecomes' && game.hasSubtype(p, st.from)) best = { ...best, units: best.units.map(() => [st.color]) };
+    // Evil Presence / Phantasmal Terrain (v1.123): the enchanted land taps for its new type's color.
+    if (best.a.cost.tap && game.isLand(p)) for (const au of game.allPerms()) if (au.attachedTo === p) for (const st of au.def.statics) if (st.kind === 'attachedLandType') { const sub = st.sub === '@chosen' ? au.flags.chosenType : st.sub; const col = { forest: 'G', swamp: 'B', island: 'U', mountain: 'R', plains: 'W' }[sub]; if (col) best = { ...best, units: best.units.map(() => [col]) }; }
     // Infernal Darkness (v1.122): "If a land is tapped for mana, it produces {B} instead of any other type."
     if (best.a.cost.tap && game.isLand(p) && game.allPerms().some((q) => q.def.statics.some((st) => st.kind === 'landsMakeB'))) { best.units = best.units.map(() => ['B']); flex = 1; }
     out.push({ perm: p, ability: best.a, units: best.units, pref, flex });

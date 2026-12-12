@@ -4786,5 +4786,70 @@ await test('Alpha: Ankh of Mishra, Karma and Channel', async () => {
   assert.ok(manaSources(g, a).some((x) => x.channel));
 });
 
+
+// v1.123: Limited Edition Alpha, group 2.
+const attach = async (g, pl, auraDef, to) => { const a = g.makeCard(auraDef, pl); a.attachedTo = to; g.put(a, pl, 'battlefield'); await g.enterBattlefield(a, {}); return a; };
+await test('Alpha 2: Control Magic steals while attached; Clone and Copy Artifact copy on entering', async () => {
+  const g = game(); const [a, b] = g.players;
+  const ogre = await onField(g, b, card('Big Ogre', 'Creature — Ogre', '', { power: '5', toughness: '5', cmc: 5 }));
+  const cm = await attach(g, a, real('Control Magic'), ogre); await g.checkSBA();
+  assert.equal(ogre.controller, a);
+  void cm;
+  const clone = g.makeCard(real('Clone'), a); a.hand.push(clone); clone.zone = 'hand';
+  await g.moveCard(clone, 'battlefield', { controller: a });
+  assert.equal(clone.def.name, 'Big Ogre'); assert.equal(g.power(clone), 5);
+  const ring = await onField(g, b, card('Sol Ring', 'Artifact', '{T}: Add {C}{C}.', { mana_cost: '{1}', cmc: 1 }));
+  const ca = g.makeCard(real('Copy Artifact'), a); a.hand.push(ca); ca.zone = 'hand';
+  await g.moveCard(ca, 'battlefield', { controller: a });
+  assert.equal(ca.def.name, 'Sol Ring'); assert.ok(ca.def.types.includes('enchantment')); void ring;
+});
+await test('Alpha 2: Wards protect, Invisibility only lets Walls block, Lure forces blocks', async () => {
+  const g = game(); const [a, b] = g.players;
+  const bear = await onField(g, a, card('Ward Bear', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  await attach(g, a, real('Red Ward'), bear);
+  assert.ok(g.keywords(bear).has('prot:R'));
+  const sneak = await onField(g, a, card('Sneak Bear', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  await attach(g, a, real('Invisibility'), sneak);
+  const wall = await onField(g, b, card('Test Wall', 'Creature — Wall', 'Defender', { power: '0', toughness: '4', keywords: ['Defender'] }));
+  const elf = await onField(g, b, card('Test Elf', 'Creature — Elf', '', { power: '1', toughness: '1' }));
+  assert.ok(g.canBlock(wall, sneak)); assert.ok(!g.canBlock(elf, sneak));
+  const lured = await onField(g, a, card('Lured Bear', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  await attach(g, a, real('Lure'), lured); assert.ok(g.hasKw(lured, 'lure'));
+});
+await test('Alpha 2: Timetwister, Lord of the Pit, Cursed Land on the enchanted land\'s controller', async () => {
+  const g = game(); const [a, b] = g.players;
+  await run(g, a, 'Each player shuffles their hand and graveyard into their library, then draws seven cards.');
+  assert.equal(a.hand.length, 7); assert.equal(b.hand.length, 7); assert.equal(a.graveyard.length, 0);
+  const lord = await onField(g, a, real('Lord of the Pit')); const life = a.life;
+  await g.runEffects(parseEffectText("Sacrifice a creature other than Lord of the Pit. If you can't, Lord of the Pit deals 7 damage to you.".replace(/Lord of the Pit/g, '~')).effects, { source: lord, controller: a, targets: [] });
+  assert.equal(a.life, life - 7, 'no other creature: 7 damage');
+  const cl = real('Cursed Land'); assert.ok(cl.triggers[0].on[0].attachedCtl);
+});
+await test('Alpha 2: Pirate Ship needs an opposing Island and dies without yours; Disintegrate exiles', async () => {
+  const g = game(); const [a, b] = g.players;
+  const isl = await onField(g, a, card('My Island', 'Basic Land — Island', '({T}: Add {U}.)', { cmc: 0 }));
+  const ship = await onField(g, a, real('Pirate Ship')); ship.sick = false;
+  assert.ok(!g.canAttack(ship), 'no opposing Island');
+  await onField(g, b, card('Their Island', 'Basic Land — Island', '({T}: Add {U}.)', { cmc: 0 }));
+  assert.ok(g.canAttack(ship));
+  await g.destroy(isl); await g.checkSBA(); assert.notEqual(ship.zone, 'battlefield');
+  const bear = await onField(g, b, card('Doomed Bear', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  const dis = real('Disintegrate');
+  await g.runEffects(dis.spell.effects, { source: g.makeCard(dis, a), controller: a, targets: [[{ kind: 'perm', perm: bear }]], x: 3 });
+  await g.checkSBA(); assert.equal(bear.zone, 'exile');
+});
+await test('Alpha 2: Animate Artifact, Evil Presence and Earthbind', async () => {
+  const g = game(); const [a, b] = g.players;
+  const ring = await onField(g, a, card('Big Rock', 'Artifact', '', { mana_cost: '{4}', cmc: 4 }));
+  await attach(g, a, real('Animate Artifact'), ring);
+  assert.ok(g.isCreature(ring)); assert.equal(g.power(ring), 4);
+  const mtn = await onField(g, b, card('Their Mountain', 'Basic Land — Mountain', '({T}: Add {R}.)', { cmc: 0 }));
+  await attach(g, a, real('Evil Presence'), mtn);
+  assert.deepEqual(manaSources(g, b).find((x) => x.perm === mtn).units, [['B']]);
+  const bird = await onField(g, b, card('Big Bird', 'Creature — Bird', 'Flying', { power: '2', toughness: '4', keywords: ['Flying'] }));
+  await attach(g, a, real('Earthbind'), bird); await g.flushEvents();
+  assert.equal(bird.damage, 2); assert.ok(!g.hasKw(bird, 'flying'));
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -739,6 +739,11 @@ export function parseEffectText(text, depth = 0) {
   if (/^you may sacrifice an artifact, creature, enchantment, land, or planeswalker\. if you do, each opponent may sacrifice a permanent that shares a card type with it\. for each opponent who doesn't, that player loses (\d+) life and you draw a card\.?$/i.test(t)) return { effects: [{ type: 'braids', life: +/loses (\d+) life/i.exec(t)[1] }], unhandled: [] };
   // v1.122: Karn -2 — "You may reveal an artifact card you own from outside the game or choose a face-up artifact card you own in exile. Put that card into your hand."
   if (/^you may reveal an artifact card you own from outside the game or choose a face-up artifact card you own in exile\. put that card into your hand\.?$/i.test(t)) return { effects: [{ type: 'karnWish' }], unhandled: [] };
+  // v1.123 (Alpha): Lord of the Pit, Natural Selection, Fireball (one target for now).
+  if (/^if enchanted creature has flying, ~ deals 2 damage to that creature and ~ gains "enchanted creature loses flying\.?"\.?$/i.test(t)) return { effects: [{ type: 'earthbind' }], unhandled: [] };
+  { const lp = /^sacrifice a creature other than ~\. if you can't, ~ deals (\d+) damage to you\.?$/i.exec(t); if (lp) return { effects: [{ type: 'lordPit', n: +lp[1] }], unhandled: [] }; }
+  if (/^look at the top three cards of target player's library, then put them back in any order\. you may have that player shuffle\.?$/i.test(t)) return { effects: [{ type: 'natSelect', target: { playersOnly: true, count: 1 } }], unhandled: [] };
+  if (/^~ deals x damage divided evenly, rounded down, among any number of targets\.?$/i.test(t)) { const r = parseEffectText('~ deals X damage to any target.', depth + 1); if (!r.unhandled.length) return r; }
   // v1.122 (Alpha): Channel.
   if (/^until end of turn, any time you could activate a mana ability, you may pay 1 life\. if you do, add \{c\}\.?$/i.test(t)) return { effects: [{ type: 'channel' }], unhandled: [] };
   // v1.122: Necrodominance / Dauthi Voidwalker.
@@ -1066,6 +1071,16 @@ rule(/^until your next turn, (up to one target noncreature artifact) becomes an 
 rule(/^put a card you own from outside the game into your hand$/, () => ({ type: 'outsideGame' }));
 rule(/^if it's an artifact creature, put a \+1\/\+1 counter on it$/, () => ({ type: 'counterIfArtCreature' }));
 rule(/^you get an emblem with "at the beginning of combat on your turn, put three \+1\/\+1 counters on target artifact you control\. if it's not a creature, it becomes a 0\/0 robot artifact creature\.?"$/, () => ({ type: 'emblem', emblem: 'tezzCombat', text: 'At the beginning of combat on your turn, put three +1/+1 counters on target artifact you control. If it\'s not a creature, it becomes a 0/0 Robot artifact creature.' }));
+// v1.123 (Alpha) effects.
+rule(/^~ deals (\d+) damage to that player$/, (m) => ({ type: 'dmgCtxPlayer', n: +m[1] }));
+rule(/^copy target instant or sorcery spell, except that the copy is (?:red|blue|black|white|green)$/, () => ({ type: 'copySpell', filter: 'instant or sorcery', mine: false }));
+rule(/^each player shuffles their hand and graveyard into their library, then draws seven cards$/, () => ({ type: 'timetwister' }));
+rule(/^if it's a creature, it can't be regenerated this turn, and if it would die this turn, exile it instead$/, () => ({ type: 'exileIfDiesTurn' }));
+rule(/^if this ability has been activated four or more times this turn, sacrifice ~ at the beginning of the next end step$/, () => ({ type: 'whelp' }));
+rule(/^~ deals x damage to that player, where x is the number of untapped lands they controlled at the beginning of this turn$/, () => ({ type: 'powerSurge' }));
+rule(/^the next time an unblocked creature of your choice would deal combat damage to you this turn, prevent all but 1 of that damage$/, () => ({ type: 'forcefield' }));
+rule(/^kudzu moves$/, () => ({ type: 'kudzu' }));
+rule(/^earthbind it$/, () => ({ type: 'earthbind' }));
 // v1.122 (Alpha) effects.
 rule(/^target spell or permanent becomes (white|blue|black|red|green)$/, (m) => ({ type: 'setColor', color: { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' }[m[1]], target: parseTarget('target permanent') }));
 rule(/^~ deals (\d+) damage to that (?:land|creature|artifact|enchantment|permanent)'s controller$/, (m) => ({ type: 'dmgSubjectCtl', n: m[1] }));
@@ -1942,7 +1957,7 @@ export function parseAbilities(def) {
   for (let para of paras) {
     const raw = para;
     para = stripAbilityWord(para);
-    const lower = stripReminder(para).toLowerCase();
+    let lower = stripReminder(para).toLowerCase();
     // Keyword lines whose cost contains commas ("Flashback—{1}{R}, Pay 3 life").
     let km;
     const lk = lower.replace(/\.$/, '').trim();
@@ -2106,6 +2121,22 @@ export function parseAbilities(def) {
       def.triggers.push({ on: [{ event: 'chapter', self: true, n: ns }], optional: false, oncePerTurn: false, ...parseEffectText(m[2]), text: raw });
       continue;
     }
+    // v1.123 (Alpha): older Aura wordings, said the modern way.
+    { const ALIAS = [[/^enchanted creature has protection from (white|blue|black|red|green)\. this effect doesn't remove ~\.?$/, 'enchanted creature has protection from $1.'],
+        [/^enchanted creature can attack as though it had haste\.?$/, 'enchanted creature has haste.'],
+        [/^enchanted land has indestructible and can't be enchanted by other auras\.?$/, 'enchanted land has indestructible.']];
+      for (const [re, to] of ALIAS) if (re.test(lower)) { lower = lower.replace(re, to); break; } }
+    if (/^enchanted wall can attack as though it didn't have defender\.?$/.test(lower)) { def.statics.push({ kind: 'attached', p: 0, t: 0, keywords: ['attacksDespiteDefender'], text: raw }); continue; }
+    if ((m = /^enchanted creature can't be blocked except by ([a-z]+?)s\.?$/.exec(lower))) { def.statics.push({ kind: 'attached', p: 0, t: 0, keywords: ['evadeExcept:' + m[1]], text: raw }); continue; }
+    if (/^all creatures able to block enchanted creature do so\.?$/.test(lower)) { def.statics.push({ kind: 'attached', p: 0, t: 0, keywords: ['lure'], text: raw }); continue; }
+    if (/^you control enchanted (creature|artifact|permanent|land)\.?$/.test(lower)) { def.statics.push({ kind: 'auraControl', text: raw }); continue; }
+    if ((m = /^enchanted land is an? (swamp|island|forest|mountain|plains)\.?$/.exec(lower))) { def.statics.push({ kind: 'attachedLandType', sub: m[1], text: raw }); continue; }
+    if (/^enchanted land is the chosen type\.?$/.test(lower)) { def.statics.push({ kind: 'attachedLandType', sub: '@chosen', text: raw }); continue; }
+    if (/^as ~ enters, choose a basic land type\.?$/.test(lower)) { def.flags.chooseLandType = true; continue; }
+    if (/^as long as enchanted artifact isn't a creature, it's an artifact creature with power and toughness each equal to its mana value\.?$/.test(lower)) { def.statics.push({ kind: 'animateAttached', text: raw }); continue; }
+    if ((m = /^you may have ~ enter as a copy of any (creature|artifact) on the battlefield(, except it's an? ([a-z]+) in addition to its other types)?\.?$/.exec(lower))) { def.statics.push({ kind: 'cloneEnter', what: m[1], addType: m[3] || null, text: raw }); continue; }
+    if ((m = /^~ can't attack unless defending player controls an? ([a-z]+)\.?$/.exec(lower))) { def.statics.push({ kind: 'attackIfDefLand', sub: m[1], text: raw }); continue; }
+    if ((m = /^when you control no ([a-z]+?)s, sacrifice ~\.?$/.exec(lower))) { def.statics.push({ kind: 'sacIfNoLand', sub: m[1], text: raw }); continue; }
     // v1.122 (Alpha): Manabarbs, Mana Flare, Gauntlet of Might — handled by the mana payer, not as triggers.
     if (/^whenever (?:a player taps a land for mana|an? (?:mountain|forest|island|swamp|plains) is tapped for mana), /.test(lower)) { const st0 = parseStatic(lower.replace(/\.$/, '')); if (st0) { def.statics.push({ ...st0, text: raw }); continue; } }
     // v1.121: Unbound Flourishing's lines are handled in the cast step (always-on), not as triggers.
@@ -2320,6 +2351,11 @@ function parseTrigger(p) {
   if ((m = /^whenever ~ deals combat damage to a creature, (.+)$/.exec(l))) return trig({ event: 'combatDamageCreature', self: true }, m[1]);
   if ((m = /^whenever an opponent sacrifices (?:a|an) (nontoken )?(permanent|creature|artifact|land|enchantment), (.+)$/.exec(l))) return trig({ event: 'sacrificed', scope: 'opponent', nontoken: !!m[1], ...(m[2] === 'permanent' ? {} : { types: [m[2]] }) }, m[3]);
   if ((m = /^when(?:ever)? ~ becomes the target of a spell, (.+)$/.exec(l))) return trig({ event: 'becameTargetSpell', self: true }, m[1]);
+  // v1.123 (Alpha): Cursed Land, Warp Artifact, Wanderlust, Feedback; Psychic Venom; Kudzu; Earthbind.
+  if ((m = /^at the beginning of the upkeep of enchanted (?:land|artifact|creature|enchantment|permanent)'s controller, (.+)$/.exec(l))) return trig({ event: 'upkeep', scope: 'any', attachedCtl: true }, m[1]);
+  if ((m = /^whenever enchanted (?:land|creature|artifact|permanent) becomes tapped, ~ deals (\d+) damage to that (?:land|creature|artifact|permanent)'s controller$/.exec(l))) return trig({ event: 'tapped', attached: true }, `~ deals ${m[1]} damage to that land's controller`);
+  if (/^when enchanted land becomes tapped, destroy it\. that land's controller may attach ~ to a land of their choice$/.test(l)) return trig({ event: 'tapped', attached: true }, 'kudzu moves');
+  if (/^when ~ enters, if enchanted creature has flying, ~ deals 2 damage to that creature and ~ gains "enchanted creature loses flying\.?"$/.test(l)) return trig({ event: 'etb', self: true }, 'earthbind it');
   // v1.122 (Alpha): Lifetap — "Whenever a Forest an opponent controls becomes tapped, …"; Cockatrice / Thicket Basilisk.
   if ((m = /^whenever (an? [a-z]+ an opponent controls) becomes tapped, (.+)$/.exec(l))) { const subj = parseSubject(m[1]); if (subj) return trig({ event: 'tapped', ...subj }, m[2]); }
   if (/^whenever ~ blocks or becomes blocked by a non-wall creature, destroy that creature at end of combat$/.test(l)) return trig([{ event: 'blocks', self: true }, { event: 'blocked', self: true }], 'destroy the creatures in combat with it at end of combat');
