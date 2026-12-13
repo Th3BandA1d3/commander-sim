@@ -272,8 +272,11 @@ export function parseGrant(body) {
 
 // One rule for "X gains/gets … until end of turn" with any group, target or attached creature. Runs first; returns null
 // (letting older, narrower rules try) when it doesn't fully understand the sentence.
-rule(/^(?:until end of turn, |this turn, )?(.+?) (gains?|gets?|gain|get|can't block|can't be blocked|loses? all abilities)(?: (.+?))?(?: (until end of turn|until your next turn|until end of combat|this turn))?$/, (m) => {
+rule(/^(?:until end of turn, |this turn, )?(.+?) (gains?|gets?|gain|get|has|have|can't block|can't be blocked|loses? all abilities)(?: (.+?))?(?: (until end of turn|until your next turn|until end of combat|this turn|for as long as ~ remains tapped))?$/, (m) => {
   let [, who, verb, rest, dur] = m;
+  if (/^ha(?:s|ve)$/.test(verb) && dur !== 'for as long as ~ remains tapped') return null; // v1.125: "has shroud for as long as ~ remains tapped" only
+  if (/^ha(?:s|ve)$/.test(verb)) verb = 'gains';
+  if (rest) rest = rest.replace(/ and has /, ' and gains ');
   // "gains trample and gets +X/+X" → "gets +X/+X and gains trample"
   { const ro = /^gains?$/.test(verb) && rest && /^(.+?) and gets? ([+-](?:\d+|x)\/[+-](?:\d+|x))$/.exec(rest); if (ro) { verb = 'gets'; rest = `${ro[2]} and gains ${ro[1]}`; } }
   if (rest && !dur && /^(until end of turn|until your next turn|until end of combat|this turn)$/.test(rest)) { dur = rest; rest = undefined; }
@@ -284,6 +287,7 @@ rule(/^(?:until end of turn, |this turn, )?(.+?) (gains?|gets?|gain|get|can't bl
   else { if (!rest) return null; g = parseGrant(/^gets?$|^get$/.test(verb) ? rest : rest.replace(/^(.+)$/, (x) => (/^[+-]/.test(x) ? x : x))); if (!g) return null; if (/^gain/.test(verb) && /^[+-]/.test(rest)) return null; }
   const eff = { type: 'pump', ...g };
   if (dur === 'until your next turn') eff.dur = 'next';
+  if (dur === 'for as long as ~ remains tapped') eff.whileTapped = true; // v1.125: Amber Prison, Rubinia Soulsinger, the Rods
   if (/^(it|that creature|they|those creatures|that permanent|the creature)$/.test(who)) return { ...eff, onPrev: true };
   if (/^(~|this creature|he|she)$/.test(who)) return { ...eff, who: 'self' };
   if (/^(equipped|enchanted) creature$/.test(who)) return { ...eff, who: 'attached' };
@@ -709,9 +713,82 @@ function dieTable(t, depth) {
   return { effects, unhandled };
 }
 
+// v1.125: "Put target creature on top of its owner's library" (Forced Retreat, Griptide-likes), "… on the bottom …".
+rule(/^put (target (?:nonland permanent|creature|artifact|enchantment|land|permanent|planeswalker|attacking creature|blocking creature|tapped creature|nonland permanent an opponent controls|creature an opponent controls|artifact or enchantment|creature or planeswalker))(?: you don't control)? on (top|the bottom) of its owner's library$/, (m) => { const t = parseTarget(m[1]); return t ? { type: 'tuck', top: m[2] === 'top', target: t } : null; });
+// "Put target card from a graveyard on the bottom of its owner's library." (chosen as it resolves)
+rule(/^put (?:up to (one|two|three) )?target (?:([a-z]+) )?cards? from (?:a|an opponent's) graveyard on (top|the bottom) of (?:its|their) owner's library$/, (m) => ({ type: 'gyToLibrary', n: m[1] ? wordToNum(m[1], 1) : 1, upTo: !!m[1], filter: m[2] || '', top: m[3] === 'top', opp: /opponent's/.test(m[0]) }));
+// Anger of the Gods: "If a creature dealt damage this way would die this turn, exile it instead."
+rule(/^if a (?:creature|permanent) dealt damage this way would die this turn, exile it instead$/, () => ({ type: 'exileDamagedThisWay' }));
+// v1.125: "Untap those creatures." / "Untap them." — the creatures the sentence before affected (War Flare, Mass Mutiny, Harness by Force).
+rule(/^untap (?:those creatures|them|those permanents|those lands)$/, () => ({ type: 'untap', onPrev: true }));
+// v1.125: Auras and Equipment — "Exile enchanted creature." / "Destroy equipped creature." (Journey to Nowhere-style Auras' triggers, Licids)
+rule(/^(destroy|exile) (enchanted|equipped) (creature|permanent|land|artifact)$/, (m) => ({ type: m[1], onAttached: true }));
+rule(/^~ becomes prepared$/, () => ({ type: 'prepare' })); // v1.125
+// v1.125: Empower Jace N — loyalty counters on your Jace token, creating "[-1]: Surveil 1" / "[-3]: Draw a card." first if needed.
+rule(/^empower jace (\d+|x)$/, (m) => ({ type: 'empowerJace', n: m[1] === 'x' ? 'x' : +m[1] }));
+// v1.125: Earthbend N (Avatar): "Target land you control becomes a 0/0 creature with haste that's still a land. Put N +1/+1
+// counters on it. When it dies or is exiled, return it to the battlefield tapped."
+rule(/^earthbend (\d+|x)$/, (m) => ({ type: 'earthbend', n: m[1] === 'x' ? 'x' : +m[1], target: { types: ['land'], controller: 'you', count: 1, upTo: false } }));
+// v1.125: "That creature doesn't untap during its controller's untap step for as long as ~ remains tapped." (Amber Prison, Ice Floe)
+rule(/^(it|that creature|that permanent|that land|that artifact) doesn't untap during its controller's untap step for as long as ~ remains tapped$/, () => ({ type: 'pump', p: '+0', t: '+0', keywords: ['nountap'], onPrev: true, whileTapped: true }));
+// v1.125 (nightly): "Search target opponent's library for an artifact card and put that card onto the battlefield under your
+// control" (Acquire, Bribery), "Search target player's library for up to seven cards and exile them" (Lobotomy-likes, Jester's Cap).
+rule(new RegExp(`^search (target opponent|target player|that player)'s library for (up to )?${NUM} ([a-z ,]*?)cards?(?:, where x is (the number of [a-z ]+?),)? and (exile (?:it|them|that card|those cards)|put (?:it|that card) onto the battlefield under your control)$`), (m) => ({
+  type: 'searchOppLib', n: m[3] === 'x' ? 'x' : wordToNum(m[3], 1), upTo: !!m[2], filter: m[4].trim().replace(/,? or /g, ' or ').replace(/, /g, ' or '), dest: /^exile/.test(m[6]) ? 'exile' : 'steal',
+  ...(m[5] ? { xCount: m[5] } : {}), ...(m[1] === 'that player' ? { who: 'that' } : { target: { playersOnly: true, opponentOnly: m[1] === 'target opponent', count: 1 } }) }));
+// "Then that player shuffles." after a search of someone else's library (the search already shuffles; this is a reminder).
+rule(/^that player shuffles(?: their library)?$/, () => ({ type: 'shuffleThat' }));
+// Counterbore, Eradicate, Crumble to Dust: "Search its controller's graveyard, hand, and library for all cards with the same name as that
+// spell and exile them." — the card the sentence before targeted.
+rule(/^search (?:its controller's|its owner's|that player's) graveyard, hand, and library for (?:all|any number of) cards with the same name as (?:that|the chosen|the exiled) (?:spell|creature|card|land|artifact|enchantment|permanent|planeswalker) and exile them$/, () => ({ type: 'exileSameName' }));
+
+// v1.125 (nightly): hand attack read as one instruction — "Target opponent reveals their hand. You choose a nonland card
+// from it. That player discards that card." (Thoughtseize, Duress, Coercion, Castigate, Distress …); also "Look at target
+// player's hand and choose a card from it" and "reveals three/X cards from their hand and you choose one of them".
+// The sentences become one marker sentence "⁅handpick;who;filter;dest;may;gy;reveal⁆" that a rule turns into the effect.
+const HP_WHO = '(target opponent|target player|that player|each opponent)';
+const HP_FILTER = "(?:an? )?((?:[a-z]+(?:,? (?:or )?|\\s))*?)cards?(?: from (?:it|that player's hand))?(?: with mana value (\\d+) or (less|greater))?";
+const HP_END = "(?: and (exile|discard) (?:that card|it)\\.?|\\.\\s+(?:that player|they) discards? (?:that card|it)\\.?|\\.\\s+(exile) (?:that card|it)\\.?)";
+const HP_RES = [
+  new RegExp(`${HP_WHO} reveals (?:their|his or her) hand(?: and you (may )?choose ${HP_FILTER}|\\.\\s+you (may )?choose ${HP_FILTER}(?: from (?:it|that player's hand))?( or a card from (?:their|that player's) graveyard)?)${HP_END}`, 'gi'),
+  new RegExp(`look at ${HP_WHO}'s hand and (?:you )?(may )?choose ${HP_FILTER}${HP_END}`, 'gi'),
+  new RegExp(`${HP_WHO} reveals (a|an|one|two|three|four|five|x) cards? from (?:their|his or her) hand(?:,? where x is (the number of [a-z ]+?))?(?: and you choose one of them|\\.\\s+you choose one of (?:them|those cards))${HP_END}`, 'gi'),
+];
+const hpFilter = (f, mv, dir) => [(/\bor\b/.test(f) ? f.trim().replace(/,? (?:or )?(?=[a-z])/g, (z) => (/,|or/.test(z) ? ' or ' : ' ')) : f.trim().replace(/, /g, ' ')).replace(/^(?:a|an) /, '').trim(), mv ? `${dir === 'less' ? '<=' : '>='}${mv}` : ''].join('|');
+// v1.125: "Exile cards from the top of your library until you exile a nonland card. You may cast that card without paying its mana
+// cost." (and "Reveal … until you reveal …", the target-opponent version, and "Then put … on the bottom … in a random order").
+const XU_RES = [
+  /\b(exile|reveal) cards from the top of your library until you (?:exile|reveal) an? ([a-z ,]+?) card(?: with (lesser mana value|mana value (\d+) or less))?\.\s+you may cast (?:that card|it) without paying its mana cost(\.\s+(?:then )?put all (?:cards revealed|revealed cards|exiled cards|other cards revealed) (?:this way )?(?:not cast this way |that weren't cast this way )?on the bottom of your library in a random order)?/gi,
+  /\b(target opponent|that player) exiles cards from the top of their library until they exile an? ([a-z ,]+?) card\.\s+you may cast that card without paying its mana cost(\.\s+then (?:put the exiled cards that weren't cast this way on the bottom of that library|that player puts the exiled cards that weren't cast this way on the bottom of their library) in a random order)?/gi,
+];
+const xuFilter = (f) => (/\bor\b/.test(f) ? f.replace(/,? (?:or )?(?=[a-z])/g, (z) => (/,|or/.test(z) ? ' or ' : ' ')) : f.replace(/, /g, ' ')).trim();
+function mergeExileUntil(t) {
+  if (!/until (?:you|they) (?:exile|reveal)/i.test(t)) return t;
+  return t.replace(XU_RES[0], (z, verb, f, lim, mv, bottom) => `⁅exileuntil;you;${xuFilter(f.toLowerCase())};${lim ? (mv || 'lesser') : ''};${verb.toLowerCase() === 'reveal' || bottom ? 1 : 0}⁆`)
+    .replace(XU_RES[1], (z, who, f, bottom) => `⁅exileuntil;${who.toLowerCase() === 'that player' ? 'that' : 'target'};${xuFilter(f.toLowerCase())};;${bottom ? 1 : 0}⁆`);
+}
+rule(/^⁅exileuntil;(you|that|target);([^;]*);([^;]*);([01])⁆$/, (m) => ({ type: 'exileUntilCast', who: m[1], filter: m[2], ...(m[3] ? { maxMv: m[3] === 'lesser' ? '@lesser' : +m[3] } : {}), bottom: m[4] === '1',
+  ...(m[1] === 'target' ? { target: { playersOnly: true, opponentOnly: true, count: 1 } } : {}) }));
+function mergeHandPick(t) {
+  t = mergeExileUntil(t);
+  if (!/hand/i.test(t)) return t;
+  let o = t;
+  o = o.replace(HP_RES[0], (z, who, may1, f1, mv1, d1, may2, f2, mv2, d2, gy, dest1, dest2) => `⁅handpick;${who.toLowerCase()};${hpFilter((f1 ?? f2 ?? '').toLowerCase(), mv1 ?? mv2, d1 ?? d2)};${(dest1 || dest2 || 'discard').toLowerCase()};${may1 || may2 ? 1 : 0};${gy ? 1 : 0};⁆.`);
+  o = o.replace(HP_RES[1], (z, who, may, f, mv, d, dest1, dest2) => `⁅handpick;${who.toLowerCase()};${hpFilter((f || '').toLowerCase(), mv, d)};${(dest1 || dest2 || 'discard').toLowerCase()};${may ? 1 : 0};0;⁆.`);
+  o = o.replace(HP_RES[2], (z, who, n, xc, dest1, dest2) => `⁅handpick;${who.toLowerCase()};|;${(dest1 || dest2 || 'discard').toLowerCase()};0;0;${n.toLowerCase()}${xc ? '=' + xc.toLowerCase() : ''}⁆.`);
+  return o.replace(/⁆\.\./g, '⁆.');
+}
+rule(/^⁅handpick;([a-z ]+);([^;]*);(exile|discard);([01]);([01]);([^⁆]*)⁆$/, (m) => {
+  const [flt, mv] = m[2].split('|'); const who = m[1] === 'that player' ? 'that' : m[1] === 'each opponent' ? 'eachOpponent' : 'target';
+  const rv = m[6] ? m[6].split('=') : null;
+  return { type: 'handPick', who, filter: flt || '', ...(mv ? { mv: mv.slice(0, 2), mvN: +mv.slice(2) } : {}), dest: m[3] === 'exile' ? 'exile' : 'graveyard', may: m[4] === '1', gy: m[5] === '1',
+    ...(rv ? { reveal: rv[0] === 'x' ? 'x' : wordToNum(rv[0], 1), ...(rv[1] ? { xCount: rv[1] } : {}) } : {}),
+    ...(who === 'target' ? { target: { playersOnly: true, opponentOnly: m[1] === 'target opponent', count: 1 } } : {}) };
+});
+
 export function parseEffectText(text, depth = 0) {
   const effects = []; const unhandled = [];
-  const t = stripReminder(text);
+  const t0 = stripReminder(text); const t = t0.includes('•') ? t0 : mergeHandPick(t0);
   if (t.includes('⟦')) return dieTable(t, depth);
   // v1.114: Tariel, Reckoner of Souls — a random creature card from target opponent's graveyard onto the battlefield under your control.
   { const tm = /^choose (?:a|an) ([a-z ]+?) card at random from target (opponent|player)'s graveyard\. put that card onto the battlefield under your control\.?$/i.exec(t);
@@ -860,7 +937,7 @@ export function parseEffectText(text, depth = 0) {
       const parts = uc ? trySplit(um[1].replace(/^you (draw|lose|discard|sacrifice|create|gain|return|exile|put)\b/, '$1')) : null;
       if (parts) { const c2 = um[2] === 'unless' ? { k: 'not', c: uc } : uc; parts.forEach((e) => { e.cond = e.cond ? { k: 'all', of: [e.cond, c2] } : c2; }); effects.push(...parts); continue; }
     }
-    if ((mc = /^if (.+?), (?:you may )?(.+)$/.exec(s)) && (cond = parseCond(mc[1]))) { s = mc[2]; const an = /^(equipped|enchanted) creature /.exec(mc[1]); if (an) s = s.replace(/ on it$/, ` on ${an[1]} creature`); } // v1.114: "it" is that creature
+    if ((mc = /^if (.+?), (?:you may )?(.+)$/.exec(s)) && (cond = parseCond(mc[1]))) { s = mc[2]; const an = /^(equipped|enchanted) creature /.exec(mc[1]); if (an) s = s.replace(/ on it$/, ` on ${an[1]} creature`); else if (/^~ /.test(mc[1])) s = s.replace(/ on it$/, ' on ~'); } // v1.114: "it" is that creature
     else cond = null;
     if (cond) { const parts = trySplit(s) || forEach(s); if (parts) { parts.forEach((e) => { e.cond = cond; if (instead) e.insteadOfPrev = true; }); if (instead && parts[0]?.onPrev === undefined && effects[effects.length - 1]?.target && parts.length === 1 && !parts[0].target && !parts[0].who) parts[0].onPrev = true; effects.push(...parts); continue; } s = mc[0]; }
     if (instead) s = s + ' instead';
@@ -1494,6 +1571,9 @@ export function parseCond(c) {
   if (/^you(?:'ve)? cast a noncreature spell this turn$/.test(c)) return { k: 'castNoncreature' };
   if ((m = /^you've cast (two|three|four|\d+) or more spells this turn$/.exec(c))) return { k: 'castCount', min: wordToNum(m[1], 2) }; // v1.112 (Xerex Strobe-Knight)
   if (/^~ is untapped$/.test(c)) return { k: 'selfUntapped' };
+  if (/^~ is tapped$/.test(c)) return { k: 'selfTapped' };
+  if (/^no spells were cast last turn$/.test(c)) return { k: 'noSpellsLastTurn' }; // v1.125: werewolves
+  if (/^a player cast two or more spells last turn$/.test(c)) return { k: 'twoSpellsLastTurn' }; // v1.125: storage lands
   if (/^you attacked (?:with a creature )?this turn$/.test(c)) return { k: 'attacked' };
   if (/^you're the monarch$/.test(c)) return { k: 'monarch' };
   if ((m = /^(?:it|~) has power (\d+) or greater$/.exec(c))) return { k: 'selfPower', min: +m[1] };
@@ -1813,8 +1893,22 @@ export function makeDef(sf, opts = {}) {
     def.backLand.name = back.name; def.backLand.dfcSf = sf; // the whole card, so the preview can flip it (v1.70)
   }
   def.isClass = /\bClass\b/.test(def.typeLine || '') && /:\s*Level \d/i.test(def.oracle || '');
+  def.isLeveler = /^LEVEL \d+(?:-\d+|\+)\s*$/m.test(def.oracle || ''); // v1.125: level up (Rise of the Eldrazi)
+  if (def.isLeveler && def.level) { const pt = levelerText(def.oracle, def.level).pt; if (pt) { def.power = pt[0]; def.toughness = pt[1]; } }
   { const lv = /:L(\d+)$/.exec(sf.oracle_id || ''); if (lv && def.isClass) def.classLevel = +lv[1]; }
   parseAbilities(def);
+  // v1.125: Prepared (Secrets of Strixhaven) — the card's second face is "its spell": while the permanent is prepared you may
+  // cast a copy of that spell, which unprepares it.
+  { const f1 = sf.card_faces?.[1];
+    if (face0 && /\b(?:enters|becomes) prepared\b/i.test(face0.oracle_text || '') && f1?.name && /\b(?:Instant|Sorcery)\b/.test(f1.type_line || '')) {
+      const sp = makeDef({ ...sf, layout: 'normal', card_faces: undefined, name: f1.name, oracle_id: (sf.oracle_id || sf.name) + ':prep', type_line: f1.type_line, mana_cost: f1.mana_cost || '', oracle_text: f1.oracle_text || '', cmc: costTotal(parseCost(f1.mana_cost || '')), power: undefined, toughness: undefined, image: f1.image || sf.image }, { noOverride: true });
+      def.preparedSpell = sp; const u = unhandledOf(sp); if (u.length) def.unhandledOther = [...new Set([...(def.unhandledOther || []), ...u])];
+    } }
+  // A leveler's higher LEVEL bands count as its text too: their leftovers show as not automated.
+  if (def.isLeveler && !def.level && !opts.noLevelScan) {
+    const extra = []; for (const m of def.oracle.matchAll(/^LEVEL (\d+)/gm)) { const d = makeDef(sf, { ...opts, noLevelScan: true }); d.level = +m[1]; parseAbilities(d); extra.push(...unhandledOf(d)); }
+    if (extra.length) def.unhandledOther = [...new Set([...(def.unhandledOther || []), ...extra])];
+  }
   return def;
 }
 
@@ -1832,7 +1926,8 @@ export function unhandledOf(d) {
 function makeSplitDef(sf, opts) {
   const faces = sf.card_faces.slice(0, 2);
   const fuse = (sf.keywords || []).some((k) => /^fuse$/i.test(k)) || faces.some((f) => /^fuse\b/im.test(f.oracle_text || ''));
-  const strip = (t) => String(t || '').split('\n').filter((l) => !/^fuse\b/i.test(l.trim())).join('\n');
+  const aftermath = /^aftermath\b/im.test(faces[1].oracle_text || ''); // v1.125: the second half is cast only from the graveyard
+  const strip = (t) => String(t || '').split('\n').filter((l) => !/^(?:fuse|aftermath)\b/i.test(l.trim())).join('\n');
   const half = (f, i) => makeDef({ ...sf, layout: 'split_half', card_faces: undefined, name: f.name, oracle_id: `${sf.oracle_id || sf.name}:half${i + 1}`, mana_cost: f.mana_cost || '', type_line: f.type_line || sf.type_line, oracle_text: strip(f.oracle_text), colors: f.colors || [], cmc: costTotal(parseCost(f.mana_cost || '')) }, { ...opts, noOverride: true });
   const halves = faces.map(half);
   // The card itself: first half's rules (so ordinary casting works), the whole card's name, colours and mana value.
@@ -1844,7 +1939,21 @@ function makeSplitDef(sf, opts) {
     manaCostStr: faces.map((f) => f.mana_cost || '').join(' // '),
   });
   if (fuse) def.kw = { ...(def.kw || {}), fuse: true };
+  if (aftermath) def.aftermath = true;
   return def;
+}
+
+// v1.125: Level up creatures — the abilities and power/toughness of the LEVEL band that holds the number of level counters.
+export function levelerText(oracle, level) {
+  const out = []; let inBand = false; let ok = false; let wantPT = false; let pt = null;
+  for (const l of String(oracle || '').split('\n')) {
+    const m = /^LEVEL (\d+)(?:-(\d+)|(\+))\s*$/i.exec(l.trim());
+    if (m) { inBand = true; ok = level >= +m[1] && level <= (m[3] ? 1e9 : +m[2]); wantPT = true; continue; }
+    if (inBand && wantPT && /^\d+\/\d+$/.test(l.trim())) { if (ok) pt = l.trim().split('/'); wantPT = false; continue; }
+    wantPT = false;
+    if (!inBand || ok) out.push(l);
+  }
+  return { text: out.join('\n'), pt };
 }
 
 // Class enchantments: the text a Class has at a given level (the next level-up line stays so it can level again).
@@ -1892,6 +2001,10 @@ export const KW_EXPAND = [
   [/^living metal$/, () => '', 'living metal is ignored'],
   [/^start your engines!$/, () => '', 'speed is not tracked'],
   [/^cumulative upkeep \{([^}]+)\}$/, () => '', 'the upkeep cost is not charged'],
+  // v1.125: Firebending N (Avatar): mana on attack. Mana empties when the combat phase ends, which is "until end of combat".
+  [/^firebending (\d+)$/, (m) => `Whenever ~ attacks, add ${'{R}'.repeat(+m[1])}.`],
+  // v1.125: Assist lets another player help pay; opponents here never do, so the card is cast as normal.
+  [/^assist$/, () => '', 'no other player helps pay (assist)'],
 ];
 function expandKeyword(para) {
   const lk = stripReminder(para).toLowerCase().replace(/\.$/, '').trim();
@@ -1928,7 +2041,7 @@ export function keywordTrigger(kw) {
 export function parseAbilities(def) {
   const name = def.frontName;
   const kws = new Set();
-  const text = selfRefText(def.isClass ? classText(def.oracle, def.classLevel || 1) : def.oracle, name);
+  const text = selfRefText(def.isClass ? classText(def.oracle, def.classLevel || 1) : def.isLeveler ? levelerText(def.oracle, def.level || 0).text : def.oracle, name);
   def.mana = []; def.triggers = []; def.activated = []; def.statics = []; def.loyaltyAbilities = [];
   def.spell = null; def.entersTapped = false; def.unhandledStatic = [];
   def.etbCounters = 0; def.kw = {}; def.flags = {};
@@ -1961,12 +2074,14 @@ export function parseAbilities(def) {
     // Keyword lines whose cost contains commas ("Flashback—{1}{R}, Pay 3 life").
     let km;
     const lk = lower.replace(/\.$/, '').trim();
-    if ((km = /^(flashback|escape|overload|echo|mayhem)\s?[—-]?\s?(\{.+)$/.exec(lk))) { def.kw[km[1]] = km[2]; continue; } // v1.115: mayhem (cast from your graveyard if you discarded it this turn)
+    if ((km = /^(flashback|escape|overload|echo|mayhem|entwine)\s?[—-]?\s?(\{.+)$/.exec(lk))) { def.kw[km[1]] = km[2]; continue; } // v1.125: entwine (choose all modes for an extra cost) // v1.115: mayhem (cast from your graveyard if you discarded it this turn)
+    if ((km = /^level up (\{.+\})$/.exec(lk))) { def.activated.push({ kind: 'ability', cost: parseActivatedCost(km[1].toUpperCase()), effects: [{ type: 'levelCounter' }], unhandled: [], sorcery: true, text: raw }); continue; } // v1.125
+    if (lk === 'daybound' || lk === 'nightbound') { def.flags[lk] = true; continue; } // v1.125: day/night (the engine transforms it)
     if (lk === 'retrace') { def.kw.retrace = true; continue; }
     if (lk === 'jump-start') { def.kw['jump-start'] = true; continue; }
     // Gift (702.174): as you cast it you may promise an opponent a gift; they get it when it resolves / enters.
     if ((km = /^gift (a card|a food|a treasure|a clue|a tapped fish|an extra turn|an octopus|a cards?)$/.exec(lk))) { def.kw.gift = km[1].replace(/^an? /, ''); continue; }
-    if ((km = /^(vanishing|backup|dredge|fading) (\d+)$/.exec(lk))) {
+    if ((km = /^(vanishing|backup|dredge|fading|devour) (\d+)$/.exec(lk))) {
       def.kw[km[1]] = +km[2];
       if (km[1] === 'backup') def.triggers.push({ on: [{ event: 'etb', self: true }], effects: [{ type: 'counters', n: +km[2], target: parseTarget('target creature') }], unhandled: [], text: raw });
       continue;
@@ -2014,6 +2129,16 @@ export function parseAbilities(def) {
     // Hydras: "~ enters with X +1/+1 counters on it" uses the X paid to cast it (v1.43).
     if (/^~ enters (?:the battlefield )?with x \+1\/\+1 counters on it\.?$/.test(lower)) { def.etbX = true; continue; }
     if ((m = /^~ enters (?:the battlefield )?with (\w+) \+1\/\+1 counters? on it\.?$/.exec(lower))) { def.etbCounters = wordToNum(m[1]); continue; }
+    // v1.125: "This creature enters prepared." — only when the card has a spell to copy (see makeDef).
+    if (/^~ enters prepared\.?$/.test(lower) && def.sf?.card_faces?.[1]?.name) { def.flags.entersPrepared = true; continue; }
+    // v1.125: "You may choose not to untap ~ during your untap step." (Amber Prison, the storage lands, Rubinia)
+    if (/^you may choose not to untap ~ during your untap step\.?$/.test(lower)) { def.flags.mayNotUntap = true; continue; }
+    // v1.125: "~ enters with two -1/-1 counters on it" (Brambleback Brute), "four +1/+0 counters" (Balduvian Hydra: X), and
+    // "If ~ was kicked, it enters with two +1/+1 counters on it" (Academy Drake).
+    if ((m = /^(if ~ was kicked, it|~) enters (?:the battlefield )?with (a|an|one|two|three|four|five|six|seven|eight|nine|ten|x|\d+) (\+1\/\+1|-1\/-1|\+1\/\+0|\+0\/\+1|\+2\/\+2) counters? on it\.?$/.exec(lower))) {
+      const ck = { '+1/+1': 'p1p1', '-1/-1': 'm1m1', '+1/+0': 'p1p0', '+0/+1': 'p0p1', '+2/+2': 'p2p2' }[m[3]];
+      def.statics.push({ kind: 'etbCounters', n: m[2] === 'x' ? '@xPaid' : String(wordToNum(m[2], 1)), counter: ck, ...(/kicked/.test(m[1]) ? { cond: { k: 'kicked' } } : {}), text: raw }); continue;
+    }
     if (/^~ enters (?:the battlefield )?with your choice of a \+1\/\+1 counter or haste\.?$/.test(lower)) { def.flags.riot = true; continue; }
     if (/^~ enters with a \+1\/\+1 counter or charge counter for each colou?r of mana spent to cast it\.?$/.test(lower)) { def.flags.sunburst = true; continue; }
     // Sower of Discord (v1.43): choose two players; damage to one makes the other lose that much life.
@@ -2351,6 +2476,7 @@ function parseTrigger(p) {
   if ((m = /^whenever ~ deals combat damage to a creature, (.+)$/.exec(l))) return trig({ event: 'combatDamageCreature', self: true }, m[1]);
   if ((m = /^whenever an opponent sacrifices (?:a|an) (nontoken )?(permanent|creature|artifact|land|enchantment), (.+)$/.exec(l))) return trig({ event: 'sacrificed', scope: 'opponent', nontoken: !!m[1], ...(m[2] === 'permanent' ? {} : { types: [m[2]] }) }, m[3]);
   if ((m = /^when(?:ever)? ~ becomes the target of a spell, (.+)$/.exec(l))) return trig({ event: 'becameTargetSpell', self: true }, m[1]);
+  if ((m = /^when(?:ever)? ~ becomes the target of a spell or ability, (.+)$/.exec(l))) return trig({ event: 'becameTargetAny', self: true }, m[1]); // v1.125: Illusions
   // v1.123 (Alpha): Cursed Land, Warp Artifact, Wanderlust, Feedback; Psychic Venom; Kudzu; Earthbind.
   if ((m = /^at the beginning of the upkeep of enchanted (?:land|artifact|creature|enchantment|permanent)'s controller, (.+)$/.exec(l))) return trig({ event: 'upkeep', scope: 'any', attachedCtl: true }, m[1]);
   if ((m = /^whenever enchanted (?:land|creature|artifact|permanent) becomes tapped, ~ deals (\d+) damage to that (?:land|creature|artifact|permanent)'s controller$/.exec(l))) return trig({ event: 'tapped', attached: true }, `~ deals ${m[1]} damage to that land's controller`);

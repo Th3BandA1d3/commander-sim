@@ -2,3 +2,13 @@
 # Add a short reason after " # ". Remove a line to have the run try it again.
 remove ~ from your deck before playing if you're not playing for ante # ante cards are banned in Commander
 {M}{M} — N/N # Un-set host/augment joke cards, not legal in Commander
+{M}{M}{M} — N/N # Un-set host/augment joke cards, not legal in Commander
+{M}{M}{M}{M} — N/N # Un-set host/augment joke cards, not legal in Commander
+{M}{M}{M}{M}{M} — N/N # Un-set host/augment joke cards, not legal in Commander
+open an attraction # Un-set Attractions need a separate Attraction deck, not legal in Commander
+starting intensity N # Alchemy (digital-only) mechanic, not on paper cards
+draft a card from ~'s spellbook # Alchemy (digital-only) mechanic, not on paper cards
+double team # Alchemy (digital-only) mechanic, not on paper cards
+draft ~ face up # Conspiracy draft-matters, no draft in a Commander game
+any player may activate this ability # needs a bigger change: letting opponents activate your permanents' abilities (and the AI choosing to)
+soulbond # needs a bigger change: pairing creatures and "as long as ~ is paired" abilities
