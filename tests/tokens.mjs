@@ -4985,5 +4985,148 @@ await test('prepared: cast a copy of the card\'s spell from the battlefield, whi
   const ab = real('Abigale, Poet Laureate // Heroic Stanza'); assert.equal(ab.triggers[0].effects[0].type, 'prepare');
 });
 
+
+console.log('v1.126 weekly fixes (Frodo, Thranduil, Ulalek, Halvar decks)');
+{
+  const bear = (n = 'Grizzly Bears', sub = 'Bear') => card(n, 'Creature — ' + sub, '', { power: '2', toughness: '2' });
+  const ctxOf = (src, pl, extra = {}) => ({ source: src, controller: pl, targets: [], ...extra });
+  await test('Creeping Bloodsucker gains life equal to the damage it dealt; Jarad drains by the sacrificed creature\'s power', async () => {
+    const g = game(); const [a, b] = g.players; const la = a.life; const lb = b.life;
+    const cb = await onField(g, a, real('Creeping Bloodsucker')); assert.deepEqual(unhandledOf(cb.def), []);
+    await g.runEffects(cb.def.triggers[0].effects, ctxOf(cb, a));
+    assert.equal(b.life, lb - 1); assert.equal(a.life, la + 1);
+    const jd = real('Jarad, Golgari Lich Lord'); assert.deepEqual(unhandledOf(jd), []);
+    const ab = jd.activated.find((x) => x.effects.some((e) => e.xCount === '@sacPower')); assert.ok(ab, 'the sacrifice ability');
+    await g.runEffects(ab.effects, ctxOf({ def: jd }, a, { sacPower: 4 })); assert.equal(b.life, lb - 5);
+  });
+  await test('Ulamog and Sire of Stagnation make a player exile the top of their library; Kozilek\'s Command scries then draws', async () => {
+    const g = game(); const [a, b] = g.players;
+    const ul = await onField(g, a, real('Ulamog, the Ceaseless Hunger')); assert.deepEqual(unhandledOf(ul.def), []);
+    const lib = b.library.length; g.combat = { attackers: [{ attacker: ul, defender: b }] };
+    await g.runEffects(ul.def.triggers.find((t) => t.effects.some((e) => e.type === 'exileTopOf')).effects, ctxOf(ul, a)); g.combat = null;
+    assert.equal(b.library.length, lib - 20); assert.ok(b.exile.length >= 20);
+    const sire = await onField(g, a, real('Sire of Stagnation')); assert.deepEqual(unhandledOf(sire.def), []);
+    const ha = a.hand.length; const lb2 = b.library.length;
+    await g.runEffects(sire.def.triggers[0].effects, ctxOf(sire, a, { that: b }));
+    assert.equal(b.library.length, lb2 - 2); assert.equal(a.hand.length, ha + 2);
+    assert.deepEqual(unhandledOf(real("Kozilek's Command")), []);
+    const hb = b.hand.length; const e = parseEffectText('Target player scries 2, then draws a card.').effects;
+    await g.runEffects(e, ctxOf({ def: { name: 'KC' } }, a, { targets: [[{ kind: 'player', player: b }]] }));
+    assert.equal(b.hand.length, hb + 1, 'the target player draws, not the caster');
+  });
+  await test('Eldrazi Conscription grants annihilator 2; Authority of the Consuls taps creatures opponents play', async () => {
+    const g = game(); const [a, b] = g.players;
+    const cr = await onField(g, a, bear()); const ec = await onField(g, a, real('Eldrazi Conscription')); ec.attachedTo = cr;
+    assert.deepEqual(unhandledOf(ec.def), []); assert.ok(g.hasKw(cr, 'annihilator:2')); assert.ok(g.hasKw(cr, 'trample')); assert.equal(g.power(cr), 12);
+    await onField(g, a, real('Authority of the Consuls'));
+    const theirs = await onField(g, b, bear('Their Bear')); const mine = await onField(g, a, bear('My Bear'));
+    assert.equal(theirs.tapped, true); assert.equal(mine.tapped, false);
+    const km = makeDef({ name: 'Kismet', type_line: 'Enchantment', oracle_text: 'Artifacts, creatures, and lands your opponents control enter tapped.', oracle_id: 'k', cmc: 4, color_identity: [] });
+    assert.deepEqual(km.statics[0].what, ['artifact', 'creature', 'land']);
+  });
+  await test("Sigarda's Aid gives Auras and Equipment flash; Shadowspear strips hexproof and indestructible this turn", async () => {
+    const g = game(); const [a, b] = g.players;
+    const eq = card('Test Sword', 'Artifact — Equipment', 'Equip {1}'); const au = card('Test Aura', 'Enchantment — Aura', 'Enchant creature');
+    assert.equal(g.flashGranted(a, eq), false);
+    await onField(g, a, real("Sigarda's Aid"));
+    assert.equal(g.flashGranted(a, eq), true); assert.equal(g.flashGranted(a, au), true); assert.equal(g.flashGranted(a, bear()), false);
+    const sp = real('Shadowspear'); assert.deepEqual(unhandledOf(sp), []);
+    const tough = await onField(g, b, card('Tough Bear', 'Creature — Bear', 'Hexproof\nIndestructible', { power: '2', toughness: '2' }));
+    await g.runEffects(sp.activated.find((x) => x.effects.some((e) => e.type === 'loseKwOpp')).effects, ctxOf({ def: sp }, a));
+    assert.equal(g.hasKw(tough, 'hexproof'), false); assert.equal(g.hasKw(tough, 'indestructible'), false);
+    const later = await onField(g, b, card('Later Bear', 'Creature — Bear', 'Hexproof', { power: '2', toughness: '2' }));
+    assert.equal(g.hasKw(later, 'hexproof'), true, 'only permanents there when it resolved');
+    g.turn++; assert.equal(g.hasKw(tough, 'hexproof'), true, 'ends with the turn');
+  });
+  await test('Thrull Parasite removes a counter from a target; Reprieve returns a spell to its owner\'s hand', async () => {
+    const g = game(); const [a, b] = g.players;
+    assert.deepEqual(unhandledOf(real('Thrull Parasite')), []);
+    const t = await onField(g, b, bear()); t.counters.p1p1 = 2;
+    await g.runEffects(parseEffectText('Remove a counter from target nonland permanent.').effects, ctxOf({ def: { name: 'TP' } }, a, { targets: [[{ kind: 'perm', perm: t }]] }));
+    assert.equal(t.counters.p1p1, 1);
+    const rp = real('Reprieve'); assert.deepEqual(unhandledOf(rp), []); assert.equal(rp.spell.effects[0].toHand, true);
+    const sc = g.makeCard(card('Their Spell', 'Sorcery', 'Draw a card.'), b); sc.zone = 'stack'; const it = { id: 's1', kind: 'spell', card: sc, controller: b }; g.stack.push(it);
+    const ha = a.hand.length;
+    await g.runEffects(rp.spell.effects, ctxOf({ def: rp }, a, { targets: [[{ kind: 'spell', item: it }]] }));
+    assert.equal(sc.zone, 'hand'); assert.ok(b.hand.includes(sc)); assert.ok(!g.stack.includes(it)); assert.equal(a.hand.length, ha + 1, 'and Reprieve draws a card');
+  });
+  await test("Galadhrim Ambush prevents combat damage from non-Elves; Thranduil's Company's extra land needs another Elf; Marwyn taps for her power", async () => {
+    const g = game(); const [a, b] = g.players;
+    assert.deepEqual(unhandledOf(real('Galadhrim Ambush')), []);
+    await run(g, a, 'Prevent all combat damage that would be dealt this turn by non-Elf creatures.');
+    const orc = await onField(g, b, bear('Orc', 'Orc')); const elf = await onField(g, a, bear('Elf', 'Elf Warrior'));
+    assert.equal(g.dealDamage(orc, { kind: 'player', player: a }, 2, { combat: true }), 0); assert.equal(g.dealDamage(elf, { kind: 'player', player: b }, 2, { combat: true }), 2);
+    const g2 = game(); const p = g2.players[0];
+    await onField(g2, p, real("Thranduil's Company")); assert.equal(g2.landCap(p), p.landLimit);
+    await onField(g2, p, bear('Elf Friend', 'Elf')); assert.equal(g2.landCap(p), p.landLimit + 1);
+    const mw = await onField(g2, p, real('Marwyn, the Nurturer')); assert.deepEqual(unhandledOf(mw.def), []); mw.sick = false; mw.counters.p1p1 = 3;
+    const src = manaSources(g2, p).find((x) => x.perm === mw); assert.ok(src); assert.equal(src.units.length, g2.power(mw)); assert.deepEqual(src.units[0], ['G']);
+  });
+  await test('Halvar deck: Sword of Feast and Famine, Stoneforge Mystic, Codsworth, Long-Lost Lances, Shield of Kaldra', async () => {
+    const g = game(); const [a, b] = g.players; g.active = 0;
+    const sw = real('Sword of Feast and Famine'); assert.deepEqual(unhandledOf(sw), []);
+    const land = await onField(g, a, card('Plains', 'Basic Land — Plains', '({T}: Add {W}.)', { cmc: 0 })); land.tapped = true; g.put(g.makeCard(bear('Hand Bear'), b), b, 'hand'); const hb = b.hand.length;
+    await g.runEffects(sw.triggers[0].effects, ctxOf({ def: sw }, a, { that: b }));
+    assert.equal(b.hand.length, hb - 1); assert.equal(land.tapped, false, 'your lands untap');
+    assert.deepEqual(unhandledOf(real('Stoneforge Mystic')), []);
+    const eqc = g.makeCard(card('Hand Sword', 'Artifact — Equipment', 'Equip {1}'), a); g.put(eqc, a, 'hand');
+    await run(g, a, 'You may put an Equipment card from your hand onto the battlefield.'); assert.equal(eqc.zone, 'battlefield');
+    assert.deepEqual(unhandledOf(real('Codsworth, Handy Helper')), []);
+    const c1 = await onField(g, a, bear('First')); const c2 = await onField(g, a, bear('Second'));
+    const au = await onField(g, a, card('Test Aura', 'Enchantment — Aura', 'Enchant creature\nEnchanted creature gets +1/+1.')); au.attachedTo = c1; eqc.attachedTo = c2;
+    a.ctrl.chooseCards = async (gg, pl, spec) => spec.cards.filter((x) => x === au);
+    await g.runEffects(parseEffectText('Attach target Aura or Equipment you control to target creature you control.').effects, ctxOf({ def: { name: 'Cods' } }, a, { targets: [[{ kind: 'perm', perm: c2 }]] }));
+    assert.equal(au.attachedTo, c2, 'an Aura can be moved too');
+    const ll = await onField(g, a, real('Long-Lost Lances')); assert.deepEqual(unhandledOf(ll.def), []); ll.attachedTo = c1;
+    assert.ok(g.hasKw(c2, 'first strike'), 'equipped (Hand Sword) on your turn'); assert.ok(g.hasKw(c2, 'vigilance'));
+    g.active = 1; assert.equal(g.hasKw(c2, 'first strike'), false, 'not on an opponent\'s turn'); g.active = 0;
+    const sh = await onField(g, a, real('Shield of Kaldra')); assert.deepEqual(unhandledOf(sh.def), []);
+    const sk = await onField(g, a, card('Sword of Kaldra', 'Legendary Artifact — Equipment', 'Equip {4}'));
+    assert.ok(g.hasKw(sk, 'indestructible')); assert.ok(g.hasKw(sh, 'indestructible')); assert.equal(g.hasKw(eqc, 'indestructible'), false, 'other Equipment are not named');
+  });
+  await test('Daxos: toughness is your devotion to white; gains 1 life when another creature you control enters or dies', async () => {
+    const g = game(); const a = g.players[0];
+    const dx = await onField(g, a, real('Daxos, Blessed by the Sun')); assert.deepEqual(unhandledOf(dx.def), []);
+    assert.equal(g.toughness(dx), g.devotion(a, 'W')); assert.ok(g.devotion(a, 'W') >= 1);
+    assert.deepEqual(dx.def.triggers[0].on.map((o) => o.event), ['etb', 'dies']);
+    const l0 = a.life; const cr = await onField(g, a, bear()); await g.flushEvents(); await g.resolveStack();
+    assert.equal(a.life, l0 + 1, 'enters'); await g.sacrifice(cr); await g.flushEvents(); await g.resolveStack(); assert.equal(a.life, l0 + 2, 'dies');
+  });
+  await test('v1.126 Dev tools can fix every v1.126 card from the builder menus', async () => {
+    const SB = await import('../js/stepbuild.js'); const DF = await import('../js/devfixes.js');
+    const T = (label) => { const i = DF.TEMPLATES.findIndex((t) => t.label === label); assert.ok(i >= 0, 'template ' + label); return i; };
+    const S = (label) => { const i = DF.STATICS.findIndex((t) => t.label === label); assert.ok(i >= 0, 'static ' + label); return i; };
+    const built = [
+      ['Creeping Bloodsucker', 'Creature — Vampire', SB.abilityText({ kind: 'trigger', trigger: 'At the beginning of your upkeep,', steps: [{ t: T('Deal damage to each opponent'), v: { n: 1 } }, { t: T('Gain life equal to the damage dealt this way') }] })],
+      ['Jarad', 'Creature — Zombie', SB.abilityText({ kind: 'activated', cost: [{ k: 'mana', v: { m: '1BG' } }, { k: 'sac', v: { what: 'another creature', n: 1 } }], steps: [{ t: T("Each opponent loses life equal to the sacrificed creature's power") }] })],
+      ['Ulamog', 'Creature — Eldrazi', SB.abilityText({ kind: 'trigger', trigger: 'Whenever ~ attacks,', steps: [{ t: T('A player exiles the top N cards of their library'), v: { w: 'Defending player', n: 20 } }] })],
+      ['Sire', 'Creature — Eldrazi', SB.abilityText({ kind: 'trigger', trigger: 'Whenever a land enters under an opponent\'s control,', steps: [{ t: T('A player exiles the top N cards of their library'), v: { w: 'That player', n: 2 } }, { t: T('Draw cards'), v: { n: 2 } }] })],
+      ['Kozilek', 'Instant', SB.abilityText({ kind: 'spell', steps: [{ t: T('Target player scries, then draws a card'), v: { n: 2 } }] })],
+      ['Conscription', 'Enchantment — Aura', SB.abilityText({ kind: 'static', st: { t: S('Equipment / Aura bonus'), v: { w: 'Enchanted', p: 10, tt: 10, k: 'trample and annihilator 2' } } })],
+      ['Authority', 'Enchantment', SB.abilityText({ kind: 'static', st: { t: S("Opponents' permanents enter tapped"), v: { ty: 'Creatures' } } })],
+      ['Aid', 'Enchantment', SB.abilityText({ kind: 'static', st: { t: S('Cast a type as though it had flash'), v: { w: 'You', ty: 'Aura and Equipment' } } })],
+      ['Spear', 'Artifact — Equipment', SB.abilityText({ kind: 'activated', cost: [{ k: 'mana', v: { m: '1' } }], steps: [{ t: T('Opponents\' permanents lose hexproof and indestructible this turn') }] })],
+      ['Parasite', 'Creature — Thrull', SB.abilityText({ kind: 'activated', cost: [{ k: 'tap' }, { k: 'life', v: { n: 2 } }], steps: [{ t: T('Remove a counter from a target'), v: { t: 'target nonland permanent' } }] })],
+      ['Reprieve', 'Instant', SB.abilityText({ kind: 'spell', steps: [{ t: T("Return target spell to its owner's hand") }, { t: T('Draw cards'), v: { n: 1 } }] })],
+      ['Ambush', 'Instant', SB.abilityText({ kind: 'spell', steps: [{ t: T('Prevent combat damage from creatures not of a type'), v: { ty: 'Elf' } }] })],
+      ['Company', 'Enchantment', SB.abilityText({ kind: 'static', st: { t: S('Extra land drop while a condition holds'), v: { c: 'you control another Elf' } } })],
+      ['Marwyn', 'Creature — Elf', SB.abilityText({ kind: 'static', st: { t: S("Tap: add mana equal to this card's power"), v: { c: 'G' } } })],
+      ['Feast', 'Artifact — Equipment', SB.abilityText({ kind: 'trigger', trigger: 'Whenever equipped creature deals combat damage to a player,', steps: [{ t: T('That player discards, you untap your lands') }] })],
+      ['Mystic', 'Creature — Kor', SB.abilityText({ kind: 'activated', cost: [{ k: 'mana', v: { m: '1W' } }, { k: 'tap' }], steps: [{ t: T('Put a card of a type from your hand onto the battlefield'), v: { ty: 'Equipment' } }] })],
+      ['Cods', 'Creature — Robot', SB.abilityText({ kind: 'activated', cost: [{ k: 'tap' }], steps: [{ t: T('Attach an Aura or Equipment you control to a creature') }] })],
+      ['Lances', 'Artifact — Equipment', SB.abilityText({ kind: 'static', st: { t: S('During your turn, your equipped creatures have keywords'), v: { k: 'first strike and vigilance' } } })],
+      ['Shield', 'Artifact — Equipment', SB.abilityText({ kind: 'static', st: { t: S('Equipment with these names have a keyword'), v: { n: 'Sword of Kaldra, ~, and Helm of Kaldra', k: 'indestructible' } } })],
+      ['Daxos', 'Creature — Demigod', SB.abilityText({ kind: 'static', st: { t: S('Toughness equal to your devotion to a colour'), v: { c: 'white' } } })],
+      ['Daxos2', 'Creature — Demigod', SB.abilityText({ kind: 'trigger', trigger: 'Whenever another creature you control enters or dies,', steps: [{ t: T('Gain life'), v: { n: 1 } }] })],
+    ];
+    for (const [n, ty, txt] of built) { assert.ok(txt, n); const d = card(n, ty, txt.replace(/~/g, n), { power: '2', toughness: '2' }); assert.deepEqual(unhandledOf(d), [], n + ': ' + txt); }
+    // The card editor: an override with the real text still parses to the same automated result.
+    for (const n of ['Authority of the Consuls', 'Shadowspear', 'Long-Lost Lances', 'Daxos, Blessed by the Sun']) {
+      const c = RD.find((x) => x.name === n); setPreviewCard({ name: n, oracle_text: c.oracle_text, type_line: c.type_line });
+      assert.deepEqual(unhandledOf(makeDef(c)), [], n + ' (card editor)'); setPreviewCard(null);
+    }
+  });
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -662,3 +662,12 @@ All randomness uses the game's seeded `this.rng`, so the same seed replays the s
   it), restores the game with the guest's seat on a `RemoteController` with no connection yet (`deadLink()`), and sends a
   Friends invite to the same code if that player is online. `rejoinDuel` is the guest side; typing the saved code in Join does the same.
 - Tests: tests/run.mjs "Saved duels (v1.120)".
+
+## v1.126: weekly fixes (Frodo, Thranduil, Ulalek, Halvar decks)
+20 cards automated (tests: tokens.mjs "v1.126 weekly fixes" and "v1.126 Dev tools can fix every v1.126 card"):
+Creeping Bloodsucker, Jarad, Ulamog the Ceaseless Hunger, Sire of Stagnation, Kozilek's Command, Eldrazi Conscription,
+Authority of the Consuls, Sigarda's Aid, Shadowspear, Thrull Parasite, Reprieve, Galadhrim Ambush, Thranduil's Company,
+Marwyn, Sword of Feast and Famine, Stoneforge Mystic, Codsworth, Long-Lost Lances, Shield of Kaldra, Daxos.
+- **Bugs found on the way:** `untapAll` with `types: 'lands'` (plural, from "untap all lands you control") untapped nothing
+  because the first `untapAll` handler in engine.js matched the plural word; it now accepts land/creature/permanent(s).
+  `attachEquip` (Codsworth) for the AI skips Auras/Equipment already attached to the chosen creature.

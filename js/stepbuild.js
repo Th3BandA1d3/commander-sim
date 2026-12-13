@@ -33,7 +33,7 @@ export const RESTRICTIONS = ['', 'Activate only as a sorcery.', 'Activate only o
 const WORDS = ['a', 'a', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 function countWord(n, what) {
   n = +n || 1; const w = String(what || '').trim();
-  if (n === 1) return `${/^[aeiou]/i.test(w) ? 'an' : 'a'} ${w}`;
+  if (n === 1) return /^another /i.test(w) ? w : `${/^[aeiou]/i.test(w) ? 'an' : 'a'} ${w}`; // v1.126: "Sacrifice another creature" (Jarad)
   return `${WORDS[n] || n} ${w.endsWith('s') ? w : w + 's'}`;
 }
 export function manaText(m) {

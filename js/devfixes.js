@@ -3,7 +3,7 @@
 import { SHIPPED_FIXES, SHIPPED_CARDS } from './rulefixes.js';
 import { COUNT_RULES } from './counts.js';
 
-export const APP_VERSION = 'v1.125'; // keep in step with VERSION in sw.js
+export const APP_VERSION = 'v1.126'; // keep in step with VERSION in sw.js
 const FIXES = 'edhsim.dev.fixes.v1';
 const FOUND = 'edhsim.dev.found.v1';
 const DEV = 'edhsim.dev.on';
@@ -217,13 +217,25 @@ export const TEMPLATES = [
   T('Top card: cast it free if it shares a creature type', [], () => "Reveal the top card of your library. If it's a creature card that shares a creature type with a creature you control, you may cast it without paying its mana cost. If you don't cast it, put it on the bottom of your library."),
   T('Sacrifice a creature, return creature cards (Victimize)', [{ name: 'n', label: 'Cards', type: 'select', options: ['two', 'three'] }], (v) => `Choose ${v.n} target creature cards in your graveyard. Sacrifice a creature. If you do, return the chosen cards to the battlefield tapped.`),
   T('Create tapped creature tokens', [N, { name: 'pt', label: 'P/T', type: 'text', def: '2/2' }, { name: 'c', label: 'Colour', type: 'select', options: ['black', 'white', 'blue', 'red', 'green', 'colorless'] }, { name: 'ty', label: 'Type', type: 'text', def: 'Zombie' }], (v) => `Create ${BIGWORD[+v.n] || v.n} tapped ${v.pt} ${v.c} ${v.ty} creature ${plural(v.n, 'token')}.`),
+  // v1.126 weekly fixes
+  T('Gain life equal to the damage dealt this way', [], () => 'You gain life equal to the damage dealt this way.'),
+  T("Each opponent loses life equal to the sacrificed creature's power", [], () => "Each opponent loses life equal to the sacrificed creature's power."),
+  T('A player exiles the top N cards of their library', [{ name: 'w', label: 'Who', type: 'select', options: ['Defending player', 'That player', 'Target player', 'Target opponent', 'Each opponent'] }, N], (v) => `${v.w} exiles the top ${word(v.n)} ${plural(v.n, 'card')} of their library.`),
+  T('Target player scries, then draws a card', [N], (v) => `Target player scries ${v.n}, then draws a card.`),
+  T("Opponents' permanents lose hexproof and indestructible this turn", [], () => 'Permanents your opponents control lose hexproof and indestructible until end of turn.'),
+  T('Remove a counter from a target', [{ name: 't', label: 'From', type: 'select', options: ['target nonland permanent', 'target permanent', 'target creature'] }], (v) => `Remove a counter from ${v.t}.`),
+  T("Return target spell to its owner's hand", [], () => "Return target spell to its owner's hand."),
+  T('Prevent combat damage from creatures not of a type', [{ name: 'ty', label: 'Except', type: 'text', def: 'Elf' }], (v) => `Prevent all combat damage that would be dealt this turn by non-${v.ty} creatures.`),
+  T('That player discards, you untap your lands', [], () => 'That player discards a card and you untap all lands you control.'),
+  T('Put a card of a type from your hand onto the battlefield', [{ name: 'ty', label: 'Card', type: 'select', options: ['Equipment', 'Aura', 'creature', 'artifact', 'enchantment', 'permanent'] }], (v) => `You may put ${/^[aeiouAE]/.test(v.ty) ? 'an' : 'a'} ${v.ty} card from your hand onto the battlefield.`),
+  T('Attach an Aura or Equipment you control to a creature', [], () => 'Attach target Aura or Equipment you control to target creature you control.'),
   T('Ignore this text (do nothing)', [], () => ''),
 ];
 // Openings for whole abilities ("paragraph" fixes). The effect sentence goes after the comma.
 export const TRIGGERS = ['When ~ enters,', 'When ~ dies,', 'When ~ leaves the battlefield,', 'Whenever ~ attacks,', 'Whenever ~ blocks,', 'Whenever ~ becomes blocked,', 'Whenever ~ attacks or blocks,', 'Whenever ~ deals combat damage to a player,', 'Whenever you attack,', 'Whenever a creature you control attacks,', 'Whenever one or more creatures you control deal combat damage to a player,',
   'At the beginning of your upkeep,', 'At the beginning of each upkeep,', 'At the beginning of your draw step,', 'At the beginning of combat on your turn,', 'At the beginning of your second main phase,', 'At the beginning of your end step,', 'At the beginning of each end step,',
   'Whenever you cast a spell,', 'Whenever you cast a creature spell,', 'Whenever you cast a noncreature spell,', 'Whenever you cast an instant or sorcery spell,', 'Whenever an opponent casts a spell,',
-  'Whenever a creature you control enters,', 'Whenever another creature you control enters,', 'Whenever ~ or another creature you control enters,', 'Whenever a land you control enters,',
+  'Whenever a creature you control enters,', 'Whenever another creature you control enters,', 'Whenever another creature you control enters or dies,', "Whenever a land enters under an opponent's control,", 'Whenever equipped creature deals combat damage to a player,', 'Whenever ~ or another creature you control enters,', 'Whenever a land you control enters,',
   'Whenever a creature you control dies,', 'Whenever another creature you control dies,', 'Whenever a creature an opponent controls dies,',
   'Whenever you gain life,', 'Whenever you draw a card,', 'Whenever you cycle or discard a card,',
   'Whenever one or more Dragons you control attack,', 'Whenever enchanted player is attacked,', 'Whenever ~ deals damage to a player,', 'Whenever ~ is dealt damage,', 'Whenever ~ becomes tapped,',
@@ -301,7 +313,7 @@ export const STATICS = [
   T('Equipment / Aura bonus', [{ name: 'w', label: 'For', type: 'select', options: ['Equipped', 'Enchanted'] }, { name: 'p', label: '+Power', type: 'number', def: 2 }, { name: 'tt', label: '+Toughness', type: 'number', def: 2 }, { name: 'k', label: 'and has (optional)', type: 'text', def: '' }], (v) => `${v.w} creature gets +${v.p}/+${v.tt}${v.k ? ' and has ' + v.k : ''}.`),
   T('Eminence cost reduction (works from the command zone)', [{ name: 'ty', label: 'Spells', type: 'select', options: ['Dragon', 'Elf', 'Zombie', 'Angel', 'Sliver', 'Vampire'] }, { name: 'n', label: 'Less', type: 'number', def: 1 }], (v) => `Eminence — As long as ~ is in the command zone or on the battlefield, other ${v.ty} spells you cast cost {${v.n}} less to cast.`),
   T('Your spells can\'t be countered', [{ name: 'ty', label: 'Plus', type: 'select', options: ['Dragon', 'creature', 'Sliver'] }], (v) => `Instant, sorcery, and ${v.ty} spells you control can't be countered.`),
-  T('Cast a type as though it had flash', [{ name: 'w', label: 'Who', type: 'select', options: ['You', 'Any player'] }, { name: 'ty', label: 'Spells', type: 'select', options: ['Sliver', 'creature', 'artifact', 'Dragon'] }], (v) => `${v.w} may cast ${v.ty} spells as though they had flash.`),
+  T('Cast a type as though it had flash', [{ name: 'w', label: 'Who', type: 'select', options: ['You', 'Any player'] }, { name: 'ty', label: 'Spells', type: 'select', options: ['Sliver', 'creature', 'artifact', 'Dragon', 'Aura and Equipment'] }], (v) => `${v.w} may cast ${v.ty} spells as though they had flash.`),
   T('A group has a quoted ability', [{ name: 'g', label: 'Group', type: 'text', def: 'Sliver creatures you control' }, { name: 'a', label: 'Ability', type: 'text', def: 'Whenever this creature attacks, draw a card' }], (v) => `${v.g} have "${v.a.replace(/\.$/, '')}."`),
   T('Lieutenant (with your commander)', [{ name: 'p', label: '+Power', type: 'number', def: 2 }, { name: 'tt', label: '+Toughness', type: 'number', def: 2 }, { name: 'a', label: 'and has (ability)', type: 'text', def: 'Whenever ~ attacks, draw a card' }], (v) => `Lieutenant — As long as you control your commander, ~ gets +${v.p}/+${v.tt} and has "${v.a.replace(/\.$/, '')}."`),
   T('Legend rule doesn\'t apply to a type', [{ name: 'ty', label: 'Type', type: 'text', def: 'Sliver' }], (v) => `The "legend rule" doesn't apply to ${v.ty}s you control.`),
@@ -311,6 +323,13 @@ export const STATICS = [
   T('Spells of a type can\'t be countered', [{ name: 'ty', label: 'Spells', type: 'select', options: ['Creature', 'Dragon', 'Artifact', 'Elf', 'Zombie', 'Sliver'] }], (v) => `${v.ty} spells you control can't be countered.`),
   T('Double damage to opponents (Twinflame Tyrant)', [{ name: 'k', label: 'Amount', type: 'select', options: ['double', 'triple'] }], (v) => `If a source you control would deal damage to an opponent or a permanent an opponent controls, it deals ${v.k} that damage instead.`),
   T('Other creatures of a type have landwalk', [{ name: 'ty', label: 'Type', type: 'text', def: 'Zombie' }, { name: 'k', label: 'Landwalk', type: 'select', options: ['swampwalk', 'islandwalk', 'forestwalk', 'mountainwalk', 'plainswalk'] }], (v) => `Other ${v.ty} creatures have ${v.k}.`),
+  // v1.126 weekly fixes
+  T("Opponents' permanents enter tapped", [{ name: 'ty', label: 'What', type: 'select', options: ['Creatures', 'Artifacts and creatures', 'Creatures and nonbasic lands', 'Artifacts, creatures, and lands', 'Permanents'] }], (v) => `${v.ty} your opponents control enter tapped.`),
+  T("Tap: add mana equal to this card's power", [{ name: 'c', label: 'Colour', type: 'select', options: ['G', 'W', 'U', 'B', 'R', 'C'] }], (v) => `{T}: Add an amount of {${v.c}} equal to ~'s power.`),
+  T('Extra land drop while a condition holds', [{ name: 'c', label: 'As long as', type: 'text', def: 'you control another Elf' }], (v) => `As long as ${v.c}, you may play an additional land on each of your turns.`),
+  T('During your turn, your equipped creatures have keywords', [{ name: 'k', label: 'Keywords', type: 'text', def: 'first strike and vigilance' }], (v) => `During your turn, creatures you control that are equipped have ${v.k}.`),
+  T('Equipment with these names have a keyword', [{ name: 'n', label: 'Names (~ = this card)', type: 'text', def: 'Sword of Kaldra, ~, and Helm of Kaldra' }, { name: 'k', label: 'Keyword', type: 'text', def: 'indestructible' }], (v) => `Equipment named ${v.n} have ${v.k}.`),
+  T('Toughness equal to your devotion to a colour', [{ name: 'c', label: 'Colour', type: 'select', options: ['white', 'blue', 'black', 'red', 'green'] }, { name: 'w', label: 'Which', type: 'select', options: ['toughness', 'power'] }], (v) => `~'s ${v.w || 'toughness'} is equal to your devotion to ${v.c}.`),
   T('Ignore (no effect)', [], () => ''),
 ];
 // Activated abilities: cost parts.
