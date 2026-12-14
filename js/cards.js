@@ -902,7 +902,7 @@ export function parseEffectText(text, depth = 0) {
   // Smothering Tithe (v1.84): "That player may pay {2}. If the player doesn't, you create a Treasure token."
   if ((fm = /^that player may pay \{(\d+)\}\. if (?:the player|that player|they) do(?:es)?n't, (.+?)\.?$/i.exec(t))) { const r = parseEffectText(fm[2], depth + 1); if (r.effects.length && !r.unhandled.length) return { effects: [{ type: 'unlessPays', n: +fm[1], effects: r.effects }], unhandled: [] }; }
   // Torment of Hailfire
-  if (/^repeat the following process x times\. each opponent loses 3 life unless that player sacrifices a nonland permanent or discards a card\.?$/i.test(t)) return { effects: [{ type: 'hailfire', n: 'x' }], unhandled: [] };
+  if (/^repeat the following process x times\. each opponent loses 3 life unless that player sacrifices a nonland permanent(?: of their choice)? or discards a card\.?$/i.test(t)) return { effects: [{ type: 'hailfire', n: 'x' }], unhandled: [] };
   // Necropotence: "Exile the top card of your library face down. Put that card into your hand at the beginning of your next end step."
   if (/^exile the top card of your library face down\. put that card into your hand at the beginning of your next end step\.?$/i.test(t)) return { effects: [{ type: 'necro' }], unhandled: [] };
   // Cabal Ritual: "Add {B}{B}{B}. Threshold — Add {B}{B}{B}{B}{B} instead if there are seven or more cards in your graveyard."
@@ -3045,7 +3045,7 @@ function parseStatic(l) {
   // Token doublers: Parallel Lives, Anointed Procession, Doubling Season, Mondrak, Adrix and Nev, Ojer Taq, Primal Vigor.
   if ((m = /(?:if (?:an effect|one or more effects) would create one or more (creature )?tokens under your control, it creates|if one or more (creature )?tokens would be created under your control,|if one or more (creature )?tokens would be created,) (twice|three times) that many(?: of those tokens)?(?: are created)? instead/.exec(l))) return { kind: 'tokenMult', mult: m[4] === 'twice' ? 2 : 3, creatureOnly: !!(m[1] || m[2] || m[3]), anyone: /would be created,/.test(l) };
   if ((m = /if an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that permanent instead/.exec(l))) return { kind: 'counterMult', mult: 2, any: true };
-  if (/if one or more \+1\/\+1 counters would be put on (?:a creature|a permanent) you control, (?:twice that many|that many plus one) \+1\/\+1 counters are put on (?:it|that creature|that permanent) instead/.test(l)) return { kind: 'counterMult', plus: /plus one/.test(l) ? 1 : 0, mult: /twice/.test(l) ? 2 : 1 };
+  if (/if one or more \+1\/\+1 counters would be put on (?:a creature|another creature|a permanent) you control, (?:twice that many|that many plus one) \+1\/\+1 counters are put on (?:it|that creature|that permanent) instead/.test(l)) return { kind: 'counterMult', plus: /plus one/.test(l) ? 1 : 0, mult: /twice/.test(l) ? 2 : 1, ...(/another creature/.test(l) ? { other: true } : {}) }; // v1.128: Scryfall's Benevolent Hydra says "another"
   if ((m = /^if you would create (?:a|one or more) clue, food, or treasure tokens?, instead create/.exec(l))) return { kind: 'manufactor' };
   // */* creatures and "gets +1/+1 for each".
   // A size the game can't count isn't automated: it becomes a Manual step, and the creature isn't killed for

@@ -767,6 +767,7 @@ export class Game {
     const reps = [];
     for (const q of this.alive) for (const src of q.battlefield) for (const s of src.def.statics) {
       if (s.kind !== 'counterMult' || (q !== p.controller && !s.global)) continue;
+      if (s.other && src === p) continue; // "another creature you control" (Benevolent Hydra)
       const cre = this.isCreature(p);
       if (s.any) { if (s.creatureOnly && !cre) continue; }
       else if (kind !== 'p1p1' || !(cre || (s.artifacts && p.def.types.includes('artifact')))) continue;

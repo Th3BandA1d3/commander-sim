@@ -5234,5 +5234,17 @@ console.log('Nightly v1.127');
   });
 }
 
+
+// v1.128: deck check #56 — Scryfall wording for Benevolent Hydra ("another creature") and Torment of Hailfire ("of their choice").
+await test("Scryfall wording: Benevolent Hydra adds one to other creatures only; Torment of Hailfire reads fully", async () => {
+  const g = game(); const a = g.players[0];
+  const bh = await onField(g, a, makeDef({ name: 'Benevolent Hydra', type_line: 'Creature — Hydra', mana_cost: '{X}{G}', cmc: 1, oracle_id: 'scry-bh', color_identity: ['G'], power: '0', toughness: '0', oracle_text: "If one or more +1/+1 counters would be put on another creature you control, that many plus one +1/+1 counters are put on it instead." }));
+  const bear = await onField(g, a, card('Friend Bear', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  g.addCounters(bear, 'p1p1', 1); g.addCounters(bh, 'p1p1', 1);
+  assert.equal(bear.counters.p1p1, 2); assert.equal(bh.counters.p1p1, 1);
+  const th = makeDef({ name: 'Torment of Hailfire', type_line: 'Sorcery', mana_cost: '{X}{B}{B}', cmc: 2, oracle_id: 'scry-th', color_identity: ['B'], oracle_text: 'Repeat the following process X times. Each opponent loses 3 life unless that player sacrifices a nonland permanent of their choice or discards a card.' });
+  assert.equal(unhandledOf(th).length, 0); assert.equal(th.spell.effects[0].type, 'hailfire');
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
