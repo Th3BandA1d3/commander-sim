@@ -45,7 +45,8 @@ export function manaSources(game, player, opts = {}) {
   const allType = game.allPerms().flatMap((c) => c.def.statics.filter((s) => s.kind === 'allLandsType'));
   for (const p of player.battlefield) {
     if (opts.only && !opts.only.has(p)) continue;
-    if (game.karnLocked?.(player, p)) continue; // v1.122: Karn — opponents' artifact mana abilities can't be activated
+    if (game.karnLocked?.(player, p)) continue;
+    if (game.hasKw?.(p, 'noactivate')) continue; // v1.127: Arrest — no activated abilities, mana abilities included // v1.122: Karn — opponents' artifact mana abilities can't be activated
     let abilities = p.def.mana || [];
     { const gg = game.grantsFor ? game.grantsFor(p) : []; if (gg.length) abilities = abilities.concat(gg.flatMap((x) => x.mana)); }
     // Ramos, Dragon Engine: "Remove five +1/+1 counters from Ramos: Add {W}{W}{U}{U}{B}{B}{R}{R}{G}{G}. Activate only once each turn."

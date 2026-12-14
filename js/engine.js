@@ -446,8 +446,12 @@ export class Game {
     if (mods.base) b = mods.base;
     return b;
   }
-  power(p) { const m = this.staticMods(p); const c = (p.counters.p1p1 || 0) - (p.counters.m1m1 || 0) + (p.counters.p1p0 || 0) + 2 * (p.counters.p2p2 || 0); return this.basePT(p, m)[0] + c + m.pw; }
-  toughness(p) { const m = this.staticMods(p); const c = (p.counters.p1p1 || 0) - (p.counters.m1m1 || 0) + (p.counters.p0p1 || 0) + 2 * (p.counters.p2p2 || 0); return this.basePT(p, m)[1] + c + m.tg; }
+  // v1.127: "Switch target creature's power and toughness until end of turn" (613.4d) — an odd number of switches swaps them.
+  ptSwapped(p) { let s = false; for (const t of p.temp || []) if (t.swap) s = !s; return s; }
+  power(p) { return this.ptSwapped(p) ? this.rawToughness(p) : this.rawPower(p); }
+  toughness(p) { return this.ptSwapped(p) ? this.rawPower(p) : this.rawToughness(p); }
+  rawPower(p) { const m = this.staticMods(p); const c = (p.counters.p1p1 || 0) - (p.counters.m1m1 || 0) + (p.counters.p1p0 || 0) + 2 * (p.counters.p2p2 || 0); return this.basePT(p, m)[0] + c + m.pw; }
+  rawToughness(p) { const m = this.staticMods(p); const c = (p.counters.p1p1 || 0) - (p.counters.m1m1 || 0) + (p.counters.p0p1 || 0) + 2 * (p.counters.p2p2 || 0); return this.basePT(p, m)[1] + c + m.tg; }
   // "the number of artifacts you control", "cards in your hand", "creature cards in your graveyard"…
   // The Ring tempts you (rule 701.54, v1.66): the Ring gains its next ability (up to four), you choose a creature
   // you control as your Ring-bearer (it can stay the same one), then "whenever the Ring tempts you" triggers.
@@ -1119,7 +1123,7 @@ export class Game {
 
   // ---------- life / damage ----------
   loseLife(pl, n, source, silent) { if (n <= 0 || pl.lost) return; n *= this.lossMult(pl); pl.life -= n; pl.lifeLostTurn = (pl.lifeLostTurn || 0) + n; this.credit(pl, source, n); if (!silent) this.log(`${pl.name} loses ${n} life (${pl.life}).`); this.queueEvent('loseLife', { player: pl, amount: n }); }
-  gainLife(pl, n) { if (n <= 0 || pl.lost) return; if (this.opponents(pl).some((o) => o.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'oppNoLifeGain')))) return; for (const p of pl.battlefield) for (const s of p.def.statics) if (s.kind === 'lifePlus') n += s.n; pl.life += n; const first = !pl.lifeGainedTurn; pl.lifeGainedTurn = (pl.lifeGainedTurn || 0) + n; this.queueEvent('gainLife', { player: pl, amount: n, first }); this.log(`${pl.name} gains ${n} life (${pl.life}).`); }
+  gainLife(pl, n) { if (n <= 0 || pl.lost) return; if (this.allPerms().some((q) => q.def.statics.some((st) => st.kind === 'noLifeGain'))) return; for (const p of pl.battlefield) for (const s of p.def.statics) if (s.kind === 'lifeDouble') n *= 2; if (this.opponents(pl).some((o) => o.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'oppNoLifeGain')))) return; for (const p of pl.battlefield) for (const s of p.def.statics) if (s.kind === 'lifePlus') n += s.n; pl.life += n; const first = !pl.lifeGainedTurn; pl.lifeGainedTurn = (pl.lifeGainedTurn || 0) + n; this.queueEvent('gainLife', { player: pl, amount: n, first }); this.log(`${pl.name} gains ${n} life (${pl.life}).`); }
 
   // Bloodletter of Aclazotz: an opponent of the active player loses twice as much life during that player's turn.
   lossMult(pl) {
@@ -2016,6 +2020,7 @@ export class Game {
   canPayAbility(pl, p, ab) {
     const c = ab.cost;
     if (c.unhandled) return false;
+    if (p?.zone === 'battlefield' && this.hasKw(p, 'noactivate')) return false; // v1.127: Arrest
     if (c.tap && (p.tapped || (p.sick && this.isCreature(p) && !this.hasKw(p, 'haste')))) return false;
     if (c.life && pl.life <= c.life) return false;
     if (c.lifeCI && pl.life <= this.ciCount(pl)) return false;
@@ -2042,7 +2047,8 @@ export class Game {
 
   // "~ attacks each combat if able", or a group rule like Graaz's "Juggernauts you control attack each combat if able".
   mustAttackEach(p) {
-    if (p.def.flags?.mustAttack) return true;
+    if (p.def.flags?.mustAttack || this.hasKw(p, 'mustattack')) return true; // v1.127: "Target creature attacks this turn if able"
+
     return this.allPerms().some((r) => r.def.statics.some((st) => st.kind === 'groupMustAttack' && this.matchesFilter(p, st.filter, r.controller, r)));
   }
 
@@ -2798,12 +2804,13 @@ export class Game {
     if (c.exileNamed) for (const n of c.exileNamed) { const x = pl.battlefield.find((q) => q.def.types.includes('artifact') && q.def.name.toLowerCase() === n); if (x) { exiledCost.push(x); await this.moveCard(x, 'exile'); } }
     if (c.exileSelf && perm.zone === 'battlefield') { exiledCost.unshift(perm); await this.moveCard(perm, 'exile'); }
     if (c.fromGraveyard && perm.zone === 'graveyard') { this.log(`${perm.def.name} is exiled from the graveyard.`); await this.moveCard(perm, 'exile'); }
-    let sacPower = 0; let sacMv = 0;
+    let sacPower = 0; let sacMv = 0; let sacToughness = 0;
     if (c.sac) {
       const cands = pl.battlefield.filter((x) => (!c.sac.another || x !== perm) && this.sacMatches(x, c.sac.filter));
       const picked = await pl.ctrl.chooseCards(this, pl, { title: `Sacrifice ${c.sac.n} ${c.sac.filter}`, cards: cands, min: c.sac.n, max: c.sac.n, purpose: ab.effects.some((e) => e.xCount === '@sacPower') ? 'sacPower' : 'sacrifice' });
       sacPower = picked.reduce((s, x) => s + (this.isCreature(x) ? Math.max(0, this.power(x)) : 0), 0);
       sacMv = picked.reduce((s, x) => s + (x.def.cmc || 0), 0);
+      sacToughness = picked.reduce((s, x) => s + (this.isCreature(x) ? Math.max(0, this.toughness(x)) : 0), 0);
       for (const x of picked) await this.sacrifice(x);
     }
     if (c.tapOthers) {
@@ -2827,7 +2834,7 @@ export class Game {
     if (!(await this.payTargetTax(pl, chosen, perm))) { this.io.update(); return true; }
     await this.targetEvents(pl, chosen);
     if ((await this.abilityWindow(pl, perm, chosen)).countered) { this.io.update(); return true; }
-    await this.runEffects(chosen.effects, { source: perm, controller: pl, targets: chosen.targets, sacPower, sacMv, exiledCost, x: ax });
+    await this.runEffects(chosen.effects, { source: perm, controller: pl, targets: chosen.targets, sacPower, sacMv, sacToughness, exiledCost, x: ax });
     if (ab.unhandled.length) await this.assist(pl, perm, ab.unhandled);
     this.io.update();
     return true;
@@ -3198,6 +3205,8 @@ export class Game {
       // Remember what this effect targets so a following "its controller …" sentence can refer to it.
       const perms = t.filter((z) => z?.kind === 'perm').map((z) => ({ perm: z.perm, controller: z.perm.controller, power: this.isCreature(z.perm) ? this.power(z.perm) : 0, toughness: this.isCreature(z.perm) ? this.toughness(z.perm) : 0 }));
       if (perms.length) { memo.before = memo.prev; memo.prev = perms; }
+      // v1.127: "Creatures target player controls get -1/-1 … If kicked, those creatures get -2/-2 instead" (Marsh Casualties).
+      if (effects[i].type === 'pumpTargetPlayer') { const q = t.find((z) => z?.kind === 'player')?.player; if (q) { memo.before = memo.prev; memo.prev = q.battlefield.filter((p) => this.isCreature(p)).map((p) => ({ perm: p, controller: p.controller, power: this.power(p), toughness: this.toughness(p) })); } }
       if (effects[i].type === 'sameForAttackers') {
         // Curses: "Each opponent attacking that player does the same."
         const a = ctx.ctxPlayer;
@@ -3356,6 +3365,7 @@ export class Game {
     else if (e.xCount === '@selfP1P1') x = source?.zone === 'battlefield' ? source.counters.p1p1 || 0 : source?.lastCounters?.p1p1 || 0;
     else if (e.xCount === '@damagedCount') x = ctx.memo?.damagedCount || 0;
     else if (e.xCount === '@sacPower') x = ctx.memo?.sacPower ?? ctx.sacPower ?? 0;
+    else if (e.xCount === '@sacToughness') x = ctx.sacToughness ?? 0; // v1.127 (Ayli, Bushmeat Poacher)
     else if (e.xCount === '@attackingSubtype') { const sub = (ctx.trigOn || []).find((o) => o.countSubtype)?.countSubtype; x = (this.combat?.attackers || []).filter((a) => a.attacker.controller === pl && (!sub || this.hasSubtype(a.attacker, sub))).length; }
     else if (e.xCount === '@spellColors') x = ctx.subject?.def?.colors?.length || 0;
     else if (e.xCount === '@discardedMv') x = ctx.memo?.discardedMv || 0;
@@ -3398,10 +3408,15 @@ export class Game {
     // "…that creature" / "…it": the permanent targeted by the previous sentence, or the trigger's subject.
     if (e.onCreated) { const cr = [...(ctx.memo?.created || []), ...(ctx.memo?.reanimated || [])].filter((p) => p.zone === 'battlefield'); perms = cr.length ? cr : (ctx.memo?.prev || []).map((z) => z.perm).filter((p) => p?.zone === 'battlefield'); }
     if (e.onPrev) { const prev = (ctx.memo?.prev || []).map((z) => z.perm).filter((p) => p?.zone === 'battlefield'); const rean = (ctx.memo?.reanimated || []).filter((p) => p.zone === 'battlefield'); perms = prev.length ? prev : rean.length ? rean : [ctx.victim || ctx.subject].filter((p) => p?.zone === 'battlefield'); } // v1.113: or the card just returned (Defy Death)
+    if (e.onSelf) perms = [source].filter((q) => q?.zone === 'battlefield'); // v1.127: "Tap ~.", "~ phases out."
     const players = (t || []).filter((z) => z?.kind === 'player' && !z.player.lost).map((z) => z.player);
     switch (e.type) {
       case 'noop': return;
-      case 'preventNext': for (const z of t) if (this.targetStillLegal(z)) { const h = z.kind === 'player' ? z.player : z.perm; const sh = h.preventShield?.turn === this.turn ? h.preventShield : { turn: this.turn, n: 0 }; sh.n += n; h.preventShield = sh; this.log(`The next ${n} damage to ${h.def ? h.def.name : h.name} this turn will be prevented.`); } return;
+      case 'switchPT': for (const p of (e.who === 'self' ? [source].filter((q) => q?.zone === 'battlefield') : perms)) { p.temp.push({ p: 0, t: 0, swap: true }); this.log(`${p.def.name}'s power and toughness are switched until end of turn (${this.power(p)}/${this.toughness(p)}).`); } return;
+      case 'selfHarm': for (const p of perms) { const k = this.power(p); if (k > 0) this.dealDamage(p, { kind: 'perm', perm: p }, k); } return;
+      case 'pumpTargetPlayer': for (const q of players) { const list = q.battlefield.filter((p) => this.isCreature(p)); for (const p of list) p.temp.push({ p: e.p, t: e.t }); this.log(`Creatures ${q.name} controls get ${e.p >= 0 ? '+' : ''}${e.p}/${e.t >= 0 ? '+' : ''}${e.t} until end of turn.`); } return;
+      case 'removeSelfCounter': { if (source?.zone !== 'battlefield') return; const k = Math.min(n, source.counters[e.kind] || 0); if (!k) return; source.counters[e.kind] -= k; this.log(`${source.def.name} loses ${k} counter(s).`); return; }
+      case 'preventNext': for (const z of (e.onSelf ? [{ kind: 'perm', perm: source }].filter((z2) => z2.perm?.zone === 'battlefield') : t)) if (this.targetStillLegal(z)) { const h = z.kind === 'player' ? z.player : z.perm; const sh = h.preventShield?.turn === this.turn ? h.preventShield : { turn: this.turn, n: 0 }; sh.n += n; h.preventShield = sh; this.log(`The next ${n} damage to ${h.def ? h.def.name : h.name} this turn will be prevented.`); } return;
       case 'repeat': for (let i = 0; i < n; i++) await this.runEffect(e.effect, ctx); return; // v1.112: "populate X times"
       // ---- v1.41: K'rrik deck ("Evil") ----
       case 'exhume': {
@@ -4067,7 +4082,7 @@ export class Game {
       }
       case 'tuck': for (const p of perms) { this.log(`${p.def.name} is put on ${e.top ? 'top' : 'the bottom'} of ${p.owner.name}'s library.`); await this.moveCard(p, 'library', { top: !!e.top }); } return;
       case 'gyToLibrary': {
-        const pool = (e.opp ? this.opponents(pl) : this.players).flatMap((q) => q.graveyard).filter((c) => !e.filter || this.cardMatchesText(c.def, e.filter));
+        const pool = (e.opp ? this.opponents(pl) : e.own ? [pl] : this.players).flatMap((q) => q.graveyard).filter((c) => !e.filter || this.cardMatchesText(c.def, e.filter));
         if (!pool.length) return;
         const pick = pl.isAI ? [...pool].sort((a2, b2) => (b2.owner !== pl) - (a2.owner !== pl) || b2.def.cmc - a2.def.cmc).slice(0, e.n)
           : await pl.ctrl.chooseCards(this, pl, { title: `Put ${e.upTo ? 'up to ' : ''}${e.n} card${e.n > 1 ? 's' : ''} from a graveyard on ${e.top ? 'top' : 'the bottom'} of its owner's library`, cards: pool, min: e.upTo ? 0 : Math.min(e.n, pool.length), max: Math.min(e.n, pool.length), purpose: 'target', source });
@@ -4586,7 +4601,7 @@ export class Game {
         if (e.forTarget && players[0] && players[0] !== pl) return this.runEffect({ ...e, forTarget: false }, { ...ctx, controller: players[0], targets: [] });
         // Boseiju: "That player may search their library …" — the controller of what the earlier part destroyed.
         if (e.forPrevCtl) { const who = (ctx.memo?.prev || [])[0]?.controller; if (!who || who.lost) return; return this.runEffect({ ...e, forPrevCtl: false }, { ...ctx, controller: who, targets: [] }); }
-        const cands = pl.library.filter((c) => this.cardMatchesText(c.def, e.filter) && (e.maxMv == null || ((c.def.cmc || 0) <= e.maxMv && !/\{X\}/.test(c.def.sf?.mana_cost || '')))); // v1.122: Urza's Saga — mana cost {0} or {1}
+        const cands = pl.library.filter((c) => (!e.named || c.def.name === source?.def?.name) && this.cardMatchesText(c.def, e.filter) && (e.maxMv == null || ((c.def.cmc || 0) <= e.maxMv && !/\{X\}/.test(c.def.sf?.mana_cost || '')))); // v1.122: Urza's Saga — mana cost {0} or {1}
         if (!cands.length) { this.shuffleLibrary(pl); return; }
         const [c] = await pl.ctrl.chooseCards(this, pl, { title: 'Search your library', cards: cands, min: 0, max: 1, purpose: 'tutor' });
         this.shuffleLibrary(pl);
@@ -5065,6 +5080,7 @@ export class Game {
         const grp = e.who === 'group' ? this.allPerms().filter((p) => this.matchesFilter(p, e.filter, pl, source) && (e.filter.types.includes('creature') ? this.isCreature(p) : true))
           : e.who === 'attached' ? [source?.attachedTo].filter((p) => p?.zone === 'battlefield') : null;
         const kws = [...(e.keywords || [])];
+        if (e.kwSrc && source) kws.push(`${e.kwSrc}:${source.id}`); // v1.127: "blocks ~ this turn if able", "can't block ~ this turn"
         if (e.choice?.length) {
           const picked = await pl.ctrl.chooseModes(this, pl, e.choice.map((k) => ({ text: k[0].toUpperCase() + k.slice(1), effects: [{ type: 'pump', p: '+0', t: '+0', keywords: [k], who: 'self' }], k })), 1, source || { def: { name: 'Choose' } });
           if (picked?.[0]) kws.push(picked[0].k);
@@ -5585,6 +5601,12 @@ export class Game {
     if (bk.has('pacified') || bk.has('cantblock')) return false;
     if (bk.has('decayed') || (bk.has('unleash') && (blocker.counters.p1p1 || 0) > 0)) return false;
     if (ak.has('unblockable')) return false;
+    // v1.127: "can't be blocked by creatures with power 3 or greater" / "… by artifact (or white …) creatures"; "Target creature can't block ~ this turn".
+    for (const k of ak) {
+      if (/^evadeGE:\d+$/.test(k) && this.power(blocker) >= +k.slice(8)) return false;
+      if (/^evadeBy:/.test(k)) { const w = k.slice(8); if (w === 'artifact' ? this.isType(blocker, 'artifact') : blocker.def.colors.includes(COLOR_OF[w])) return false; }
+    }
+    if (bk.has('cantblockvs:' + attacker.id)) return false;
     if (this.ringAt(attacker, 1) && this.power(blocker) > this.power(attacker)) return false; // the Ring, level 1
     for (const r of attacker.controller.battlefield) for (const st of r.def.statics) if (st.kind === 'groupEvadeBy' && this.hasSubtype(blocker, st.by) && this.matchesFilter(attacker, st.filter, r.controller, r)) return false; // Graaz
     if (attacker.def.statics.some((st) => st.kind === 'selfEvadeBy' && this.hasSubtype(blocker, st.by))) return false; // Juggernaut (v1.122)
@@ -5689,18 +5711,32 @@ export class Game {
       const mine = this.combat.attackers.filter((a) => a.defender === d);
       if (!mine.length) continue;
       const blocks = (await d.ctrl.declareBlockers(this, d, mine)) || [];
-      const used = new Set();
+      const used = new Map(); // v1.127: some creatures can block an additional creature, or any number
+      const blockCap = (p) => (this.hasKw(p, 'blockany') ? 99 : this.hasKw(p, 'extrablock') ? 2 : 1);
       for (const b of blocks) {
         const entry = mine.find((a) => a.attacker === b.attacker);
-        if (!entry || used.has(b.blocker) || !this.canBlock(b.blocker, b.attacker) || b.blocker.controller !== d) continue;
-        used.add(b.blocker); entry.blockers.push(b.blocker);
+        if (!entry || (used.get(b.blocker) || 0) >= blockCap(b.blocker) || entry.blockers.includes(b.blocker) || !this.canBlock(b.blocker, b.attacker) || b.blocker.controller !== d) continue;
+        used.set(b.blocker, (used.get(b.blocker) || 0) + 1); entry.blockers.push(b.blocker);
       }
       // Lure (v1.123): every creature able to block a lured attacker does so.
       for (const a of mine) if (this.hasKw(a.attacker, 'lure')) for (const b of d.battlefield) if (this.isCreature(b) && !b.tapped && this.canBlock(b, a.attacker) && !a.blockers.includes(b)) { for (const o of mine) o.blockers = o.blockers.filter((x) => x !== b); a.blockers.push(b); }
+      // v1.127: blocking requirements (509.1c) — "Target creature blocks ~ this turn if able", "… blocks this turn if able",
+      // and "~ must be blocked if able" (a creature that isn't blocking yet is added).
+      { const blocking = (b) => mine.some((o) => o.blockers.includes(b)); const free = (b) => this.isCreature(b) && !b.tapped && !blocking(b);
+        for (const b of d.battlefield) {
+          if (!free(b)) continue; const ks = this.keywords(b); let want = null;
+          for (const k of ks) if (k.startsWith('mustblock:')) { want = mine.find((a) => a.attacker.id === k.slice(10) && this.canBlock(b, a.attacker)); if (want) break; }
+          if (!want && ks.has('mustblockany')) want = mine.find((a) => this.canBlock(b, a.attacker));
+          if (want) { want.blockers.push(b); this.log(`${b.def.name} blocks ${want.attacker.def.name} (it must block if able).`); }
+        }
+        for (const a of mine) if (!a.blockers.length && this.hasKw(a.attacker, 'mustbeblocked')) { const b = d.battlefield.find((x) => free(x) && this.canBlock(x, a.attacker)); if (b) { a.blockers.push(b); this.log(`${b.def.name} blocks ${a.attacker.def.name} (it must be blocked if able).`); } }
+      }
       // Menace: a single blocker is not allowed.
       for (const a of mine) if (this.hasKw(a.attacker, 'menace') && a.blockers.length === 1) a.blockers = [];
       // Michelangelo, Mutant BFF: "can't be blocked by more than one creature" (v1.73).
       for (const a of mine) if (this.hasKw(a.attacker, 'maxoneblock') && a.blockers.length > 1) a.blockers = a.blockers.slice(0, 1);
+      // v1.127: "can't be blocked except by three or more creatures" (Gorilla Berserkers).
+      for (const a of mine) { const mk = [...this.keywords(a.attacker)].find((k) => k.startsWith('minblock:')); if (mk && a.blockers.length && a.blockers.length < +mk.slice(9)) a.blockers = []; }
       const blocked = mine.filter((a) => a.blockers.length);
       if (blocked.length) this.log(`${d.name} blocks: ${blocked.map((a) => `${a.blockers.map((b) => b.def.name).join(' + ')} → ${a.attacker.def.name}`).join('; ')}.`, 'combat');
       for (const a of blocked) {
@@ -5735,13 +5771,20 @@ export class Game {
     this.io.update();
   }
 
+  // v1.127: "You may have ~ assign its combat damage as though it weren't blocked" — the AI does when it can't kill a blocker.
+  async assignAsUnblocked(atk, blockers, dmg) {
+    const pl = atk.controller;
+    if (pl.isAI) return !blockers.some((b) => this.hasKw(atk, 'deathtouch') || this.toughness(b) - b.damage <= dmg);
+    return !!(await pl.ctrl.yesNo(this, pl, `Have ${atk.def.name} assign its combat damage as though it weren't blocked?`));
+  }
+
   async combatDamage(firstStep) {
     if (this.fogTurn === this.turn) { if (!firstStep) this.log('Combat damage is prevented.'); return; }
     const deals = (p) => {
       const f = this.hasKw(p, 'first strike'); const d = this.hasKw(p, 'double strike');
       return firstStep ? f || d : !f || d;
     };
-    const hits = [];
+    const hits = []; const dealtB = new Set();
     for (const a of this.combat.attackers) {
       const atk = a.attacker;
       if (atk.zone !== 'battlefield') continue;
@@ -5751,6 +5794,7 @@ export class Game {
         if (dmg > 0) {
           const face = a.pw ? (a.pw.zone === 'battlefield' ? { kind: 'perm', perm: a.pw } : null) : { kind: 'player', player: a.defender };
           if (!a.blockers.length) { if (face) hits.push([atk, face, dmg]); }
+          else if (face && this.hasKw(atk, 'asunblocked') && await this.assignAsUnblocked(atk, alive, dmg)) { hits.push([atk, face, dmg]); this.log(`${atk.def.name} assigns its combat damage as though it weren't blocked.`); }
           else if (alive.length) {
             const dt = this.hasKw(atk, 'deathtouch');
             for (let i = 0; i < alive.length && dmg > 0; i++) {
@@ -5764,7 +5808,7 @@ export class Game {
           } else if (this.hasKw(atk, 'trample') && face) hits.push([atk, face, dmg]);
         }
       }
-      for (const b of alive) if (deals(b) && this.power(b) > 0) hits.push([b, { kind: 'perm', perm: atk }, this.power(b)]);
+      for (const b of alive) if (deals(b) && this.power(b) > 0 && !dealtB.has(b)) { dealtB.add(b); hits.push([b, { kind: 'perm', perm: atk }, this.power(b)]); } // a creature blocking two attackers deals its damage to the first
     }
     if (hits.length) await this.io.fx?.('hits', { hits });
     const playerHits = []; const dmgTo = new Map();

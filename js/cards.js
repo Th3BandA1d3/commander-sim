@@ -795,6 +795,48 @@ rule(/^⁅handpick;([a-z ]+);([^;]*);(exile|discard);([01]);([01]);([^⁆]*)⁆$
     ...(who === 'target' ? { target: { playersOnly: true, opponentOnly: m[1] === 'target opponent', count: 1 } } : {}) };
 });
 
+// ---- v1.127 (nightly): shared wordings ----
+// Forced blocks and attacks (rules 509.1c / 508.1d): "Target creature blocks ~ this turn if able" (Lurking Arynx),
+// "Target creature blocks this turn if able", "Target creature attacks this turn if able" (Boiling Blood), and
+// "Target creature can't block ~ this turn" (Burning-Tree Bloodscale). The keyword carries this card's id.
+const FORCE_T = '(target creature|target creature an opponent controls|target creature defending player controls|up to one target creature|target creature you don\'t control)';
+rule(new RegExp(`^${FORCE_T} blocks ~ this turn if able$`), (m) => ({ type: 'pump', p: '+0', t: '+0', keywords: [], kwSrc: 'mustblock', target: parseTarget(m[1]) }));
+rule(new RegExp(`^${FORCE_T} can't block ~ this turn$`), (m) => ({ type: 'pump', p: '+0', t: '+0', keywords: [], kwSrc: 'cantblockvs', target: parseTarget(m[1]) }));
+rule(new RegExp(`^${FORCE_T} blocks this turn if able$`), (m) => ({ type: 'pump', p: '+0', t: '+0', keywords: ['mustblockany'], target: parseTarget(m[1]) }));
+rule(new RegExp(`^${FORCE_T} attacks this turn if able$`), (m) => ({ type: 'pump', p: '+0', t: '+0', keywords: ['mustattack'], target: parseTarget(m[1]) }));
+// Walls: "~ can attack this turn as though it didn't have defender" (Dark Maze, Glade Watcher).
+rule(/^~ can attack this turn as though it didn't have defender$/, () => ({ type: 'pump', p: '+0', t: '+0', keywords: ['attacksDespiteDefender'], who: 'self' }));
+// "Switch target creature's power and toughness until end of turn" (Twisted Image, Inside Out) — rule 613.4d.
+rule(/^switch (target creature's|~'s) power and toughness until end of turn$/, (m) => ({ type: 'switchPT', ...(m[1] === "~'s" ? { who: 'self' } : { target: parseTarget('target creature') }) }));
+// "Target creature has base power and toughness 0/2 until end of turn" (Diminish, Ovinize), "~ has base power and toughness …".
+rule(/^(target creature|~) has base power and toughness (\d+)\/(\d+) until end of turn$/, (m) => ({ type: 'setBase', p: +m[2], t: +m[3], ...(m[1] === '~' ? { who: 'self' } : { target: parseTarget(m[1]) }) }));
+// Ayli, Bushmeat Poacher: "You gain life equal to the sacrificed creature's toughness."
+rule(/^you gain life equal to the sacrificed creature's toughness$/, () => ({ type: 'gainLife', n: 'x', xCount: '@sacToughness' }));
+// Burn Down the House: "~ deals 5 damage to each creature and each planeswalker."
+rule(/^(~|it) deals (\d+|x) damage to each creature and each planeswalker$/, (m) => ({ type: 'damage', n: m[2], who: 'all', filter: { types: ['creature', 'planeswalker'] }, players: false }));
+// "Tap ~." (Cement Shoes' granted trigger, Deep Spawn); "~ phases out." (Blink Dog, Crystal Golem).
+rule(/^tap (?:~|this creature|this permanent)$/, () => ({ type: 'tap', onSelf: true }));
+rule(/^(?:~|this creature) phases out$/, () => ({ type: 'phaseOut', onSelf: true }));
+// "Prevent the next 1 damage that would be dealt to ~ this turn." (Ethereal Champion, Balduvian Hydra)
+rule(/^prevent the next (\d+|x) damage that would be dealt to ~ this turn$/, (m) => ({ type: 'preventNext', n: m[1] === 'x' ? 'x' : +m[1], onSelf: true }));
+// Barkform Harvester: "Put target card from your graveyard on the bottom of your library."
+rule(/^put target (?:([a-z]+) )?card from your graveyard on (top|the bottom) of your library$/, (m) => ({ type: 'gyToLibrary', n: 1, upTo: false, filter: m[1] || '', top: m[2] === 'top', own: true }));
+// "You and target opponent each draw two cards." (Commander William Riker)
+rule(new RegExp(`^you and target (opponent|player) each draw ${NUM} cards?$`), (m) => [{ type: 'draw', n: m[2] }, { type: 'draw', n: m[2], who: 'target', target: { playersOnly: true, count: 1, ...(m[1] === 'opponent' ? { opponentOnly: true } : {}) } }]);
+// Inner Struggle: "Target creature deals damage to itself equal to its power."
+rule(/^(target creature|target creature an opponent controls) deals damage to itself equal to its power$/, (m) => ({ type: 'selfHarm', target: parseTarget(m[1]) }));
+// Arms of Hadar: "Creatures target player controls get -2/-2 until end of turn."
+rule(/^creatures target (player|opponent) controls get ([+-]\d+)\/([+-]\d+) until end of turn$/, (m) => ({ type: 'pumpTargetPlayer', p: +m[2], t: +m[3], target: { playersOnly: true, count: 1, ...(m[1] === 'opponent' ? { opponentOnly: true } : {}) } }));
+// Homesickness, Donatello: "Tap up to two target creatures. Put a stun counter on each of them."
+rule(/^put (?:a|one) stun counter on each of them$/, () => ({ type: 'addCounter', kind: 'stun', n: 1, onPrev: true }));
+// Belligerent Hatchling, Ebon Praetor: "Remove a -1/-1 counter from ~."
+const CTR_KIND = { '+1/+1': 'p1p1', '-1/-1': 'm1m1', '+1/+0': 'p1p0', '+0/+1': 'p0p1', '+2/+2': 'p2p2' };
+rule(new RegExp(`^remove ${NUM} ([+-]\\d+\\/[+-]\\d+) counters? from ~$`), (m) => (CTR_KIND[m[2]] ? { type: 'removeSelfCounter', n: m[1], kind: CTR_KIND[m[2]] } : null));
+// Avarax, Daru Cavalier: "You may search your library for a card named ~, reveal it, put it into your hand, then shuffle."
+rule(/^(?:you may )?search your library for (?:a|up to \w+) cards? named ~, reveal (?:it|them), put (?:it|them) into your hand, then shuffle$/, () => ({ type: 'tutor', filter: '', dest: 'hand', named: true }));
+// Ingest (and Ulamog's Crusher-likes): "Exile the top card of that player's library" / "That player exiles the top card …".
+rule(new RegExp(`^exile the top (?:${NUM} )?cards? of (that player's|target player's|target opponent's|each opponent's|defending player's) library$`), (m) => { const w = m[2].replace(/'s$/, ''); const e = { type: 'exileTopOf', n: m[1] || 1, who: EXILE_TOP_WHO[w] }; if (e.who === 'target') e.target = { playersOnly: true, count: 1, ...(w === 'target opponent' ? { opponentOnly: true } : {}) }; return e; });
+
 export function parseEffectText(text, depth = 0) {
   const effects = []; const unhandled = [];
   const t0 = stripReminder(text); const t = t0.includes('•') ? t0 : mergeHandPick(t0);
@@ -1990,6 +2032,9 @@ export function classText(oracle, level) {
 export const KW_EXPAND = [
   // Champion a/an <type> (702.72, v1.43): exile another one you control or sacrifice it; it comes back when this leaves.
   [/^champion an? (.+?)$/, (m) => `When ~ enters, sacrifice it unless you exile another ${m[1]} you control.\nWhen ~ leaves the battlefield, return the exiled card to the battlefield under its owner's control.`],
+  // v1.127: Ingest (702.115); Reinforce N—{cost} (702.77: discard this card from your hand for counters on a creature).
+  [/^ingest$/, () => "Whenever ~ deals combat damage to a player, that player exiles the top card of their library."],
+  [/^reinforce (\w+)\s?[—-]\s?(\{.+\})$/, (m) => `${m[2].toUpperCase()}, Discard ~: Put ${m[1]} +1/+1 counter${m[1] === '1' || m[1] === 'one' ? '' : 's'} on target creature.`],
   [/^afterlife (\d+)$/, (m) => `When ~ dies, create ${m[1]} 1/1 white and black Spirit creature tokens with flying.`],
   // Renown N (702.112): only once — the creature becomes renowned (v1.114: "as long as ~ is renowned" reads it).
   [/^renown (\d+)$/, (m) => `Whenever ~ deals combat damage to a player, if ~ isn't renowned, put ${m[1]} +1/+1 counters on ~ and ~ becomes renowned.`],
@@ -2860,6 +2905,7 @@ function parseStatic(l) {
   if (/^creatures you control can boast twice during each of your turns rather than once$/.test(l)) return { kind: 'boastTwice' };
   if (/^you can't play lands or cast spells from your hand$/.test(l)) return { kind: 'noHandPlay' };
   if (/^your opponents can't gain life$/.test(l)) return { kind: 'oppNoLifeGain' };
+  if (/^players can't gain life$/.test(l)) return { kind: 'noLifeGain' }; // Erebos, Everlasting Torment
   if (/^if an opponent would lose life during your turn, they lose twice that much life instead$/.test(l)) return { kind: 'doubleOppLoss' };
   if (/^~ can't attack or block unless you have the city's blessing$/.test(l)) return { kind: 'selfIf', p: 0, t: 0, keywords: ['pacified'], cond: { k: 'not', c: { k: 'cityBlessing' } } };
   { const tp = topPermission(l); if (tp) return tp; }
@@ -3037,6 +3083,18 @@ function parseStatic(l) {
   // types", "can't be blocked and has shroud", "has flying and ward {4}", "gets +10/+10 and loses flying", "has trample and "…"").
   { const a = attachedClauses(l); if (a) return a; }
   if ((m = /^(equipped|enchanted) creature can't attack or block$/.exec(l))) return { kind: 'pacifism' };
+  // v1.127 (nightly): blocking rules on the card itself.
+  if (/^~ must be blocked if able$/.test(l)) return { kind: 'selfKeyword', keywords: ['mustbeblocked'] }; // Canopy Stalker
+  if (/^~ can block an additional creature each combat$/.test(l)) return { kind: 'selfKeyword', keywords: ['extrablock'] }; // Foriysian Brigade
+  if (/^~ can block any number of creatures$/.test(l)) return { kind: 'selfKeyword', keywords: ['blockany'] }; // Avatar of Hope
+  if ((m = /^~ can't be blocked by creatures with power (\d+) or greater$/.exec(l))) return { kind: 'selfKeyword', keywords: ['evadeGE:' + m[1]] }; // Amrou Kithkin
+  if ((m = /^~ can't be blocked except by (two|three|four|\d+) or more creatures$/.exec(l))) return { kind: 'selfKeyword', keywords: ['minblock:' + wordToNum(m[1], 2)] }; // Gorilla Berserkers
+  if ((m = /^~ can't be blocked by (artifact|white|blue|black|red|green) creatures$/.exec(l))) return { kind: 'selfKeyword', keywords: ['evadeBy:' + m[1]] }; // Argothian Pixies
+  if (/^all creatures able to block ~ do so$/.test(l)) return { kind: 'selfKeyword', keywords: ['lure'] }; // Breaker of Armies
+  if (/^(?:you may have )?~ (?:may )?assigns? its combat damage as though it weren't blocked$/.test(l)) return { kind: 'selfKeyword', keywords: ['asunblocked'] }; // Thorn Elemental
+  if (/^if you would gain life, you gain twice that much life instead$/.test(l)) return { kind: 'lifeDouble' }; // Boon Reflection
+  if (/^enchanted creature can't attack or block, and its activated abilities can't be activated$/.test(l)) return [{ kind: 'pacifism' }, { kind: 'attached', p: 0, t: 0, keywords: ['noactivate'] }]; // Arrest
+  if (/^enchanted creature can't attack$/.test(l)) return { kind: 'attached', p: 0, t: 0, keywords: ['noattack'] }; // Captured by the Consulate
   if (/^~ can't be blocked$/.test(l)) return { kind: 'selfKeyword', keywords: ['unblockable'] };
   if (/^~ can't block$/.test(l)) return { kind: 'cantBlock' };
   if ((m = /^~ gets \+(\d+)\/\+(\d+) for each/.exec(l))) return null;
@@ -3341,8 +3399,8 @@ rule(/^(~|it) deals ([a-z0-9]+) damage to (?:each (.+?) and each opponent|each o
 // v1.126: Ulamog, the Ceaseless Hunger "Defending player exiles the top twenty cards of their library"; Sire of Stagnation
 // "That player exiles the top two cards of their library and you draw two cards."
 const EXILE_TOP_WHO = { 'defending player': 'defending', 'that player': 'that', 'target player': 'target', 'target opponent': 'target', 'each opponent': 'eachOpponent', 'each player': 'each' };
-rule(new RegExp(`^(defending player|that player|target player|target opponent|each opponent|each player) exiles? the top ${NUM} cards? of (?:their|his or her) library(?: and you draw ${NUM} cards?)?$`), (m) => {
-  const who = EXILE_TOP_WHO[m[1]]; const e = { type: 'exileTopOf', n: m[2], who };
+rule(new RegExp(`^(defending player|that player|target player|target opponent|each opponent|each player) exiles? the top (?:${NUM} )?cards? of (?:their|his or her) library(?: and you draw ${NUM} cards?)?$`), (m) => {
+  const who = EXILE_TOP_WHO[m[1]]; const e = { type: 'exileTopOf', n: m[2] || 1, who };
   if (who === 'target') e.target = { playersOnly: true, count: 1, ...(m[1] === 'target opponent' ? { opponentOnly: true } : {}) };
   return m[3] ? [e, { type: 'draw', n: m[3] }] : e;
 });

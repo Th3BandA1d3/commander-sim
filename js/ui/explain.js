@@ -42,8 +42,15 @@ export function describeTarget(t) {
   return `${n} ${d}`;
 }
 
+// v1.127: words for the engine's combat keywords that aren't printed keywords.
+const KW_WORDS = { mustbeblocked: 'must be blocked if able', extrablock: 'can block an additional creature each combat', blockany: 'can block any number of creatures',
+  lure: 'all creatures able to block it do so', asunblocked: "may assign its combat damage as though it weren't blocked", noactivate: "its activated abilities can't be activated",
+  noattack: "can't attack", mustblockany: 'blocks this turn if able', mustattack: 'attacks this turn if able', attacksDespiteDefender: "can attack as though it didn't have defender" };
+export const kwWords = (k) => KW_WORDS[k] || (/^evadeGE:/.test(k) ? `can't be blocked by creatures with power ${k.slice(8)} or greater` : /^evadeBy:/.test(k) ? `can't be blocked by ${k.slice(8)} creatures`
+  : /^minblock:/.test(k) ? `can't be blocked except by ${k.slice(9)} or more creatures` : k);
 const whoText = (e) => {
   if (e.target) return describeTarget(e.target);
+  if (e.onSelf) return 'this card';
   if (e.onPrev) return 'the creature(s) chosen earlier';
   return {
     creatureOrVehicle: 'each creature and Vehicle you control', self: 'this card', subject: 'the creature that triggered it', allYours: `${e.other ? 'other ' : ''}creatures you control${e.subtype ? ` (${typeName(e.subtype)})` : ''}`,
@@ -58,7 +65,7 @@ const many = (e) => (e.xCount ? `X (${countText(e.xCount)})` : num(e.n));
 export function countText(x) {
   if (/^@devotion:/.test(String(x || ''))) return `your devotion to ${COLOR[x.slice(10)] || x.slice(10)}`;
   return {
-    '@dmgDealt': 'the damage dealt this way', '@sacPower': "the sacrificed creature's power", '@hand': 'cards in your hand', '@life': 'your life total', '@amount': 'that much', '@prevCmc': "its mana value",
+    '@dmgDealt': 'the damage dealt this way', '@sacPower': "the sacrificed creature's power", '@sacToughness': "the sacrificed creature's toughness", '@hand': 'cards in your hand', '@life': 'your life total', '@amount': 'that much', '@prevCmc': "its mana value",
     '@destroyed': 'creatures destroyed this way', '@selfP1P1': '+1/+1 counters on this card', '@damagedCount': 'creatures dealt damage this way',
     '@attackingSubtype': 'the attacking creatures of that type', '@spellColors': "that spell's colours", '@discardedMv': "the discarded card's mana value", '@prevMv': "its mana value", '@chosenTypeCount': 'your permanents of the chosen type', '@targetPower': "that creature's power", '@spellMv': "that spell's mana value", '@oppsAttacked': 'opponents you attacked this combat',
   }[x] || String(x || '').replace(/^the number of /, '');
@@ -171,7 +178,8 @@ const E = {
     const bits = [];
     if (e.p !== '+0' || e.t !== '+0') bits.push(`${e.p}/${e.t}`);
     const kws = (e.keywords || []).map((k) => (k.startsWith('prot:') ? `protection from ${PROT[k.slice(5)]}` : k === 'cantblock' ? "can't block" : k === 'unblockable' ? "can't be blocked" : k === 'noabilities' ? 'loses all abilities' : k.replace(/^annihilator:/, 'annihilator ')));
-    if (kws.length) bits.push(kws.join(', '));
+    if (kws.length) bits.push(kws.map(kwWords).join(', '));
+    if (e.kwSrc) bits.push(e.kwSrc === 'mustblock' ? 'blocks this card this turn if able' : "can't block this card this turn");
     if (e.choice) bits.push(`one of ${e.choice.join(' / ')} (chosen on resolution)`);
     if (e.protChoice) bits.push('protection from a colour chosen on resolution');
     return `${whoText(e)}: ${bits.join(' + ') || 'nothing'} ${e.whileSrc ? 'for as long as you control this permanent' : e.dur === 'next' ? 'until your next turn' : 'until end of turn'}`;
@@ -208,7 +216,7 @@ const E = {
   levelCounter: () => 'put a level counter on this creature (its LEVEL bands give it new power/toughness and abilities)',
   exileUntilCast: (e) => `${e.who === 'you' ? 'exile cards from the top of your library' : "the target opponent exiles cards from the top of their library"} until a ${e.filter} card${e.maxMv != null ? ` with mana value ${e.maxMv === '@lesser' ? 'less than this card\'s' : '≤' + e.maxMv}` : ''}; you may cast it free${e.bottom ? ', the rest go to the bottom in a random order' : ''}`,
   tuck: (e) => `put the target on ${e.top ? 'top' : 'the bottom'} of its owner's library`,
-  gyToLibrary: (e) => `put ${e.upTo ? 'up to ' : ''}${num(e.n)} ${e.filter || ''} card(s) from ${e.opp ? "an opponent's" : 'a'} graveyard on ${e.top ? 'top' : 'the bottom'} of its owner's library`,
+  gyToLibrary: (e) => `put ${e.upTo ? 'up to ' : ''}${num(e.n)} ${e.filter || ''} card(s) from ${e.opp ? "an opponent's" : e.own ? 'your' : 'a'} graveyard on ${e.top ? 'top' : 'the bottom'} of its owner's library`,
   exileDamagedThisWay: () => 'a creature dealt damage this way that would die this turn is exiled instead',
   prepare: () => 'this permanent becomes prepared (you may cast a copy of its spell; doing so unprepares it)',
   empowerJace: (e) => `put ${num(e.n)} loyalty counter(s) on your Jace token (first creating a blue Jace planeswalker token with "[-1]: Surveil 1" and "[-3]: Draw a card" if you have none)`,
@@ -220,7 +228,11 @@ const E = {
   revealUntil: (e) => `reveal until a ${e.filter} card, put it ${e.dest === 'battlefield' ? 'onto the battlefield' : 'into your hand'}, the rest ${e.rest === 'graveyard' ? 'into your graveyard' : 'on the bottom'}`,
   revealPut: (e) => `reveal cards and put the ${e.filter || 'matching'} ones ${e.dest === 'battlefield' ? 'onto the battlefield' : 'into your hand'}`,
   topToHandIf: (e) => `look at the top card; if it's a ${e.filter}${e.chosen ? ' of the chosen type' : ''}, put it ${e.toBattlefield ? 'onto the battlefield' : 'into your hand'}`,
-  tutor: (e) => `search your library for a ${e.filter} card and put it ${e.dest === 'battlefield' ? 'onto the battlefield' : 'into your hand'}`,
+  switchPT: (e) => `switch ${whoText(e)}'s power and toughness until end of turn`,
+  selfHarm: (e) => `${whoText(e)} deals damage to itself equal to its power`,
+  pumpTargetPlayer: (e) => `creatures the target player controls get ${e.p >= 0 ? '+' : ''}${e.p}/${e.t >= 0 ? '+' : ''}${e.t} until end of turn`,
+  removeSelfCounter: (e) => `remove ${num(e.n)} ${e.kind} counter(s) from this card`,
+  tutor: (e) => e.named ? 'search your library for a card with the same name as this card and put it into your hand' : `search your library for a ${e.filter} card and put it ${e.dest === 'battlefield' ? 'onto the battlefield' : 'into your hand'}`,
   ramp: (e) => `search for ${num(e.n)} ${e.filter} card(s) and put ${e.dest === 'battlefield' ? `onto the battlefield${e.tapped ? ' tapped' : ''}` : 'into your hand'}`,
   searchToGy: (e) => `search your library for a ${e.filter} card and put it into your graveyard`, prevRamp: () => "its controller may search for a basic land and put it onto the battlefield",
   destroySelf: () => 'destroy this permanent', exhume: () => 'each player puts a creature card from their graveyard onto the battlefield', devotionMana: () => 'choose a colour and add mana of it equal to your devotion to it',
@@ -351,7 +363,7 @@ export function explainTrigger(t) {
 export function explainStatic(st) {
   const who = st.filter && typeof st.filter === 'object' && !Array.isArray(st.filter) ? describeFilter(st.filter) : st.subtype === '@chosen' ? `${st.other ? 'other ' : ''}creatures you control of the chosen type` : st.subtype ? `${st.other ? 'other ' : ''}${typeName(st.subtype)}s you control` : st.kind === 'selfIf' ? 'this card' : st.kind === 'attachedIf' || st.kind === 'attached' ? 'the creature it is attached to' : `${st.other ? 'other ' : ''}creatures you control`;
   const pt = (st.p || st.t) ? `${st.p >= 0 ? '+' : ''}${st.p}/${st.t >= 0 ? '+' : ''}${st.t}${st.perCounter ? ` for each ${st.perCounter} counter on this card` : ''}` : '';
-  const bits = [pt, (st.keywords || []).map((k) => (k === 'goadedAura' ? 'goaded' : k)).join(', ')].filter(Boolean).join(' and ');
+  const bits = [pt, (st.keywords || []).map((k) => (k === 'goadedAura' ? 'goaded' : kwWords(k))).join(', ')].filter(Boolean).join(' and ');
   const cond = st.cond ? ` (only while ${explainCond(st.cond)})` : '';
   const S = {
     preventToYou: () => `prevent ${st.n} of each damage a ${st.creature ? 'creature' : 'source'} would deal to you${st.combat ? ' in combat' : ''}`,
@@ -363,7 +375,8 @@ export function explainStatic(st) {
     dmgToOppPlus: () => `${st.other ? 'other sources' : 'sources'} you control deal ${st.plus || 1} more damage to opponents and their permanents`,
     folkHero: () => 'your commander creatures draw you a card (once each turn) when you cast a spell that shares a creature type with them',
     anthem: () => `${who}: ${bits || '—'}`, selfIf: () => `this card: ${bits || '—'}`, attachedIf: () => `the creature it is attached to: ${bits || '—'}`, attached: () => `the creature it is attached to: ${bits || '—'}`,
-    selfKeyword: () => `this card has ${(st.keywords || []).join(', ')}`, selfKwIf: () => `this card has ${(st.keywords || []).join(', ')} while ${st.when}`, cantBlock: () => "this card can't block",
+    selfKeyword: () => `this card has ${(st.keywords || []).map(kwWords).join(', ')}`,
+    noLifeGain: () => "players can't gain life", lifeDouble: () => 'if you would gain life, you gain twice that much instead', selfKwIf: () => `this card has ${(st.keywords || []).join(', ')} while ${st.when}`, cantBlock: () => "this card can't block",
     deckRule: () => 'a deck-building rule (more than one copy is allowed); nothing to do in a game', perEach: () => `this card gets +${st.p}/+${st.t} for each ${st.count}`, ptManual: () => `its size counts "${st.count}", which the game can't count yet — set it with +1/+1 counters (it won't die for having 0 toughness)`, cdaPT: () => `${st.which === 'toughness' ? 'toughness equals' : st.which === 'power' ? 'power equals' : 'power and toughness equal'} ${/^@/.test(st.count) ? countText(st.count) : 'the number of ' + st.count}`,
     etbCounters: () => `${st.cond?.k === 'kicked' ? 'if kicked, ' : ''}enters with ${st.n === '@kicks' ? 'a counter per kick' : st.n === '@xPaid' ? 'X' : st.n === '@count' ? `a counter for each ${st.count}` : st.n} ${({ p1p1: '+1/+1', m1m1: '-1/-1', p1p0: '+1/+0', p0p1: '+0/+1', p2p2: '+2/+2' })[st.counter] || st.counter} counter(s)`,
     etbBonus: () => `each other ${typeName(st.subtype)} you control enters with extra +1/+1 counters`, counterMult: () => 'extra +1/+1 counters whenever counters are put on your creatures',

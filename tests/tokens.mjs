@@ -893,7 +893,7 @@ await test('every effect, condition, trigger event and always-on ability has a p
   assert.deepEqual(types.filter((t) => !explained(t)), [], 'effect types without words');
   const conds = all(/\{ k: '([a-zA-Z0-9]+)'/g).filter((k) => !/^[A-Z]$|^merfolk$/.test(k));
   assert.deepEqual(conds.filter((k) => explainCond({ k }) === k), [], 'conditions without words');
-  const statics = all(/kind: '([a-zA-Z0-9]+)'/g).filter((k) => !['ability', 'clue', 'equip', 'p1p1', 'm1m1', 'pressure'].includes(k));
+  const statics = all(/kind: '([a-zA-Z0-9]+)'/g).filter((k) => !['ability', 'clue', 'equip', 'p1p1', 'm1m1', 'stun', 'pressure'].includes(k));
   assert.deepEqual(statics.filter((k) => explainStatic({ kind: k }) === k), [], 'always-on kinds without words');
   assert.deepEqual(all(/event: '([a-zA-Z0-9]+)'/g).filter((ev) => !EVENTS[ev]), [], 'trigger events without words');
   assert.match(explainEffect({ type: 'draw', n: 'a', who: 'you', cond: { k: 'attacked' } }), /^only if you attacked this turn: you draw a card$/);
@@ -5125,6 +5125,112 @@ console.log('v1.126 weekly fixes (Frodo, Thranduil, Ulalek, Halvar decks)');
       const c = RD.find((x) => x.name === n); setPreviewCard({ name: n, oracle_text: c.oracle_text, type_line: c.type_line });
       assert.deepEqual(unhandledOf(makeDef(c)), [], n + ' (card editor)'); setPreviewCard(null);
     }
+  });
+}
+
+console.log('Nightly v1.127');
+{
+  const bear = (n = 'Test Bear', p = '2', t = '2', ty = 'Creature — Bear') => card(n, ty, '', { power: p, toughness: t });
+  const runOn = (g, pl, effects, source, targets = []) => g.runEffects(effects, { source, controller: pl, targets });
+  const fight = async (g, a, b, atk, blocks = []) => { g.active = 0; atk.forEach((x) => { x.sick = false; }); a.ctrl.declareAttackers = async () => atk.map((x) => ({ attacker: x, defender: b })); b.ctrl.declareBlockers = async () => blocks; await g.combatPhase(a); };
+  await test('blocking rules: must be blocked, extra blocks, power-3 evasion, three-or-more blockers, artifact evasion, lure', async () => {
+    for (const n of ['Canopy Stalker', 'Foriysian Brigade', 'Amrou Kithkin', 'Gorilla Berserkers', 'Argothian Sprite', 'Breaker of Armies', 'Deathcoil Wurm']) assert.deepEqual(unhandledOf(real(n)), [], n);
+    let g = game(); let [a, b] = g.players;
+    const st = await onField(g, a, real('Canopy Stalker')); const wall = await onField(g, b, bear('Wall', '0', '4'));
+    await fight(g, a, b, [st]); assert.equal(wall.zone, 'graveyard', 'Canopy Stalker had to be blocked');
+    g = game(); [a, b] = g.players;
+    const k = await onField(g, a, real('Amrou Kithkin')); const big = await onField(g, b, bear('Big', '3', '3')); const small = await onField(g, b, bear('Small', '2', '2'));
+    assert.ok(!g.canBlock(big, k)); assert.ok(g.canBlock(small, k));
+    const sp = await onField(g, a, real('Argothian Sprite')); const golem = await onField(g, b, card('Golem', 'Artifact Creature — Golem', '', { power: '1', toughness: '1' })); assert.ok(!g.canBlock(golem, sp)); assert.ok(g.canBlock(small, sp));
+    g = game(); [a, b] = g.players;
+    const gb = await onField(g, a, real('Gorilla Berserkers')); const b1 = await onField(g, b, bear('B1', '1', '9')); const b2 = await onField(g, b, bear('B2', '1', '9'));
+    const life = b.life; await fight(g, a, b, [gb], [{ attacker: gb, blocker: b1 }, { attacker: gb, blocker: b2 }]);
+    assert.equal(b.life, life - 2, 'two blockers are not enough: it is unblocked');
+    g = game(); [a, b] = g.players;
+    const x1 = await onField(g, a, bear('X1', '1', '1')); const x2 = await onField(g, a, bear('X2', '1', '1')); const fb = await onField(g, b, real('Foriysian Brigade'));
+    const l2 = b.life; await fight(g, a, b, [x1, x2], [{ attacker: x1, blocker: fb }, { attacker: x2, blocker: fb }]);
+    assert.equal(b.life, l2, 'the Brigade blocked both'); assert.equal(fb.zone, 'battlefield'); assert.equal(fb.damage, 2); assert.equal([x1.zone, x2.zone].filter((z) => z === 'graveyard').length, 1, 'it deals its damage to one of them');
+    g = game(); [a, b] = g.players;
+    const br = await onField(g, a, real('Breaker of Armies')); const c1 = await onField(g, b, bear('C1', '1', '1')); const c2 = await onField(g, b, bear('C2', '1', '1'));
+    await fight(g, a, b, [br]); assert.equal(c1.zone, 'graveyard'); assert.equal(c2.zone, 'graveyard');
+  });
+  await test('forced blocks and attacks; Thorn Elemental-style damage past blockers; attack despite defender', async () => {
+    const g = game(); const [a, b] = g.players;
+    const ary = await onField(g, a, real('Lurking Arynx')); const victim = await onField(g, b, bear('Victim', '1', '1'));
+    await runOn(g, a, real('Lurking Arynx').activated[0].effects, ary, [[{ kind: 'perm', perm: victim }]]);
+    await fight(g, a, b, [ary]); assert.equal(victim.zone, 'graveyard', 'it had to block the Arynx');
+    const g2 = game(); const [a2, b2] = g2.players;
+    const bt = await onField(g2, a2, real('Burning-Tree Bloodscale')); const blk = await onField(g2, b2, bear('Blocker', '1', '1'));
+    await runOn(g2, a2, real('Burning-Tree Bloodscale').activated[0].effects, bt, [[{ kind: 'perm', perm: blk }]]);
+    assert.ok(!g2.canBlock(blk, bt), "it can't block the Bloodscale"); const other = await onField(g2, a2, bear('Other')); assert.ok(g2.canBlock(blk, other));
+    const lazy = await onField(g2, a2, bear('Lazy')); await runOn(g2, a2, parseEffectText('Target creature attacks this turn if able.').effects, null, [[{ kind: 'perm', perm: lazy }]]);
+    assert.ok(g2.mustAttackEach(lazy));
+    const wurm = await onField(g2, a2, real('Deathcoil Wurm')); const chump = await onField(g2, b2, bear('Chump', '1', '9'));
+    const life = b2.life; g2.sacrifice(blk); await fight(g2, a2, b2, [wurm], [{ attacker: wurm, blocker: chump }]);
+    assert.equal(b2.life, life - 7, 'damage went to the player'); assert.equal(chump.damage, 0);
+    const maze = await onField(g2, a2, real('Dark Maze')); maze.sick = false; assert.ok(!g2.canAttack(maze));
+    await runOn(g2, a2, real('Dark Maze').activated[0].effects.slice(0, 1), maze); assert.ok(g2.canAttack(maze));
+  });
+  await test("switch power and toughness; base P/T until end of turn; creatures target player controls get -2/-2; Inner Struggle", async () => {
+    for (const n of ['Twisted Image', 'Inside Out', 'Diminish', 'Arms of Hadar', 'Inner Struggle']) assert.deepEqual(unhandledOf(real(n)), [], n);
+    const g = game(); const [a, b] = g.players;
+    const wall = await onField(g, b, bear('Wall', '0', '5'));
+    await runOn(g, a, real('Inside Out').spell.effects.slice(0, 1), g.makeCard(real('Inside Out'), a), [[{ kind: 'perm', perm: wall }]]);
+    await g.checkSBA(); assert.equal(wall.zone, 'graveyard', '0/5 becomes 5/0 and dies');
+    const ogre = await onField(g, b, bear('Ogre', '5', '5'));
+    await runOn(g, a, real('Diminish').spell.effects, null, [[{ kind: 'perm', perm: ogre }]]); assert.deepEqual([g.power(ogre), g.toughness(ogre)], [1, 1]);
+    ogre.temp = []; const sm = await onField(g, b, bear('Small', '2', '2'));
+    await runOn(g, a, real('Arms of Hadar').spell.effects, null, [[{ kind: 'player', player: b }]]); await g.checkSBA();
+    assert.equal(sm.zone, 'graveyard'); assert.equal(g.power(ogre), 3);
+    const mc = g.makeCard(real('Marsh Casualties'), a); mc.flags.kicks = 1; const three = await onField(g, b, bear('Three', '3', '3')); ogre.temp = [];
+    await runOn(g, a, real('Marsh Casualties').spell.effects, mc, [[{ kind: 'player', player: b }]]); assert.equal(g.power(three), 1, 'kicked: -2/-2 instead'); assert.equal(g.power(ogre), 3);
+    three.temp = []; ogre.temp = [];
+    const fat = await onField(g, b, bear('Fat', '4', '4')); await runOn(g, a, real('Inner Struggle').spell.effects, null, [[{ kind: 'perm', perm: fat }]]); await g.checkSBA();
+    assert.equal(fat.zone, 'graveyard');
+  });
+  await test('life: players can\'t gain life, Boon Reflection doubles; Bushmeat Poacher gains the sacrificed toughness', async () => {
+    const g = game(); const [a, b] = g.players;
+    const boon = await onField(g, a, real('Boon Reflection')); let l = a.life; g.gainLife(a, 3); assert.equal(a.life, l + 6);
+    const cm = await onField(g, b, real('Giant Cindermaw')); l = a.life; g.gainLife(a, 3); assert.equal(a.life, l, "nobody gains life");
+    g.sacrifice(cm); g.sacrifice(boon);
+    const bp = await onField(g, a, real('Bushmeat Poacher')); bp.sick = false; const wall = await onField(g, a, bear('Snack', '0', '4'));
+    a.ctrl.chooseCards = async (gg, p, o) => o.cards.filter((x) => x === wall).slice(0, o.max);
+    l = a.life; a.pool = ['C']; g.addMana?.(a, ['C']);
+    const ok = await g.activate(a, bp, 0); assert.ok(ok !== false, 'activated'); assert.equal(wall.zone, 'graveyard'); assert.equal(a.life, l + 4);
+  });
+  await test('Arrest stops attacks, blocks and abilities; Captured by the Consulate stops attacks', async () => {
+    const g = game(); const [a, b] = g.players;
+    const elf = await onField(g, b, card('Mana Elf', 'Creature — Elf', '{T}: Add {G}.', { power: '1', toughness: '1' })); elf.sick = false;
+    { const { manaSources: ms } = await import('../js/mana.js'); assert.ok(ms(g, b).some((s) => s.perm === elf), 'a mana source before'); }
+    const ar = g.makeCard(real('Arrest'), a); g.put(ar, a, 'battlefield'); ar.attachedTo = elf;
+    assert.ok(!g.canAttack(elf)); assert.ok(g.hasKw(elf, 'noactivate')); const { manaSources } = await import('../js/mana.js'); assert.ok(!manaSources(g, b).some((s) => s.perm === elf));
+    const cap = real('Captured by the Consulate'); assert.equal(cap.statics.find((s) => s.kind === 'attached').keywords[0], 'noattack');
+  });
+  await test('self effects: Tap ~, ~ phases out, prevent the next damage to ~, remove a -1/-1 counter, search for a card named ~, stun each of them', async () => {
+    for (const n of ['Crystal Golem', 'Ethereal Champion', 'Belligerent Hatchling', 'Avarax', 'Homesickness', 'Commander William Riker', 'Barkform Harvester', 'Culling Drone', 'Brighthearth Banneret', 'Burn Down the House']) assert.deepEqual(unhandledOf(real(n)), [], n);
+    const g = game(); const [a, b] = g.players;
+    const gol = await onField(g, a, real('Crystal Golem')); await runOn(g, a, real('Crystal Golem').triggers[0].effects, gol); assert.ok(gol.phasedOut || gol.flags.phasedOut || gol.zone !== 'battlefield' || g.isPhasedOut?.(gol), 'phased out');
+    const ch = await onField(g, a, real('Ethereal Champion')); await runOn(g, a, real('Ethereal Champion').activated[0].effects, ch); assert.equal(ch.preventShield.n, 1);
+    const hat = await onField(g, a, real('Belligerent Hatchling')); assert.equal(hat.counters.m1m1, 4);
+    await runOn(g, a, real('Belligerent Hatchling').triggers[0].effects, hat); assert.equal(hat.counters.m1m1, 3);
+    const av = real('Avarax'); const copy = g.makeCard(av, a); g.put(copy, a, 'library');
+    const ava = await onField(g, a, av); await g.resolveStack?.(); a.ctrl.chooseCards = async (gg, p, o) => o.cards.slice(0, o.max);
+    await runOn(g, a, av.triggers[0].effects, ava); assert.equal(copy.zone, 'hand');
+    const t1 = await onField(g, b, bear('T1')); const t2 = await onField(g, b, bear('T2'));
+    await runOn(g, a, parseEffectText('Tap up to two target creatures. Put a stun counter on each of them.').effects, null, [[{ kind: 'perm', perm: t1 }, { kind: 'perm', perm: t2 }]]);
+    assert.ok(t1.tapped && t2.tapped); assert.equal(t1.counters.stun, 1); assert.equal(t2.counters.stun, 1);
+    const shoes = parseEffectText('Tap ~.').effects; const me = await onField(g, a, bear('Me')); await runOn(g, a, shoes, me); assert.ok(me.tapped);
+    const ha = a.hand.length; const hb = b.hand.length; await runOn(g, a, real('Commander William Riker').activated[0].effects, null, [[], [{ kind: 'player', player: b }]]);
+    assert.equal(a.hand.length, ha + 2); assert.equal(b.hand.length, hb + 2);
+    const gyc = g.makeCard(bear('Dead Bear'), a); g.put(gyc, a, 'graveyard'); const theirs = g.makeCard(bear('Their Dead'), b); g.put(theirs, b, 'graveyard');
+    await runOn(g, a, real('Barkform Harvester').activated[0].effects, null); assert.equal(gyc.zone, 'library'); assert.equal(theirs.zone, 'graveyard');
+    const lib = b.library.length; await runOn(g, a, parseEffectText('Exile the top card of that player\'s library.').effects, null, [], ); 
+    const cd = real('Culling Drone'); const tr = cd.triggers.find((t) => t.effects.some((e) => e.type === 'exileTopOf')); assert.ok(tr, 'ingest trigger');
+    await g.runEffects(tr.effects, { source: null, controller: a, targets: [], that: b }); assert.equal(b.library.length, lib - 1);
+    const rb = real('Brighthearth Banneret'); assert.ok(rb.activated.some((ab) => ab.effects.some((e) => e.type === 'counters')), 'reinforce');
+    const pw = await onField(g, b, card('Test Walker', 'Legendary Planeswalker — Test', '', { loyalty: '6' })); pw.counters.loyalty = 6; const big = await onField(g, b, bear('Big', '6', '6'));
+    await runOn(g, a, real('Burn Down the House').spell.effects[0].modes[0].effects, g.makeCard(real('Burn Down the House'), a)); await g.checkSBA();
+    assert.equal(big.damage, 5); assert.ok((pw.counters.loyalty || 0) <= 1 || pw.zone !== 'battlefield');
   });
 }
 
