@@ -104,6 +104,10 @@ function filterAll(p) {
   if (/\bnonland\b/.test(p)) f.nonland = true;
   if (/\bnoncreature\b/.test(p)) f.noncreature = true;
   if (/\bnontoken\b/.test(p)) f.nontoken = true;
+  // v1.128: "nonartifact creatures", "non-Dinosaur creatures" (these were dropped, so "destroy all non-Dinosaur creatures" hit everything).
+  if (/\bnon-?artifact\b/.test(p)) f.nonartifact = true;
+  { const ns = [...p.matchAll(/\bnon-?([a-z]+)\b/g)].map((x) => x[1]).filter((w) => !/^(land|creature|token|artifact|enchantment|planeswalker|basic|legendary|white|blue|black|red|green|combat|mana)$/.test(w));
+    if (ns.length === 1) f.notSubtype = ns[0].replace(/s$/, ''); else if (ns.length > 1) f.notSubtypes = ns.map((w) => w.replace(/s$/, '')); }
   const nc = /\bnon(white|blue|black|red|green)\b/.exec(p); if (nc) f.notColor = COLOR_WORDS[nc[1]];
   if (/\bother\b/.test(p)) f.other = true;
   if (/you don't control|your opponents control|an opponent controls/.test(p)) f.controller = 'opponent';
@@ -211,7 +215,7 @@ export function parseGroup(phrase) {
   take(/ that (?:are|is|'s) (attacking|blocking|tapped|untapped)\b/, (m) => { f[m[1]] = true; });
   take(/ that entered (?:the battlefield )?this turn\b/, () => { f.enteredThisTurn = true; }); // v1.115: Deathleaper "creatures you control that entered this turn"
   let sub = null;
-  for (const w of p.trim().split(/\s+/).filter(Boolean)) {
+  for (const w of p.trim().replace(/\bnon-([a-z])/g, 'non$1').split(/\s+/).filter(Boolean)) { // v1.128: "non-Dinosaur" (hyphen) like "nonhuman"
     if (w === 'other' || w === 'another') f.other = true;
     else if (['modified', 'equipped', 'enchanted', 'attacking', 'blocking', 'tapped', 'untapped', 'legendary', 'nontoken', 'unblocked'].includes(w)) f[w] = true;
     else if (w === 'token' || w === 'tokens') f.token = true;
@@ -867,6 +871,9 @@ export function parseEffectText(text, depth = 0) {
   if (/^you may sacrifice an artifact, creature, enchantment, land, or planeswalker\. if you do, each opponent may sacrifice a permanent that shares a card type with it\. for each opponent who doesn't, that player loses (\d+) life and you draw a card\.?$/i.test(t)) return { effects: [{ type: 'braids', life: +/loses (\d+) life/i.exec(t)[1] }], unhandled: [] };
   // v1.122: Karn -2 — "You may reveal an artifact card you own from outside the game or choose a face-up artifact card you own in exile. Put that card into your hand."
   if (/^you may reveal an artifact card you own from outside the game or choose a face-up artifact card you own in exile\. put that card into your hand\.?$/i.test(t)) return { effects: [{ type: 'karnWish' }], unhandled: [] };
+  // v1.128: Etali, Primal Conqueror.
+  if (/^create a tapped and attacking x\/x green dinosaur creature token with trample, where x is the greatest power among other attacking creatures\.?$/i.test(t)) return { effects: [{ type: 'ghaltaToken' }], unhandled: [] };
+  if (/^each player exiles cards from the top of their library until they exile a nonland card\. you may cast any number of spells from among the nonland cards exiled this way without paying their mana costs\.?$/i.test(t)) return { effects: [{ type: 'etali', untilNonland: true }], unhandled: [] };
   // v1.123 (Alpha): Lord of the Pit, Natural Selection, Fireball (one target for now).
   if (/^if enchanted creature has flying, ~ deals 2 damage to that creature and ~ gains "enchanted creature loses flying\.?"\.?$/i.test(t)) return { effects: [{ type: 'earthbind' }], unhandled: [] };
   { const lp = /^sacrifice a creature other than ~\. if you can't, ~ deals (\d+) damage to you\.?$/i.exec(t); if (lp) return { effects: [{ type: 'lordPit', n: +lp[1] }], unhandled: [] }; }
@@ -1199,6 +1206,23 @@ rule(/^until your next turn, (up to one target noncreature artifact) becomes an 
 rule(/^put a card you own from outside the game into your hand$/, () => ({ type: 'outsideGame' }));
 rule(/^if it's an artifact creature, put a \+1\/\+1 counter on it$/, () => ({ type: 'counterIfArtCreature' }));
 rule(/^you get an emblem with "at the beginning of combat on your turn, put three \+1\/\+1 counters on target artifact you control\. if it's not a creature, it becomes a 0\/0 robot artifact creature\.?"$/, () => ({ type: 'emblem', emblem: 'tezzCombat', text: 'At the beginning of combat on your turn, put three +1/+1 counters on target artifact you control. If it\'s not a creature, it becomes a 0/0 Robot artifact creature.' }));
+// v1.128 (Pantlaza deck) effects.
+rule(/^create a green fungus dinosaur creature token with base power and toughness each equal to the total power of those creatures$/, () => ({ type: 'skullsporeToken' }));
+rule(/^if you exiled a (land|nonland) card this way, (create .+)$/, (m) => { const r = parseOne(m[2]); return r ? { type: 'ifExiledType', land: m[1] === 'land', effects: r } : null; });
+rule(/^put target card with mana value x exiled with ~ into its owner's graveyard$/, () => ({ type: 'exiledWithToGy' }));
+rule(/^exile the top card of each player's library, then (?:you may )?cast any number of spells from among those cards without paying their mana costs$/, () => ({ type: 'etali' }));
+rule(/^they get that many poison counters$/, () => ({ type: 'poisonThat' }));
+rule(/^create a tapped and attacking x\/x green dinosaur creature token with trample, where x is the greatest power among other attacking creatures$/, () => ({ type: 'ghaltaToken' }));
+rule(/^put any number of (creature|land|artifact|permanent) cards from your hand onto the battlefield$/, (m) => ({ type: 'putFromHandAny', filter: m[1] }));
+rule(/^~ deals (\d+) damage to it$/, (m) => ({ type: 'dmgSubject', n: +m[1] }));
+rule(/^if an? ([a-z]+) is dealt damage this way, ~ gets ([+-]\d+)\/([+-]\d+) until end of turn$/, (m) => ({ type: 'pumpIfSubjectSub', sub: m[1], p: m[2], t: m[3] }));
+rule(/^(?:you may )?have it become a copy of (another target ([a-z]+) you control), except its name is ~ and it has this ability$/, (m) => ({ type: 'becomeCopyKeep', target: parseTarget(m[1]) }));
+rule(/^if it's not a token, create a token that's a copy of it, except it's an artifact in addition to its other types$/, () => ({ type: 'tokenCopySelfArtifact' }));
+rule(/^if you cast it from your hand, (.+)$/, (m) => { const r = parseOne(m[1]); return r ? { type: 'ifCastFromHand', effects: r } : null; });
+rule(/^deal that much to a non-([a-z]+) target$/, (m) => ({ type: 'subjectDealsAmount', notSub: m[1], target: parseTarget('any target') }));
+rule(/^return target creature card of the chosen type from your graveyard to the battlefield with a finality counter on it$/, () => ({ type: 'rubble' }));
+rule(/^for each opponent, up to one target noncreature artifact they control becomes a 0\/4 wall artifact creature with defender for as long as you control ~$/, () => ({ type: 'wallify' }));
+rule(/^target creature you control deals damage equal to its power to each other creature and each opponent$/, () => ({ type: 'ignition', target: parseTarget('target creature you control') }));
 // v1.123 (Alpha) effects.
 rule(/^~ deals (\d+) damage to that player$/, (m) => ({ type: 'dmgCtxPlayer', n: +m[1] }));
 rule(/^copy target instant or sorcery spell, except that the copy is (?:red|blue|black|white|green)$/, () => ({ type: 'copySpell', filter: 'instant or sorcery', mine: false }));
@@ -2234,6 +2258,8 @@ export function parseAbilities(def) {
 
     // Cost changes and restrictions that apply to casting this card.
     if (/^(?:~|this spell) costs \{x\} less to cast, where x is the total power of creatures you control\.?$/.test(lower)) { def.selfReducePower = true; continue; }
+    if (/^(?:~|this spell) costs \{x\} less to cast, where x is the greatest power among creatures you control\.?$/.test(lower)) { def.selfReduceGreatest = true; continue; } // v1.128: The Great Henge
+    if ((m = /^as an additional cost to cast ~, reveal an? ([a-z]+) card from your hand or pay \{(\d+)\}\.?$/.exec(lower))) { def.revealOrPay = { sub: m[1], n: +m[2] }; continue; } // v1.128: Thunderherd Migration
     if ((m = /^each other ([a-z]+) you control enters with an additional \+1\/\+1 counter on it for each \1 you already control\.?$/.exec(lower))) { def.statics.push({ kind: 'etbBonus', subtype: m[1], text: raw }); continue; }
     if ((m = /^(?:~|this spell) costs \{(\d+)\} less to cast for each (.+?)\.?$/.exec(lower))) { def.selfReduce = { per: m[2], n: +m[1] }; continue; }
     // ---- v1.38 (Eldrazi / Slivers) ----
@@ -2253,7 +2279,7 @@ export function parseAbilities(def) {
       if (tr && !tr.unhandled.length) { def.statics.push({ kind: 'attached', p: +m[1], t: +m[2], keywords: kwList(m[3]), grant: { ...tr, text: m[4] }, text: raw }); continue; }
     }
     if ((m = /^(?:~|this spell) costs \{(\d+)\} less to cast if (.+?)\.?$/.exec(lower))) { def.selfReduceIf = { cond: m[2], n: +m[1] }; continue; }
-    if ((m = /^as an additional cost to cast (?:~|this spell), (discard a card or pay \d+ life|discard (?:a|one|two) cards?|sacrifice (?:a|an|another) [a-z ]+|pay (\d+|x) life|reveal (?:a|an) [a-z ]+ card from your hand)\.?$/.exec(lower))) { def.addCost = m[1]; continue; }
+    if ((m = /^as an additional cost to cast (?:~|this spell), (sacrifice a creature with power \d+ or greater|discard a card or pay \d+ life|discard (?:a|one|two) cards?|sacrifice (?:a|an|another) [a-z ]+|pay (\d+|x) life|reveal (?:a|an) [a-z ]+ card from your hand)\.?$/.exec(lower))) { def.addCost = m[1]; continue; }
     if (/^(?:~|this spell) can't be countered\.?$/.test(lower)) { def.flags.uncounterable = true; continue; }
     if (/^(?:~ can be your commander|partner with .*|you have no maximum hand size)\.?$/.test(lower)) { if (/no maximum/.test(lower)) def.flags.noMaxHand = true; continue; }
     if (/^~ attacks each (combat|turn) if able\.?$/.test(lower)) { def.flags.mustAttack = true; continue; }
@@ -2327,7 +2353,7 @@ export function parseAbilities(def) {
     if ((m = /^~ can't attack unless defending player controls an? ([a-z]+)\.?$/.exec(lower))) { def.statics.push({ kind: 'attackIfDefLand', sub: m[1], text: raw }); continue; }
     if ((m = /^when you control no ([a-z]+?)s, sacrifice ~\.?$/.exec(lower))) { def.statics.push({ kind: 'sacIfNoLand', sub: m[1], text: raw }); continue; }
     // v1.122 (Alpha): Manabarbs, Mana Flare, Gauntlet of Might — handled by the mana payer, not as triggers.
-    if (/^whenever (?:a player taps a land for mana|an? (?:mountain|forest|island|swamp|plains) is tapped for mana), /.test(lower)) { const st0 = parseStatic(lower.replace(/\.$/, '')); if (st0) { def.statics.push({ ...st0, text: raw }); continue; } }
+    if (/^whenever (?:a player taps a land for mana|you tap a land for mana while you're the monarch|an? (?:mountain|forest|island|swamp|plains) is tapped for mana), /.test(lower)) { const st0 = parseStatic(lower.replace(/\.$/, '')); if (st0) { def.statics.push({ ...st0, text: raw }); continue; } }
     // v1.121: Unbound Flourishing's lines are handled in the cast step (always-on), not as triggers.
     if (/^whenever you cast (?:a permanent spell with a mana cost|an instant or sorcery spell or activate an ability, if that spell's mana cost)/.test(lower)) { const st0 = parseStatic(lower); if (st0) { def.statics.push({ ...st0, text: raw }); continue; } }
     // Triggers
@@ -2544,6 +2570,9 @@ function parseTrigger(p) {
   if ((m = /^whenever an opponent sacrifices (?:a|an) (nontoken )?(permanent|creature|artifact|land|enchantment), (.+)$/.exec(l))) return trig({ event: 'sacrificed', scope: 'opponent', nontoken: !!m[1], ...(m[2] === 'permanent' ? {} : { types: [m[2]] }) }, m[3]);
   if ((m = /^when(?:ever)? ~ becomes the target of a spell, (.+)$/.exec(l))) return trig({ event: 'becameTargetSpell', self: true }, m[1]);
   if ((m = /^when(?:ever)? ~ becomes the target of a spell or ability, (.+)$/.exec(l))) return trig({ event: 'becameTargetAny', self: true }, m[1]); // v1.125: Illusions
+  // v1.128 (Pantlaza deck): Runic Armasaur, Wrathful Raptors.
+  if ((m = /^whenever an opponent activates an ability of a creature or land that isn't a mana ability, (.+)$/.exec(l))) return trig({ event: 'abilityActivated', scope: 'opponent', notMana: true, creatureOrLand: true }, m[1]);
+  if ((m = /^whenever (an? [a-z]+ you control) is dealt damage, it deals that much damage to any target that isn't an? ([a-z]+)$/.exec(l))) { const subj = parseSubject(m[1]); if (subj) return trig({ event: 'dealtDamage', ...subj }, `deal that much to a non-${m[2]} target`); }
   // v1.123 (Alpha): Cursed Land, Warp Artifact, Wanderlust, Feedback; Psychic Venom; Kudzu; Earthbind.
   if ((m = /^at the beginning of the upkeep of enchanted (?:land|artifact|creature|enchantment|permanent)'s controller, (.+)$/.exec(l))) return trig({ event: 'upkeep', scope: 'any', attachedCtl: true }, m[1]);
   if ((m = /^whenever enchanted (?:land|creature|artifact|permanent) becomes tapped, ~ deals (\d+) damage to that (?:land|creature|artifact|permanent)'s controller$/.exec(l))) return trig({ event: 'tapped', attached: true }, `~ deals ${m[1]} damage to that land's controller`);
@@ -2850,6 +2879,12 @@ function parseStatic(l) {
   // v1.122: Opposition Agent (spending mana as though it were any color isn't done).
   if (/^you control your opponents while they're searching their libraries$/.test(l)) return { kind: 'oppAgent' };
   if (/^while an opponent is searching their library, they exile each card they find\. you may play those cards for as long as they remain exiled, and you may spend mana as though it were mana of any colou?r to cast them$/.test(l)) return { kind: 'noop' };
+  if ((m = /^each ([a-z]+) card in your graveyard has escape\. the escape cost is equal to the card's mana cost plus exile (\w+) other cards from your graveyard$/.exec(l))) return { kind: 'grantEscape', sub: m[1], others: wordToNum(m[2], 3) }; // v1.128: Jurassic Park
+  // v1.128 (Pantlaza deck): Temple Altisaur, Topiary Stomper, Hunting Velociraptor.
+  if ((m = /^if a source would deal damage to another ([a-z]+) you control, prevent all but 1 of that damage$/.exec(l))) return { kind: 'preventAllBut1', sub: m[1] };
+  if ((m = /^~ can't attack or block unless you control (\w+) or more lands$/.exec(l))) return { kind: 'needLands', n: wordToNum(m[1], 7) };
+  if ((m = /^([a-z]+) spells you cast have prowl ((?:\{[^}]+\})+)$/.exec(l))) return { kind: 'grantProwl', sub: m[1], cost: m[2] };
+  if (/^whenever you tap a land for mana while you're the monarch, add an additional one mana of any colou?r$/.test(l)) return { kind: 'monarchMana' };
   // v1.122 (Alpha): Conversion, Juggernaut, Stasis, Ironclaw Orcs, Living Lands, Kormus Bell, Sunglasses of Urza, Gloom, Smoke, Winter Orb, Meekstone, Plague Rats.
   if ((m = /^all (mountains|forests|islands|swamps|plains) are (plains|islands|swamps|mountains|forests)$/.exec(l))) { const to = { forests: 'forest', swamps: 'swamp', islands: 'island', mountains: 'mountain', plains: 'plains' }[m[2]]; return { kind: 'landBecomes', from: { forests: 'forest', swamps: 'swamp', islands: 'island', mountains: 'mountain', plains: 'plains' }[m[1]], to, color: { forest: 'G', swamp: 'B', island: 'U', mountain: 'R', plains: 'W' }[to] }; }
   if ((m = /^~ can't be blocked by ([a-z]+?)s$/.exec(l))) return { kind: 'selfEvadeBy', by: m[1] };

@@ -5246,5 +5246,63 @@ await test("Scryfall wording: Benevolent Hydra adds one to other creatures only;
   assert.equal(unhandledOf(th).length, 0); assert.equal(th.spell.effects[0].type, 'hailfire');
 });
 
+
+// v1.128: deck check #57 (Pantlaza, Dinosaurs).
+const dino = (name, p = '3', t = '3', text = '') => card(name, 'Creature — Dinosaur', text, { power: p, toughness: t });
+await test('Pantlaza: "destroy all non-Dinosaur creatures" spares Dinosaurs (was: destroyed everything)', async () => {
+  const g = game(); const [a, b] = g.players;
+  const d = await onField(g, a, dino('Kept Dino')); const bear = await onField(g, b, card('Gone Bear', 'Creature — Bear', '', { power: '2', toughness: '2' }));
+  await run(g, a, 'Destroy all non-Dinosaur creatures.');
+  assert.equal(d.zone, 'battlefield'); assert.notEqual(bear.zone, 'battlefield');
+});
+await test('Pantlaza: Temple Altisaur caps damage to other Dinosaurs at 1; Topiary Stomper needs seven lands', async () => {
+  const g = game(); const [a, b] = g.players;
+  await onField(g, a, real('Temple Altisaur')); const d = await onField(g, a, dino('Shielded Dino', '3', '5'));
+  const imp = await onField(g, b, card('Imp', 'Creature — Imp', '', { power: '1', toughness: '1' }));
+  g.dealDamage(imp, { kind: 'perm', perm: d }, 4); assert.equal(d.damage, 1);
+  const ts = await onField(g, a, real('Topiary Stomper')); ts.sick = false;
+  assert.ok(!g.canAttack(ts));
+  for (let i = 0; i < 7; i++) await onField(g, a, card('Land ' + i, 'Basic Land — Forest', '({T}: Add {G}.)', { cmc: 0 }));
+  assert.ok(g.canAttack(ts));
+});
+await test('Pantlaza: The Great Henge and Thunderherd Migration costs', async () => {
+  const g = game(); const a = g.players[0];
+  const henge = g.makeCard(real('The Great Henge'), a); a.hand.push(henge); henge.zone = 'hand';
+  const before = costTotal(g.castCost(henge).cost);
+  await onField(g, a, dino('Big Dino', '6', '6'));
+  assert.equal(costTotal(g.castCost(henge).cost), before - 6);
+  const th = g.makeCard(real('Thunderherd Migration'), a); a.hand.push(th); th.zone = 'hand';
+  const noDino = costTotal(g.castCost(th).cost);
+  const hd = g.makeCard(dino('Hand Dino'), a); a.hand.push(hd); hd.zone = 'hand';
+  assert.equal(costTotal(g.castCost(th).cost), noDino - 1, 'revealing a Dinosaur saves {1}');
+});
+await test('Pantlaza: Wrathful Raptors, Marauding Raptor and Chandra\'s Ignition', async () => {
+  const g = game(); const [a, b] = g.players;
+  await onField(g, a, real('Wrathful Raptors')); const d = await onField(g, a, dino('Hit Dino', '3', '6'));
+  const imp = await onField(g, b, card('Imp', 'Creature — Imp', '', { power: '1', toughness: '1' })); const life = b.life;
+  g.dealDamage(imp, { kind: 'perm', perm: d }, 3); await g.flushEvents(); await g.checkSBA();
+  assert.ok(b.life < life || imp.zone !== 'battlefield', 'that much damage went to a non-Dinosaur target');
+  const g2 = game(); const [c, e] = g2.players;
+  const mr = await onField(g2, c, real('Marauding Raptor')); const dd = await onField(g2, c, dino('New Dino', '3', '4')); await g2.flushEvents();
+  assert.equal(dd.damage, 2); assert.equal(g2.power(mr), 4);
+  const big = await onField(g2, c, card('Ogre', 'Creature — Ogre', '', { power: '4', toughness: '4' }));
+  const foe = await onField(g2, e, card('Foe', 'Creature — Elf', '', { power: '1', toughness: '3' })); const el = e.life;
+  const ig = real("Chandra's Ignition");
+  await g2.runEffects(ig.spell.effects, { source: g2.makeCard(ig, c), controller: c, targets: [[{ kind: 'perm', perm: big }]] });
+  assert.equal(e.life, el - 4); assert.equal(foe.damage >= 3 || foe.zone !== 'battlefield', true);
+});
+await test('Pantlaza: finality counters exile; Vaultborn Tyrant makes an artifact token copy; Jurassic Park grants escape', async () => {
+  const g = game(); const a = g.players[0];
+  const f = await onField(g, a, dino('Final Dino')); f.counters.finality = 1;
+  await g.destroy(f); assert.equal(f.zone, 'exile');
+  const vt = await onField(g, a, real('Vaultborn Tyrant'));
+  await g.destroy(vt); await g.flushEvents();
+  const tok = a.battlefield.find((p) => p.isToken && p.def.name === 'Vaultborn Tyrant');
+  assert.ok(tok, 'token copy'); assert.ok(tok.def.types.includes('artifact'));
+  const jp = real('Welcome to . . . // Jurassic Park');
+  const back = (await import('../js/engine.js')).Game.prototype.backFaceDef.call({}, { def: jp });
+  assert.ok(back.statics.some((st) => st.kind === 'grantEscape' && st.sub === 'dinosaur'));
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
