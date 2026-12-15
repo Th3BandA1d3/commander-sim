@@ -45,7 +45,8 @@ export function describeTarget(t) {
 // v1.127: words for the engine's combat keywords that aren't printed keywords.
 const KW_WORDS = { mustbeblocked: 'must be blocked if able', extrablock: 'can block an additional creature each combat', blockany: 'can block any number of creatures',
   lure: 'all creatures able to block it do so', asunblocked: "may assign its combat damage as though it weren't blocked", noactivate: "its activated abilities can't be activated",
-  noattack: "can't attack", mustblockany: 'blocks this turn if able', mustattack: 'attacks this turn if able', attacksDespiteDefender: "can attack as though it didn't have defender" };
+  noattack: "can't attack", mustblockany: 'blocks this turn if able', mustattack: 'attacks this turn if able', attacksDespiteDefender: "can attack as though it didn't have defender",
+  fogbank: 'all combat damage that would be dealt to and dealt by it is prevented', cantattackalone: "can't attack alone", cantblockalone: "can't block alone" };
 export const kwWords = (k) => KW_WORDS[k] || (/^evadeGE:/.test(k) ? `can't be blocked by creatures with power ${k.slice(8)} or greater` : /^evadeBy:/.test(k) ? `can't be blocked by ${k.slice(8)} creatures`
   : /^minblock:/.test(k) ? `can't be blocked except by ${k.slice(9)} or more creatures` : k);
 const whoText = (e) => {
@@ -56,7 +57,7 @@ const whoText = (e) => {
     creatureOrVehicle: 'each creature and Vehicle you control', self: 'this card', subject: 'the creature that triggered it', allYours: `${e.other ? 'other ' : ''}creatures you control${e.subtype ? ` (${typeName(e.subtype)})` : ''}`,
     allPerms: 'permanents you control', attacking: 'your attacking creatures', attached: 'the creature it is attached to', group: describeFilter(e.filter),
     you: 'you', eachOpponent: 'each opponent', each: 'each player', player: 'each player', target: 'the target player', that: 'that player', defending: 'the defending player',
-    eachOtherOpponent: 'each other opponent', attacker: 'the attacking opponent', subjectController: "that creature's controller", prev: 'their controller', prevPlayer: 'that player', sameTarget: 'the same player', all: describeFilter(e.filter),
+    eachOtherOpponent: 'each other opponent', itsCtl: 'its controller', thatPermCtl: "that creature's controller", thatPerm: 'that creature', attacker: 'the attacking opponent', subjectController: "that creature's controller", prev: 'their controller', prevPlayer: 'that player', sameTarget: 'the same player', all: describeFilter(e.filter),
   }[e.who] || e.who || '';
 };
 const num = (n) => (n == null || n === '' ? '' : n === 'a' || n === 'an' ? '1' : String(n));
@@ -77,7 +78,7 @@ export function explainCond(c) {
   const T = {
     subjectHadCounters: 'that creature had counters on it', selfHasCounters: 'this permanent has counters on it',
     completedDungeon: c.name ? `you've completed ${c.name.replace(/\b[a-z]/g, (z) => z.toUpperCase())}` : "you've completed a dungeon", lostLife: `you lost ${c.min} or more life this turn`,
-    totalTough: `creatures you control have total toughness ${c.min} or greater`, wasCast: 'you cast it', subjectStrictlyBiggest: "its power is greater than each other creature's power",
+    totalTough: `creatures you control have total toughness ${c.min} or greater`, wasCast: 'you cast it', escaped: 'it escaped (was cast with escape)', subjectStrictlyBiggest: "its power is greater than each other creature's power",
     highestArtifact: 'you control the artifact with the highest mana value (or tied for it)',
     anyLostLife: `${c.opp ? 'an opponent' : 'a player'} lost ${c.min} or more life this turn`, totalPower: `creatures you control have total power ${c.min} or greater`,
     countersAmong: `there are ${c.min} or more counters among artifacts and creatures you control`,
@@ -162,7 +163,7 @@ const E = {
   emblem: (e) => `you get an emblem: ${e.text}`,
   mergeToken: (e) => `create ${e.name}, a legendary ${e.p}/${e.t} token${(e.keywords || []).length ? ` with ${e.keywords.join(', ')}` : ''} that has all triggered abilities of the cards exiled to pay the cost`,
   draw: (e) => { const n = many(e); const c = n === '1' ? 'a card' : `${n} cards`; return `${e.who === 'you' || !e.who ? 'you draw' : whoText(e) + ' draws'} ${c}`; },
-  damage: (e) => `${many(e)} damage to ${whoText(e) || 'the target'}${e.fromSubject ? ' (dealt by that creature)' : ''}`,
+  damage: (e) => `${many(e)} damage ${e.divided ? `divided as you choose among ${whoText(e)} (the game splits it to destroy what it can, the rest to a player)` : `to ${whoText(e) || 'the target'}`}${e.fromSubject ? ' (dealt by that creature)' : ''}`,
   destroy: (e) => `destroy ${whoText(e)}`, exile: (e) => `exile ${whoText(e)}`, bounce: (e) => `return ${whoText(e)} to its owner's hand`,
   counters: (e) => `put ${many(e)} ${e.kind === 'm1m1' ? '-1/-1' : '+1/+1'} counter(s) on ${e.who === 'targetPlayerGroup' ? `each of ${describeFilter(e.filter)} the target player controls` : e.who === 'group' ? `each of ${describeFilter(e.filter)}` : whoText(e)}`,
   sacUnlessBounce: (e) => `sacrifice this unless you return ${e.what} you control to its owner's hand`,
@@ -313,6 +314,11 @@ const E = {
   revealTop: () => 'reveal the top card of your library', revealedToBattlefield: (e) => `you may put the revealed card onto the battlefield if it's a permanent with mana value ${e.maxCmc} or less`,
   revealedToHand: () => 'otherwise put the revealed card into your hand', sacAnyDraw: () => 'sacrifice any number of other permanents, then draw that many cards',
   castFromGyThisTurn: (e) => `choose a ${e.filter || ''}card in your graveyard; you may cast it this turn`.replace('  ', ' '),
+  loseKw: (e) => `${whoText(e)} loses ${(e.kws || []).join(' and ')} until end of turn`,
+  shuffleGyCards: (e) => `the target player shuffles up to ${e.n} chosen cards from their graveyard into their library`,
+  lookTopOf: (e) => `look at the top card of ${describeTarget(e.target)}'s library`, skipTurn: () => 'you skip your next turn',
+  landTypeEot: (e) => `${whoText(e)} becomes the basic land type of your choice until end of turn (it taps for that color)`,
+  typeEot: (e) => `${e.onSelf ? 'this creature' : whoText(e)} becomes the creature type of your choice until end of turn`,
   manual: (e) => `not automated — you'll be asked to do it by hand: ${(e.texts || []).join(' ')}`,
 };
 // Types that are builder field kinds, not effects (never produced by the parser as effects).
@@ -341,7 +347,7 @@ export const EVENTS = {
   chapter: 'a lore counter reaches this chapter (Saga)',
   etb: 'enters', landToGy: 'one or more land cards are put into your graveyard', dies: 'dies', attacks: 'attacks', combatDamage: 'deals combat damage to a player', combatDamageOnce: 'deal combat damage to a player (once per combat)', cast: 'a spell is cast',
   upkeep: 'upkeep', drawstep: 'draw step', endstep: 'end step', combat: 'beginning of combat', main1: 'first main phase', main2: 'second main phase', leaves: 'leaves the battlefield', toGy: 'goes to a graveyard',
-  blocks: 'blocks', blocked: 'becomes blocked', draw: 'a card is drawn', gainLife: 'life is gained', loseLife: 'life is lost', boast: 'you activate a boast ability', sacrificed: 'a permanent is sacrificed', youAttack: 'you attack', landfall: 'a land enters',
+  blocks: 'blocks', blocked: 'becomes blocked', blockedBy: 'becomes blocked by a creature (once for each blocker)', draw: 'a card is drawn', gainLife: 'life is gained', loseLife: 'life is lost', boast: 'you activate a boast ability', sacrificed: 'a permanent is sacrificed', youAttack: 'you attack', landfall: 'a land enters',
   cycled: 'a card is cycled', ringTempts: 'the Ring tempts you', targetedByAbility: 'one or more of your creatures become the target of an activated ability', tapped: 'becomes tapped', dealtDamage: 'is dealt damage', countersPut: '+1/+1 counters are put on it', playerAttacked: 'the enchanted player is attacked',
   becameTarget: "becomes the target of an opponent's spell or ability", becameTargetAny: 'becomes the target of a spell or ability', dealsDamagePlayer: 'deals damage to a player', landPlayed: 'plays a land', dealsDamage: 'deals damage', combatDamageCreature: 'deals combat damage to a creature', becameTargetSpell: 'becomes the target of a spell',
   sourceDamageOnce: 'deals damage (once for each batch of damage)',
@@ -421,7 +427,7 @@ export function explainStatic(st) {
     plusTokens: () => `whenever you create tokens, also create ${st.thatMany ? 'that many' : 'one'} ${st.token?.name || ''} token(s)`, noOppCastMyTurn: () => "your opponents can't cast spells during your turn",
     castSelfFromGy: () => `you may cast this card from your graveyard while ${explainCond(st.cond)}`,
     dmgToOppMult: () => `damage your sources would deal to opponents and their permanents is ${st.mult === 3 ? 'tripled' : 'doubled'}`,
-    uncounterable: () => `your ${(st.filter || []).map(typeName).join(', ')} spells can't be countered`, noteOnly: () => 'reminder only (no effect of its own)',
+    uncounterable: () => `your ${(st.filter || []).map(typeName).join(', ')} spells can't be countered`, noteOnly: () => 'reminder only (no effect of its own)', spellCap: () => `each player can't cast more than ${st.n} spell${st.n > 1 ? 's' : ''} each turn`,
   };
   return (S[st.kind] ? S[st.kind]() : st.kind) + cond;
 }

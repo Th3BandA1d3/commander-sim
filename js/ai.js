@@ -124,7 +124,7 @@ export class AIController {
     return v;
   }
 
-  isNegative(e) { return ['damage', 'destroy', 'exile', 'bounce', 'tap', 'loseLife', 'discard', 'mill', 'edict', 'fight', 'bite', 'counter', 'exileWholeGy', 'subjectDealsAmount', 'setColor', 'lookHand', 'manaShort'].includes(e.type) || (e.type === 'aura' && e.negative) || (e.type === 'pump' && (String(e.p).startsWith('-'))) || (e.type === 'counters' && e.kind === 'm1m1'); }
+  isNegative(e) { return ['damage', 'destroy', 'exile', 'bounce', 'tap', 'loseLife', 'discard', 'mill', 'edict', 'fight', 'bite', 'counter', 'exileWholeGy', 'subjectDealsAmount', 'setColor', 'lookHand', 'manaShort', 'loseKw', 'skipNextUntap', 'lookTopOf'].includes(e.type) || (e.type === 'aura' && e.negative) || (e.type === 'pump' && (String(e.p).startsWith('-'))) || (e.type === 'counters' && e.kind === 'm1m1'); }
 
   bestTargetScore(g, me, e, source) {
     const cands = g.legalTargets(e.target, me, source);
@@ -251,6 +251,14 @@ export class AIController {
       if (effect?.type === 'equip' || effect?.type === 'fightMine') return p.controller === pl ? g.power(p) + this.permValue(g, p) * 0.3 + (g.hasKw(p, 'flying') ? 2 : 0) : -50;
       return p.controller === pl ? this.permValue(g, p) : -50;
     };
+    // v1.129: divided damage — kill what the damage can kill (best first), then put the rest on an opponent.
+    if (effect?.divided && neg) {
+      let left = typeof effect.n === 'number' ? effect.n : 0; const out = [];
+      const foes = cands.filter((c) => c.kind === 'perm' && c.perm.controller !== pl && g.isCreature(c.perm)).sort((a, b) => this.permValue(g, b.perm) - this.permValue(g, a.perm));
+      for (const c of foes) { const need = Math.max(1, g.toughness(c.perm) - (c.perm.damage || 0)); if (need <= left && out.length < count) { out.push(c); left -= need; } }
+      if ((left > 0 || !out.length) && out.length < count) { const pc = cands.filter((c) => c.kind === 'player' && c.player !== pl).sort((a, b) => score(b) - score(a))[0]; if (pc) out.push(pc); }
+      if (out.length) return out;
+    }
     const avoid = g.avoidTargets;
     const sc = (c) => score(c) - (neg && avoid?.has(c.perm || c.player) && (c.perm || c.player)?.controller !== pl && c.player !== pl ? 30 : 0);
     const sorted = [...cands].sort((a, b) => sc(b) - sc(a));

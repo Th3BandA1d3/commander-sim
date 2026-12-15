@@ -12,3 +12,7 @@ double team # Alchemy (digital-only) mechanic, not on paper cards
 draft ~ face up # Conspiracy draft-matters, no draft in a Commander game
 any player may activate this ability # needs a bigger change: letting opponents activate your permanents' abilities (and the AI choosing to)
 soulbond # needs a bigger change: pairing creatures and "as long as ~ is paired" abilities
+it perpetually gains prismatic # Alchemy (digital-only) mechanic, not on paper cards
+~ perpetually gets ±N/±N # Alchemy (digital-only) mechanic, not on paper cards
+seek a nonland card # Alchemy (digital-only) mechanic, not on paper cards
+you get {M}, then you may put a sticker on a nonland permanent you own # Un-set stickers (acorn cards), not legal in Commander

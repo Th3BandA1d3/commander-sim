@@ -121,6 +121,8 @@ export function manaSources(game, player, opts = {}) {
     if (best.a.cost.tap && game.isLand(p)) for (const q of game.allPerms()) for (const st of q.def.statics) if (st.kind === 'landBecomes' && game.hasSubtype(p, st.from)) best = { ...best, units: best.units.map(() => [st.color]) };
     // Evil Presence / Phantasmal Terrain (v1.123): the enchanted land taps for its new type's color.
     if (best.a.cost.tap && game.isLand(p)) for (const au of game.allPerms()) if (au.attachedTo === p) for (const st of au.def.statics) if (st.kind === 'attachedLandType') { const sub = st.sub === '@chosen' ? au.flags.chosenType : st.sub; const col = { forest: 'G', swamp: 'B', island: 'U', mountain: 'R', plains: 'W' }[sub]; if (col) best = { ...best, units: best.units.map(() => [col]) }; }
+    // v1.129: Jinx / Reef Shaman — until end of turn the land is the chosen basic type and taps for that color.
+    if (best.a.cost.tap && game.isLand(p) && p.flags?.landTypeEot?.turn === game.turn) best = { ...best, units: best.units.map(() => [p.flags.landTypeEot.color]) };
     // Regal Behemoth (v1.128): while you're the monarch, a land tapped for mana adds one more mana of any color.
     if (best.a.cost.tap && game.isLand(p) && game.monarch === player) for (const q of player.battlefield) for (const st of q.def.statics) if (st.kind === 'monarchMana') best = { ...best, units: [...best.units, COLORS] };
     // Infernal Darkness (v1.122): "If a land is tapped for mana, it produces {B} instead of any other type."

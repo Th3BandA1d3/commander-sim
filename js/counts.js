@@ -53,6 +53,9 @@ export const COUNT_RULES = [
   { id: 'sum', label: 'two counts added together ("… plus the number of …", "… and each …")', example: 'zombies on the battlefield plus the number of zombie cards in all graveyards',
     re: /^(.+?) (?:plus (?:the number of )?|and each )(.+)$/, ok: (m) => !!countRule(m[1]) && !!countRule(m[2]),
     count: (g, pl, m, self) => [m[1], m[2]].reduce((s, part) => { const h = countRule(part); return s + (h ? h.rule.count(g, pl, h.m, self, h.t) : 0); }, 0) },
+  // v1.129: Kor Spiritdancer, Rabid Wombat "~ gets +2/+2 for each Aura attached to it"; "Equipment attached to it".
+  { id: 'attachedToSelf', label: 'Auras (or Equipment) attached to it', example: 'aura attached to it',
+    re: /^(auras?|equipment|auras? and equipment|auras? or equipment) attached to (?:it|~)$/, count: (g, pl, m, self) => g.allPerms().filter((a) => a.attachedTo === self && ((/aura/.test(m[1]) && (a.def.subtypes || []).includes('aura')) || (/equipment/.test(m[1]) && (a.def.subtypes || []).includes('equipment')))).length },
   // v1.114: Barret Wallace "equipped creatures you control"; Tangleweave Armor "the greatest mana value among your commanders".
   { id: 'attachedCreatures', label: 'equipped (or enchanted) creatures you control', example: 'equipped creatures you control',
     re: /^(equipped|enchanted) creatures? you control$/, count: (g, pl, m) => pl.battlefield.filter((c) => g.isCreature(c) && g.allPerms().some((a) => a.attachedTo === c && (a.def.subtypes || []).includes(m[1] === 'equipped' ? 'equipment' : 'aura'))).length },

@@ -5304,5 +5304,121 @@ await test('Pantlaza: finality counters exile; Vaultborn Tyrant makes an artifac
   assert.ok(back.statics.some((st) => st.kind === 'grantEscape' && st.sub === 'dinosaur'));
 });
 
+console.log('Nightly v1.129');
+{
+  const bear = (n = 'Test Bear', p = '2', t = '2', ty = 'Creature — Bear', extra = {}) => card(n, ty, '', { power: p, toughness: t, ...extra });
+  const runOn = (g, pl, effects, source, targets = []) => g.runEffects(effects, { source, controller: pl, targets });
+  const fight = async (g, a, b, atk, blocks = []) => { g.active = 0; atk.forEach((x) => { x.sick = false; }); a.ctrl.declareAttackers = async () => atk.map((x) => ({ attacker: x, defender: b })); b.ctrl.declareBlockers = async () => blocks; await g.combatPhase(a); };
+  const P = (perm) => ({ kind: 'perm', perm }); const PL = (player) => ({ kind: 'player', player });
+  await test('divided damage: Forked Bolt, Pyrotechnics, Arc Lightning, Fire Covenant; the AI splits to kill', async () => {
+    for (const n of ['Forked Bolt', 'Pyrotechnics', 'Arc Lightning', 'Fire Covenant', 'Electrolyze', 'Fiery Justice']) assert.deepEqual(unhandledOf(real(n)), [], n);
+    let g = game(); let [a, b] = g.players;
+    const x1 = await onField(g, b, bear('X1', '1', '1')); const x2 = await onField(g, b, bear('X2', '1', '1'));
+    const fb = real('Forked Bolt'); await runOn(g, a, fb.spell.effects, g.makeCard(fb, a), [[P(x1), P(x2)]]); await g.checkSBA();
+    assert.equal(x1.zone, 'graveyard'); assert.equal(x2.zone, 'graveyard');
+    g = game(); [a, b] = g.players;
+    const ogre = await onField(g, b, bear('Ogre', '3', '3')); const life = b.life;
+    const py = real('Pyrotechnics'); await runOn(g, a, py.spell.effects, g.makeCard(py, a), [[P(ogre), PL(b)]]); await g.checkSBA();
+    assert.equal(ogre.zone, 'graveyard', '3 to the Ogre'); assert.equal(b.life, life - 1, 'the last 1 to the player');
+    const e = py.spell.effects[0]; const small = await onField(g, b, bear('Small', '2', '2')); const huge = await onField(g, b, bear('Huge', '9', '9'));
+    const cands = g.legalTargets(e.target, a, null); const pick = await a.ctrl.chooseTargets(g, a, e.target, cands, e, null);
+    assert.ok(pick.some((z) => z.perm === small), 'kills the 2/2'); assert.ok(!pick.some((z) => z.perm === huge), "doesn't waste damage on the 9/9");
+  });
+  await test('regenerate it; discard all, draw that many; loses flying; doesn\'t untap; its controller mills; lure on target; Maze of Ith', async () => {
+    let g = game(); let [a, b] = g.players;
+    const bb = await onField(g, a, bear()); const boon = real('Boon of Erebos'); const al = a.life;
+    await runOn(g, a, boon.spell.effects, g.makeCard(boon, a), [[P(bb)]]);
+    assert.equal(g.power(bb), 4); assert.equal(bb.flags.regen, g.turn, 'regeneration shield'); assert.equal(a.life, al - 2);
+    await g.draw(a, 3); const tw = real('Tolarian Winds'); const hand0 = a.hand.length; assert.ok(hand0 > 0); const gy0 = a.graveyard.length;
+    await runOn(g, a, tw.spell.effects, g.makeCard(tw, a)); assert.equal(a.hand.length, hand0); assert.equal(a.graveyard.length, gy0 + hand0);
+    const fl = await onField(g, b, card('Bird', 'Creature — Bird', 'Flying', { power: '1', toughness: '1' })); assert.ok(g.hasKw(fl, 'flying'));
+    const dd = real('Downdraft'); await runOn(g, a, dd.activated[0].effects, await onField(g, a, dd), [[P(fl)]]); assert.ok(!g.hasKw(fl, 'flying'), 'lost flying');
+    const cage = real("Barl's Cage"); await runOn(g, a, cage.activated[0].effects, await onField(g, a, cage), [[P(fl)]]); assert.ok(fl.flags.skipUntap);
+    const gg = real('Glacial Grasp'); const lib = b.library.length; await runOn(g, a, gg.spell.effects, g.makeCard(gg, a), [[P(fl)]]);
+    assert.ok(fl.tapped); assert.equal(b.library.length, lib - 2, "its controller milled two");
+    assert.deepEqual(unhandledOf(real('Countermand')), []);
+    g = game(); [a, b] = g.players;
+    const lured = await onField(g, a, bear('Lured', '5', '5')); const w1 = await onField(g, b, bear('W1', '1', '1')); const w2 = await onField(g, b, bear('W2', '1', '1'));
+    const sc = real('Alluring Scent'); await runOn(g, a, sc.spell.effects, g.makeCard(sc, a), [[P(lured)]]);
+    await fight(g, a, b, [lured]); await g.checkSBA(); assert.equal(w1.zone, 'graveyard'); assert.equal(w2.zone, 'graveyard');
+    g = game(); [a, b] = g.players;
+    const atk = await onField(g, b, bear('Attacker', '3', '3')); const maze = real('Maze of Ith');
+    await runOn(g, a, maze.activated[0].effects, await onField(g, a, maze), [[P(atk)]]);
+    const al2 = a.life; const blk = await onField(g, a, bear('Blocker', '1', '1'));
+    g.active = 1; atk.sick = false; b.ctrl.declareAttackers = async () => [{ attacker: atk, defender: a }]; a.ctrl.declareBlockers = async () => []; await g.combatPhase(b);
+    assert.equal(a.life, al2, 'Maze of Ith: no combat damage'); assert.equal(blk.zone, 'battlefield');
+  });
+  await test('shuffle graveyard cards back, look at hand / top card, skip your next turn', async () => {
+    const g = game(); const [a, b] = g.players;
+    for (let i = 0; i < 3; i++) g.put(g.makeCard(bear('Dead ' + i), a), a, 'graveyard');
+    const lib = a.library.length; const dw = real('Dwell on the Past');
+    await runOn(g, a, dw.spell.effects, g.makeCard(dw, a), [[PL(a)], []]); assert.equal(a.library.length, lib + 3); assert.equal(a.graveyard.length, 0);
+    for (const n of ['Telepathic Spies', 'Dewdrop Spy']) { const d = real(n); assert.deepEqual(unhandledOf(d), [], n); await runOn(g, a, d.triggers[0].effects, await onField(g, a, d), [[PL(b)]]); }
+    const med = real('Meditate'); const h = a.hand.length; await runOn(g, a, med.spell.effects, g.makeCard(med, a));
+    assert.equal(a.hand.length, h + 4); assert.equal(a.skipTurns, 1);
+    g.active = 1; g.settings.maxTurns = 999; a.skipTurns = 1; // the turn loop: B's turn ends, A is skipped, B goes again
+    const order = []; g.takeTurn = async (pl) => { order.push(pl.name); if (order.length >= 2) g.over = true; };
+    await g.run(); assert.deepEqual(order, ['B', 'B']); assert.equal(a.skipTurns, 0);
+  });
+  await test("can't attack / block alone; Petrify; Kor Spiritdancer; Guise of Fire", async () => {
+    let g = game(); let [a, b] = g.players;
+    const mr = await onField(g, a, real('Militia Rallier')); let life = b.life;
+    await fight(g, a, b, [mr]); assert.equal(b.life, life, 'alone: it stays home');
+    mr.tapped = false; const friend = await onField(g, a, bear('Friend', '2', '2')); life = b.life;
+    await fight(g, a, b, [mr, friend]); assert.equal(b.life, life - 5);
+    g = game(); [a, b] = g.players;
+    const eb = await onField(g, b, real('Ember Beast')); const x = await onField(g, a, bear('X', '2', '2')); life = b.life;
+    await fight(g, a, b, [x], [{ attacker: x, blocker: eb }]); assert.equal(b.life, life - 2, "Ember Beast can't block alone"); assert.equal(x.zone, 'battlefield');
+    g = game(); [a, b] = g.players;
+    const art = await onField(g, b, card('Golem', 'Artifact Creature — Golem', '{T}: You gain 1 life.', { power: '3', toughness: '3' }));
+    const pet = await onField(g, a, real('Petrify')); pet.attachedTo = art; art.sick = false;
+    assert.ok(!g.canAttack(art), "can't attack"); assert.ok(g.hasKw(art, 'noactivate'));
+    const ks = await onField(g, a, real('Kor Spiritdancer')); assert.equal(g.power(ks), 0);
+    const aura = await onField(g, a, card('Some Aura', 'Enchantment — Aura', 'Enchant creature')); aura.attachedTo = ks; assert.equal(g.power(ks), 2); assert.equal(g.toughness(ks), 4);
+    const gf = await onField(g, a, real('Guise of Fire')); const tgt = await onField(g, a, bear('Hot', '2', '2')); gf.attachedTo = tgt;
+    assert.equal(g.power(tgt), 3); assert.equal(g.toughness(tgt), 1); assert.ok(g.mustAttackEach(tgt));
+  });
+  await test('blocking triggers: blocks a flyer; +1/+1 per blocker; damage to each creature it blocks or that blocks it; Gloom Sower', async () => {
+    let g = game(); let [a, b] = g.players;
+    const fl = await onField(g, a, card('Bird', 'Creature — Bird', 'Flying', { power: '1', toughness: '1' })); const ea = await onField(g, b, real("Ezuri's Archers"));
+    await fight(g, a, b, [fl], [{ attacker: fl, blocker: ea }]); assert.equal(fl.zone, 'graveyard'); assert.equal(g.power(ea), 4, '+3/+0 for blocking a flyer');
+    g = game(); [a, b] = g.players;
+    const eb = await onField(g, a, real('Elvish Berserker')); const y1 = await onField(g, b, bear('Y1', '0', '4')); const y2 = await onField(g, b, bear('Y2', '0', '4'));
+    await fight(g, a, b, [eb], [{ attacker: eb, blocker: y1 }, { attacker: eb, blocker: y2 }]); assert.equal(g.power(eb), 3, '+2/+2 for two blockers');
+    g = game(); [a, b] = g.players;
+    const hound = await onField(g, a, real('Ashmouth Hound')); const z1 = await onField(g, b, bear('Z1', '0', '1')); const z2 = await onField(g, b, bear('Z2', '0', '1'));
+    await fight(g, a, b, [hound], [{ attacker: hound, blocker: z1 }, { attacker: hound, blocker: z2 }]);
+    assert.equal(z1.zone, 'graveyard'); assert.equal(z2.zone, 'graveyard'); assert.equal(hound.damage || 0, 0, "it doesn't hit itself");
+    g = game(); [a, b] = g.players;
+    const gs = await onField(g, a, real('Gloom Sower')); const w = await onField(g, b, bear('W', '0', '9')); const la = a.life; const lb = b.life;
+    await fight(g, a, b, [gs], [{ attacker: gs, blocker: w }]); assert.equal(b.life, lb - 2, "the blocker's controller loses 2"); assert.equal(a.life, la + 2);
+  });
+  await test('Raid and escape counters; the Bringers cost {W}{U}{B}{R}{G}; Jinx; Mistform; discard X / exile a creature card as costs; Rule of Law; Fire Whip', async () => {
+    let g = game(); let [a, b] = g.players;
+    const gb1 = await onField(g, a, real('Goblin Boarders')); assert.equal(gb1.counters.p1p1 || 0, 0);
+    g.th.attacks.push({ p: a.index, ids: ['x'], opps: [b.index] }); const gb2 = await onField(g, a, real('Goblin Boarders')); assert.equal(gb2.counters.p1p1, 1, 'raid');
+    const ox = g.makeCard(real('Ox of Agonas'), a); ox.flags = { escaped: true }; g.put(ox, a, 'battlefield'); await g.enterBattlefield(ox, {});
+    assert.equal(ox.counters.p1p1, 1, 'escaped with a counter');
+    const br = g.makeCard(real('Bringer of the Red Dawn'), a); const bc = g.castCost(br, { alt: 'fist' }).cost; assert.deepEqual([bc.generic, bc.W, bc.U, bc.B, bc.R, bc.G], [0, 1, 1, 1, 1, 1]);
+    const isl = await onField(g, a, card('Island', 'Basic Land — Island', '({T}: Add {U}.)'));
+    const jx = real('Jinx'); a.ctrl.chooseColor = async () => 'B'; await runOn(g, a, jx.spell.effects, g.makeCard(jx, a), [[P(isl)]]);
+    assert.ok(g.hasSubtype(isl, 'swamp')); assert.ok(!g.hasSubtype(isl, 'island'));
+    const md = await onField(g, a, real('Mistform Dreamer')); g.favouriteType = () => 'goblin';
+    await runOn(g, a, md.def.activated[0].effects, md); assert.ok(g.hasSubtype(md, 'goblin')); assert.ok(!g.hasSubtype(md, 'illusion'));
+    g = game(); [a, b] = g.players;
+    await g.draw(a, 3); const cf = g.makeCard(real('Channeled Force'), a); a.hand.push(cf); cf.zone = 'hand'; const hn = a.hand.length;
+    g.pendingX = 2; await g.payAddCost(a, cf); assert.equal(a.hand.length, hn - 2, 'discarded X = 2');
+    const cl = g.makeCard(real('Cobbled Lancer'), a); assert.ok(!g.canPayAddCost(a, cl), 'no creature card in the graveyard');
+    const dead = g.makeCard(bear('Dead'), a); g.put(dead, a, 'graveyard'); assert.ok(g.canPayAddCost(a, cl));
+    await g.payAddCost(a, cl); assert.equal(dead.zone, 'exile');
+    await onField(g, b, real('Rule of Law')); const castable = () => g.legalActions(a).some((x) => x.type === 'cast');
+    for (const l of [...a.library].slice(-8)) if (l.def.isLand) { g.remove(l); g.put(l, a, 'battlefield'); }
+    const bolt = g.makeCard(card('Cheap Spell', 'Instant', 'You gain 1 life.', { mana_cost: '{0}', cmc: 0 }), a); a.hand.push(bolt); bolt.zone = 'hand';
+    assert.ok(castable(), 'first spell is fine'); g.th.casts.push({ p: a.index, c: {}, from: 'hand', n: 1 }); assert.ok(!castable(), 'no second spell this turn');
+    const fw = real('Fire Whip'); const st = fw.statics.find((x) => x.kind === 'attached' && x.abilities);
+    assert.ok(st && st.abilities.activated[0].effects.some((x) => x.type === 'damage'), 'granted {T}: deal 1 damage');
+  });
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
