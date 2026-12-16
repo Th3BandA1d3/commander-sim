@@ -319,6 +319,18 @@ const E = {
   lookTopOf: (e) => `look at the top card of ${describeTarget(e.target)}'s library`, skipTurn: () => 'you skip your next turn',
   landTypeEot: (e) => `${whoText(e)} becomes the basic land type of your choice until end of turn (it taps for that color)`,
   typeEot: (e) => `${e.onSelf ? 'this creature' : whoText(e)} becomes the creature type of your choice until end of turn`,
+  // v1.130 (nightly)
+  suspendSelf: (e) => `exile this card with ${e.n} time counters on it (it's suspended: one comes off each upkeep, then you cast it free)`,
+  kinship: () => "kinship: if the top card of your library shares a creature type with this creature, reveal it (the next part happens only if you do)",
+  playRevealedFree: () => 'you may play the revealed card without paying its mana cost',
+  putLastCounters: (e) => `put this card's counters on ${whoText(e)}`,
+  noCombatDmg: (e) => `${e.onThat ? 'that creature' : whoText(e)} deals no combat damage this turn`,
+  eocAct: (e) => `at end of combat, ${e.act === 'bounce' ? "return that creature to its owner's hand" : 'destroy that creature'}`,
+  noRegenTurn: (e) => `${whoText(e)} can't be regenerated this turn`, noRegenMark: () => "a creature destroyed this way can't be regenerated",
+  untapRemoveCombat: () => 'you may untap it and remove it from combat',
+  playerExile: (e) => `${e.who === 'each' ? 'each player' : e.who === 'eachOpponent' ? 'each opponent' : 'the target player'} exiles ${e.n === 'a' || e.n === 'one' || e.n === 1 ? 'a card' : `${e.n} cards`} of their choice from their ${e.zone}`,
+  loseGameSelf: () => 'you lose the game', loseNextEnd: () => 'at the beginning of your next end step, you lose the game',
+  loseHalfLife: (e) => `${e.who === 'you' ? 'you lose' : e.who === 'each' ? 'each player loses' : e.who === 'eachOpponent' ? 'each opponent loses' : 'the target player loses'} half their life, rounded ${e.up ? 'up' : 'down'}`,
   manual: (e) => `not automated — you'll be asked to do it by hand: ${(e.texts || []).join(' ')}`,
 };
 // Types that are builder field kinds, not effects (never produced by the parser as effects).

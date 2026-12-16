@@ -95,6 +95,8 @@ export class AIController {
           break;
         }
         case 'gainLife': v += n * (me.life < 15 ? 0.4 : 0.12); break;
+        case 'loseGameSelf': case 'loseNextEnd': v -= 1000; break; // v1.130: never by choice (Demonic Pact's last mode)
+        case 'loseHalfLife': v -= e.who === 'you' ? Math.ceil(me.life / 2) * 0.15 : -Math.ceil((opps[0]?.life || 0) / 2) * 0.5; break;
         case 'loseLife': v += e.who === 'eachOpponent' ? n * 0.6 * opps.length : e.who === 'you' ? -n * 0.15 : n * 0.6; break;
         case 'ramp': v += (me.battlefield.filter((p) => g.isLand(p)).length < 9 ? 3 : 1) * n * (e.dest === 'battlefield' ? 1 : 0.6); break;
         case 'tutor': v += 3; break;
