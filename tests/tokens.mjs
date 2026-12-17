@@ -5553,5 +5553,97 @@ console.log('Nightly v1.130');
   });
 }
 
+console.log('Nightly v1.131');
+{
+  const bear = (n = 'Test Bear', p = '2', t = '2', ty = 'Creature — Bear', extra = {}) => card(n, ty, '', { power: p, toughness: t, ...extra });
+  const runOn = (g, pl, effects, source, targets = [], extra = {}) => g.runEffects(effects, { source, controller: pl, targets, ...extra });
+  const P = (perm) => ({ kind: 'perm', perm }); const PL = (player) => ({ kind: 'player', player });
+  const ok = (...names) => { for (const n of names) assert.deepEqual(unhandledOf(real(n)), [], n); };
+  const lands = async (g, pl, n, name = 'Mountain', col = 'R') => { const out = []; for (let i = 0; i < n; i++) out.push(await onField(g, pl, card(name, `Basic Land — ${name}`, `({T}: Add {${col}}.)`))); return out; };
+  const inHand = (g, pl, def) => { const c = g.makeCard(def, pl); pl.hand.push(c); c.zone = 'hand'; return c; };
+  const castModes = (g, pl, c) => g.legalActions(pl).filter((x) => x.type === 'cast' && x.card === c).map((x) => x.flashback || 'normal');
+  await test('surge, spectacle, prowl, freerunning, awaken and Borderpost costs', async () => {
+    ok('Boulder Salvo', 'Light Up the Stage', 'Achilles Davenport', 'Coastal Discovery', 'Fieldmist Borderpost', 'Earwig Squad', 'Latchkey Faerie', 'Reckless Bushwhacker', 'Rafter Demon');
+    const g = game(); const [a, b] = g.players; g.active = 0; g.phase = 'main1';
+    await lands(g, a, 3, 'Island', 'U'); await lands(g, a, 3); await lands(g, a, 2, 'Swamp', 'B'); await onField(g, b, bear('Target'));
+    const bs = inHand(g, a, real('Boulder Salvo')); assert.ok(!castModes(g, a, bs).includes('surge'), 'no surge before another spell');
+    g.th.casts.push({ p: 0, what: ['sorcery'] }); assert.ok(castModes(g, a, bs).includes('surge')); assert.equal(costTotal(g.castCost(bs, { flashback: 'surge' }).cost), 2);
+    const lu = inHand(g, a, real('Light Up the Stage')); assert.ok(!castModes(g, a, lu).includes('spectacle'));
+    g.loseLife(b, 1); assert.ok(castModes(g, a, lu).includes('spectacle'), 'an opponent lost life'); assert.equal(costTotal(g.castCost(lu, { flashback: 'spectacle' }).cost), 1);
+    const ad = inHand(g, a, real('Achilles Davenport')); const es = inHand(g, a, real('Earwig Squad'));
+    assert.ok(!castModes(g, a, ad).includes('freerunning'));
+    a.combatTypes = { turn: g.turn, subs: new Set(['goblin']), commander: true };
+    assert.ok(castModes(g, a, ad).includes('freerunning'), 'commander dealt combat damage'); assert.ok(castModes(g, a, es).includes('prowl'), 'a Goblin dealt combat damage');
+    const cd = inHand(g, a, real('Coastal Discovery')); const isl = a.battlefield.find((q) => q.def.name === 'Island');
+    a.ctrl.chooseTargets = async (g2, pl, spec, cands) => cands.filter((z) => z.perm === isl).slice(0, 1);
+    await g.castSpell(a, cd, { flashback: 'awaken', free: true }); if (g.stack.length) await g.resolveStack();
+    assert.ok(g.isCreature(isl), 'the land is a creature'); assert.equal(g.power(isl), 4); assert.ok(g.hasKw(isl, 'haste')); assert.ok(isl.def.isLand);
+    const g2 = game(); const [c] = g2.players; g2.active = 0; g2.phase = 'main1'; await lands(g2, c, 2, 'Plains', 'W');
+    const fb = inHand(g2, c, real('Fieldmist Borderpost')); assert.ok(castModes(g2, c, fb).includes('borderpost'));
+    await g2.castSpell(c, fb, { flashback: 'borderpost' }); if (g2.stack.length) await g2.resolveStack();
+    assert.equal(fb.zone, 'battlefield'); assert.equal(c.battlefield.filter((q) => q.def.name === 'Plains').length, 1, 'a Plains went back to hand');
+    assert.ok(c.hand.some((q) => q.def.name === 'Plains'));
+  });
+  await test('blight, recruit, processors, "sacrifice ~ unless you discard", "otherwise into your graveyard", return ~ to hand, endure, vehicle becomes a creature', async () => {
+    ok('Dream Seizer', 'Blighted Blackthorn', 'Esgaroth Garrison', 'Mind Raker', 'Ruin Processor', 'Masticore', 'Coral Net', 'Neurok Familiar', 'Bloodline Shaman', 'Blood Operative', 'Gigapede', 'Dusyut Earthcarver', 'Fortress Kin-Guard', 'Bespoke Battlewagon', 'Capenna Express');
+    const g = game(); const [a, b] = g.players;
+    const big = await onField(g, a, bear('Big', '4', '4')); await g.draw(b, 3); const bh = b.hand.length;
+    const ds = g.makeCard(real('Dream Seizer'), a); await runOn(g, a, ds.def.triggers[0].effects, ds);
+    assert.equal(big.counters.m1m1, 1, 'blighted the creature that survives'); assert.equal(b.hand.length, bh - 1, 'if you do: each opponent discards');
+    const ex = g.makeCard(bear('Exiled'), b); g.put(ex, b, 'exile'); const life = a.life;
+    const rp = real('Ruin Processor'); await runOn(g, a, rp.triggers[0].effects, g.makeCard(rp, a)); assert.equal(ex.zone, 'graveyard'); assert.equal(a.life, life + 5);
+    await runOn(g, a, rp.triggers[0].effects, g.makeCard(rp, a)); assert.equal(a.life, life + 5, 'nothing in exile: no life');
+    a.hand.length = 0; for (let i = 0; i < 2; i++) g.put(g.makeCard(bear('Lib' + i), a), a, 'library', true);
+    await runOn(g, a, real('Esgaroth Garrison').triggers[0].effects, big); assert.equal(a.battlefield.filter((q) => /Human Soldier/.test(q.def.name)).length, 1, 'discarded a nonland card: a Soldier');
+    const ms = await onField(g, a, real('Masticore')); a.hand.length = 0; await runOn(g, a, ms.def.triggers[0].effects, ms); assert.equal(ms.zone, 'graveyard', 'no card to discard');
+    const ms2 = await onField(g, a, real('Masticore')); await g.draw(a, 1); await runOn(g, a, ms2.def.triggers[0].effects, ms2); assert.equal(ms2.zone, 'battlefield'); assert.equal(a.hand.length, 0);
+    const top = g.makeCard(bear('Not Artifact'), a); g.put(top, a, 'library', true);
+    const nf = g.makeCard(real('Neurok Familiar'), a); await runOn(g, a, nf.def.triggers[0].effects, nf); assert.equal(top.zone, 'graveyard', 'otherwise: graveyard');
+    const gp = g.makeCard(real('Gigapede'), a); g.put(gp, a, 'graveyard'); await g.draw(a, 1); await runOn(g, a, gp.def.triggers[0].effects, gp); assert.equal(gp.zone, 'hand');
+    const de = await onField(g, a, real('Dusyut Earthcarver')); if (!de.counters.p1p1) await runOn(g, a, de.def.triggers[0].effects, de); assert.equal(de.counters.p1p1, 3);
+    const fk = g.makeCard(real('Fortress Kin-Guard'), a); await runOn(g, a, fk.def.triggers[0].effects, fk); assert.equal(a.battlefield.filter((q) => /^Spirit/.test(q.def.name) && q.isToken).length, 1, 'not on the battlefield: a Spirit token');
+    const ce = await onField(g, a, real('Capenna Express')); assert.ok(!g.isCreature(ce)); const ab = ce.def.activated.find((q) => q.effects.some((z) => z.type === 'vehicleAnimate'));
+    await runOn(g, a, ab.effects, ce); assert.ok(g.isCreature(ce), 'became an artifact creature');
+  });
+  await test('kicked damage instead, cast-only timing, Fireblast, evasion limits, tap all, life total becomes, Ionize, Outrage, Turf Wound, Chittering Rats, Restock', async () => {
+    ok('Burst Lightning', 'Run Ashore', 'Fireblast', 'Crash', 'Chimeric Idol', 'Thundermare', 'Blessed Wind', 'Ionize', "Chandra's Outrage", 'Turf Wound', 'Irresistible Prey', 'Chittering Rats', 'Restock', 'Illusory Angel', 'Dread Warlock', 'Signal Pest', 'Neurok Spy', 'Balduvian Horde', 'Fallow Wurm', "Assassin's Blade", "Champion's Victory", 'Panic');
+    let g = game(); let [a, b] = g.players;
+    const bl = real('Burst Lightning'); const src = g.makeCard(bl, a); const life = b.life;
+    await runOn(g, a, bl.spell.effects, src, [[PL(b)]]); assert.equal(b.life, life - 2);
+    src.flags.kicks = 1; await runOn(g, a, bl.spell.effects, src, [[PL(b)]]); assert.equal(b.life, life - 6, 'kicked: 4 damage');
+    await runOn(g, a, real('Blessed Wind').spell.effects, src, [[PL(b)]]); assert.equal(b.life, 20);
+    const v = await onField(g, b, bear('V', '3', '3')); await runOn(g, a, real("Chandra's Outrage").spell.effects, src, [[P(v)]]); await g.checkSBA(); assert.equal(v.zone, 'graveyard'); assert.equal(b.life, 18, "2 to that creature's controller");
+    await runOn(g, a, real('Turf Wound').spell.effects, src, [[PL(b)]]); assert.equal(g.landCap(b), 0, "can't play lands");
+    await g.draw(b, 2); const hb = b.hand.length; await runOn(g, a, real('Chittering Rats').triggers[0].effects, src, [[PL(b)]]); assert.equal(b.hand.length, hb - 1, 'a card went on top');
+    const w1 = await onField(g, b, bear('W1')); const w2 = await onField(g, b, bear('W2')); const tm = await onField(g, a, real('Thundermare'));
+    if (!w1.tapped) await runOn(g, a, tm.def.triggers[0].effects, tm); assert.ok(w1.tapped && w2.tapped && !tm.tapped, 'tap all other creatures');
+    a.graveyard.length = 0; const r1 = g.makeCard(bear('R1'), a); const r2 = g.makeCard(card('R2', 'Instant', ''), a); g.put(r1, a, 'graveyard'); g.put(r2, a, 'graveyard');
+    await runOn(g, a, real('Restock').spell.effects, src); assert.equal(r1.zone, 'hand'); assert.equal(r2.zone, 'hand');
+    // evasion
+    const dw = await onField(g, a, real('Dread Warlock')); const black = await onField(g, b, card('Blk', 'Creature — Zombie', '', { power: '2', toughness: '2', mana_cost: '{1}{B}', colors: ['B'] }));
+    assert.ok(!g.canBlock(w1, dw) || w1.tapped, 'a nonblack creature cannot block'); w1.tapped = false; assert.ok(!g.canBlock(w1, dw)); assert.ok(g.canBlock(black, dw), 'black can block');
+    const sp = await onField(g, a, real('Signal Pest')); assert.ok(!g.canBlock(black, sp));
+    const ns = await onField(g, a, real('Neurok Spy')); assert.ok(g.canBlock(black, ns)); await onField(g, b, card('Rock', 'Artifact', '')); assert.ok(!g.canBlock(black, ns), 'defender controls an artifact');
+    // Ionize
+    g = game(); [a, b] = g.players; const bolt = g.makeCard(card('Shock', 'Instant', 'Shock deals 2 damage to any target.', { mana_cost: '{R}', cmc: 1 }), b); bolt.zone = 'stack';
+    g.stack.push({ id: 'sx', kind: 'spell', card: bolt, controller: b, x: 0, chosen: { effects: [], targets: [] } });
+    const io = real('Ionize'); const lb = b.life; await runOn(g, a, io.spell.effects, g.makeCard(io, a), [[{ kind: 'spell', item: g.stack[0] }]]); assert.equal(g.stack.length, 0); assert.equal(b.life, lb - 2);
+    // cast-only timing and Fireblast
+    g = game(); [a, b] = g.players; g.active = 1; g.phase = 'main1';
+    for (let i = 0; i < 2; i++) await onField(g, a, card('Mountain', 'Basic Land — Mountain', '({T}: Add {R}.)')); await onField(g, a, card('Swamp', 'Basic Land — Swamp', '({T}: Add {B}.)'));
+    const ab = g.makeCard(real("Assassin's Blade"), a); a.hand.push(ab); ab.zone = 'hand'; const atk = await onField(g, b, bear('Atk'));
+    assert.ok(!g.legalActions(a).some((x) => x.card === ab), 'not outside combat');
+    g.phase = 'combat'; g.combat = { attacker: b, attackers: [{ attacker: atk, defender: a, blockers: [] }], step: 'attackers' }; assert.ok(g.legalActions(a).some((x) => x.card === ab), 'attacked this step');
+    g.combat.step = 'blockers'; assert.ok(!g.legalActions(a).some((x) => x.card === ab), 'not after blockers'); g.combat = null; g.phase = 'main1';
+    const fbl = g.makeCard(real('Fireblast'), a); a.hand.push(fbl); fbl.zone = 'hand'; const art = await onField(g, b, card('Trinket', 'Artifact', ''));
+    const act = g.legalActions(a).find((x) => x.card === fbl && x.flashback === 'sacAlt'); assert.ok(act, 'Fireblast for two Mountains');
+    a.ctrl.chooseTargets = async () => [PL(b)]; const lb2 = b.life; await g.castSpell(a, fbl, { flashback: 'sacAlt' }); if (g.stack.length) await g.resolveStack();
+    assert.equal(b.life, lb2 - 4); assert.equal(a.battlefield.filter((q) => q.def.name === 'Mountain').length, 0, 'both Mountains sacrificed');
+    g.th.casts.length = 0; const ia = g.makeCard(real('Illusory Angel'), a); assert.ok(!g.castOnlyOk(a, ia.def.castOnly)); g.th.casts.push({ p: 0, c: {}, n: 1 }); assert.ok(g.castOnlyOk(a, ia.def.castOnly));
+    // Balduvian Horde
+    const bh = await onField(g, a, real('Balduvian Horde')); if (bh.zone === 'battlefield') { a.hand.length = 0; await runOn(g, a, bh.def.triggers[0].effects, bh); assert.equal(bh.zone, 'graveyard'); }
+  });
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

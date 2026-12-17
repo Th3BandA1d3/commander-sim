@@ -48,7 +48,10 @@ const KW_WORDS = { mustbeblocked: 'must be blocked if able', extrablock: 'can bl
   noattack: "can't attack", mustblockany: 'blocks this turn if able', mustattack: 'attacks this turn if able', attacksDespiteDefender: "can attack as though it didn't have defender",
   fogbank: 'all combat damage that would be dealt to and dealt by it is prevented', cantattackalone: "can't attack alone", cantblockalone: "can't block alone" };
 export const kwWords = (k) => KW_WORDS[k] || (/^evadeGE:/.test(k) ? `can't be blocked by creatures with power ${k.slice(8)} or greater` : /^evadeBy:/.test(k) ? `can't be blocked by ${k.slice(8)} creatures`
-  : /^minblock:/.test(k) ? `can't be blocked except by ${k.slice(9)} or more creatures` : k);
+  : /^minblock:/.test(k) ? `can't be blocked except by ${k.slice(9)} or more creatures`
+  : /^evadeOnly:/.test(k) ? `can't be blocked except by ${k.slice(10) === 'flyreach' ? 'creatures with flying or reach' : k.slice(10) === 'flying' ? 'creatures with flying' : k.slice(10) + ' creatures'}`
+  : /^evadeExcept:/.test(k) ? `can't be blocked except by ${k.slice(12)}s`
+  : /^unblockIfDef:/.test(k) ? `can't be blocked as long as the defending player controls a ${k.slice(13)}` : k);
 const whoText = (e) => {
   if (e.target) return describeTarget(e.target);
   if (e.onSelf) return 'this card';
@@ -85,7 +88,7 @@ export function explainCond(c) {
     topIs: `the top card of your library is ${/^[aeiou]/.test(c.what || '') ? 'an' : 'a'} ${c.what}${/^(white|blue|black|red|green|colorless|multicolored)$/.test(c.what || '') ? '' : ' card'}`,
     anyOf: (c.of || []).map((q) => explainCond(q)).join(' or ') || 'either condition is true',
     attackedWithSub: `you attacked with a ${c.sub || 'creature'} this turn`, enteredSub: `${c.min > 1 ? c.min + ' or more' : c.other ? 'another' : 'a'} ${c.sub || 'creature'} entered the battlefield under ${c.opp ? "an opponent's" : 'your'} control this turn`,
-    commander: 'you control your commander', myTurn: "it's your turn", notMyTurn: "it's not your turn", kicked: 'it was kicked', notKicked: "it wasn't kicked",
+    commander: 'you control your commander', myTurn: "it's your turn", notMyTurn: "it's not your turn", kicked: 'it was kicked', notKicked: "it wasn't kicked", altPaid: `its ${c.mode} cost was paid`,
     x: `X is ${c.min} or more`, life: c.max != null ? `you have ${c.max} or less life` : `you have ${c.min} or more life`, hand: c.max === 0 ? 'you have no cards in hand' : `you have ${c.max ?? c.min} cards in hand`,
     count: c.max === 0 ? `you control no ${c.what}` : `you control ${c.min ?? 1} or more ${c.what}${c.other ? ' (other than this)' : ''}`, gy: `there are ${c.min} or more ${c.what} in your graveyard`,
     createdToken: "you've created a token this turn", castMain: 'you cast it during your main phase', selfTapped: 'this permanent is tapped', noSpellsLastTurn: 'no spells were cast last turn', twoSpellsLastTurn: 'a player cast two or more spells last turn', castNoncreature: "you've cast a noncreature spell this turn", castCount: `you've cast ${c.min} or more spells this turn`, selfUntapped: 'this card is untapped',
@@ -331,6 +334,19 @@ const E = {
   playerExile: (e) => `${e.who === 'each' ? 'each player' : e.who === 'eachOpponent' ? 'each opponent' : 'the target player'} exiles ${e.n === 'a' || e.n === 'one' || e.n === 1 ? 'a card' : `${e.n} cards`} of their choice from their ${e.zone}`,
   loseGameSelf: () => 'you lose the game', loseNextEnd: () => 'at the beginning of your next end step, you lose the game',
   loseHalfLife: (e) => `${e.who === 'you' ? 'you lose' : e.who === 'each' ? 'each player loses' : e.who === 'eachOpponent' ? 'each opponent loses' : 'the target player loses'} half their life, rounded ${e.up ? 'up' : 'down'}`,
+  // v1.131 (nightly)
+  awaken: (e) => `awaken ${num(e.n)}: target land you control becomes a 0/0 Elemental creature with haste (still a land) with ${num(e.n)} +1/+1 counter(s)`,
+  blight: (e) => `${e.may ? 'you may blight' : 'blight'} ${num(e.n)}: put ${num(e.n)} -1/-1 counter(s) on a creature you control`,
+  recruit: () => 'recruit: draw a card, then discard a card; if you discarded a nonland card, create a 1/1 white Human Soldier creature token',
+  processExile: () => "you may put a card an opponent owns from exile into that player's graveyard",
+  sacUnlessDiscard: () => 'sacrifice this unless you discard a card',
+  elseGyMark: () => 'otherwise, put that card into your graveyard',
+  endure: (e) => `it endures ${num(e.n)}: put ${num(e.n)} +1/+1 counter(s) on it, or create a ${num(e.n)}/${num(e.n)} white Spirit creature token`,
+  vehicleAnimate: () => 'this Vehicle becomes an artifact creature until end of turn',
+  tapAllWhat: (e) => e.mine ? `tap all ${e.what}s you control` : `tap all ${e.other ? 'other ' : ''}${e.what}s`,
+  setLife: (e) => `${e.who === 'you' ? 'your' : e.who === 'each' ? "each player's" : "the target player's"} life total becomes ${num(e.n)}`,
+  noLandsTurn: (e) => `${e.who === 'eachOpponent' ? 'each opponent' : 'the target player'} can't play lands this turn`,
+  handToTop: (e) => `${e.who === 'eachOpponent' ? 'each opponent puts' : 'the target player puts'} a card from their hand on top of their library`,
   manual: (e) => `not automated — you'll be asked to do it by hand: ${(e.texts || []).join(' ')}`,
 };
 // Types that are builder field kinds, not effects (never produced by the parser as effects).

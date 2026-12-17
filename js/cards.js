@@ -13,7 +13,7 @@ const PREDEF_KINDS = ['treasure', 'food', 'clue', 'map', 'blood', 'gold', 'power
 const NUM = '(a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|x|\\d+)';
 const KEYWORDS = ['nonbasic landwalk', 'swampwalk', 'islandwalk', 'forestwalk', 'mountainwalk', 'plainswalk', 'flying', 'reach', 'trample', 'deathtouch', 'lifelink', 'vigilance', 'haste', 'first strike', 'double strike', 'menace', 'defender', 'hexproof', 'indestructible', 'flash', 'shroud', 'ward', 'infect', 'protection', 'prowess', 'unblockable', 'fear', 'intimidate', 'skulk', 'wither', 'undying', 'persist', 'exalted', 'changeling', 'devoid', 'partner', 'cascade', 'convoke', 'improvise', 'storm', 'rebound', 'split second', 'horsemanship', 'shadow', 'flanking', 'banding', 'living weapon', 'myriad', 'melee', 'battle cry', 'extort', 'training', 'riot', 'unleash', 'ascend', 'evolve', 'mentor', 'dethrone', 'decayed', 'ravenous', 'backup', 'offspring', 'gift', 'umbra armor', 'totem armor', 'for mirrodin!', 'job select', 'delve', 'undaunted', 'demonstrate'];
 // Keyword abilities with a cost or number ("Cycling {2}", "Crew 3", "Flashback {1}{R}", "Toxic 2").
-const COST_KW = /^(replicate|transmute|cycling|basic landcycling|(?:plains|island|swamp|mountain|forest|wastes)cycling|landcycling|typecycling|[a-z]+cycling|flashback|crew|kicker|multikicker|evoke|encore|morph|megamorph|disguise|mutate|squad|toxic|annihilator|afflict|bushido|rampage|ninjutsu|unearth|embalm|eternalize|escape|foretell|blitz|dash|madness|miracle|emerge|bestow|level up|reconfigure|equip|station|hideaway|bloodthirst|fabricate|modular|graft|amplify|tribute|outlast|scavenge|adapt|craft|plot|spree|bargain|casualty|ward|affinity for artifacts|affinity for [a-z]+s|partner with [^,]+|choose a background|friends forever|doctor's companion|companion|saddle|exhaust|harmonize|warp|impending|buyback|offspring)\b ?(.*)$/;
+const COST_KW = /^(replicate|transmute|cycling|basic landcycling|(?:plains|island|swamp|mountain|forest|wastes)cycling|landcycling|typecycling|[a-z]+cycling|flashback|crew|kicker|multikicker|evoke|encore|morph|megamorph|disguise|mutate|squad|toxic|annihilator|afflict|bushido|rampage|ninjutsu|unearth|embalm|eternalize|escape|foretell|blitz|dash|madness|miracle|emerge|bestow|level up|reconfigure|equip|station|hideaway|bloodthirst|fabricate|modular|graft|amplify|tribute|outlast|scavenge|adapt|craft|plot|spree|bargain|casualty|ward|affinity for artifacts|affinity for [a-z]+s|partner with [^,]+|choose a background|friends forever|doctor's companion|companion|saddle|exhaust|harmonize|warp|impending|buyback|offspring|surge|spectacle|prowl|freerunning)\b ?(.*)$/;
 
 export function parseCost(str) {
   const c = { generic: 0, W: 0, U: 0, B: 0, R: 0, G: 0, C: 0, X: 0, hybrid: [], phyrexian: [] };
@@ -565,7 +565,6 @@ rule(new RegExp(`^fateseal ${NUM}$`), () => ({ type: 'noop' }));
 rule(/^clash with an opponent$/, () => ({ type: 'noop' }));
 rule(/^detain (target [a-z ]+)$/, (m) => { const t = parseTarget(m[1]); return t && { type: 'tap', target: t }; });
 rule(/^(?:cloak|manifest dread|manifest) the top card of your library$|^manifest dread$/, () => ({ type: 'manifest' }));
-rule(new RegExp(`^~ endures ${NUM}$`), (m) => ({ type: 'counters', n: m[1], who: 'self' }));
 
 rule(/^exile the top card of your library$/, () => ({ type: 'impulse', n: 1 }));
 rule(/^(?:you may )?play (that card|it|them|those cards) this turn$/, () => ({ type: 'noop' }));
@@ -998,6 +997,8 @@ export function parseEffectText(text, depth = 0) {
     }
     if ((mc = /^if (.+?), (?:you may )?(.+)$/.exec(s)) && (cond = parseCond(mc[1]))) { s = mc[2]; const an = /^(equipped|enchanted) creature /.exec(mc[1]); if (an) s = s.replace(/ on it$/, ` on ${an[1]} creature`); else if (/^~ /.test(mc[1])) s = s.replace(/ on it$/, ' on ~'); } // v1.114: "it" is that creature
     else cond = null;
+    // v1.131 (nightly): "If this spell was kicked, it deals 4 damage instead." (Burst Lightning) — the damage just before changes amount.
+    { const kd = cond && instead && /^(?:it|~) deals (\d+|x) damage$/.exec(s); if (kd && effects[effects.length - 1]?.type === 'damage' && !effects[effects.length - 1].nIf) { effects[effects.length - 1].nIf = { cond, n: kd[1] }; continue; } }
     if (cond) { const parts = trySplit(s) || forEach(s); if (parts) { parts.forEach((e) => { e.cond = cond; if (instead) e.insteadOfPrev = true; }); if (instead && parts[0]?.onPrev === undefined && effects[effects.length - 1]?.target && parts.length === 1 && !parts[0].target && !parts[0].who) parts[0].onPrev = true; effects.push(...parts); continue; } s = mc[0]; }
     if (instead) s = s + ' instead';
     let xCount = null; let mx; let xHalf = null;
@@ -1036,6 +1037,8 @@ export function parseEffectText(text, depth = 0) {
     if (!ifDo || !at || !DID_SETTERS.has(effects[at - 1]?.type)) continue;
     for (let j = at; j < end; j++) effects[j].cond = effects[j].cond ? { k: 'all', of: [{ k: 'didIt' }, effects[j].cond] } : { k: 'didIt' };
   }
+  // v1.131: "Otherwise, put it into your graveyard." — the revealed top card that didn't go to hand goes to the graveyard.
+  for (let i = 0; i < effects.length; i++) if (effects[i].type === 'elseGyMark') { const j = effects.slice(0, i).map((e) => e.type).lastIndexOf('topToHandIf'); if (j >= 0) { effects[j].elseGy = true; effects[i].type = 'noop'; } else { effects.splice(i--, 1); unhandled.push('Otherwise, put it into your graveyard.'); } }
   // v1.130: "A creature destroyed this way can't be regenerated." — the destroy effects of this ability ignore regeneration.
   if (effects.some((e) => e.type === 'noRegenMark')) { const ds = effects.filter((e) => /^destroy/.test(e.type)); ds.forEach((e) => { e.noRegen = true; }); effects.forEach((e) => { if (e.type === 'noRegenMark') e.type = 'noop'; }); }
   // v1.112: "Create Ragavan, a legendary 2/1 … token. Ragavan enters tapped and attacking." — the token just created.
@@ -1081,7 +1084,7 @@ function equalToCount(s) {
 }
 
 // Effects that record whether they happened (Game.lastDid), so a following "If you do, …" can depend on them.
-const DID_SETTERS = new Set(['sacOwn', 'exileOwnGy', 'removeCounterFrom', 'kinship']);
+const DID_SETTERS = new Set(['sacOwn', 'exileOwnGy', 'removeCounterFrom', 'kinship', 'blight', 'processExile']);
 
 // "<effect> for each <thing>": multiply a one-off effect by a count.
 // Counts the engine knows how to compute (Game.countFor).
@@ -1294,6 +1297,8 @@ rule(/^untap (it|~) and remove it from combat$/, () => ({ type: 'untapRemoveComb
 // Oust: "Put target creature into its owner's library second from the top." Run Behind: "Target creature's owner puts it on their
 // choice of the top or bottom of their library." Civic Guildmage: "Put target creature you control on top of its owner's library."
 rule(/^put (target (?:creature|nonland permanent|attacking creature)(?: you control)?) into its owner's library (second|third) from the top$/, (m) => ({ type: 'tuck', top: true, nth: m[2] === 'third' ? 3 : 2, target: parseTarget(m[1]) }));
+// v1.131: Run Ashore, Moonsnare Prototype — "The owner of target nonland permanent puts it on the top or bottom of their library."
+rule(/^the owner of (target (?:creature|nonland permanent|artifact|creature or planeswalker|permanent)) puts it on (?:their choice of )?the top or bottom of their library$/, (m) => ({ type: 'tuck', top: true, ownerChoice: true, target: parseTarget(m[1]) }));
 rule(/^(target (?:creature|nonland permanent|artifact|creature or planeswalker))'s owner puts it on (?:their choice of )?the top or bottom of their library$/, (m) => ({ type: 'tuck', top: true, ownerChoice: true, target: parseTarget(m[1]) }));
 rule(/^put (target creature you control) on top of its owner's library$/, (m) => ({ type: 'tuck', top: true, target: parseTarget(m[1]) }));
 // Scrabbling Claws: "Target player exiles a card from their graveyard." Mindmelter: "Target opponent exiles a card from their hand."
@@ -1323,6 +1328,43 @@ rule(/^create (a|an|one|two) (tapped )?(?:([a-z]+) )?land tokens? named ([a-z' ]
 rule(/^put its counters on (target creature you control|target creature|target artifact creature you control|target creature or vehicle you control)$/, (m) => ({ type: 'putLastCounters', target: parseTarget(m[1]) }));
 // Comet Crawler, Glorifier of Suffering: "You may sacrifice another creature or artifact."
 rule(/^sacrifice (another|a|an) (creature or artifact|artifact or creature)$/, (m) => ({ type: 'sacOwn', filter: 'artifact or creature', other: m[1] === 'another' }));
+
+// ---- v1.131 (nightly): shared wordings ----
+// Blight N (Lorwyn Eclipsed): put N -1/-1 counters on a creature you control. "You may blight 1. If you do, …" (Dream Seizer).
+rule(new RegExp(`^(you may )?blight ${NUM}$`), (m) => ({ type: 'blight', n: m[2], may: !!m[1] }));
+// Recruit: draw a card, then discard a card; if you discarded a nonland card, create a 1/1 white Human Soldier token.
+rule(/^recruit$/, () => ({ type: 'recruit' }));
+// Processors (Mind Raker, Ruin Processor): "You may put a card an opponent owns from exile into that player's graveyard."
+rule(/^(?:you may )?put a card an opponent owns from exile into that player's graveyard$/, () => ({ type: 'processExile' }));
+// Masticore, Coral Net: "Sacrifice ~ unless you discard a card."
+rule(/^sacrifice (?:~|this creature|it) unless you discard a card$/, () => ({ type: 'sacUnlessDiscard' }));
+// Neurok Familiar, Bloodline Shaman: "…put it into your hand. Otherwise, put it into your graveyard." (the revealed top card)
+rule(/^otherwise, put (?:it|that card) into your graveyard$/, () => ({ type: 'elseGyMark' }));
+// Blood Operative, Gigapede: "If you do, return ~ to your hand." (from the graveyard)
+rule(/^return ~ (?:from your graveyard )?to your hand$/, () => ({ type: 'returnSelf', dest: 'hand' }));
+// Endure N (Tarkir: Dragonstorm): "It endures 3." — +1/+1 counters on it, or an N/N white Spirit token if it isn't on the battlefield.
+rule(new RegExp(`^(?:~|it) endures ${NUM}$`), (m) => ({ type: 'endure', n: m[1] }));
+// Bespoke Battlewagon, Capenna Express: "~ becomes an artifact creature until end of turn." (a Vehicle, as if crewed)
+rule(/^~ becomes an artifact creature until end of turn$/, () => ({ type: 'vehicleAnimate' }));
+// Masticore relatives: "sacrifice it unless you discard a card at random" (Balduvian Horde), "unless you discard a land card" (Fallow Wurm).
+rule(/^sacrifice (?:~|this creature|it) unless you discard (a card at random|a land card|an? [a-z]+ card)$/, (m) => ({ type: 'sacUnlessDiscard', ...(/random/.test(m[1]) ? { random: true } : { filter: m[1].replace(/^an? /, '').replace(/ card$/, '') }) }));
+// Chimeric Idol: "Tap all lands you control." Thundermare: "Tap all other creatures."
+rule(/^tap all (lands|creatures|artifacts) you control$/, (m) => ({ type: 'tapAllWhat', what: m[1].replace(/s$/, ''), mine: true }));
+rule(/^tap all other creatures$/, () => ({ type: 'tapAllWhat', what: 'creature', other: true }));
+// Blessed Wind, Magister Sphinx: "Target player's life total becomes 20."
+rule(new RegExp(`^(target player|target opponent|your|each player)(?:'s)? life total becomes ${NUM}$`), (m) => ({ type: 'setLife', n: m[2], who: m[1] === 'your' ? 'you' : m[1] === 'each player' ? 'each' : 'target', ...(m[1].startsWith('target') ? { target: { playersOnly: true, opponentOnly: m[1] === 'target opponent', count: 1, types: [] } } : {}) }));
+// Ionize: "Counter target spell. ~ deals 2 damage to that spell's controller."
+rule(new RegExp(`^~ deals ${NUM} damage to that spell's controller$`), (m) => ({ type: 'damage', n: m[1], who: 'counteredCtl' }));
+// Chandra's Outrage: "~ deals 4 damage to target creature and 2 damage to that creature's controller."
+rule(new RegExp(`^~ deals ${NUM} damage to (target creature|target creature an opponent controls|target creature or planeswalker) and ${NUM} damage to (?:that creature's|that permanent's|its) controller$`), (m) => [{ type: 'damage', n: m[1], target: parseTarget(m[2]) }, { type: 'damage', n: m[3], who: 'prevController' }]);
+// Turf Wound: "Target player can't play lands this turn."
+rule(/^(target player|target opponent|each opponent) can't play lands this turn$/, (m) => ({ type: 'noLandsTurn', who: m[1] === 'each opponent' ? 'eachOpponent' : 'target', ...(m[1].startsWith('target') ? { target: { playersOnly: true, opponentOnly: m[1] === 'target opponent', count: 1, types: [] } } : {}) }));
+// Irresistible Prey: "Target creature must be blocked this turn if able."
+rule(/^(target creature(?: you control)?) must be blocked this turn if able$/, (m) => ({ type: 'pump', p: '+0', t: '+0', keywords: ['mustbeblocked'], target: parseTarget(m[1]) }));
+// Chittering Rats: "Target opponent puts a card from their hand on top of their library."
+rule(/^(target opponent|target player|each opponent) puts a card from their hand on top of their library$/, (m) => ({ type: 'handToTop', who: m[1] === 'each opponent' ? 'eachOpponent' : 'target', ...(m[1].startsWith('target') ? { target: { playersOnly: true, opponentOnly: m[1] === 'target opponent', count: 1, types: [] } } : {}) }));
+// Restock, Nostalgic Dreams: "Return two target cards from your graveyard to your hand."
+rule(/^return (two|three|four|five) target ((?:instant |sorcery |instant or sorcery |artifact |enchantment |land )?)cards from your graveyard to your hand$/, (m) => ({ type: 'regrowMany', max: wordToNum(m[1], 2), exact: true, filter: m[2].trim().replace(/ or /g, '|') }));
 
 // v1.123 (Alpha) effects.
 rule(/^~ deals (\d+) damage to that player$/, (m) => ({ type: 'dmgCtxPlayer', n: +m[1] }));
@@ -1723,6 +1765,7 @@ export function parseCond(c) {
   if (/^it's your turn$/.test(c)) return { k: 'myTurn' };
   if (/^it's not your turn$/.test(c)) return { k: 'notMyTurn' };
   if (/^(?:~|it|he|she|this spell) was kicked$/.test(c)) return { k: 'kicked' };
+  if ((m = /^(?:its|~'s|this spell's) (surge|spectacle|prowl|freerunning|awaken|dash|blitz|sneak) cost was paid$/.exec(c))) return { k: 'altPaid', mode: m[1] }; // v1.131
   if (/^(?:~|it|he|she|this spell) wasn't kicked$/.test(c)) return { k: 'notKicked' };
   if (/^the gift was promised$/.test(c)) return { k: 'gift' };
   if (/^the gift wasn't promised$/.test(c)) return { k: 'not', c: { k: 'gift' } };
@@ -2264,6 +2307,15 @@ export function parseAbilities(def) {
     if ((km = /^(flashback|escape|overload|echo|mayhem|entwine)\s?[—-]?\s?(\{.+)$/.exec(lk))) { def.kw[km[1]] = km[2]; continue; } // v1.125: entwine (choose all modes for an extra cost) // v1.115: mayhem (cast from your graveyard if you discarded it this turn)
     if ((km = /^level up (\{.+\})$/.exec(lk))) { def.activated.push({ kind: 'ability', cost: parseActivatedCost(km[1].toUpperCase()), effects: [{ type: 'levelCounter' }], unhandled: [], sorcery: true, text: raw }); continue; } // v1.125
     if (lk === 'daybound' || lk === 'nightbound') { def.flags[lk] = true; continue; } // v1.125: day/night (the engine transforms it)
+    // v1.131 (nightly): Awaken N—{cost} — cast it for that cost and a land you control becomes a 0/0 Elemental with N +1/+1 counters.
+    if ((km = /^awaken (\d+)\s?[—-]\s?((?:\{[^}]+\})+)$/.exec(lk))) { def.kw.awaken = { n: +km[1], cost: km[2] }; continue; }
+    // v1.131: Borderposts — "You may pay {1} and return a basic land you control to its owner's hand rather than pay this spell's mana cost."
+    if ((km = /^you may pay ((?:\{[^}]+\})+) and return a basic land you control to its owner's hand rather than pay (?:~'s|this spell's) mana cost$/.exec(lk))) { def.kw.borderpost = km[1]; continue; }
+    // v1.131 (nightly): "Cast this spell only during the declare attackers step and only if you've been attacked this step." and other timing limits.
+    if ((km = /^cast ~ only (.+)$/.exec(lk))) { const map = { 'during the declare attackers step': 'attackersStep', "if you've been attacked this step": 'attackedMe', 'if a creature is attacking you': 'attackedMe', 'during combat': 'combat', 'during combat before blockers are declared': 'beforeBlocks', 'during the declare blockers step': 'afterBlocks', 'during combat after blockers are declared': 'afterBlocks', "if you've cast another spell this turn": 'castOther', "during an opponent's turn": 'oppTurn', 'after combat': 'afterCombat', 'before the combat damage step': 'beforeDamage', 'before combat or during combat before blockers are declared': 'beforeBlocks2' };
+      const parts = km[1].split(/ and only /).map((z) => map[z.trim()]); if (parts.every(Boolean)) { def.castOnly = parts; continue; } }
+    // v1.131: Fireblast, Crash — "You may sacrifice two Mountains rather than pay this spell's mana cost."
+    if ((km = new RegExp(`^you may sacrifice ${NUM} (plains|island|swamp|mountain|forest)s? rather than pay (?:~'s|this spell's) mana cost$`).exec(lk))) { def.kw.sacAlt = { n: wordToNum(km[1], 1), sub: km[2] }; continue; }
     if (lk === 'retrace') { def.kw.retrace = true; continue; }
     if (lk === 'jump-start') { def.kw['jump-start'] = true; continue; }
     // Gift (702.174): as you cast it you may promise an opponent a gift; they get it when it resolves / enters.
@@ -3243,6 +3295,12 @@ function parseStatic(l) {
   if (/^~ can block any number of creatures$/.test(l)) return { kind: 'selfKeyword', keywords: ['blockany'] }; // Avatar of Hope
   if ((m = /^~ can't be blocked by creatures with power (\d+) or greater$/.exec(l))) return { kind: 'selfKeyword', keywords: ['evadeGE:' + m[1]] }; // Amrou Kithkin
   if ((m = /^~ can't be blocked except by (two|three|four|\d+) or more creatures$/.exec(l))) return { kind: 'selfKeyword', keywords: ['minblock:' + wordToNum(m[1], 2)] }; // Gorilla Berserkers
+  // v1.131 (nightly): Dread Warlock "can't be blocked except by black creatures"; Signal Pest "except by creatures with flying or reach";
+  // Neurok Spy "can't be blocked as long as defending player controls an artifact".
+  if ((m = /^~ can't be blocked except by (artifact|white|blue|black|red|green) creatures$/.exec(l))) return { kind: 'selfKeyword', keywords: ['evadeOnly:' + m[1]] };
+  if ((m = /^~ can't be blocked except by creatures with (flying or reach|flying)$/.exec(l))) return { kind: 'selfKeyword', keywords: ['evadeOnly:' + (m[1] === 'flying' ? 'flying' : 'flyreach')] };
+  if ((m = /^~ can't be blocked except by ([a-z]+?)s$/.exec(l)) && !['creature'].includes(m[1])) return { kind: 'selfKeyword', keywords: ['evadeExcept:' + m[1]] };
+  if ((m = /^~ can't be blocked as long as defending player controls an? (artifact|enchantment|creature with flying|[a-z]+)$/.exec(l))) return { kind: 'selfKeyword', keywords: ['unblockIfDef:' + m[1]] };
   if ((m = /^~ can't be blocked by (artifact|white|blue|black|red|green) creatures$/.exec(l))) return { kind: 'selfKeyword', keywords: ['evadeBy:' + m[1]] }; // Argothian Pixies
   if (/^all creatures able to block ~ do so$/.test(l)) return { kind: 'selfKeyword', keywords: ['lure'] }; // Breaker of Armies
   if (/^(?:you may have )?~ (?:may )?assigns? its combat damage as though it weren't blocked$/.test(l)) return { kind: 'selfKeyword', keywords: ['asunblocked'] }; // Thorn Elemental
