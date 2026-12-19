@@ -95,6 +95,7 @@ export function explainCond(c) {
     declareAttackersStep: "it's the declare attackers step",
     attacked: c.min > 1 ? `you attacked with ${c.min} or more creatures this turn` : 'you attacked this turn', monarch: "you're the monarch", notMonarch: "you're not the monarch", fullParty: 'you have a full party', gainedLife: `you gained ${c.min} or more life this turn`,
     behind: `an opponent controls more ${c.what} than you`, didIt: 'you did the step before', notDid: "the step before couldn't be done", level: `it's at level ${c.is}`,
+    controlledPrev: 'you controlled that permanent', wonClash: 'you won the clash',
     greatestPower: 'you control the creature with the greatest power', selfPower: `this creature has power ${c.min} or more`, lastExiledType: `the exiled card was a ${c.what}`,
     castFromHandCrowd: `you cast it from your hand and there are ${c.min}+ other creatures on the battlefield`, thatAttackedYou: 'that player attacked you during their last turn',
     gift: 'the gift was promised', oppLife: `an opponent has ${c.max} or less life`, spentAtLeast: `at least ${c.n} ${c.color === 'C' ? 'colorless' : COLOR[c.color]} mana was spent to cast it`, attackPower: `you attacked with total power ${c.min} or more`, oppCount: `an opponent controls ${c.min} or more ${c.what}s`,
@@ -347,6 +348,15 @@ const E = {
   setLife: (e) => `${e.who === 'you' ? 'your' : e.who === 'each' ? "each player's" : "the target player's"} life total becomes ${num(e.n)}`,
   noLandsTurn: (e) => `${e.who === 'eachOpponent' ? 'each opponent' : 'the target player'} can't play lands this turn`,
   handToTop: (e) => `${e.who === 'eachOpponent' ? 'each opponent puts' : 'the target player puts'} a card from their hand on top of their library`,
+  // v1.132 (nightly)
+  clash: () => 'clash with an opponent (each reveals the top card of their library; the higher mana value wins)',
+  p1p1OffEOC: () => 'remove a +1/+1 counter from it at end of combat',
+  noPreventTurn: () => "damage can't be prevented this turn",
+  milledToHand: (e) => `you may put a ${e.filter ? e.filter + ' ' : ''}card from among the milled cards into your hand`,
+  excessMark: () => "excess damage is dealt to that creature's controller instead",
+  forage: (e) => `${e.may ? 'you may ' : ''}forage (exile three cards from your graveyard or sacrifice a Food)`,
+  landsNoUntapNext: () => "lands you control don't untap during your next untap step",
+  colorEOT: (e) => `${e.onSelf ? 'this' : 'the target'} becomes ${e.color === '' ? 'colorless' : e.color === 'choice' ? 'the color of your choice' : ({ W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' })[e.color]} until end of turn`,
   manual: (e) => `not automated — you'll be asked to do it by hand: ${(e.texts || []).join(' ')}`,
 };
 // Types that are builder field kinds, not effects (never produced by the parser as effects).
@@ -410,6 +420,7 @@ export function explainStatic(st) {
     folkHero: () => 'your commander creatures draw you a card (once each turn) when you cast a spell that shares a creature type with them',
     anthem: () => `${who}: ${bits || '—'}`, selfIf: () => `this card: ${bits || '—'}`, attachedIf: () => `the creature it is attached to: ${bits || '—'}`, attached: () => `the creature it is attached to: ${bits || '—'}`,
     selfKeyword: () => `this card has ${(st.keywords || []).map(kwWords).join(', ')}`,
+    exileDamagedBySelf: () => 'a creature this dealt damage to this turn is exiled instead of dying',
     noLifeGain: () => "players can't gain life", lifeDouble: () => 'if you would gain life, you gain twice that much instead', selfKwIf: () => `this card has ${(st.keywords || []).join(', ')} while ${st.when}`, cantBlock: () => "this card can't block",
     deckRule: () => 'a deck-building rule (more than one copy is allowed); nothing to do in a game', perEach: () => `this card gets +${st.p}/+${st.t} for each ${st.count}`, ptManual: () => `its size counts "${st.count}", which the game can't count yet — set it with +1/+1 counters (it won't die for having 0 toughness)`, cdaPT: () => `${st.which === 'toughness' ? 'toughness equals' : st.which === 'power' ? 'power equals' : 'power and toughness equal'} ${/^@/.test(st.count) ? countText(st.count) : 'the number of ' + st.count}`,
     etbCounters: () => `${st.cond?.k === 'kicked' ? 'if kicked, ' : ''}enters with ${st.n === '@kicks' ? 'a counter per kick' : st.n === '@xPaid' ? 'X' : st.n === '@count' ? `a counter for each ${st.count}` : st.n} ${({ p1p1: '+1/+1', m1m1: '-1/-1', p1p0: '+1/+0', p0p1: '+0/+1', p2p2: '+2/+2' })[st.counter] || st.counter} counter(s)`,

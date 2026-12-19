@@ -430,7 +430,7 @@ rule(/^if the amount of mana spent to cast it was less than its mana value, targ
 rule(/^it gains sunburst$/, () => ({ type: 'giveSunburst' }));
 rule(/^put that many ([a-z]+) counters on ~$/, (m) => ({ type: 'addCounter', kind: m[1], n: 'x', xCount: '@amount', who: 'self' }));
 rule(/^counter target (.*?)spell(?: with mana value (\d+) or less)?$/, (m) => ({ type: 'counter', filter: m[1].trim(), maxCmc: m[2] ? +m[2] : undefined }));
-rule(/^counter target (?:activated or triggered )?ability.*$/, () => ({ type: 'noop' }));
+rule(/^counter target (?:activated or triggered )?ability.*$|^counter target (?:activated|triggered) ability$/, () => ({ type: 'noop' })); // abilities resolve at once here, so there is never one to counter (v1.132: also "activated ability")
 // v1.126: Reprieve / Remand-style "Return target spell to its owner's hand." (uses the counter targeting, but isn't a counter)
 rule(/^return target (.*?)spell to its owner's hand$/, (m) => ({ type: 'counter', filter: m[1].trim(), toHand: true }));
 rule(new RegExp(`^(?:you )?gain ${NUM} life$`), (m) => ({ type: 'gainLife', n: m[1] }));
@@ -562,7 +562,7 @@ rule(new RegExp(`^discover ${NUM}$`), (m) => ({ type: 'discover', n: m[1] }));
 rule(/^learn$/, () => ({ type: 'loot', draw: 1, discard: 1, discardFirst: true }));
 rule(/^venture into the dungeon$/, () => ({ type: 'venture' }));
 rule(new RegExp(`^fateseal ${NUM}$`), () => ({ type: 'noop' }));
-rule(/^clash with an opponent$/, () => ({ type: 'noop' }));
+rule(/^clash with an opponent$/, () => ({ type: 'clash' })); // v1.132: a real clash (it was ignored before)
 rule(/^detain (target [a-z ]+)$/, (m) => { const t = parseTarget(m[1]); return t && { type: 'tap', target: t }; });
 rule(/^(?:cloak|manifest dread|manifest) the top card of your library$|^manifest dread$/, () => ({ type: 'manifest' }));
 
@@ -1037,6 +1037,10 @@ export function parseEffectText(text, depth = 0) {
     if (!ifDo || !at || !DID_SETTERS.has(effects[at - 1]?.type)) continue;
     for (let j = at; j < end; j++) effects[j].cond = effects[j].cond ? { k: 'all', of: [{ k: 'didIt' }, effects[j].cond] } : { k: 'didIt' };
   }
+  // v1.132: "You may put a permanent card from among them into your hand." only follows a mill; anything else stays a Manual step.
+  for (let i = 0; i < effects.length; i++) if (effects[i].type === 'milledToHand') { if (effects.slice(0, i).some((z) => z.type === 'mill')) delete effects[i].text; else { unhandled.push(effects[i].text); effects.splice(i--, 1); } }
+  // v1.132: "Excess damage is dealt to that creature's controller instead." — the damage just before.
+  for (let i = 1; i < effects.length; i++) if (effects[i].type === 'excessMark' && effects[i - 1].type === 'damage') { effects[i - 1].excessToCtl = true; effects.splice(i--, 1); }
   // v1.131: "Otherwise, put it into your graveyard." — the revealed top card that didn't go to hand goes to the graveyard.
   for (let i = 0; i < effects.length; i++) if (effects[i].type === 'elseGyMark') { const j = effects.slice(0, i).map((e) => e.type).lastIndexOf('topToHandIf'); if (j >= 0) { effects[j].elseGy = true; effects[i].type = 'noop'; } else { effects.splice(i--, 1); unhandled.push('Otherwise, put it into your graveyard.'); } }
   // v1.130: "A creature destroyed this way can't be regenerated." — the destroy effects of this ability ignore regeneration.
@@ -1084,7 +1088,7 @@ function equalToCount(s) {
 }
 
 // Effects that record whether they happened (Game.lastDid), so a following "If you do, …" can depend on them.
-const DID_SETTERS = new Set(['sacOwn', 'exileOwnGy', 'removeCounterFrom', 'kinship', 'blight', 'processExile']);
+const DID_SETTERS = new Set(['forage', 'bounceOwn', 'sacOwn', 'exileOwnGy', 'removeCounterFrom', 'kinship', 'blight', 'processExile']);
 
 // "<effect> for each <thing>": multiply a one-off effect by a count.
 // Counts the engine knows how to compute (Game.countFor).
@@ -1366,6 +1370,51 @@ rule(/^(target opponent|target player|each opponent) puts a card from their hand
 // Restock, Nostalgic Dreams: "Return two target cards from your graveyard to your hand."
 rule(/^return (two|three|four|five) target ((?:instant |sorcery |instant or sorcery |artifact |enchantment |land )?)cards from your graveyard to your hand$/, (m) => ({ type: 'regrowMany', max: wordToNum(m[1], 2), exact: true, filter: m[2].trim().replace(/ or /g, '|') }));
 
+// ---- v1.132 (nightly): shared wordings ----
+// Ambush Krotiq: "Return another creature you control to its owner's hand." Aviary Mechanic / Temur Sabertooth: "You may return another …"
+rule(/^(you may )?return another (creature|permanent|artifact|land|enchantment) you control to its owner's hand$/, (m) => ({ type: 'bounceOwn', filter: m[2], other: true, may: !!m[1] }));
+// Azorius Charm, Whisk Away: "Put target attacking or blocking creature on top of its owner's library."
+rule(/^put (target (?:attacking or blocking|attacking|blocking|tapped) creature) on top of its owner's library$/, (m) => ({ type: 'tuck', top: true, target: parseTarget(m[1]) }));
+// Change of Heart, Netter en-Dal: "Target creature can't attack this turn." / "can't block this turn".
+rule(/^(target creature(?: an opponent controls| you don't control)?) can't (attack|block) this turn$/, (m) => { const t = parseTarget(m[1]); return t && { type: 'pump', p: '+0', t: '+0', keywords: [m[2] === 'attack' ? 'noattack' : 'cantblock'], target: t }; });
+// Blitz Hellion, Lightning Shrieker: "At the beginning of the end step, ~'s owner shuffles it into their library."
+rule(/^~'s owner shuffles it into their library$/, () => ({ type: 'shuffleSelfIntoLibrary', fromBf: true }));
+// Avarice Amulet, Humble Defector: "Target opponent gains control of ~."
+rule(/^target opponent gains control of ~$/, () => ({ type: 'giveSelfToOpponent', target: { playersOnly: true, opponentOnly: true, count: 1 } }));
+// Bontu's Last Reckoning: "Lands you control don't untap during your next untap step."
+rule(/^lands you control don't untap during your next untap step$/, () => ({ type: 'landsNoUntapNext' }));
+// Casting of Bones, Soldevi Sage: "Draw three cards, then discard one of them."
+rule(new RegExp(`^draw ${NUM} cards, then discard ${NUM} of them$`), (m) => ({ type: 'loot', draw: m[1], discard: m[2] }));
+// Ancient Kavu: "~ becomes colorless until end of turn." Caldera Kavu: "~ becomes the color of your choice until end of turn."
+// Cerulean Wisps: "Target creature becomes blue until end of turn."
+rule(/^(~|target creature|target permanent) becomes (colorless|white|blue|black|red|green|the color of your choice) until end of turn$/, (m) => ({ type: 'colorEOT', color: m[2] === 'colorless' ? '' : m[2] === 'the color of your choice' ? 'choice' : { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' }[m[2]], ...(m[1] === '~' ? { onSelf: true } : { target: parseTarget(m[1]) }) }));
+
+// Grafted Growth, Seven-Tail Mentor: "Put a +1/+1 counter on target creature or Vehicle you control."
+rule(new RegExp(`^put ${NUM} (\\+1/\\+1|-1/-1) counters? on target creature or vehicle you control$`), (m) => ({ type: 'counters', n: m[1], ...(m[2] === '-1/-1' ? { kind: 'm1m1' } : {}), target: { ...parseTarget('target creature you control'), orSub: 'vehicle' } }));
+// Appeal to Eirdu: "One or two target creatures each get +2/+1 until end of turn."
+rule(/^one or two target creatures( you control)? each get ([+-]\d+)\/([+-]\d+)(?: and gain ([a-z ,]+?))? until end of turn$/, (m) => ({ type: 'pump', p: m[2], t: m[3], keywords: kwList(m[4]), target: { ...parseTarget(`up to two target creatures${m[1] || ''}`), min: 1 } }));
+// Brightling, Endling: "~ gets +1/-1 or -1/+1 until end of turn."
+rule(/^~ gets ([+-]\d+)\/([+-]\d+) or ([+-]\d+)\/([+-]\d+) until end of turn$/, (m) => ({ type: 'pumpEither', self: true, a: [m[1], m[2]], b: [m[3], m[4]] }));
+// Forage (Bloomburrow): exile three cards from your graveyard or sacrifice a Food. "You may forage. If you do / When you do, …"
+rule(/^(you may )?forage$/, (m) => ({ type: 'forage', may: !!m[1] }));
+// Architects of Will, Portent: "Look at the top three cards of target player's library, then put them back in any order."
+rule(new RegExp(`^look at the top ${NUM} cards of target player's library,? then put them back in any order$`), (m) => ({ type: 'natSelect', n: m[1], noShuffle: true, target: { playersOnly: true, count: 1 } }));
+// Abiding Grace: "Return target creature card with mana value 1 from your graveyard to the battlefield."
+rule(/^(?:you may )?return target (.*?)card with mana value (\d+|x) from your graveyard to (your hand|the battlefield)$/, (m) => ({ type: 'reanimate', filter: m[1].trim() || 'card', exactCmc: m[2] === 'x' ? 'x' : +m[2], dest: m[3].includes('hand') ? 'hand' : 'battlefield', from: 'you' }));
+
+// Clockwork Beetle: "Whenever ~ attacks or blocks, remove a +1/+1 counter from it at end of combat."
+rule(/^remove a \+1\/\+1 counter from (?:it|~) at end of combat$/, () => ({ type: 'p1p1OffEOC' }));
+// Cast into the Fire: "~ deals 1 damage to each of up to two target creatures." Meteor Blast: "~ deals 4 damage to each of X targets."
+rule(new RegExp(`^~ deals ${NUM} damage to each of (up to )?${NUM} (targets|target creatures(?: and/or planeswalkers)?|target creatures your opponents control|target creatures an opponent controls)$`), (m) => {
+  const any = m[4] === 'targets'; const t = any ? { types: ['creature', 'planeswalker', 'battle'], controller: null, any: true, players: true } : parseTarget(`target ${m[4].replace(/^target /, '')}`);
+  return t && { type: 'damage', n: m[1], target: { ...t, count: m[3] === 'x' ? 'x' : wordToNum(m[3], 1), upTo: !!m[2] } }; });
+// Avaricious Dragon, Heightened Awareness: "At the beginning of your draw step, draw an additional card."
+rule(/^draw an additional card$/, () => ({ type: 'draw', n: 1, who: 'you' }));
+// Flame Spill: "Excess damage is dealt to that creature's controller instead."
+rule(/^excess damage is dealt to that creature's controller instead$/, () => ({ type: 'excessMark' }));
+// Flaring Pain: "Damage can't be prevented this turn."
+rule(/^damage can't be prevented this turn$/, () => ({ type: 'noPreventTurn' }));
+
 // v1.123 (Alpha) effects.
 rule(/^~ deals (\d+) damage to that player$/, (m) => ({ type: 'dmgCtxPlayer', n: +m[1] }));
 rule(/^copy target instant or sorcery spell, except that the copy is (?:red|blue|black|white|green)$/, () => ({ type: 'copySpell', filter: 'instant or sorcery', mine: false }));
@@ -1484,7 +1533,7 @@ rule(/^(up to one target player|target player|each player) puts all the cards fr
 rule(/^untap (?:equipped|enchanted) creature$/, () => ({ type: 'untap', onAttached: true }));
 rule(/^(?:you may )?tap or untap (?:equipped|enchanted) creature$/, () => ({ type: 'tapOrUntap', onAttached: true }));
 rule(/^double (?:equipped|enchanted) creature's power until end of turn$/, () => ({ type: 'doublePT', both: false, onAttached: true }));
-rule(/^put (a|one|two|three|\d+) \+1\/\+1 counters? on (?:enchanted|equipped) creature$/, (m) => ({ type: 'counters', who: 'attached', kind: 'p1p1', n: wordToNum(m[1], 1) }));
+rule(/^put (a|one|two|three|\d+) (\+1\/\+1|-1\/-1) counters? on (?:enchanted|equipped) creature$/, (m) => ({ type: 'counters', who: 'attached', kind: m[2] === '-1/-1' ? 'm1m1' : 'p1p1', n: wordToNum(m[1], 1) })); // v1.132: -1/-1 too (Torture)
 rule(/^(?:then )?if (?:it|~) has power (\d+) or greater, draw a card$/, (m) => ({ type: 'draw', n: 1, cond: { k: 'selfPower', min: +m[1] } }));
 rule(/^put a pressure counter on ~$/, () => ({ type: 'counters', who: 'self', kind: 'pressure', n: 1 }));
 rule(/^(?:~|it) deals (\d+) damage to you$/, (m) => ({ type: 'damage', who: 'you', n: +m[1] }));
@@ -1603,6 +1652,8 @@ rule(/^untap all ([a-z]+s)$/, (m) => ({ type: 'untapAll', who: 'you', types: m[1
 rule(/^(?:you may )?have that player gain control of (equipped|enchanted) creature until end of turn$/, () => ({ type: 'gainControl', attached: true, toThat: true, eot: true }));
 // Mystic Sanctuary, Witch's Cottage: "…put target instant or sorcery card from your graveyard on top of your library."
 rule(/^(?:you may )?put (?:up to one )?target (.*?)card from your graveyard on top of your library$/, (m) => ({ type: 'gyToTop', filter: m[1].trim() }));
+rule(/^put any number of target (.*?)cards from your graveyard on top of your library$/, (m) => ({ type: 'gyToTop', filter: m[1].trim(), many: true })); // v1.132: Bone Harvest
+rule(/^(?:you may )?put an? ((?:[a-z]+ )?)card from among them into your hand$/, (m) => ({ type: 'milledToHand', filter: m[1].trim(), text: m.input })); // v1.132: after "Mill N cards." (kept only then)
 // The Gitrog Monster: "Sacrifice ~ unless you sacrifice a land."
 rule(/^sacrifice ~ unless you sacrifice (?:a|an) (land|creature|artifact|permanent)$/, (m) => ({ type: 'sacUnless', filter: m[1] }));
 // Kaldra / "Activate only if ~ is attacking" etc. handled by conditions; Workshop-style animation handled elsewhere.
@@ -1802,6 +1853,9 @@ export function parseCond(c) {
   if (/^you attacked (?:with a creature )?this turn$/.test(c)) return { k: 'attacked' };
   if (/^you're the monarch$/.test(c)) return { k: 'monarch' };
   if ((m = /^(?:it|~) has power (\d+) or greater$/.exec(c))) return { k: 'selfPower', min: +m[1] };
+  if ((m = /^~'s power is (\d+) or greater$/.exec(c))) return { k: 'selfPower', min: +m[1] }; // v1.132: Bloodshot Trainee
+  if (/^you controlled that permanent$/.test(c)) return { k: 'controlledPrev' };
+  if (/^you (?:win|won)(?: the clash)?$/.test(c)) return { k: 'wonClash' }; // v1.132: "Clash with an opponent. If you win, …" // v1.132: Boomerang Basics
   if ((m = /^you cast it from your hand and there are (\w+) or more other creatures on the battlefield$/.exec(c))) return { k: 'castFromHandCrowd', min: wordToNum(m[1], 5) };
   if (/^that player attacked you during their last turn$/.test(c)) return { k: 'thatAttackedYou' };
   if ((m = /^you revealed an? (\w+) card or controlled an? (\w+) as you cast (?:~|this spell)$/.exec(c))) return { k: 'kindredAtCast', subtype: m[1] };
@@ -1850,6 +1904,7 @@ export function parseCond(c) {
   if ((m = /^(?:that creature|it) is (\d+)\/(\d+)$/.exec(c))) return { k: 'subjectPT', p: +m[1], t: +m[2] }; // Sigil Captain
   if ((m = /^you don't control an? (.+)$/.exec(c)) && countable(`${m[1]} you control`)) return { k: 'count', what: m[1], max: 0 }; // Pest Rescuer
   // "as long as it has ten or more +1/+1 counters on it" (Primordial Hydra, Voice of the Blessed)
+  if ((m = /^(?:~|it) has an? (\+1\/\+1|-1\/-1|[a-z]+) counter on (?:it|~)$/.exec(c))) return { k: 'selfCounters', kind: m[1] === '+1/+1' ? 'p1p1' : m[1] === '-1/-1' ? 'm1m1' : m[1], min: 1 }; // v1.132: Baloth Pup
   if ((m = /^(?:~|it) has (\w+) or more (\+1\/\+1|-1\/-1|[a-z]+) counters on (?:it|~)$/.exec(c))) return { k: 'selfCounters', kind: m[2] === '+1/+1' ? 'p1p1' : m[2] === '-1/-1' ? 'm1m1' : m[2], min: wordToNum(m[1], 1) };
   // "as long as you control at least two other Merfolk" (Svyelun)
   if ((m = /^you control at least (\w+) (other )?(.+)$/.exec(c)) && countable(`${m[2] || ''}${m[3]} you control`)) return { k: 'countPhrase', phrase: `${m[2] || ''}${m[3]} you control`, min: wordToNum(m[1], 1) };
@@ -2304,9 +2359,12 @@ export function parseAbilities(def) {
     // Keyword lines whose cost contains commas ("Flashback—{1}{R}, Pay 3 life").
     let km;
     const lk = lower.replace(/\.$/, '').trim();
-    if ((km = /^(flashback|escape|overload|echo|mayhem|entwine)\s?[—-]?\s?(\{.+)$/.exec(lk))) { def.kw[km[1]] = km[2]; continue; } // v1.125: entwine (choose all modes for an extra cost) // v1.115: mayhem (cast from your graveyard if you discarded it this turn)
+    if ((km = /^(flashback|escape|overload|echo|mayhem|entwine|disturb)\s?[—-]?\s?(\{.+)$/.exec(lk))) { def.kw[km[1]] = km[2]; continue; } // v1.125: entwine (choose all modes for an extra cost) // v1.115: mayhem (cast from your graveyard if you discarded it this turn)
     if ((km = /^level up (\{.+\})$/.exec(lk))) { def.activated.push({ kind: 'ability', cost: parseActivatedCost(km[1].toUpperCase()), effects: [{ type: 'levelCounter' }], unhandled: [], sorcery: true, text: raw }); continue; } // v1.125
     if (lk === 'daybound' || lk === 'nightbound') { def.flags[lk] = true; continue; } // v1.125: day/night (the engine transforms it)
+    if (lk === 'cipher') { def.kw.cipher = true; continue; } // v1.132: encoded on a creature as it resolves (engine: resolve / runCipher)
+    // v1.132: a disturbed back face — "If ~ would be put into a graveyard from anywhere, exile it instead."
+    if (/^if ~ would be put into a graveyard from anywhere, exile it instead\.?$/.test(lk)) { def.flags.gyToExile = true; continue; }
     // v1.131 (nightly): Awaken N—{cost} — cast it for that cost and a land you control becomes a 0/0 Elemental with N +1/+1 counters.
     if ((km = /^awaken (\d+)\s?[—-]\s?((?:\{[^}]+\})+)$/.exec(lk))) { def.kw.awaken = { n: +km[1], cost: km[2] }; continue; }
     // v1.131: Borderposts — "You may pay {1} and return a basic land you control to its owner's hand rather than pay this spell's mana cost."
@@ -2437,7 +2495,7 @@ export function parseAbilities(def) {
       if (tr && !tr.unhandled.length) { def.statics.push({ kind: 'attached', p: +m[1], t: +m[2], keywords: kwList(m[3]), grant: { ...tr, text: m[4] }, text: raw }); continue; }
     }
     if ((m = /^(?:~|this spell) costs \{(\d+)\} less to cast if (.+?)\.?$/.exec(lower))) { def.selfReduceIf = { cond: m[2], n: +m[1] }; continue; }
-    if ((m = /^as an additional cost to cast (?:~|this spell), (sacrifice a creature with power \d+ or greater|discard a card or pay \d+ life|discard (?:a|one|two) cards?|sacrifice (?:a|an|another) [a-z ]+|sacrifice (?:two|three|four|five) (?:creatures|artifacts|lands|permanents)|pay (\d+|x) life|reveal (?:a|an) [a-z ]+ card from your hand|discard x cards|exile (?:a|an|one|two|three) (?:[a-z]+ )?cards? from your graveyard)\.?$/.exec(lower))) { def.addCost = m[1]; continue; } // v1.129: discard X; exile a creature card from your graveyard
+    if ((m = /^as an additional cost to cast (?:~|this spell), (sacrifice a creature with power \d+ or greater|discard a card or pay \d+ life|discard (?:a|one|two) cards?|sacrifice (?:a|an|another) [a-z ]+|sacrifice (?:two|three|four|five) (?:creatures|artifacts|lands|permanents)|pay (\d+|x) life|reveal (?:a|an) [a-z ]+ card from your hand|discard x cards|discard a card at random|exile x cards from your graveyard|exile (?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|\d+) (?:[a-z]+ )?cards? from your graveyard)\.?$/.exec(lower))) { def.addCost = m[1]; continue; } // v1.129: discard X; exile a creature card from your graveyard
     if (/^(?:~|this spell) can't be countered\.?$/.test(lower)) { def.flags.uncounterable = true; continue; }
     if (/^(?:~ can be your commander|partner with .*|you have no maximum hand size)\.?$/.test(lower)) { if (/no maximum/.test(lower)) def.flags.noMaxHand = true; continue; }
     if (/^~ attacks each (combat|turn) if able\.?$/.test(lower)) { def.flags.mustAttack = true; continue; }
@@ -2857,6 +2915,8 @@ function trigger112(l) {
   // "Whenever ~ deals damage to an opponent, …" (Charnelhoard Wurm, Looter il-Kor); "Whenever ~ deals damage, …" (Phantom Nishoba).
   if ((m = new RegExp(`^whenever ${SELF} deals damage to an opponent, (.+)$`).exec(l))) return trig({ event: 'dealsDamagePlayer', self: true, toOpp: true }, m[1]);
   if ((m = new RegExp(`^whenever ${SELF} deals damage, (.+)$`).exec(l))) return trig({ event: 'dealsDamage', self: true }, m[1]);
+  if ((m = /^whenever (?:enchanted|equipped) creature deals (combat )?damage, (.+)$/.exec(l))) return trig({ event: 'dealsDamage', attached: true, ...(m[1] ? { combat: true } : {}) }, m[2]); // v1.132: Spirit Link, Armadillo Cloak
+  if (/^when enchanted land becomes tapped, destroy it$/.test(l)) return trig({ event: 'tapped', attached: true }, 'destroy enchanted land'); // v1.132: Blight
   if ((m = new RegExp(`^whenever ${SELF} deals combat damage to an opponent, (.+)$`).exec(l))) return trig({ event: 'combatDamage', self: true, toOpp: true }, m[1]);
   // "Whenever a player draws a card, …" (Spiteful Visions)
   if ((m = /^whenever a player draws a card, (.+)$/.exec(l))) return trig({ event: 'draw', scope: 'any' }, m[1]);
@@ -3314,6 +3374,7 @@ function parseStatic(l) {
   if (/^enchanted creature attacks each combat if able$/.test(l)) return { kind: 'attached', p: 0, t: 0, keywords: ['mustattack'] };
   if (/^enchanted creature can't attack$/.test(l)) return { kind: 'attached', p: 0, t: 0, keywords: ['noattack'] }; // Captured by the Consulate
   if (/^~ can't be blocked$/.test(l)) return { kind: 'selfKeyword', keywords: ['unblockable'] };
+  if (/^if a creature dealt damage by ~ this turn would die, exile it instead$/.test(l)) return { kind: 'exileDamagedBySelf' }; // v1.132: Frostwielder
   if (/^~ can't block$/.test(l)) return { kind: 'cantBlock' };
   // v1.130: Changeling Outcast — "~ can't block and can't be blocked." Childhood Horror — "Threshold — As long as there are seven or more
   // cards in your graveyard, ~ gets +2/+2 and can't block."

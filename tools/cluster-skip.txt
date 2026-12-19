@@ -16,3 +16,5 @@ it perpetually gains prismatic # Alchemy (digital-only) mechanic, not on paper c
 ~ perpetually gets ±N/±N # Alchemy (digital-only) mechanic, not on paper cards
 seek a nonland card # Alchemy (digital-only) mechanic, not on paper cards
 you get {M}, then you may put a sticker on a nonland permanent you own # Un-set stickers (acorn cards), not legal in Commander
+sneak {M}{M} # needs a bigger change: a casting window in the declare blockers step that returns an unblocked attacker (like ninjutsu, which isn't built either)
+sneak {M} # needs a bigger change: a casting window in the declare blockers step that returns an unblocked attacker (like ninjutsu, which isn't built either)

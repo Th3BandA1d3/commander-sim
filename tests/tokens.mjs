@@ -5645,5 +5645,159 @@ console.log('Nightly v1.131');
   });
 }
 
+console.log('Nightly v1.132');
+{
+  const bear = (n = 'Test Bear', p = '2', t = '2', ty = 'Creature — Bear', extra = {}) => card(n, ty, '', { power: p, toughness: t, ...extra });
+  const runOn = (g, pl, effects, source, targets = [], extra = {}) => g.runEffects(effects, { source, controller: pl, targets, ...extra });
+  const P = (perm) => ({ kind: 'perm', perm }); const PL = (player) => ({ kind: 'player', player });
+  const ok = (...names) => { for (const n of names) assert.deepEqual(unhandledOf(real(n)), [], n); };
+  await test('return another, tuck attacker, cant attack, owner shuffles, opponent gains control, lands stay tapped, loot of them, colour until end of turn', async () => {
+    ok('Ambush Krotiq', 'Aviary Mechanic', 'Temur Sabertooth', 'Change of Heart', 'Blitz Hellion', 'Avarice Amulet', 'Humble Defector', "Bontu's Last Reckoning", 'Casting of Bones', 'Ancient Kavu', 'Caldera Kavu', 'Cerulean Wisps', 'Azorius Charm', 'Whisk Away');
+    const g = game(); const [a, b] = g.players;
+    const other = await onField(g, a, bear('Other')); const ak = await onField(g, a, real('Ambush Krotiq'));
+    if (other.zone === 'battlefield') await runOn(g, a, ak.def.triggers[0].effects, ak); assert.equal(other.zone, 'hand'); assert.equal(ak.zone, 'battlefield', 'another: not itself');
+    const atk = await onField(g, b, bear('Atk')); g.combat = { attacker: b, attackers: [{ attacker: atk, defender: a, blockers: [] }], step: 'attackers' };
+    await runOn(g, a, real('Whisk Away').spell.effects, ak, [[P(atk)]]); assert.equal(atk.zone, 'library'); assert.equal(b.library[b.library.length - 1], atk, 'on top'); g.combat = null;
+    const v = await onField(g, b, bear('V')); v.sick = false; await runOn(g, a, real('Change of Heart').spell.effects, ak, [[P(v)]]); assert.ok(!g.canAttack(v), "can't attack this turn");
+    const bh = await onField(g, a, real('Blitz Hellion')); const tr = bh.def.triggers.find((x) => x.effects.some((z) => z.type === 'shuffleSelfIntoLibrary'));
+    await runOn(g, a, tr.effects, bh); assert.equal(bh.zone, 'library'); assert.ok(a.library.includes(bh));
+    const hd = await onField(g, a, real('Humble Defector')); await runOn(g, a, hd.def.activated[0].effects, hd, [[], [PL(b)]]); assert.equal(hd.controller, b, 'target opponent gains control');
+    const land = await onField(g, a, card('Forest', 'Basic Land — Forest', '({T}: Add {G}.)')); land.tapped = true;
+    await runOn(g, a, real("Bontu's Last Reckoning").spell.effects, ak); assert.ok(land.flags.skipUntap, 'lands skip the next untap');
+    await g.draw(a, 1); const h = a.hand.length; await runOn(g, a, real('Casting of Bones').triggers[0].effects, ak); assert.equal(a.hand.length, h + 2, 'draw 3, discard 1');
+    const kv = await onField(g, a, real('Ancient Kavu')); kv.def.colors = ['R']; await runOn(g, a, kv.def.activated[0].effects, kv); assert.deepEqual(g.colorsOf(kv), [], 'colorless');
+    const w = await onField(g, b, bear('W')); await runOn(g, a, real('Cerulean Wisps').spell.effects, ak, [[P(w)]]); assert.deepEqual(g.colorsOf(w), ['U'], 'wisps: blue'); g.turn++; assert.deepEqual(g.colorsOf(w), [], 'back after the turn');
+  });
+}
+
+{
+  const bear = (n = 'Test Bear', p = '2', t = '2', ty = 'Creature — Bear', extra = {}) => card(n, ty, '', { power: p, toughness: t, ...extra });
+  const runOn = (g, pl, effects, source, targets = [], extra = {}) => g.runEffects(effects, { source, controller: pl, targets, ...extra });
+  const P = (perm) => ({ kind: 'perm', perm }); const PL = (player) => ({ kind: 'player', player });
+  const ok = (...names) => { for (const n of names) assert.deepEqual(unhandledOf(real(n)), [], n); };
+  await test('counters on creature or Vehicle / enchanted creature, trample with a counter, power-gated ability, one or two targets, either pump, forage, reorder top, controlled that permanent, exact mana value', async () => {
+    ok('Grafted Growth', 'Seven-Tail Mentor', 'Biting Tether', 'Torture', 'Baloth Pup', 'Thunderblust', 'Brightling', 'Appeal to Eirdu', 'Bushy Bodyguard', 'Curious Forager', 'Treetop Sentries', 'Portent', 'Architects of Will', 'Boomerang Basics', 'Abiding Grace', 'Postmortem Lunge', 'Bloodshot Trainee');
+    const g = game(); const [a, b] = g.players;
+    const veh = await onField(g, a, card('Cart', 'Artifact — Vehicle', 'Crew 1', { power: '3', toughness: '3' }));
+    const sm = real('Seven-Tail Mentor'); assert.ok(g.legalTargets(sm.triggers[0].effects[0].target, a, null).some((z) => (z.perm || z) === veh), 'a Vehicle is a legal target');
+    const bp = await onField(g, a, real('Baloth Pup')); assert.ok(!g.hasKw(bp, 'trample')); bp.counters.p1p1 = 1; assert.ok(g.hasKw(bp, 'trample'), 'trample with a +1/+1 counter');
+    const vic = await onField(g, b, bear('Vic', '3', '3')); const tor = await onField(g, a, real('Torture')); tor.attachedTo = vic;
+    await runOn(g, a, tor.def.activated.find((q) => q.effects[0].type === 'counters').effects, tor); assert.equal(vic.counters.m1m1, 1, '-1/-1 on enchanted creature');
+    const bt = await onField(g, a, real('Bloodshot Trainee')); const ab = bt.def.activated[0]; assert.ok(ab.cond || ab.restrict || JSON.stringify(ab).includes('selfPower'), 'power gate');
+    assert.ok(!g.condMet(a, { k: 'selfPower', min: 4 }, bt)); bt.temp.push({ p: 2, t: 0, keywords: [] }); assert.ok(g.condMet(a, { k: 'selfPower', min: 4 }, bt));
+    const ap = real('Appeal to Eirdu'); assert.equal(ap.spell.effects[0].target.count, 2); assert.equal(ap.spell.effects[0].target.min, 1);
+    const br = await onField(g, a, real('Brightling')); const pe = br.def.activated.find((q) => q.effects[0].type === 'pumpEither');
+    await runOn(g, a, pe.effects, br); assert.equal(g.power(br) + g.toughness(br), 6, 'one of the two boosts'); assert.equal(g.power(br), 4, 'AI takes +1/-1 when it survives');
+    // forage: three cards from the graveyard, then the "if you do" payoff
+    a.graveyard.length = 0; for (let i = 0; i < 3; i++) g.put(g.makeCard(bear('G' + i), a), a, 'graveyard');
+    const ts = g.makeCard(real('Treetop Sentries'), a); const h = a.hand.length; await runOn(g, a, ts.def.triggers[0].effects, ts);
+    assert.equal(a.graveyard.length, 0, 'exiled three'); assert.equal(a.hand.length, h + 1, 'if you do: draw');
+    await runOn(g, a, ts.def.triggers[0].effects, ts); assert.equal(a.hand.length, h + 1, 'nothing to forage: no draw');
+    // Boomerang Basics: draw only for your own permanent
+    const mine = await onField(g, a, bear('Mine')); const theirs = await onField(g, b, bear('Theirs')); const bb = real('Boomerang Basics');
+    let h2 = a.hand.length; await runOn(g, a, bb.spell.effects, ts, [[P(mine)]]); assert.equal(a.hand.length, h2 + 2, 'returned + drew');
+    h2 = a.hand.length; await runOn(g, a, bb.spell.effects, ts, [[P(theirs)]]); assert.equal(a.hand.length, h2, 'not yours: no draw');
+    // Abiding Grace: mana value exactly 1
+    a.graveyard.length = 0; const one = g.makeCard(bear('One', '1', '1', 'Creature — Elf', { cmc: 1 }), a); const two = g.makeCard(bear('Two', '2', '2', 'Creature — Elf', { cmc: 2 }), a); g.put(one, a, 'graveyard'); g.put(two, a, 'graveyard');
+    const ag = real('Abiding Grace'); const mode = ag.triggers[0].modes ? ag.triggers[0].modes[1].effects : ag.triggers[0].effects.find((z) => z.modes)?.modes[1].effects;
+    if (mode) { await runOn(g, a, mode, ts); assert.equal(one.zone, 'battlefield'); assert.equal(two.zone, 'graveyard'); }
+    // Architects of Will: three cards of an opponent's library put back, no shuffle
+    for (let i = 0; i < 3; i++) g.put(g.makeCard(bear('L' + i), b), b, 'library', true); const before = b.library.slice(-3).map((c) => c.id).sort();
+    const aw = real('Architects of Will'); await runOn(g, a, aw.triggers[0].effects, ts, [[PL(b)]]); assert.deepEqual(b.library.slice(-3).map((c) => c.id).sort(), before, 'same three on top');
+  });
+}
+
+{
+  const bear = (n = 'Test Bear', p = '2', t = '2', ty = 'Creature — Bear', extra = {}) => card(n, ty, '', { power: p, toughness: t, ...extra });
+  const runOn = (g, pl, effects, source, targets = [], extra = {}) => g.runEffects(effects, { source, controller: pl, targets, ...extra });
+  const P = (perm) => ({ kind: 'perm', perm }); const PL = (player) => ({ kind: 'player', player });
+  const ok = (...names) => { for (const n of names) assert.deepEqual(unhandledOf(real(n)), [], n); };
+  await test('counter off at end of combat, damage to each of N targets, additional draw, excess damage, exile if it would die, damage cannot be prevented', async () => {
+    ok('Clockwork Beetle', 'Cast into the Fire', 'Dual Shot', 'Meteor Blast', 'Avaricious Dragon', 'Flame Spill', 'Frostwielder', 'Flaring Pain', 'Impractical Joke');
+    const g = game(); const [a, b] = g.players;
+    const cb = await onField(g, a, real('Clockwork Beetle')); cb.counters.p1p1 = 2; const tr = cb.def.triggers.find((x) => x.effects.some((z) => z.type === 'p1p1OffEOC'));
+    g.active = 0; cb.sick = false; a.ctrl.declareAttackers = async () => [{ attacker: cb, defender: b }]; b.ctrl.declareBlockers = async () => []; await g.combatPhase(a);
+    assert.equal(cb.counters.p1p1, 1, 'attacked: one counter removed at end of combat'); cb.tapped = false;
+    const x1 = await onField(g, b, bear('X1', '1', '1')); const x2 = await onField(g, b, bear('X2', '1', '1'));
+    const ds = real('Dual Shot'); assert.equal(ds.spell.effects[0].target.count, 2); await runOn(g, a, ds.spell.effects, cb, [[P(x1), P(x2)]]); await g.checkSBA(); assert.equal(x1.zone, 'graveyard'); assert.equal(x2.zone, 'graveyard');
+    const mb = real('Meteor Blast'); assert.equal(mb.spell.effects[0].target.count, 'x'); assert.ok(mb.spell.effects[0].target.players, 'any targets');
+    const big = await onField(g, b, bear('Big', '2', '2')); const life = b.life; await runOn(g, a, real('Flame Spill').spell.effects, cb, [[P(big)]]); await g.checkSBA();
+    assert.equal(big.zone, 'graveyard'); assert.equal(b.life, life - 2, 'two excess damage to its controller');
+    const fw = await onField(g, a, real('Frostwielder')); const vic = await onField(g, b, bear('Vic', '1', '1'));
+    await runOn(g, a, fw.def.activated[0].effects, fw, [[P(vic)]]); await g.checkSBA(); assert.equal(vic.zone, 'exile', 'exiled instead of dying');
+    const sh = await onField(g, b, bear('Shielded', '2', '2')); sh.counters.shield = 0; b.preventNext = { turn: g.turn, n: 5 };
+    await runOn(g, a, real('Flaring Pain').spell.effects, cb); const l2 = b.life; g.dealDamage(cb, PL(b), 3); assert.equal(b.life, l2 - 3, "damage can't be prevented");
+  });
+}
+
+{
+  const bear = (n = 'Test Bear', p = '2', t = '2', ty = 'Creature — Bear', extra = {}) => card(n, ty, '', { power: p, toughness: t, ...extra });
+  const runOn = (g, pl, effects, source, targets = [], extra = {}) => g.runEffects(effects, { source, controller: pl, targets, ...extra });
+  const P = (perm) => ({ kind: 'perm', perm });
+  const ok = (...names) => { for (const n of names) assert.deepEqual(unhandledOf(real(n)), [], n); };
+  await test('Spirit Link, Blight, counter target activated ability, Bone Harvest, a permanent from among the milled cards, exile X / discard at random additional costs', async () => {
+    ok('Spirit Link', 'Armadillo Cloak', 'Blight', 'Azorius Guildmage', 'Bone Harvest', 'Something Worth Saving', 'Bristlebud Farmer', 'Abhorrent Oculus', 'Harvest Pyre', 'Skeletal Scrying', 'Acceptable Losses');
+    const g = game(); const [a, b] = g.players;
+    const cr = await onField(g, a, bear('Linked', '3', '3')); const sl = await onField(g, a, real('Spirit Link')); sl.attachedTo = cr;
+    const life = a.life; g.dealDamage(cr, { kind: 'player', player: b }, 3); await g.flushEvents?.(); await g.processEvents?.(); await g.resolveStack?.();
+    assert.equal(a.life, life + 3, 'you gain that much life');
+    const land = await onField(g, b, card('Forest', 'Basic Land — Forest', '({T}: Add {G}.)')); const bl = await onField(g, a, real('Blight')); bl.attachedTo = land;
+    await runOn(g, a, bl.def.triggers[0].effects, bl); assert.equal(land.zone, 'graveyard', 'enchanted land destroyed');
+    a.graveyard.length = 0; const c1 = g.makeCard(bear('C1'), a); const c2 = g.makeCard(bear('C2'), a); g.put(c1, a, 'graveyard'); g.put(c2, a, 'graveyard');
+    await runOn(g, a, real('Bone Harvest').spell.effects, cr); assert.equal(a.graveyard.length, 0, 'any number on top'); assert.ok([c1, c2].every((c) => ['library', 'hand'].includes(c.zone)));
+    a.library.length = 0; const perm = g.makeCard(bear('Perm Card'), a); const inst = g.makeCard(card('Spell Card', 'Instant', ''), a);
+    g.put(inst, a, 'library', true); g.put(perm, a, 'library', true); g.put(g.makeCard(card('Spell 2', 'Sorcery', ''), a), a, 'library', true); g.put(g.makeCard(card('Spell 3', 'Sorcery', ''), a), a, 'library', true);
+    await runOn(g, a, real('Something Worth Saving').spell.effects, cr); assert.equal(perm.zone, 'hand', 'the permanent card'); assert.equal(inst.zone, 'graveyard');
+    // Harvest Pyre: X = cards exiled from the graveyard
+    a.graveyard.length = 0; for (let i = 0; i < 3; i++) g.put(g.makeCard(bear('Gy' + i), a), a, 'graveyard');
+    for (let i = 0; i < 2; i++) await onField(g, a, card('Mountain', 'Basic Land — Mountain', '({T}: Add {R}.)'));
+    const hp = g.makeCard(real('Harvest Pyre'), a); a.hand.push(hp); hp.zone = 'hand'; const vic = await onField(g, b, bear('Vic', '3', '3'));
+    g.active = 0; g.phase = 'main1'; a.ctrl.chooseTargets = async () => [P(vic)]; await g.castSpell(a, hp, {}); if (g.stack.length) await g.resolveStack(); await g.checkSBA();
+    assert.equal(a.graveyard.filter((c) => /^Gy/.test(c.def.name)).length, 0, 'three exiled'); assert.equal(vic.zone, 'graveyard', 'X = 3 damage');
+  });
+}
+
+{
+  const bear = (n = 'Test Bear', p = '2', t = '2', ty = 'Creature — Bear', extra = {}) => card(n, ty, '', { power: p, toughness: t, ...extra });
+  const ok = (...names) => { for (const n of names) assert.deepEqual(unhandledOf(real(n)), [], n); };
+  await test('disturb: cast the back face from the graveyard; it is exiled instead of going to a graveyard. Clash: if you win', async () => {
+    ok('Baithook Angler // Hook-Haunt Drifter', 'Binding Geist // Spectral Binding', 'Beloved Beggar // Generous Soul', 'Release the Ants', 'Redeem the Lost', 'Adder-Staff Boggart', "Nath's Elite");
+    let g = game(); let [a, b] = g.players; g.active = 0; g.phase = 'main1';
+    for (let i = 0; i < 2; i++) await onField(g, a, card('Island', 'Basic Land — Island', '({T}: Add {U}.)'));
+    const ba = g.makeCard(real('Baithook Angler // Hook-Haunt Drifter'), a); g.put(ba, a, 'graveyard');
+    const act = g.legalActions(a).find((x) => x.card === ba && x.flashback === 'disturb'); assert.ok(act, 'disturb is offered from the graveyard');
+    assert.ok(await g.castSpell(a, ba, { flashback: 'disturb' })); if (g.stack.length) await g.resolveStack();
+    assert.equal(ba.zone, 'battlefield'); assert.equal(ba.def.name, 'Hook-Haunt Drifter'); assert.ok(g.hasKw(ba, 'flying'), 'the back face');
+    await g.destroy(ba); assert.equal(ba.zone, 'exile', 'exiled instead of going to the graveyard'); assert.ok(/Baithook/.test(ba.def.name), 'front face again in exile');
+    // can't pay: it stays the front face in the graveyard
+    const bb = g.makeCard(real('Baithook Angler // Hook-Haunt Drifter'), a); g.put(bb, a, 'graveyard'); for (const l of a.battlefield) l.tapped = true;
+    assert.ok(!(await g.castSpell(a, bb, { flashback: 'disturb' }))); assert.equal(bb.zone, 'graveyard'); assert.ok(/Baithook/.test(bb.def.name));
+    // clash: higher mana value on top wins and the spell returns to hand
+    g = game(); [a, b] = g.players; g.active = 0; g.phase = 'main1';
+    g.put(g.makeCard(bear('Big Top', '5', '5', 'Creature — Bear', { cmc: 6 }), a), a, 'library', true); g.put(g.makeCard(bear('Small Top', '1', '1', 'Creature — Bear', { cmc: 1 }), b), b, 'library', true);
+    for (let i = 0; i < 2; i++) await onField(g, a, card('Mountain', 'Basic Land — Mountain', '({T}: Add {R}.)'));
+    const ra = g.makeCard(real('Release the Ants'), a); a.hand.push(ra); ra.zone = 'hand'; a.ctrl.chooseTargets = async () => [{ kind: 'player', player: b }];
+    const life = b.life; await g.castSpell(a, ra, {}); if (g.stack.length) await g.resolveStack();
+    assert.equal(b.life, life - 1); assert.equal(ra.zone, 'hand', 'won the clash: back to hand'); assert.ok(g.lastClashWon);
+    g.put(g.makeCard(bear('Tiny', '1', '1', 'Creature — Bear', { cmc: 0 }), a), a, 'library', true); g.put(g.makeCard(bear('Huge', '5', '5', 'Creature — Bear', { cmc: 7 }), b), b, 'library', true);
+    const asb = await onField(g, a, real('Adder-Staff Boggart')); if (!g.lastClashWon) assert.ok(!asb.counters.p1p1, 'lost: no counter');
+  });
+}
+
+await test('cipher: the spell is encoded on a creature and a free copy is cast when it deals combat damage to a player', async () => {
+  assert.deepEqual(unhandledOf(real('Call of the Nightwing')), []); assert.deepEqual(unhandledOf(real('Hidden Strings')), []);
+  const g = game(); const [a, b] = g.players; g.active = 0; g.phase = 'main1';
+  const bear = await onField(g, a, card('Courier', 'Creature — Bear', '', { power: '2', toughness: '2' })); bear.sick = false;
+  for (const m of ['{U}', '{B}', '{2}']) await onField(g, a, card('Land ' + m, 'Land', `({T}: Add ${m === '{2}' ? '{C}{C}' : m}.)`));
+  for (let i = 0; i < 2; i++) await onField(g, a, card('Wastes', 'Basic Land — Wastes', '({T}: Add {C}.)'));
+  const cn = g.makeCard(real('Call of the Nightwing'), a); a.hand.push(cn); cn.zone = 'hand';
+  assert.ok(await g.castSpell(a, cn, {})); if (g.stack.length) await g.resolveStack();
+  const horrors = () => a.battlefield.filter((q) => q.isToken && /Horror/.test(q.def.name)).length;
+  assert.equal(horrors(), 1); assert.equal(cn.zone, 'exile'); assert.ok(cn.flags.encodedOn, 'encoded');
+  const enc = a.battlefield.find((q) => q.id === cn.flags.encodedOn); enc.sick = false; enc.tapped = false;
+  a.ctrl.declareAttackers = async () => [{ attacker: enc, defender: b }]; b.ctrl.declareBlockers = async () => []; await g.combatPhase(a); if (g.stack.length) await g.resolveStack();
+  assert.equal(horrors(), 2, 'a copy was cast after combat damage');
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
