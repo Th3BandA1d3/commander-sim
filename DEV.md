@@ -671,3 +671,20 @@ Marwyn, Sword of Feast and Famine, Stoneforge Mystic, Codsworth, Long-Lost Lance
 - **Bugs found on the way:** `untapAll` with `types: 'lands'` (plural, from "untap all lands you control") untapped nothing
   because the first `untapAll` handler in engine.js matched the plural word; it now accepts land/creature/permanent(s).
   `attachEquip` (Codsworth) for the AI skips Auras/Equipment already attached to the chosen creature.
+
+## v1.134: Deck Report Card
+Deck Lab → **Report card** tab (`reportHtml` in js/ui/lab.js). It reuses the Test tab's worker batch (`runTest('report')`,
+same heartbeat/restart failsafe and the Test tab's chosen opponents and AI level) with `rotatePersonality: true`, so game
+i's three opponents all play `PERSONALITY_KEYS[i % 4]` (js/sim.js records it as `r.persona`).
+- **Engine tracking added:** `game.stats.seen[p]` (the kept opening hand plus every card drawn after turn 0) and
+  `game.stats.handSpells[p][turn]` (non-land cards in hand at cleanup, next to the existing `stats.lands`). runBatch copies
+  them into each result as `seen` / `handSpells`.
+- **Grading:** `reportCard(results, { cards: [{name, land}], commanders: [{name, cmc}] })` in js/reportcard.js (pure, in the
+  sw.js SHELL). Rows: mana (screw ≤10/18/26/35% for A–D; one grade lower when flood ≥25%), commander (average cast turn
+  minus commander mana value ≤0.5/1.5/2.5/4; one grade lower if never cast in >25% of games, F above 60%), dead cards
+  (drawn in ≥max(2, 8% of games) games, never cast, lands and commanders excluded; 0/2/4/7), win rate and per personality
+  (≥40/30/20/12%; a personality needs 3+ games for a grade). Overall = average of the row grades, win rate counted twice.
+- **Saved per deck** in localStorage `edhsim.reportcards.v1` (`getReportCard`/`saveReportCard` in js/storage.js, newest 30 decks).
+- **Node:** `node tools/reportcard.mjs tools/decks/<file>.txt [games=50] [/tmp/realdata] [seed=1]` prints a report card
+  against random Forge precons.
+- Tests: tests/run.mjs "Deck Report Card: grading function" and "a short fixed-seed batch returns every field".

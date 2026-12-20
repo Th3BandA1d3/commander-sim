@@ -60,6 +60,16 @@ export function addHistory(entry) {
 export function listHistory(deckId) { return read(HISTORY, []).filter((h) => !deckId || h.deckId === deckId); }
 export function clearHistory(deckId) { write(HISTORY, read(HISTORY, []).filter((h) => h.deckId !== deckId)); }
 
+// ---------- Deck Report Card (v1.134): the last report card per deck, with its date ----------
+const REPORTS = 'edhsim.reportcards.v1';
+export function getReportCard(deckId) { return read(REPORTS, {})[deckId] || null; }
+export function saveReportCard(deckId, card) {
+  const all = read(REPORTS, {}); all[deckId] = { ...card, date: Date.now() };
+  // Keep the 30 most recent decks' cards so the device storage stays small.
+  const keep = Object.entries(all).sort((a, b) => (b[1].date || 0) - (a[1].date || 0)).slice(0, 30);
+  write(REPORTS, Object.fromEntries(keep));
+}
+
 // ---------- binders (v1.86) ----------
 // A deck is an item that sits in at most one binder (deck.binder = binder id), or outside all binders (no binder).
 // Binders are named and ordered: [{ id, name, open }]. Deleting a binder keeps its decks (they move outside).

@@ -1,6 +1,7 @@
 // Deck Lab: analysis, opening hands, batch testing against AI or a goldfish, and history for one deck.
 import { analyzeDeck, handStats, TEMPLATE, roles } from '../analysis.js';
-import { listHistory, addHistory, clearHistory } from '../storage.js';
+import { listHistory, addHistory, clearHistory, getReportCard, saveReportCard } from '../storage.js';
+import { reportCard } from '../reportcard.js';
 import { $, h, sheet, toast, pips, manaCost } from './dom.js';
 import { shuffle } from '../util.js';
 import { openHold } from './hold.js';
@@ -20,14 +21,14 @@ export class DeckLab {
     this.root = root; this.tab = 'overview'; this.worker = null; this.running = null;
     this.analysis = analyzeDeck(this.defs.commanders, this.defs.cards);
     this.opps = [{ src: 'random' }, { src: 'random' }, { src: 'random' }];
-    this.simMode = 'goldfish'; this.simGames = 25; this.simDiff = 'normal';
+    this.simMode = 'goldfish'; this.simGames = 25; this.simDiff = 'normal'; this.rcGames = 50;
     this.render();
   }
   destroy() { clearInterval(this.simDog); this.worker?.terminate(); this.worker = null; if (this.root.onclick === this.clickH) { this.root.onclick = null; this.root.onkeydown = null; } }
 
   render() {
     const a = this.analysis; const d = this.deck;
-    const tabs = [['overview', 'Overview'], ['hands', 'Opening hands'], ['test', 'Test'], ['history', 'History']];
+    const tabs = [['overview', 'Overview'], ['hands', 'Opening hands'], ['test', 'Test'], ['report', 'Report card'], ['history', 'History']];
     this.root.innerHTML = `<div class="screen lab">
       <header class="bar"><button class="icon" data-k="back" aria-label="Back">‹</button><h2>Deck Lab</h2><span></span></header>
       <div class="labhead">
@@ -113,7 +114,7 @@ export class DeckLab {
         <p class="hint">${this.simMode === 'goldfish' ? 'Your deck plays alone against an empty board: how fast does it deal 40 damage, and when does it cast its commander?' : 'The AI pilots your deck against three opponents for many games, then shows win rate and which cards pulled their weight.'}</p>
         ${this.simMode === 'ai' ? `${oppRows}<label class="field">Opponent AI<div class="seg">${['easy', 'normal', 'hard'].map((d) => `<button class="${this.simDiff === d ? 'on' : ''}" data-diff="${d}">${d}</button>`).join('')}</div></label>` : ''}
         <label class="field">Games<div class="seg">${[10, 25, 50, 100].map((n) => `<button class="${this.simGames === n ? 'on' : ''}" data-games="${n}">${n}</button>`).join('')}</div></label>
-        ${r ? `<div class="progress"><i style="width:${(100 * r.done) / r.total}%"></i></div><p class="hint">Game ${r.done} of ${r.total}${r.msg ? ' · ' + h(r.msg) : ''}</p><button class="btn ghost" data-k="stop">Stop</button>` : '<button class="btn go big" data-k="run">Run games</button>'}
+        ${r && r.kind === 'report' ? '<p class="hint">A report card is being made. See the Report card tab.</p>' : r ? `<div class="progress"><i style="width:${(100 * r.done) / r.total}%"></i></div><p class="hint">Game ${r.done} of ${r.total}${r.msg ? ' · ' + h(r.msg) : ''}</p><button class="btn ghost" data-k="stop">Stop</button>` : '<button class="btn go big" data-k="run">Run games</button>'}
         <p class="hint">Your deck is played by the hard AI, so results reflect the deck plus the AI's skill. Text the engine can't automate is skipped in these test games.</p>
       </section>
       ${res ? this.resultHtml(res) : ''}`;
@@ -136,10 +137,12 @@ export class DeckLab {
     </section>`;
   }
 
-  runTest() {
-    const total = this.simGames; const goldfish = this.simMode === 'goldfish';
-    this.running = { done: 0, total, msg: goldfish ? '' : 'loading opponents…' };
-    this.result = null; this.render();
+  runTest(kind = 'test') {
+    if (this.running) return;
+    const report = kind === 'report';
+    const total = report ? this.rcGames : this.simGames; const goldfish = !report && this.simMode === 'goldfish';
+    this.running = { done: 0, total, kind, msg: goldfish ? '' : 'loading opponents…' };
+    if (!report) this.result = null; this.render();
     const start = async () => {
       const decks = [{ name: this.deck.title, commanders: this.sfCards.commanders, cards: this.sfCards.cards }];
       if (!goldfish) {
@@ -148,8 +151,15 @@ export class DeckLab {
         }
       }
       this.running.msg = '';
-      const opts = { games: total, goldfish, difficulty: this.simDiff, seed: Date.now() % 1e6, mulligan: this.settings.mulligan };
+      const opts = { games: total, goldfish, difficulty: this.simDiff, seed: Date.now() % 1e6, mulligan: this.settings.mulligan, rotatePersonality: report };
       const finish = (summary) => {
+        if (report) {
+          this.running = null;
+          const card = reportCard(summary.results, this.deckInfo());
+          if (card.games) { saveReportCard(this.deck.id, { ...card, difficulty: this.simDiff, opponents: decks.slice(1).map((d) => d.name) }); toast('Report card ready'); }
+          else toast('No games finished, so there is no report card.', 5000);
+          return this.render();
+        }
         this.running = null; this.result = summary; this.render();
         addHistory({ deckId: this.deck.id, kind: goldfish ? 'goldfish' : 'sim', games: summary.games, winRate: summary.winRate, avgKillRound: summary.avgKillRound, avgPlace: summary.avgPlace, opponents: goldfish ? [] : decks.slice(1).map((d) => d.name) });
       };
@@ -199,6 +209,30 @@ export class DeckLab {
     if (t) t.textContent = `Game ${this.running.done} of ${this.running.total}`;
   }
 
+  // ---------- Deck Report Card (v1.134) ----------
+  deckInfo() {
+    return { cards: this.defs.cards.map((d) => ({ name: d.name, land: d.types.includes('land') })), commanders: this.defs.commanders.map((d) => ({ name: d.name, cmc: d.cmc || 0 })) };
+  }
+  reportHtml() {
+    const r = this.running; const rc = getReportCard(this.deck.id);
+    const badge = (g) => `<b class="grade g${g || 'none'}">${g || '–'}</b>`;
+    const fmt = (t) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    const busy = r ? `<div class="progress"><i style="width:${(100 * r.done) / r.total}%"></i></div><p class="hint">Game ${r.done} of ${r.total}${r.msg ? ' · ' + h(r.msg) : ''}</p><button class="btn ghost" data-k="stop">Cancel</button>` : '';
+    const setup = `<section class="panel"><h3>Deck report card</h3>
+      <p class="hint">The AI plays your deck in many 4-player games, then grades its mana, commander, dead cards and win rate. The three opponents are the ones picked on the Test tab (random precons unless you chose), at the ${h(this.simDiff)} AI level, and they take turns being each AI personality: Balanced, Aggro, Control and Politician.</p>
+      <label class="field">Games<div class="seg">${[50, 100].map((n) => `<button class="${this.rcGames === n ? 'on' : ''}" data-rcgames="${n}">${n}</button>`).join('')}</div></label>
+      ${busy || `<button class="btn go big" data-k="report">${rc ? 'Make a new report card' : 'Make report card'}</button><p class="hint">Takes a few minutes. You can keep using your phone; the games run in the background.</p>`}
+    </section>`;
+    if (!rc) return setup;
+    const row = (x) => `<div class="rcrow">${badge(x.grade)}<div><b>${h(x.label)}</b><small>${h(x.value)}</small><p class="tip">${h(x.tip)}</p>${x.key === 'wins' ? `<ul class="cardlines">${x.perPersonality.map((p) => `<li><span>vs ${h(p.label)}</span><small>${p.wins}/${p.games} won${p.grade ? ' · ' + p.grade : ''}</small></li>`).join('')}</ul>` : ''}${x.key === 'dead' && x.dead.length ? `<ul class="cardlines">${x.dead.slice(0, 8).map((c) => `<li data-hold data-hold-name="${h(c.name)}"><span>${h(c.name)}</span><small>drawn in ${c.drawn} games, never cast</small></li>`).join('')}</ul>${x.neverDrawn.length ? `<p class="hint">Never drawn: ${h(x.neverDrawn.slice(0, 10).join(', '))}${x.neverDrawn.length > 10 ? ` and ${x.neverDrawn.length - 10} more` : ''}</p>` : ''}` : ''}</div></div>`;
+    return `${setup}<section class="panel reportcard"><h3>Report card <small>${fmt(rc.date)} · ${rc.games} games</small></h3>
+      <div class="rcrow overall">${badge(rc.overall)}<div><b>Overall</b><p class="tip">${h(rc.tip)}</p></div></div>
+      ${rc.rows.map(row).join('')}
+      ${rc.skipped ? `<p class="hint">${rc.skipped} game(s) froze and were skipped; they aren't counted.</p>` : ''}
+      <p class="hint">How to read it: A is great, C is average, F needs work. Short on lands means 2 or fewer lands at the start of your 4th turn, or 2+ missed land drops in your first 5 turns. Flooded means 7+ lands and 2 or fewer spells in hand on turn 6. An even share of wins in a 4-player game is 25%.</p>
+    </section>`;
+  }
+
   // ---------- history ----------
   historyHtml() {
     const list = listHistory(this.deck.id);
@@ -215,11 +249,12 @@ export class DeckLab {
     this.root.onkeydown = (e) => { const pk = (e.key === 'Enter' || e.key === ' ') && e.target.closest?.('[data-cmdpeek]'); if (pk) { e.preventDefault(); openHold(pk); } };
     this.root.onclick = this.clickH = (e) => {
       const pk = e.target.closest('[data-cmdpeek]'); if (pk) return openHold(pk);
-      const b = e.target.closest('[data-k],[data-tab],[data-mode],[data-games],[data-diff],[data-opp]'); if (!b) return;
+      const b = e.target.closest('[data-k],[data-tab],[data-mode],[data-games],[data-diff],[data-opp],[data-rcgames]'); if (!b) return;
       const k = b.dataset.k;
       if (b.dataset.tab) { this.tab = b.dataset.tab; return this.render(); }
       if (b.dataset.mode) { this.simMode = b.dataset.mode; return this.render(); }
       if (b.dataset.games) { this.simGames = +b.dataset.games; return this.render(); }
+      if (b.dataset.rcgames) { this.rcGames = +b.dataset.rcgames; return this.render(); }
       if (b.dataset.diff) { this.simDiff = b.dataset.diff; return this.render(); }
       if (b.dataset.opp) { const i = +b.dataset.opp; return this.pickOpponents((o) => { this.opps[i] = o; this.render(); }); }
       if (k === 'back') { this.destroy(); this.onBack(); }
@@ -232,6 +267,7 @@ export class DeckLab {
         setTimeout(() => { this.hs = handStats(this.defs.cards, { trials: 10000, commanderCmc: cmdrCmc, seed: Date.now() % 1e6 }); this.render(); }, 30);
       }
       if (k === 'run') this.runTest();
+      if (k === 'report') this.runTest('report');
       if (k === 'stop') { this.stopFlag = true; this.worker?.postMessage({ type: 'stop' }); }
       if (k === 'clearhist') { clearHistory(this.deck.id); this.render(); }
     };

@@ -51,7 +51,7 @@ export class Game {
     this.io = { ...nullIO, ...io };
     this.settings = { startingLife: 40, maxTurns: 60, autoCommandZone: true, mulligan: 'commander', ...settings };
     // Lightweight game record used for the post-game summary, match history and batch testing.
-    this.stats = { cast: [], life: [], kills: [], lands: {}, dmg: {}, cmdrCast: {} };
+    this.stats = { cast: [], life: [], kills: [], lands: {}, dmg: {}, cmdrCast: {}, seen: {}, handSpells: {} }; // seen/handSpells: Deck Report Card (v1.134)
     this.players = players.map((p, i) => this.makePlayer(p, i));
     this.stack = [];
     this.turn = 0; this.active = 0; this.phase = 'untap';
@@ -1135,6 +1135,7 @@ export class Game {
       if (!pl.library.length) { pl.drewEmpty = true; continue; }
       const c = pl.library.pop();
       c.zone = 'hand'; pl.hand.push(c);
+      if (this.turn > 0) (this.stats.seen[pl.index] ||= []).push(c.def.name); // Deck Report Card: cards drawn
       pl.drawsThisTurn++; // v1.115: the turn record (starts at 0 each turn)
       if (this.turn > 0) await this.fireTriggers('draw', { player: pl, that: pl, nth: pl.drawsThisTurn, drawStepFirst: this.drawStepFirst === pl && i === 0 });
     }
@@ -1503,6 +1504,7 @@ export class Game {
     if (stacked) { this.active = (stacked.first || 0) % this.players.length; this.log(`${this.players[this.active].name} goes first.`); }
     else this.active = (await this.rollForFirst()).index;
     for (const pl of this.players) await this.mulligan(pl);
+    for (const pl of this.players) this.stats.seen[pl.index] = pl.hand.map((c) => c.def.name); // the kept opening hand (Deck Report Card)
     // Opposition Agent (v1.122): library searches go through one hook, so the Agent's controller can make the choice and the found cards are exiled for them.
     for (const p of this.players) { const ctl = p.ctrl; if (!ctl || ctl.__oaGame === this) continue; const orig = ctl.__oaOrig || ctl.chooseCards.bind(ctl); ctl.__oaOrig = orig; ctl.__oaGame = this;
       ctl.chooseCards = async (g, who, o, ...rest) => {
@@ -1737,6 +1739,7 @@ export class Game {
       case 'cleanup': {
         for (const p of this.allPerms().filter((q) => q.flags.sacCleanup)) { delete p.flags.sacCleanup; this.log(`${p.def.name} is sacrificed (cleanup step).`); await this.sacrifice(p); } // v1.130: Armor of Thorns
         (this.stats.lands[pl.index] ||= [])[pl.turnsTaken] = pl.battlefield.filter((c) => this.isLand(c)).length;
+        (this.stats.handSpells[pl.index] ||= [])[pl.turnsTaken] = pl.hand.filter((c) => !c.def.types.includes('land')).length; // flood check (Deck Report Card)
         // Necrodominance (v1.122): "Your maximum hand size is five."
         const maxHand = Math.min(7, ...pl.battlefield.flatMap((c) => c.def.statics.filter((st) => st.kind === 'maxHand').map((st) => st.n)));
         if (pl.hand.length > maxHand && !pl.noMaxHand && !pl.battlefield.some((c) => c.def.flags?.noMaxHand)) {

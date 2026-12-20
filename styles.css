@@ -1212,3 +1212,14 @@ details.fxself > summary small { font-weight: 400; color: var(--muted); }
 details.builder > .tabs.small { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 details.builder > .tabs.small button { padding: 8px 4px; }
 a.btn { text-decoration: none; color: inherit; }
+
+/* Deck Report Card (v1.134) */
+.reportcard .rcrow { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--line, rgba(255,255,255,.08)); }
+.reportcard .rcrow:first-of-type { border-top: 0; }
+.reportcard .rcrow > div { flex: 1; min-width: 0; }
+.reportcard .rcrow small { display: block; opacity: .8; }
+.reportcard .rcrow .tip { margin: 4px 0 0; }
+.grade { flex: 0 0 44px; height: 44px; border-radius: 10px; display: grid; place-items: center; font: 700 24px/1 Cinzel, serif; background: var(--panel2); }
+.grade.gA { background: #2e7d32; color: #fff; } .grade.gB { background: #558b2f; color: #fff; } .grade.gC { background: #b28704; color: #fff; }
+.grade.gD { background: #c75b12; color: #fff; } .grade.gF { background: #b71c1c; color: #fff; }
+.reportcard .overall .grade { flex-basis: 56px; height: 56px; font-size: 30px; }

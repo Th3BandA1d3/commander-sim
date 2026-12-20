@@ -106,6 +106,12 @@ Open a deck and tap **Deck Lab**.
 - **Test:** run 10–100 games in the background:
   - **Goldfish:** finds your average kill turn and when you cast your commander.
   - **vs 3 AI decks:** gives win rate, average finish, average winning round, mana screw and flood rates, which cards showed up in wins, and which cards were often stuck in hand. The hard AI pilots your deck.
+- **Report card (v1.134):** plays your deck 50 or 100 games against three AI decks in the background (progress bar and Cancel), with the opponents taking turns as each AI personality. It grades A–F, each with a one-line tip:
+  - **Mana:** how often you're short on lands (2 or fewer at the start of turn 4, or 2+ missed land drops in turns 1–5) or flooded (7+ lands and 2 or fewer spells in hand on turn 6)
+  - **Commander:** average turn it's first cast and how often it never comes down
+  - **Dead cards:** cards drawn in several games but never cast (and cards never drawn)
+  - **Win rate:** overall and against Balanced, Aggro, Control and Politician AIs
+  - an **overall grade**. The last report card for each deck is saved on the phone with its date.
 - **History:** your win/loss record and every test run.
 
 ## How a game works

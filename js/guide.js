@@ -257,7 +257,18 @@ export const GUIDE = [
       <li><b>Overview:</b> shows how many cheap and expensive cards you have (the "mana curve"). It also counts cards that give extra mana, draw cards, destroy opponents' cards, or clear the board, and compares them with a typical good deck. Then it guesses the deck's <b>bracket</b>: how strong it is, from 1 (casual) to 5 (most powerful).</li>
       <li><b>Opening hands:</b> deal yourself practice starting hands, or let it deal 10,000 to see how often a hand is worth keeping and how often you'll have a land to play each turn.</li>
       <li><b>Test:</b> plays 10–100 quick games by itself. It shows how fast the deck can win alone, or how often it beats 3 computer decks, plus your most useful cards and the ones that often got stuck in your hand.</li>
+      <li><b>Report card:</b> see <b>Deck Report Card</b> below.</li>
       <li><b>History:</b> your wins, losses and past tests.</li>
+    </ul>`,
+  },
+  {
+    id: 'reportcard', icon: '📝', title: 'Deck Report Card', tags: 'report card grade mana screw flood commander dead cards win rate personality test',
+    html: `<p>Grades your deck from A to F. Open a deck, tap <b>Deck Lab</b>, then the <b>Report card</b> tab. Pick 50 or 100 games and tap <b>Make report card</b>. The computer plays your deck against three opponents (the ones picked on the Test tab), and the games run in the background, so you can keep using your phone. Tap <b>Cancel</b> to stop early. Your last report card stays saved on this phone with its date.</p><ul>
+      <li><b>Mana:</b> how often you were <b>short on lands</b> (2 or fewer lands when your 4th turn starts, or missing 2 land plays in your first 5 turns) and how often you were <b>flooded</b> (7 or more lands but only 1–2 spells in hand on turn 6).</li>
+      <li><b>Commander:</b> the average turn your commander was first cast, and how often it was never cast.</li>
+      <li><b>Dead cards:</b> cards you drew in several games but never cast. These are the first cards to think about swapping out.</li>
+      <li><b>Win rate:</b> how often the deck won. With 4 players, winning 1 game in 4 (25%) is an even share. You also see your record against each computer personality: Balanced, Aggro, Control and Politician.</li>
+      <li><b>Grades:</b> A is great, C is average, F needs work. Each row has one tip, and the overall grade tells you what to fix first. The computer plays your deck, so the grades measure the deck and the computer's play together.</li>
     </ul>`,
   },
   {

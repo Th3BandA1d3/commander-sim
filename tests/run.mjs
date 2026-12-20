@@ -218,6 +218,48 @@ await test('sacrifice costs, planeswalker attacks, goldfish game', async () => {
   const sum = await runBatch([{ name: 'Krenko', commanders: d.commanders, cards: d.cards }], { games: 6, goldfish: true, seed: 3 });
   assert.equal(sum.games, 6); assert.equal(sum.errors.length, 0); assert.ok(sum.avgKillRound > 2 && sum.avgKillRound < 21, 'kill round ' + sum.avgKillRound);
 });
+await test('Deck Report Card: grading function (v1.134)', async () => {
+  const { grade, manaFacts, reportCard } = await import('../js/reportcard.js');
+  assert.equal(grade(8, [10, 18, 26, 35], true), 'A'); assert.equal(grade(20, [10, 18, 26, 35], true), 'C'); assert.equal(grade(50, [10, 18, 26, 35], true), 'F');
+  assert.equal(grade(45, [40, 30, 20, 12]), 'A'); assert.equal(grade(25, [40, 30, 20, 12]), 'C'); assert.equal(grade(5, [40, 30, 20, 12]), 'F'); assert.equal(grade(null, [1, 2, 3, 4]), null);
+  // Screw: 2 lands at the start of turn 4; or two missed drops in the first 5 turns; flood: 7 lands and 1 spell on turn 6.
+  assert.equal(manaFacts({ lands: [, 1, 2, 2, 3, 4] }).screw, true);
+  assert.equal(manaFacts({ lands: [, 1, 2, 3, 3, 3] }).screw, true, 'missed drops on turns 4 and 5');
+  assert.equal(manaFacts({ lands: [, 1, 2, 3, 4, 4] }).screw, false);
+  assert.equal(manaFacts({ lands: [, 1, 2, 3, 4, 5, 7], handSpells: [, 5, 4, 3, 2, 2, 1] }).flood, true);
+  assert.equal(manaFacts({ lands: [, 1, 2, 3, 4, 5, 7], handSpells: [, 5, 4, 3, 2, 2, 4] }).flood, false);
+  const good = { lands: [, 1, 2, 3, 4, 5, 6], handSpells: [], cmdrRound: 3, cast: ['Sol Ring', 'Cmdr'], seen: ['Sol Ring', 'Forest', 'Dud'] };
+  const bad = { lands: [, 1, 1, 1, 2, 2], handSpells: [], cmdrRound: null, cast: [], seen: ['Dud', 'Forest'] };
+  const deck = { cards: [{ name: 'Sol Ring' }, { name: 'Dud' }, { name: 'Forest', land: true }], commanders: [{ name: 'Cmdr', cmc: 3 }] };
+  const games = (k, r, won) => Array.from({ length: k }, (_, i) => ({ ...r, won, persona: ['balanced', 'aggro', 'control', 'politician'][i % 4] }));
+  const A = reportCard(games(20, good, true), deck);
+  assert.equal(A.games, 20); assert.equal(A.overall, 'A'); assert.equal(A.rows.find((x) => x.key === 'dead').grade, 'B', 'one card (Dud) drawn every game and never cast');
+  const row = (rc, k) => rc.rows.find((x) => x.key === k);
+  assert.equal(row(A, 'mana').grade, 'A'); assert.equal(row(A, 'commander').grade, 'A'); assert.equal(row(A, 'wins').grade, 'A');
+  assert.deepEqual(row(A, 'dead').dead.map((d) => d.name), ['Dud'], 'lands are never dead cards');
+  assert.equal(row(A, 'wins').perPersonality.length, 4); assert.ok(row(A, 'wins').perPersonality.every((p) => p.games === 5 && p.grade === 'A'));
+  const F = reportCard([...games(16, bad, false), ...games(4, good, false), { error: 'stuck' }], deck);
+  assert.equal(F.skipped, 1); assert.equal(row(F, 'mana').grade, 'F'); assert.match(row(F, 'mana').tip, /lands or cheap ramp/);
+  assert.equal(row(F, 'commander').grade, 'F'); assert.match(row(F, 'commander').tip, /ramp/); assert.equal(row(F, 'wins').grade, 'F'); assert.equal(F.overall, 'F');
+  assert.equal(reportCard([], deck).overall, null);
+});
+await test('Deck Report Card: a short fixed-seed batch returns every field (v1.134)', async () => {
+  const { runBatch } = await import('../js/sim.js');
+  const { reportCard } = await import('../js/reportcard.js');
+  const d = monoDeck('Krenko, Mob Boss', 'R', ['Raging Goblin', 'Goblin Instigator', 'Shivan Dragon', 'Lightning Bolt', 'Sol Ring']);
+  const o = monoDeck('Goreclaw, Terror of Qal Sisma', 'G', ['Llanowar Elves', 'Cultivate', 'Rampant Growth', 'Craw Wurm']);
+  const decks = [{ name: 'Krenko', commanders: d.commanders, cards: d.cards }, ...[1, 2, 3].map((k) => ({ name: 'Opp ' + k, commanders: o.commanders, cards: o.cards }))];
+  const sum = await runBatch(decks, { games: 4, seed: 11, rotatePersonality: true, maxTurns: 12 });
+  assert.equal(sum.results.length, 4);
+  assert.deepEqual(sum.results.map((r) => r.persona), ['balanced', 'aggro', 'control', 'politician']);
+  for (const r of sum.results.filter((x) => !x.error)) { assert.ok(r.seen.length >= 7, 'opening hand + draws are tracked'); assert.ok(r.lands.length > 1 && r.handSpells.length > 1); }
+  const defs = d.cards.map((c) => makeDef(trim(c)));
+  const rc = reportCard(sum.results, { cards: defs.map((x) => ({ name: x.name, land: x.types.includes('land') })), commanders: [{ name: 'Krenko, Mob Boss', cmc: 4 }] });
+  assert.equal(rc.games + rc.skipped, 4); assert.ok(rc.overall && rc.tip);
+  assert.deepEqual(rc.rows.map((x) => x.key), ['mana', 'commander', 'dead', 'wins']);
+  for (const x of rc.rows) { assert.ok(x.grade && /^[ABCDF]$/.test(x.grade), x.key + ' graded'); assert.ok(x.value && x.tip, x.key + ' has a value and a tip'); }
+  assert.ok(Array.isArray(rc.rows[2].dead) && Array.isArray(rc.rows[3].perPersonality));
+});
 await test('deck analysis and opening hands', async () => {
   const { analyzeDeck, handStats } = await import('../js/analysis.js');
   const d = monoDeck('Goreclaw, Terror of Qal Sisma', 'G', ['Llanowar Elves', 'Cultivate', 'Rampant Growth', 'Beast Within', 'Harmonize', 'Craw Wurm']);

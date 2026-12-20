@@ -2,10 +2,11 @@
 // Pure module: runs in a Web Worker in the app, and in Node for tests.
 import { makeDef } from './cards.js';
 import { Game } from './engine.js';
-import { AIController, GoldfishController } from './ai.js';
+import { AIController, GoldfishController, PERSONALITY_KEYS } from './ai.js';
 
 // decks: [{ name, commanders: [scryfallCard], cards: [scryfallCard] }]; decks[0] is the deck under test.
-// opts: { games, seed, difficulty, goldfish, maxTurns, mulligan, onGame(result, i), startAt, onBeat(), gameLimitMs }
+// opts: { games, seed, difficulty, goldfish, maxTurns, mulligan, onGame(result, i), startAt, onBeat(), gameLimitMs, rotatePersonality }
+// rotatePersonality (Deck Report Card, v1.134): game i's opponents all play the AI personality PERSONALITY_KEYS[i % 4].
 // Failsafe (v1.118): a game that runs past gameLimitMs (default 60 s; a normal one takes well under a second) is ended
 // and recorded as skipped, and the batch moves on. onBeat() fires as the engine works, so a watcher outside (the
 // page, for the Web Worker) can tell a busy batch from a frozen one. startAt resumes a batch at that game number.
@@ -19,7 +20,8 @@ export async function runBatch(decks, opts = {}) {
     const seed = (opts.seed || Date.now()) + i * 101;
     const players = [{ name: defs[0].name, isAI: true, ctrl: new AIController(opts.myDifficulty || 'hard'), deck: defs[0] }];
     if (opts.goldfish) players.push({ name: 'Goldfish', isAI: true, goldfish: true, ctrl: new GoldfishController(), deck: { commanders: [], cards: [] } });
-    else defs.slice(1).forEach((d, k) => players.push({ name: d.name, isAI: true, ctrl: new AIController(opts.difficulty || 'normal'), deck: d }));
+    const persona = opts.rotatePersonality && !opts.goldfish ? PERSONALITY_KEYS[i % PERSONALITY_KEYS.length] : null;
+    if (!opts.goldfish) defs.slice(1).forEach((d, k) => players.push({ name: d.name, isAI: true, ctrl: new AIController(opts.difficulty || 'normal', persona || 'balanced'), deck: d }));
     // Rotate seats so the tested deck doesn't always sit in the same position.
     const limit = opts.gameLimitMs || GAME_LIMIT_MS; const deadline = Date.now() + limit;
     let timedOut = false;
@@ -48,6 +50,7 @@ export async function runBatch(decks, opts = {}) {
       lands: st.lands[0] || [],
       lostTo: me.lost ? (st.kills.find((k) => k.p === 0)?.why || '') : '',
       dmg: st.dmg[0] || 0,
+      persona, seen: st.seen?.[0] || [], handSpells: st.handSpells?.[0] || [],
     };
     results.push(r);
     opts.onGame?.(r, i);
