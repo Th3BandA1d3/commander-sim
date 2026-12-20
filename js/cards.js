@@ -121,6 +121,17 @@ function filterAll(p) {
   return f;
 }
 
+// v1.133: "Destroy all Islands", "Exile all Zombies", "Destroy all Djinns and Efreets", "Exile all Serf tokens": a subtype (or token)
+// filter. Before, these had no type and matched every permanent (Acid Rain destroyed the whole board). A wording that names
+// nothing readable gives null (a Manual step) instead of a filter that matches everything.
+function filterAllSafe(p) {
+  const f = filterAll(p); if (f.types.length || Object.keys(f).length > 1) return f;
+  const s = p.toLowerCase().trim(); if (/^tokens$/.test(s)) return { ...f, token: true };
+  const m = /^([a-z]+)(?: and ([a-z]+))?( tokens)?$/.exec(s); if (!m || /^(cards|spells|players|permanents|things)$/.test(m[1])) return null;
+  const forms = (w) => [w, w.replace(/s$/, ''), w.replace(/ies$/, 'y'), w.replace(/es$/, '')];
+  return { ...f, subtypeAny: [...new Set([...forms(m[1]), ...(m[2] ? forms(m[2]) : [])])], ...(m[3] ? { token: true } : {}) };
+}
+
 function kwList(s) {
   return String(s || '').toLowerCase().replace(/ and /g, ', ').split(/,\s*/).map((k) => k.trim()).filter((k) => KEYWORDS.includes(k));
 }
@@ -329,7 +340,7 @@ rule(new RegExp(`^(?:~ |it )?deals? ${NUM} damage to (.+?)(?: and ${NUM} damage 
   return out.every(Boolean) ? out : null;
 });
 rule(/^destroy (target .+|up to .+)$/, (m) => { if (/, then [a-z]|, and (?!target\b|up to\b|all\b|\/or\b)[a-z]/.test(m[1])) return null; const t = parseTarget(m[1]); return t && { type: 'destroy', target: t }; });
-rule(/^destroy all (.+)$/, (m) => ({ type: 'destroyAll', filter: filterAll(m[1]) }));
+rule(/^destroy all (.+)$/, (m) => { const f = filterAllSafe(m[1]); return f && { type: 'destroyAll', filter: f }; });
 // v1.115: the flicker family — "Exile target creature you control, then return that card / it / those cards to the battlefield [tapped]
 // under its owner's / their owners' / your control [with a +1/+1 counter on it]" (Cloudshift, Ephemerate, Daydream, Spaceshift,
 // Planar Incision, Ghostly Flicker, Eldrazi Displacer). The exiled cards come straight back as new objects (rule 400.7).
@@ -340,9 +351,16 @@ rule(/^exile ((?:another |any number of |up to \w+ (?:other )?|two |three |x )?t
 // v1.115: "exile target creature, then populate / proliferate / investigate X times": two instructions, not one exile with a long target
 // (the second half was silently dropped before); trySplit parses each half.
 rule(/^exile (target .+|up to .+?)(?: until .+)?$/, (m) => { if (/, then [a-z]|, and (?!target\b|up to\b|all\b|\/or\b)[a-z]/.test(m[1])) return null; const t = parseTarget(m[1]); return t && { type: 'exile', target: t }; }); // v1.114: not "…, then roll a d20"
-rule(/^exile all (.+)$/, (m) => ({ type: 'exileAll', filter: filterAll(m[1]) }));
+// v1.133: "Exile all [creature] cards from target player's graveyard / all graveyards" exiles from graveyards — it used to match the
+// battlefield wipe below and exile every permanent (Bojuka Bog, Rakdos Charm, Honor the Fallen, Ravenous Trap).
+rule(/^exile all ((?:[a-z, ]+? )?)cards (?:from|in) (target player's|target opponent's|all|all opponents'|each opponent's|your|that player's|their) graveyards?( that were put there from the battlefield this turn| other than basic land cards)?$/, (m) => ({
+  type: 'exileGyAll', filter: m[1].trim(), who: /^target/.test(m[2]) ? 'target' : m[2] === 'all' ? 'all' : /opponent/.test(m[2]) ? 'opponents' : m[2] === 'your' ? 'you' : 'that',
+  ...(/^target/.test(m[2]) ? { target: { playersOnly: true, opponentOnly: /opponent/.test(m[2]), count: 1 } } : {}), ...(/battlefield/.test(m[3] || '') ? { fromBfTurn: true } : {}), ...(/basic/.test(m[3] || '') ? { exceptBasic: true } : {}) }));
+// Angel of Glory's Rise: "Exile all Zombies, then return all Human creature cards from your graveyard to the battlefield." — two effects.
+rule(/^(exile all [a-z ]+), then (.+)$/, (m) => { const a = parseOne(m[1]); const b = parseOne(m[2]); return a && b ? [...a, ...b] : null; });
+rule(/^exile all (?![^,]*\bcards? (?:from|in)\b)(?!.*, then )(.+)$/, (m) => { const f = filterAllSafe(m[1]); return f && { type: 'exileAll', filter: f }; });
 rule(/^return (target .+|up to .+) to (?:its|their) owner'?s'? hands?$/, (m) => { const t = parseTarget(m[1]); return t && { type: 'bounce', target: t }; });
-rule(/^return all (.+?) to their owners'? hands$/, (m) => ({ type: 'bounceAll', filter: filterAll(m[1]) }));
+rule(/^return all (.+?) to their owners'? hands$/, (m) => { const f = filterAllSafe(m[1]); return f && { type: 'bounceAll', filter: f }; });
 // ---- v1.43 (Ramos deck) ----
 // Izzet / Temur Charm, Mana Leak: "Counter target noncreature spell unless its controller pays {2}."
 rule(/^counter target (.*?)spell unless its controller pays \{(\d+)\}$/, (m) => ({ type: 'counter', filter: m[1].trim(), unlessPay: +m[2] }));
@@ -436,6 +454,7 @@ rule(/^return target (.*?)spell to its owner's hand$/, (m) => ({ type: 'counter'
 rule(new RegExp(`^(?:you )?gain ${NUM} life$`), (m) => ({ type: 'gainLife', n: m[1] }));
 rule(new RegExp(`^each opponent loses ${NUM} life(?: and you gain ${NUM} life| and you gain life equal to the life lost this way)?$`), (m) => [{ type: 'loseLife', n: m[1], who: 'eachOpponent' }, ...(m[2] ? [{ type: 'gainLife', n: m[2] }] : /life lost/.test(m[0]) ? [{ type: 'gainLife', n: m[1], perOpponent: true }] : [])]);
 rule(new RegExp(`^target (player|opponent) loses ${NUM} life(?: and you gain ${NUM} life)?$`), (m) => [{ type: 'loseLife', n: m[2], who: 'target', target: { playersOnly: true, opponentOnly: m[1] === 'opponent', count: 1 } }, ...(m[3] ? [{ type: 'gainLife', n: m[3] }] : [])]);
+rule(/^(?:you )?lose that much life$/, () => ({ type: 'loseLife', n: 'x', xCount: '@amount', who: 'you' })); // v1.133: Filthy Cur, Emberwilde Caliph
 rule(new RegExp(`^(?:you )?lose ${NUM} life$`), (m) => ({ type: 'loseLife', n: m[1], who: 'you' }));
 rule(new RegExp(`^search your library for (?:up to ${NUM} |a |an )?(basic land|basic lands|land|lands|basic forest|forest|plains|island|swamp|mountain|basic plains, island, swamp, mountain, or forest)(?: cards?)?(?: that share a land type)?(?: and/or [a-z ]+ cards?)?(?:, reveal (?:it|them|those cards))?, (?:and )?put (?:it|them|one of them|one|that card|those cards) (onto the battlefield|into your hand)( tapped)?(?:(?:,| and) (?:the other|put the other) into your hand)?.*$`), (m) => ({ type: 'ramp', n: m[1] ? m[1] : 1, filter: m[2], dest: m[3].includes('battlefield') ? 'battlefield' : 'hand', tapped: !!m[4], splitHand: /the other into your hand/.test(m[0]) }));
 rule(/^search your library for an? (forest|plains|island|swamp|mountain) card and an? (forest|plains|island|swamp|mountain) card, put them onto the battlefield( tapped)?.*$/, (m) => ({ type: 'ramp', n: 2, filter: m[1] + '|' + m[2], dest: 'battlefield', tapped: !!m[3] }));
@@ -1037,6 +1056,8 @@ export function parseEffectText(text, depth = 0) {
     if (!ifDo || !at || !DID_SETTERS.has(effects[at - 1]?.type)) continue;
     for (let j = at; j < end; j++) effects[j].cond = effects[j].cond ? { k: 'all', of: [{ k: 'didIt' }, effects[j].cond] } : { k: 'didIt' };
   }
+  // v1.133: the Enduring cycle — "If it was a creature, return it to the battlefield under its owner's control. It's an enchantment."
+  for (let i = 1; i < effects.length; i++) if (effects[i].type === 'enduringMark' && effects[i - 1].type === 'returnExiled' && effects[i - 1].cond?.k === 'lastExiledType') { effects[i - 1] = { type: 'returnSelfEnduring' }; effects.splice(i--, 1); }
   // v1.132: "You may put a permanent card from among them into your hand." only follows a mill; anything else stays a Manual step.
   for (let i = 0; i < effects.length; i++) if (effects[i].type === 'milledToHand') { if (effects.slice(0, i).some((z) => z.type === 'mill')) delete effects[i].text; else { unhandled.push(effects[i].text); effects.splice(i--, 1); } }
   // v1.132: "Excess damage is dealt to that creature's controller instead." — the damage just before.
@@ -1088,7 +1109,7 @@ function equalToCount(s) {
 }
 
 // Effects that record whether they happened (Game.lastDid), so a following "If you do, …" can depend on them.
-const DID_SETTERS = new Set(['forage', 'bounceOwn', 'sacOwn', 'exileOwnGy', 'removeCounterFrom', 'kinship', 'blight', 'processExile']);
+const DID_SETTERS = new Set(['handToBottom', 'forage', 'bounceOwn', 'sacOwn', 'exileOwnGy', 'removeCounterFrom', 'kinship', 'blight', 'processExile']);
 
 // "<effect> for each <thing>": multiply a one-off effect by a count.
 // Counts the engine knows how to compute (Game.countFor).
@@ -1415,6 +1436,40 @@ rule(/^excess damage is dealt to that creature's controller instead$/, () => ({ 
 // Flaring Pain: "Damage can't be prevented this turn."
 rule(/^damage can't be prevented this turn$/, () => ({ type: 'noPreventTurn' }));
 
+// ---- v1.133 (nightly): shared wordings ----
+// Battalion Foot Soldier, Andromedan Automatons: "You may search your library for any number of cards named ~, reveal them, put them into your hand, then shuffle."
+rule(/^(?:you may )?search your library for any number of cards named ~, reveal them, put them into your hand, then shuffle$/, () => ({ type: 'tutor', filter: '', dest: 'hand', named: true, anyNumber: true }));
+// Homeward Path, Brooding Saurian: "Each player gains control of all creatures they own."
+rule(/^each player gains control of all creatures they own$/, () => ({ type: 'homeward' }));
+// Filthy Cur, Emberwilde Caliph: "Whenever ~ is dealt damage / deals damage, you lose that much life." Jackal Pup: "… it deals that much damage to you."
+rule(/^(?:it|~) deals that much damage to you$/, () => ({ type: 'damage', who: 'you', n: 'x', xCount: '@amount' }));
+// Honor the Fallen, Crypt Incursion: "You gain 3 life for each card exiled this way."
+rule(/^you gain (\d+) life for each card exiled this way$/, (m) => ({ type: 'gainLife', n: 'x', who: 'you', xCount: '@exiledN', ...(+m[1] > 1 ? { xTimes: +m[1] } : {}) }));
+// Dueling Coach, Patron of the Valiant: "Put a +1/+1 counter on each creature you control with a +1/+1 counter on it."
+rule(new RegExp(`^put ${NUM} \\+1/\\+1 counters? on each creature you control with a \\+1/\\+1 counter on it$`), (m) => ({ type: 'counters', n: m[1], who: 'allYours', withCounter: 'p1p1' }));
+// Emrakul / Kozilek / Ulamog (the originals): "When ~ is put into a graveyard from anywhere, its owner shuffles their graveyard into their library."
+rule(/^its owner shuffles their graveyard into their library$/, () => ({ type: 'shuffleGyIntoLib', owner: true }));
+// Phantom Wings, Ghostly Wings: "Return enchanted creature to its owner's hand."
+rule(/^return (?:enchanted|equipped) creature to its owner's hand$/, () => ({ type: 'bounce', onAttached: true }));
+// Hornet Cannon, Old Hob: "Create a … token … Destroy it at the beginning of the next end step."
+rule(/^destroy (?:it|that token|those tokens|them) at the beginning of the next end step$/, () => ({ type: 'atEnd', act: 'destroy', onCreated: true }));
+// Fire Prophecy, Manhole Missile: "You may put a card from your hand on the bottom of your library. If you do, draw a card."
+rule(/^(you may )?put a card from your hand on the bottom of your library$/, (m) => ({ type: 'handToBottom', may: !!m[1] }));
+// Fog Elemental, Dorothea: "When ~ attacks or blocks, sacrifice it at end of combat."
+rule(/^sacrifice ~ at end of combat$/, () => ({ type: 'sacSelfEOC' }));
+// Invulnerability, Haazda Shield Mate: "The next time a source of your choice would deal damage to you this turn, prevent that damage."
+// The source is chosen when its damage arrives (like the Circles of Protection here): the next damage to you this turn is prevented.
+rule(/^the next time a source of your choice would deal damage to you this turn, prevent that damage$/, () => ({ type: 'copShield', color: 'any' }));
+// Doublecast, Chandra the Firebrand: "When you cast your next instant or sorcery spell this turn, copy that spell."
+rule(/^when you cast your next instant or sorcery spell this turn, copy that spell$/, () => ({ type: 'nextISCopy' }));
+// Enduring Curiosity & co.: "When ~ dies, if it was a creature, return it to the battlefield under its owner's control. It's an enchantment."
+rule(/^if it was a creature, return it to the battlefield under its owner's control$/, () => ({ type: 'returnSelfEnduring' }));
+rule(/^it's an enchantment$/, () => ({ type: 'enduringMark' }));
+// Flaying Tendrils, Cry of the Carnarium: "If a creature would die this turn, exile it instead."
+rule(/^if a creature would die this turn, exile it instead$/, () => ({ type: 'exileDyingTurn' }));
+// Deftblade Elite, Moonlight Geist: "Prevent all combat damage that would be dealt to and dealt by ~ this turn."
+rule(/^prevent all combat damage that would be dealt to and dealt by ~ this turn$/, () => ({ type: 'pump', p: '+0', t: '+0', keywords: ['fogbank'], who: 'self' }));
+
 // v1.123 (Alpha) effects.
 rule(/^~ deals (\d+) damage to that player$/, (m) => ({ type: 'dmgCtxPlayer', n: +m[1] }));
 rule(/^copy target instant or sorcery spell, except that the copy is (?:red|blue|black|white|green)$/, () => ({ type: 'copySpell', filter: 'instant or sorcery', mine: false }));
@@ -1596,7 +1651,6 @@ rule(/^destroy (target permanent that's one or more colou?rs)$/, (m) => ({ type:
 rule(/^counter target spell or ability that targets a permanent you control$/, () => ({ type: 'counter', filter: '', targetsYours: true, orAbility: true }));
 rule(/^counter target spell with mana value x$/, () => ({ type: 'counter', filter: '', mvFromHand: true }));
 rule(/^copy target activated or triggered ability you control from a colou?rless source(?:\. you may choose new targets for the copy)?$/, () => ({ type: 'copyAbility', colorless: true }));
-rule(/^you may choose new targets for the copy$/, () => ({ type: 'noop' }));
 // ---- v1.38: deck checks and the daily report ----
 rule(/^this ability triggers only once each turn$/, () => ({ type: 'noop' }));
 // "Return all land cards from your graveyard to the battlefield tapped." (Splendid Reclamation, World Shaper, Aftermath Analyst)
@@ -1852,6 +1906,8 @@ export function parseCond(c) {
   if (/^a player cast two or more spells last turn$/.test(c)) return { k: 'twoSpellsLastTurn' }; // v1.125: storage lands
   if (/^you attacked (?:with a creature )?this turn$/.test(c)) return { k: 'attacked' };
   if (/^you're the monarch$/.test(c)) return { k: 'monarch' };
+  if ((m = /^an opponent has (\w+) or more poison counters$/.exec(c))) return { k: 'oppPoison', min: wordToNum(m[1], 3) }; // v1.133: Corrupted (activate only if)
+  if (/^you cast it from your hand$/.test(c)) return { k: 'castFromHand' }; // v1.133
   if ((m = /^(?:it|~) has power (\d+) or greater$/.exec(c))) return { k: 'selfPower', min: +m[1] };
   if ((m = /^~'s power is (\d+) or greater$/.exec(c))) return { k: 'selfPower', min: +m[1] }; // v1.132: Bloodshot Trainee
   if (/^you controlled that permanent$/.test(c)) return { k: 'controlledPrev' };
@@ -2463,6 +2519,11 @@ export function parseAbilities(def) {
     if ((m = /^you may pay ((?:\{[wubrgc0-9]\})+) rather than pay (?:~|this spell)'s mana cost\.?$/.exec(lower))) { def.altMana = m[1].toUpperCase(); continue; }
     // v1.129: Raid — "This creature enters with a +1/+1 counter on it if you attacked this turn." Escape — "~ escapes with a +1/+1 counter on it."
     if ((m = /^(?:raid — )?~ enters with (a|an|one|two|three) (\+1\/\+1) counters? on it if you attacked this turn\.?$/.exec(lower))) { def.statics.push({ kind: 'etbCounters', n: String(wordToNum(m[1], 1)), counter: 'p1p1', cond: { k: 'attacked' }, text: raw }); continue; }
+    // v1.133: "~ enters with a divinity counter on it if you cast it from your hand" (Myojins), Morbid "… two +1/+1 counters on it if a
+    // creature died this turn", "… a +1/+1 counter on it if an opponent lost life this turn".
+    if ((m = /^(?:[a-z]+ — )?~ enters with (a|an|one|two|three|four|five|\d+) (\+1\/\+1|-1\/-1|[a-z]+) counters? on it if (.+?)\.?$/.exec(lower))) { const cond = parseCond(m[3]); if (cond) { def.statics.push({ kind: 'etbCounters', n: String(wordToNum(m[1], 1)), counter: { '+1/+1': 'p1p1', '-1/-1': 'm1m1' }[m[2]] || m[2], cond, text: raw }); continue; } }
+    // v1.133: Ripple N — when you cast it, reveal the top N; cast any with the same name free, the rest go to the bottom.
+    if ((m = /^ripple (\d+)\.?$/.exec(lower))) { def.ripple = +m[1]; continue; }
     if ((m = /^~ escapes with (a|an|one|two|three|four|five|six|\d+) (\+1\/\+1) counters? on it\.?$/.exec(lower))) { def.statics.push({ kind: 'etbCounters', n: String(wordToNum(m[1], 1)), counter: 'p1p1', cond: { k: 'escaped' }, text: raw }); continue; }
     if ((m = /^(?:if you control an? ([a-z]+), )?you may pay (\d+) life rather than pay (?:~|this spell)'s mana cost\.?$/.exec(lower))) { def.altLife = { n: +m[2], need: m[1] || null }; continue; }
     // Defiler of Flesh (v1.71) and its cycle: pay 2 life instead of one coloured pip of matching permanent spells.
@@ -2917,6 +2978,16 @@ function trigger112(l) {
   if ((m = new RegExp(`^whenever ${SELF} deals damage, (.+)$`).exec(l))) return trig({ event: 'dealsDamage', self: true }, m[1]);
   if ((m = /^whenever (?:enchanted|equipped) creature deals (combat )?damage, (.+)$/.exec(l))) return trig({ event: 'dealsDamage', attached: true, ...(m[1] ? { combat: true } : {}) }, m[2]); // v1.132: Spirit Link, Armadillo Cloak
   if (/^when enchanted land becomes tapped, destroy it$/.test(l)) return trig({ event: 'tapped', attached: true }, 'destroy enchanted land'); // v1.132: Blight
+  // v1.133: Contaminated Ground, Corrupted Roots — "Whenever enchanted land becomes tapped, its controller loses 2 life."
+  if ((m = /^whenever enchanted land becomes tapped, its controller loses (\d+) life$/.exec(l))) return { ...trig({ event: 'tapped', attached: true }, 'gain 0 life'), effects: [{ type: 'loseLife', n: +m[1], who: 'attachedCtl' }], unhandled: [] };
+  // v1.133: Curiosity, Keen Sense — "Whenever enchanted creature deals damage to an opponent, you may draw a card."
+  if ((m = /^whenever (?:enchanted|equipped) creature deals damage to an opponent, (.+)$/.exec(l))) return trig({ event: 'dealsDamagePlayer', attached: true, toOpp: true }, m[1]);
+  // v1.133: Frozen Solid, Mire Blight — "When enchanted creature is dealt damage, destroy it."
+  if (/^when(?:ever)? enchanted creature is dealt damage, destroy it$/.test(l)) return trig({ event: 'dealtDamage', attached: true }, 'destroy enchanted creature');
+  // v1.133: Fog Elemental — "When ~ attacks or blocks, sacrifice it at end of combat."
+  if (/^when ~ attacks or blocks, sacrifice it at end of combat$/.test(l)) return trig([{ event: 'attacks', self: true }, { event: 'blocks', self: true }], 'sacrifice ~ at end of combat');
+  // v1.133: Acid-Spewer Dragon & co. — "When ~ is turned face up, put a +1/+1 counter on each other Dragon creature you control."
+  if ((m = /^when ~ is turned face up, (.+)$/.exec(l))) return trig({ event: 'turnedFaceUp', self: true }, m[1]);
   if ((m = new RegExp(`^whenever ${SELF} deals combat damage to an opponent, (.+)$`).exec(l))) return trig({ event: 'combatDamage', self: true, toOpp: true }, m[1]);
   // "Whenever a player draws a card, …" (Spiteful Visions)
   if ((m = /^whenever a player draws a card, (.+)$/.exec(l))) return trig({ event: 'draw', scope: 'any' }, m[1]);
@@ -3105,6 +3176,15 @@ function parseStatic(l) {
   if (/^if a land is tapped for mana, it produces \{b\} instead of any other type$/.test(l)) return { kind: 'landsMakeB' }; // v1.122: Infernal Darkness
   if ((m = /^cumulative upkeep\s*[—-]\s*pay ((?:\{[^}]+\})+)(?: and (\d+) life)?$/.exec(l))) return { kind: 'cumUpkeep', mana: m[1], life: m[2] ? +m[2] : 0 };
   if (/^activated abilities of artifacts your opponents control can't be activated$/.test(l)) return { kind: 'karnLock' }; // v1.122: Karn
+  if (/^activated abilities of artifacts can't be activated$/.test(l)) return { kind: 'nullRod' }; // v1.133: Null Rod, Collector Ouphe (everyone's)
+  // v1.133: damage prevention on the card itself or on the enchanted creature (Dawn Elemental, Champion Lancer, Guard Gomazoa, Muzzle, Gaseous Form).
+  if (/^prevent all combat damage that would be dealt to and dealt by ~$/.test(l)) return { kind: 'fogBank' };
+  if ((m = /^prevent all (combat )?damage that would be dealt (to|by|to and dealt by) (~|enchanted creature)( by creatures)?$/.exec(l))) return { kind: 'preventDmg', combat: !!m[1], to: /to/.test(m[2]), by: /by/.test(m[2]), onAttached: m[3] !== '~', fromCreatures: !!m[4] };
+  // v1.133: "If a creature an opponent controls would die, exile it instead." (Misery's Shadow) / "If ~ would die, exile it instead." (Gloomshrieker)
+  if (/^if a creature an opponent controls would die, exile it instead$/.test(l)) return { kind: 'exileOppDying' };
+  if (/^if ~ would die, exile it instead$/.test(l)) return { kind: 'exileSelfDying' };
+  if (/^~ can't be blocked as long as it's attacking alone$/.test(l)) return { kind: 'selfKeyword', keywords: ['aloneUnblock'] }; // v1.133: Dream Prowler
+  if (/^~ can't be blocked by creatures with flying$/.test(l)) return { kind: 'selfKeyword', keywords: ['evadeBy:flying'] }; // v1.133: Gnat Alley Creeper
   // v1.122: Opposition Agent (spending mana as though it were any color isn't done).
   if (/^you control your opponents while they're searching their libraries$/.test(l)) return { kind: 'oppAgent' };
   if (/^while an opponent is searching their library, they exile each card they find\. you may play those cards for as long as they remain exiled, and you may spend mana as though it were mana of any colou?r to cast them$/.test(l)) return { kind: 'noop' };
