@@ -470,7 +470,7 @@ rule(new RegExp(`^search your library for (?:up to ${NUM} |a |an )?(basic land|b
 rule(/^search your library for an? (forest|plains|island|swamp|mountain) card and an? (forest|plains|island|swamp|mountain) card, put them onto the battlefield( tapped)?.*$/, (m) => ({ type: 'ramp', n: 2, filter: m[1] + '|' + m[2], dest: 'battlefield', tapped: !!m[3] }));
 rule(/^search your library for (?:a|an) (.*?)card(?: with [^,]+)?, (?:reveal it, )?put (?:it|that card) (into your hand|onto the battlefield|on top of your library)( tapped)?.*$/, (m) => ({ type: 'tutor', filter: m[1].trim(), dest: m[2].includes('hand') ? 'hand' : m[2].includes('battlefield') ? 'battlefield' : 'top', ...(m[3] ? { tapped: true } : {}) }));
 rule(/^(?:then )?shuffle(?: your library)?$/, () => ({ type: 'noop' }));
-rule(new RegExp(`^create ${NUM} (tapped )?(\\d+|x)/(\\d+|x) ([a-z ,-]+?) creature tokens?(?: with ([a-z ,]+?|[a-z ,]*?toxic \\d+))?(?:,? (?:and )?(?:with )?"([^"]+)")?( that(?:'s| are)? (?:tapped and )?attacking| tapped and attacking)?(?: named ([^.,]+?))?(?: for each (.+?)(?: you control)?)?$`), (m) => {
+rule(new RegExp(`^create ${NUM} (tapped )?(\\d+|x)/(\\d+|x) ([a-z ,-]+?) creature tokens?(?: with ([a-z ,]+?|[a-z ,]*?toxic \\d+))?(?:,? (?:and )?(?:with )?"([^"]+(?:" and "[^"]+)*)")?( that(?:'s| are)? (?:tapped and )?attacking| tapped and attacking)?(?: named ([^.,]+?))?(?: for each (.+?)(?: you control)?)?$`), (m) => {
   const desc = m[5].trim().split(' ');
   const cols = []; const sub = [];
   for (const w of desc.join(' ').replace(/,/g, '').split(' ')) {
@@ -479,7 +479,7 @@ rule(new RegExp(`^create ${NUM} (tapped )?(\\d+|x)/(\\d+|x) ([a-z ,-]+?) creatur
   }
   const cap = (s) => s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
   const sname = sub.join(' ');
-  return { type: 'token', n: m[10] ? 'x' : m[1], xCount: m[10] || undefined, tapped: !!m[2] || !!m[8], attacking: !!m[8], p: m[3], t: m[4], colors: cols, name: m[9] ? cap(m[9]) : cap(sname) || 'Token', subtypes: sub, keywords: [...kwList(m[6]), ...(/toxic \d+/.test(m[6] || '') ? [/toxic \d+/.exec(m[6])[0]] : [])], text: m[7] || '', artifact: /artifact/.test(m[5]), enchantment: /enchantment/.test(m[5]) };
+  return { type: 'token', n: m[10] ? 'x' : m[1], xCount: m[10] || undefined, tapped: !!m[2] || !!m[8], attacking: !!m[8], p: m[3], t: m[4], colors: cols, name: m[9] ? cap(m[9]) : cap(sname) || 'Token', subtypes: sub, keywords: [...kwList(m[6]), ...(/toxic \d+/.test(m[6] || '') ? [/toxic \d+/.exec(m[6])[0]] : [])], text: (m[7] || '').split('" and "').join('\n'), artifact: /artifact/.test(m[5]), enchantment: /enchantment/.test(m[5]) };
 });
 rule(new RegExp(`^create ${NUM} (tapped )?(treasure|food|clue|map|blood|gold|powerstone|junk|lander|mutagen|shard|walker) tokens?(?: and ${NUM} (treasure|food|clue|map|blood|gold|powerstone|junk|lander|mutagen) tokens?)?(?: for each (.+?)(?: you control)?)?$`), (m) => { const each = m[6] ? / for each (.+)$/.exec(m[0])[1] : null; if (each && !countable(each)) return null; return [
   // v1.115: the groups are NUM(1) tapped(2) kind(3) NUM(4) kind(5) for-each(6); "for each …" used to be read from the wrong group, so
@@ -1123,7 +1123,7 @@ function equalToCount(s) {
 }
 
 // Effects that record whether they happened (Game.lastDid), so a following "If you do, …" can depend on them.
-const DID_SETTERS = new Set(['handToBottom', 'forage', 'bounceOwn', 'sacOwn', 'exileOwnGy', 'removeCounterFrom', 'kinship', 'blight', 'processExile']);
+const DID_SETTERS = new Set(['handToBottom', 'forage', 'bounceOwn', 'sacOwn', 'exileOwnGy', 'removeCounterFrom', 'kinship', 'blight', 'processExile', 'exileNamed']);
 
 // "<effect> for each <thing>": multiply a one-off effect by a count.
 // Counts the engine knows how to compute (Game.countFor).
@@ -1890,6 +1890,7 @@ function itIs(c, of) {
 
 export function parseCond(c) {
   c = c.trim(); let m;
+  if ((m = /^you control (?:creatures |permanents |artifacts |a creature |a permanent )?named (.+)$/.exec(c))) return { k: 'controlNames', names: m[1].split(/,\s*(?:and\s+)?|\s+and\s+/).map((x) => x.trim()).filter(Boolean) }; // v1.136: Titanus
   if ((m = /^you control (one|two|three|four|five|six|seven|eight|nine|ten|twenty|\d+) or more ([a-z]+?)s? named ~$/.exec(c))) return { k: 'namedSelf', min: wordToNum(m[1], 1), what: m[2] };
   if (/^you control your commander$|^you control a commander$/.test(c)) return { k: 'commander' };
   if (/^it's your turn$/.test(c)) return { k: 'myTurn' };
@@ -3117,6 +3118,11 @@ function attachedClauses(l) {
 function parseStatic(l) {
   l = l.replace(/\.$/, '');
   let m;
+  // v1.136: "… get +1/+1 and have flying, trample, and ward {2}" (Megazord): ward ends a keyword list — read the rest, then add ward.
+  if ((m = /^(.+ (?:have|has) [a-z ,]+?),? and ward \{(\d+)\}$/.exec(l))) {
+    const r = parseStatic(m[1]); const arr = [].concat(r || []);
+    if (arr.length && arr.every((x) => x.kind === 'anthem' && !x.unhandled)) { for (const x of arr) { x.keywords = [...(x.keywords || []), 'ward']; x.ward = +m[2]; } return r; }
+  }
   // v1.126: Long-Lost Lances — "During your turn, creatures you control that are equipped have first strike and vigilance."
   // → "As long as it's your turn, equipped creatures you control have …" (a group that gets or has something, during your turn).
   l = l.replace(/^((?:during your turn, )?)((?:other )?creatures you control) that are (equipped|enchanted|tapped|untapped|attacking) (?=(?:have|get) )/, (z, pre, g, st) => `${pre}${st} ${g} `)
@@ -3714,6 +3720,14 @@ rule(/^defending player sacrifices (?:a|an) (creature|artifact|enchantment|perma
 rule(/^(?:it|~|he|she) deals that much damage to each other opponent$/, () => ({ type: 'damage', n: 'x', xCount: '@amount', who: 'eachOtherOpponent' }));
 // Carmen: "Return up to one target permanent card with mana value less than or equal to ~'s power from your graveyard to the battlefield."
 rule(/^return up to one target (.*?)card with mana value less than or equal to ~'s power from your graveyard to the battlefield$/, (m) => ({ type: 'reanimate', filter: (m[1].trim() || 'permanent'), maxCmc: '@selfPower', dest: 'battlefield', from: 'you', may: true }));
+// v1.136: combining named permanents (Time for the Megazord, Titanus).
+// "Exile ~ and creatures you control named Megazord and Dragonzord." — one of each name, plus this permanent.
+const nameList = (t) => t.split(/,\s*(?:and\s+)?|\s+and\s+/).map((x) => x.trim()).filter(Boolean);
+rule(/^exile ~ and (?:creatures|permanents|artifacts) you control named (.+)$/, (m) => ({ type: 'exileNamed', self: true, names: nameList(m[1]) }));
+// "If you control Tyrannosaurus Zord, Mastodon Zord, …, and Pterodactyl Zord, you may exile them." — all of them or nothing.
+rule(/^if you control ([a-z][a-z' ,-]+?), you may exile them$/, (m) => { const names = nameList(m[1]); return names.length >= 2 && !names.some((n) => /^(?:a|an|one|two|three|four|five|\d+|another|no|each|all|your)\b|\bor more\b/.test(n)) ? { type: 'exileNamed', names, needAll: true, may: true } : null; });
+// "If three permanents were exiled this way, create …" — counts what exileNamed just exiled.
+rule(/^if (two|three|four|five|six|\d+) permanents were exiled this way, (.+)$/, (m) => { const e = parseOne(m[2]); if (!e?.length) return null; const c = { k: 'exiledThisWay', min: wordToNum(m[1], 1) }; return e.map((x) => ({ ...x, cond: x.cond ? { k: 'all', of: [c, x.cond] } : c })); });
 // Named legendary tokens: "Create Ragavan, a legendary 2/1 red Monkey creature token" (Kari Zev), "Create Tiny, a legendary 2/2 green
 // Dog Detective creature token with trample" (Sophia). "Ragavan enters tapped and attacking." joins the token just created.
 rule(/^create ([a-z][a-z' -]*?), a legendary (\d+\/\d+ .+? creature token(?: with .+)?)$/, (m) => {

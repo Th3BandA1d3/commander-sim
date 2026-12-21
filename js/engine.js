@@ -658,6 +658,8 @@ export class Game {
       case 'uniqueName': { const s = ctx?.subject; if (!s) return false; const ctl = s.controller || pl; return !ctl.battlefield.some((q) => q !== s && this.isCreature(q) && q.def.name === s.def.name) && !ctl.graveyard.some((q) => q.def.isCreature && q.def.name === s.def.name); }
       case 'diedThisTurn': return this.histList('died', { ctl: c.any ? null : pl, what: c.what === 'creature' ? null : c.what }).filter((r) => !c.other || r.c.id !== source?.id).length >= (c.min || 1);
       case 'leftGy': return this.th.leftGy.some((r) => r.owner === pl.index && (!c.what || this.histMatch(r.c, c.what)));
+      case 'controlNames': return c.names.every((n) => pl.battlefield.some((q) => q.def.name.toLowerCase() === n)); // v1.136: Titanus
+      case 'exiledThisWay': return (ctx?.memo?.exiledN || 0) >= c.min; // v1.136: "If three permanents were exiled this way"
       case 'namedSelf': return !!source && pl.battlefield.filter((q) => q.def.name === source.def.name && (c.what !== 'creature' || this.isCreature(q))).length >= c.min;
       case 'selfAttacking': return !!source && (this.combat?.attackers || []).some((a) => a.attacker === source);
       case 'selfCounters': return !!source && source.zone === 'battlefield' && (source.counters?.[c.kind] || 0) >= c.min;
@@ -4843,6 +4845,21 @@ export class Game {
           }
           if (n > 0) await this.extraMutagen(owner, n);
         }
+        return;
+      }
+      case 'exileNamed': {
+        // v1.136 (Time for the Megazord, Titanus): exile this permanent (self) and one permanent you control with each name.
+        // needAll: only if every name is there ("If you control A, B and C, you may exile them"). Sets "if you do".
+        this.lastDid = false;
+        const picked = []; if (e.self && source?.zone === 'battlefield' && source.controller === pl) picked.push(source);
+        let missing = false;
+        for (const n of e.names) { const q = pl.battlefield.find((x) => !picked.includes(x) && x.def.name.toLowerCase() === n); if (q) picked.push(q); else missing = true; }
+        if ((e.needAll && missing) || !picked.length) return;
+        if (e.may && !pl.isAI && !(await pl.ctrl.yesNo(this, pl, `${source?.def?.name || 'Effect'}: exile ${picked.map((q) => q.def.name).join(', ')}?`, source))) return;
+        for (const q of picked) await this.moveCard(q, 'exile');
+        if (ctx.memo) ctx.memo.exiledN = (ctx.memo.exiledN || 0) + picked.length;
+        this.log(`${pl.name} exiles ${picked.map((q) => q.def.name).join(', ')}.`);
+        this.lastDid = true;
         return;
       }
       case 'tokenChoice': {

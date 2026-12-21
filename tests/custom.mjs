@@ -133,5 +133,47 @@ await test('v1.136: Zord lords stack (Tyrannosaurus +1/+1, Pterodactyl flying, S
   assert.equal(g.power(p), 4); assert.ok(g.hasKw(p, 'flying') && g.hasKw(p, 'first strike'));
 });
 
+// v1.136: the combine abilities are automated.
+const five = ['Tyrannosaurus Zord', 'Mastodon Zord', 'Triceratops Zord', 'Sabertooth Tiger Zord', 'Pterodactyl Zord'];
+const endStep = (d) => d.triggers.find((t) => t.on.some((o) => o.event === 'endstep'));
+await test('v1.136: Time for the Megazord — all five Zords at end step → exiled, Megazord 10/10 token', async () => {
+  const g = game(); clear(g); const a = g.players[0];
+  const tm = await onField(g, a, Z('Time for the Megazord')); for (const n of five) await onField(g, a, Z(n));
+  await g.runEffects(endStep(tm.def).effects, { source: tm, controller: a, targets: [] });
+  assert.ok(!a.battlefield.some((c) => five.includes(c.def.name)), 'the five Zords are exiled');
+  assert.equal(a.exile.filter((c) => five.includes(c.def.name)).length, 5);
+  const mz = a.battlefield.find((c) => c.isToken && c.def.name === 'Megazord'); assert.ok(mz, 'Megazord created');
+  assert.ok(mz.def.isLegendary); assert.deepEqual(unhandledOf(mz.def), []);
+  assert.equal(g.power(mz), 11, '10/10, +1/+1 from its own Zord bonus');
+  for (const k of ['flying', 'first strike', 'trample']) assert.ok(g.hasKw(mz, k), k);
+});
+await test('v1.136: Time for the Megazord — missing a Zord → nothing exiled, no free Megazord', async () => {
+  const g = game(); clear(g); const a = g.players[0];
+  const tm = await onField(g, a, Z('Time for the Megazord')); for (const n of five.slice(0, 4)) await onField(g, a, Z(n));
+  await g.runEffects(endStep(tm.def).effects, { source: tm, controller: a, targets: [] });
+  assert.equal(a.battlefield.filter((c) => five.includes(c.def.name)).length, 4, 'Zords stay');
+  assert.ok(!a.battlefield.some((c) => c.def.name === 'Megazord'), 'no Megazord');
+});
+await test('v1.136: Titanus — needs Megazord and Dragonzord; exiles all three → Ultrazord 12/12 that destroys on attack', async () => {
+  const g = game(); clear(g); const a = g.players[0];
+  const ti = await onField(g, a, Z('Titanus')); const ab = ti.def.activated[0];
+  assert.ok(ab.sorcery); assert.ok(!g.condMet(a, ab.cond, ti), 'not without Megazord and Dragonzord');
+  await onField(g, a, Z('Dragonzord'));
+  await g.runEffects([{ type: 'token', n: 1, p: '10', t: '10', colors: [], name: 'Megazord', subtypes: ['zord'], keywords: [], text: '', artifact: true, legendary: true }], { source: ti, controller: a, targets: [] });
+  assert.ok(g.condMet(a, ab.cond, ti), 'now it can be activated');
+  await g.runEffects(ab.effects, { source: ti, controller: a, targets: [] });
+  assert.ok(!a.battlefield.some((c) => ['Titanus', 'Megazord', 'Dragonzord'].includes(c.def.name)), 'all three exiled');
+  const uz = a.battlefield.find((c) => c.def.name === 'Ultrazord'); assert.ok(uz, 'Ultrazord created');
+  assert.deepEqual(unhandledOf(uz.def), []);
+  assert.equal(g.power(uz), 13); for (const k of ['flying', 'first strike', 'trample', 'vigilance', 'menace']) assert.ok(g.hasKw(uz, k), k);
+  assert.ok(uz.def.triggers.some((t) => t.on.some((o) => o.event === 'attacks') && t.effects.some((e) => e.type === 'destroy')), 'attack trigger destroys');
+});
+await test('v1.136: Titanus — if only two get exiled, no Ultrazord', async () => {
+  const g = game(); clear(g); const a = g.players[0];
+  const ti = await onField(g, a, Z('Titanus')); await onField(g, a, Z('Dragonzord'));
+  await g.runEffects(ti.def.activated[0].effects, { source: ti, controller: a, targets: [] });
+  assert.ok(!a.battlefield.some((c) => c.def.name === 'Ultrazord'));
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
