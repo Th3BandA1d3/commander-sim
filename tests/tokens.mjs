@@ -5933,5 +5933,126 @@ await test('cipher: the spell is encoded on a creature and a free copy is cast w
   });
 }
 
+{
+  // v1.135 (nightly)
+  const bear = (n = 'Test Bear', p = '2', t = '2', ty = 'Creature — Bear', extra = {}) => card(n, ty, '', { power: p, toughness: t, ...extra });
+  const runOn = (g, pl, effects, source, targets = [], extra = {}) => g.runEffects(effects, { source, controller: pl, targets, ...extra });
+  const P = (perm) => ({ kind: 'perm', perm }); const PL = (player) => ({ kind: 'player', player });
+  const ok = (...names) => { for (const n of names) assert.deepEqual(unhandledOf(real(n)), [], n); };
+  const gyCard = (g, pl, def) => { const c = g.makeCard(def, pl); g.put(c, pl, 'graveyard'); return c; };
+  const handCard = (g, pl, def) => { const c = g.makeCard(def, pl); g.put(c, pl, 'hand'); return c; };
+  await test('hand size changes, hands revealed, Coma Veil, full damage prevention, spell-targets-yours counters', async () => {
+    ok('Thought Devourer', 'Gnat Miser', 'Telepathy', "Seer's Vision", 'Coma Veil', 'Ice Over', "Djeru's Resolve", 'Harvestguard Alseids', 'Keep Safe', 'Turn Aside', 'Disallow', 'Voidslime');
+    let g = game(); let [a, b] = g.players; g.active = 0;
+    await onField(g, a, real('Thought Devourer')); await onField(g, b, real('Gnat Miser'));
+    a.hand = []; for (let i = 0; i < 5; i++) handCard(g, a, bear('H' + i));
+    await g.runPhase(a, 'cleanup'); assert.equal(a.hand.length, 2, '7 - 4 - 1 = 2');
+    assert.ok(!g.handRevealedTo(b, a)); await onField(g, a, real('Telepathy')); assert.ok(g.handRevealedTo(b, a)); assert.ok(!g.handRevealedTo(a, b));
+    // Coma Veil on an artifact
+    const art = await onField(g, b, card('Rock', 'Artifact', '{T}: Add {C}.')); const veil = await onField(g, a, real('Coma Veil')); veil.attachedTo = art; art.tapped = true;
+    g.active = 1; await g.runPhase(b, 'untap'); assert.ok(art.tapped, 'stays tapped');
+    // Djeru's Resolve: untap and prevent all damage this turn
+    const t = await onField(g, a, bear()); t.tapped = true;
+    await runOn(g, a, real("Djeru's Resolve").spell.effects, null, [[P(t)]]); assert.ok(!t.tapped);
+    g.dealDamage({ def: { name: 'Bolt' } }, P(t), 5); await g.checkSBA(); assert.equal(t.zone, 'battlefield'); assert.equal(t.damage || 0, 0);
+    // Keep Safe: only a spell that targets your permanent
+    assert.ok(real('Keep Safe').spell.effects.some((e) => e.type === 'counter' && e.targetsYours));
+  });
+  await test('pay-or-suffer (Rishadan Footpad, Isolation Cell), opponent may draw, Final Fortune, Skittering Horror, Phantom Whelp, Deathgazer', async () => {
+    ok('Rishadan Footpad', 'Rishadan Brigand', 'Aether Barrier', 'Isolation Cell', 'Power Taint', 'Phyrexian Tyranny', 'Phelddagrif', 'Soldevi Heretic', 'Final Fortune', "Warrior's Oath", 'Skittering Horror', 'Phantom Whelp', 'Quicksilver Behemoth', 'Deathgazer', 'Dread Specter', 'Skaab Ruinator', 'Loyal Sentry', 'Alaborn Zealot');
+    let g = game(); let [a, b] = g.players;
+    // b can't pay: sacrifices a permanent
+    const vic = await onField(g, b, bear('Victim'));
+    const fp = real('Rishadan Footpad'); await runOn(g, a, fp.triggers[0].effects, null); assert.equal(vic.zone, 'graveyard');
+    // b can pay {2}: keeps everything
+    for (let i = 0; i < 2; i++) await onField(g, b, card('Plains', 'Basic Land — Plains', '({T}: Add {W}.)'));
+    const keep = await onField(g, b, bear('Keeper')); await runOn(g, a, fp.triggers[0].effects, null);
+    assert.equal(keep.zone, 'battlefield'); assert.ok(b.battlefield.filter((q) => g.isLand(q)).every((q) => q.tapped), 'paid {2}');
+    // Isolation Cell: that player loses 2 unless they pay (lands are tapped now)
+    const ic = real('Isolation Cell'); const life = b.life; await runOn(g, a, ic.triggers[0].effects, null, [], { that: b }); assert.equal(b.life, life - 2);
+    // Phelddagrif: the opponent may draw (the AI does)
+    const h = b.hand.length; await runOn(g, a, real('Phelddagrif').activated[2].effects.filter((e) => e.type === 'draw'), null, [[PL(b)]]); assert.equal(b.hand.length, h + 1);
+    // Final Fortune: an extra turn, lost at its end step
+    await runOn(g, a, real('Final Fortune').spell.effects, null); assert.equal(a.extraTurns, 1); assert.deepEqual(a.extraTurnTags, ['lose']);
+    a.extraTurnTags.pop(); a.loseThisTurnEnd = true; g.active = 0; await g.runPhase(a, 'end'); assert.ok(a.lost, 'lost at the end step');
+    // Skittering Horror: casting a creature spell triggers the sacrifice
+    g = game(); [a, b] = g.players;
+    const sh = real('Skittering Horror'); assert.equal(sh.triggers[0].on.castFilter || sh.triggers[0].on[0]?.castFilter, 'creature');
+    // Phantom Whelp: back to hand at end of combat
+    const pw = await onField(g, a, real('Phantom Whelp')); await runOn(g, a, pw.def.triggers[0].effects, pw); assert.ok(pw.flags.bounceEndCombat);
+    // Deathgazer: only nonblack creatures
+    const dg = real('Deathgazer'); assert.equal(dg.triggers[0].effects[0].except, 'black');
+    // Loyal Sentry: destroys the attacker and itself
+    const ls = await onField(g, b, real('Loyal Sentry')); const att = await onField(g, a, bear('Attacker'));
+    await runOn(g, b, ls.def.triggers[0].effects, ls, [], { that: att, subject: ls }); assert.equal(att.zone, 'graveyard'); assert.equal(ls.zone, 'graveyard');
+    // Skaab Ruinator can be cast from the graveyard
+    assert.ok(real('Skaab Ruinator').statics.some((st) => st.kind === 'castSelfFromGy' && !st.cond));
+  });
+  await test('magecraft triggers on cast and on copy; Deluge, Vivify, Heavy Mattock, becomes-target draw, remove all counters, Helvault, different colors, hand-size damage', async () => {
+    ok('Clever Lumimancer', 'Archmage Emeritus', 'Storm-Kiln Artist', 'Deluge', 'Vivify', 'Kamahl, Fist of Krosa', 'Heavy Mattock', 'Altanak, the Thrice-Called', 'Ammit Eternal', "Hapatra's Mark", 'Helvault', 'Admonition Angel', 'Guild Globe', 'Firemind Vessel', 'Hellfire Mongrel', 'Lavaborn Muse', 'Rackling', 'Storm World');
+    let g = game(); let [a, b] = g.players; g.active = 0; g.phase = 'main1';
+    const cl = await onField(g, a, real('Clever Lumimancer'));
+    for (let i = 0; i < 2; i++) await onField(g, a, card('Mountain', 'Basic Land — Mountain', '({T}: Add {R}.)'));
+    a.ctrl.chooseTargets = async () => [{ kind: 'player', player: b }];
+    const shock = handCard(g, a, card('Test Shock', 'Instant', 'Test Shock deals 2 damage to any target.', { mana_cost: '{R}', cmc: 1 }));
+    await g.castSpell(a, shock, {}); await g.flushEvents(); while (g.stack.length) await g.resolveStack();
+    assert.equal(g.power(cl), 2, 'one magecraft trigger for the cast');
+    // a copy triggers it too
+    await runOn(g, a, real('Doublecast').spell.effects, null);
+    const shock2 = handCard(g, a, card('Test Shock', 'Instant', 'Test Shock deals 2 damage to any target.', { mana_cost: '{R}', cmc: 1 }));
+    await g.castSpell(a, shock2, {}); await g.flushEvents(); while (g.stack.length) { await g.resolveStack(); await g.flushEvents(); }
+    assert.equal(g.power(cl), 6, 'cast + copy = two more triggers');
+    // Deluge: only creatures without flying
+    const fly = await onField(g, b, card('Bird', 'Creature — Bird', 'Flying', { power: '1', toughness: '1' })); const grd = await onField(g, b, bear('Ground'));
+    await runOn(g, a, real('Deluge').spell.effects, null); assert.ok(grd.tapped); assert.ok(!fly.tapped);
+    // Vivify
+    const land = await onField(g, a, card('Forest', 'Basic Land — Forest', '({T}: Add {G}.)'));
+    await runOn(g, a, real('Vivify').spell.effects.filter((e) => e.type === 'animateTarget'), null, [[P(land)]]); assert.ok(g.isCreature(land)); assert.equal(g.power(land), 3);
+    await g.runPhase(a, 'cleanup'); assert.ok(!g.isCreature(land), 'until end of turn');
+    // Elemental Uprising: a 4/4 that must be blocked
+    ok('Enlarge', 'Elemental Uprising', 'Disturbed Slumber');
+    await runOn(g, a, real('Elemental Uprising').spell.effects, null, [[P(land)]]); assert.equal(g.power(land), 4); assert.ok(g.hasKw(land, 'haste')); assert.ok(g.hasKw(land, 'mustbeblocked'));
+    await g.runPhase(a, 'cleanup');
+    // Heavy Mattock on a Human
+    const hu = await onField(g, a, bear('Hu', '1', '1', 'Creature — Human')); const hm = await onField(g, a, real('Heavy Mattock')); hm.attachedTo = hu;
+    assert.equal(g.power(hu), 3); hm.attachedTo = grd; assert.equal(g.power(grd), 3, 'a Bear only gets +1/+1');
+    // Altanak: an opponent targeting it draws you a card
+    const al = await onField(g, a, real('Altanak, the Thrice-Called')); const h = a.hand.length;
+    await g.targetEvents(b, { targets: [[P(al)]] }); await g.flushEvents(); while (g.stack.length) await g.resolveStack(); assert.equal(a.hand.length, h + 1);
+    // Hapatra's Mark removes -1/-1 counters
+    g.addCounters(hu, 'm1m1', 2); await runOn(g, a, real("Hapatra's Mark").spell.effects, null, [[P(hu)]]); assert.ok(!hu.counters.m1m1);
+    // Helvault: exiled cards come back when it leaves
+    const hv = await onField(g, a, real('Helvault')); await runOn(g, a, hv.def.activated[1].effects, hv, [[P(grd)]]); assert.equal(grd.zone, 'exile');
+    await g.destroy(hv); await g.flushEvents(); while (g.stack.length) await g.resolveStack(); assert.equal(grd.zone, 'battlefield');
+    // Guild Globe: two different colors
+    a.pool = []; await runOn(g, a, real('Guild Globe').activated[0].effects, null); assert.equal(a.pool.length, 2); assert.notEqual(a.pool[0], a.pool[1]);
+    // Hellfire Mongrel / Rackling read the upkeep player's hand
+    b.hand = []; const life = b.life;
+    await runOn(g, a, real('Hellfire Mongrel').triggers[0].effects, null, [], { that: b }); assert.equal(b.life, life - 2);
+    handCard(g, b, bear('One')); await runOn(g, a, real('Rackling').triggers[0].effects, null, [], { that: b }); assert.equal(b.life, life - 4, '3 - 1 cards = 2');
+  });
+  await test('cumulative upkeep written as mana symbols (Yavimaya Ants) is paid or the card is sacrificed', async () => {
+    ok('Yavimaya Ants', 'Mystic Might', 'Firestorm Hellkite');
+    const g = game(); const [a] = g.players; g.active = 0;
+    const ants = await onField(g, a, real('Yavimaya Ants'));
+    for (let i = 0; i < 2; i++) await onField(g, a, card('Forest', 'Basic Land — Forest', '({T}: Add {G}.)'));
+    await g.runPhase(a, 'upkeep'); assert.equal(ants.zone, 'battlefield', 'paid {G}{G}'); assert.equal(ants.counters.age, 1);
+    for (const l of a.battlefield) l.tapped = false;
+    await g.runPhase(a, 'upkeep'); assert.equal(ants.zone, 'graveyard', "can't pay {G}{G}{G}{G}");
+  });
+  await test('Zendikons animate the land and return to hand when it dies; Ares returns dying attackers', async () => {
+    ok('Wind Zendikon', 'Crusher Zendikon', 'Guardian Zendikon', 'Vastwood Zendikon', "Tezzeret's Touch", "Squee's Embrace", 'Ares, God of War', 'Demonic Vigor');
+    const g = game(); const [a, b] = g.players;
+    const land = await onField(g, a, card('Island', 'Basic Land — Island', '({T}: Add {U}.)')); assert.ok(!g.isCreature(land));
+    const z = await onField(g, a, real('Wind Zendikon')); z.attachedTo = land;
+    assert.ok(g.isCreature(land)); assert.equal(g.power(land), 2); assert.equal(g.toughness(land), 2); assert.ok(g.hasKw(land, 'flying')); assert.deepEqual(g.colorsOf(land), ['U']); assert.ok(g.creatureTypes(land).has('Elemental'));
+    await g.destroy(land); await g.flushEvents(); if (g.stack.length) await g.resolveStack(); await g.checkSBA();
+    assert.equal(land.zone, 'hand', 'the land card returns to hand');
+    // Squee's Embrace on a bear
+    const bb = await onField(g, b, bear('Embraced')); const se = await onField(g, b, real("Squee's Embrace")); se.attachedTo = bb;
+    assert.equal(g.power(bb), 4); await g.destroy(bb); await g.flushEvents(); if (g.stack.length) await g.resolveStack(); assert.equal(bb.zone, 'hand');
+  });
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

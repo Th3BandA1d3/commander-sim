@@ -450,7 +450,7 @@ export class GameView {
       ${p.lost ? `<div class="out">Out — ${h(p.lostReason)}</div>` : `
       <div class="field ${open ? 'open' : ''}">
         <div class="row nonland">${this.groupTokens(others).join('') || `<span class="empty">${p.battlefield.some((x) => this.game.isLand(x)) ? 'Only lands in play' : 'Nothing in play yet'}</span>`}</div>
-        ${this.watch?.showHands && p !== this.me && p.hand.length ? `<div class="row handrow"><span class="lbl">Hand</span>${p.hand.map((c) => this.cardHtml(c, { mini: true })).join('')}</div>` : ''}
+        ${(this.watch?.showHands || this.game.handRevealedTo?.(p, this.me)) && p !== this.me && p.hand.length ? `<div class="row handrow"><span class="lbl">Hand</span>${p.hand.map((c) => this.cardHtml(c, { mini: true })).join('')}</div>` : ''}
         <div class="row lands">${lands.length ? `<span class="landct" title="Untapped lands / total lands">${lands.filter((c) => !c.tapped).length}<small>/${lands.length}</small></span>` : ''}${this.groupLands(lands).join('')}</div>
         ${p.command.length && p !== this.me ? `<div class="row cz"><span class="lbl">Command</span>${p.command.map((c) => this.cardHtml(c, { mini: true, extra: `data-tax="${g.commanderTax(c)}"` })).join('')}</div>` : ''}
       </div>
