@@ -610,5 +610,11 @@ console.log('Saved duels (v1.120)');
   });
 }
 
+await test('v1.139: the version shown in the app (APP_VERSION) matches sw.js VERSION', async () => {
+  const { readFileSync } = await import('fs'); const { APP_VERSION } = await import('../js/devfixes.js');
+  const sw = /const VERSION = '([^']+)'/.exec(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'))[1];
+  assert.equal(APP_VERSION, sw, 'bump both: sw.js VERSION and js/devfixes.js APP_VERSION');
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
