@@ -80,6 +80,8 @@ export class AIController {
       const n = typeof e.n === 'number' ? e.n : (/^\d+$/.test(String(e.n)) ? +e.n : { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5 }[e.n] ?? (e.n === 'x' ? Math.max(1, totalAvailable(g, me) - (source?.def?.cmc || 0)) : 1));
       switch (e.type) {
         case 'draw': v += e.who === 'each' ? n * 0.5 : e.who === 'target' ? n * 1.5 : n * 1.6; break;
+        // v1.140: "{2}{R}{W}: Transform ~" (the Rangers, and any card like it): worth what the back face adds over the front.
+        case 'transformSelf': { if (!source || source.zone !== 'battlefield' || source.frontDef) break; const back = g.backFaceDef(source); if (back) v += Math.max(0, this.defValue(g, back) - this.defValue(g, source.def)) + 1; break; }
         case 'damage':
           if (e.who === 'eachOpponent') v += n * 0.7 * opps.length;
           else if (e.who === 'all') v += sum(g.allPerms().filter((p) => g.matchesFilter(p, e.filter, me, source) && g.toughness(p) - p.damage <= n), (p) => (p.controller === me ? -this.permValue(g, p) : this.permValue(g, p) * 0.8));
@@ -225,6 +227,16 @@ export class AIController {
     return ranked.slice(0, min);
   }
 
+  // v1.140: what an Equipment's "as long as equipped creature is …" bonuses (Power Sword: "…is named Red Ranger, it has double
+  // strike") are worth on creature p — the engine's own condition check, tried with the Equipment on p.
+  condEquipBonus(g, pl, eq, p) {
+    const sts = (eq?.def?.statics || []).filter((st) => st.kind === 'attachedIf' && st.cond); if (!sts.length || !p) return 0;
+    const was = eq.attachedTo; let v = 0;
+    try { eq.attachedTo = p; for (const st of sts) if (g.condMet(pl, st.cond, eq)) v += st.p + st.t * 0.5 + (st.keywords?.length || 0) * 2 + (st.abilities ? 2 : 0); }
+    finally { eq.attachedTo = was; }
+    return v;
+  }
+
   async chooseTargets(g, pl, spec, cands, effect, source) {
     const count = spec.count || 1;
     const neg = this.isNegative(effect || {});
@@ -251,7 +263,7 @@ export class AIController {
         if (effect?.type === 'damage') { const n = parseInt(effect.n, 10) || 1; if (g.isCreature(p) && g.toughness(p) - p.damage > n) return -1; }
         return this.permValue(g, p) + this.threat(g, pl, p.controller) * 0.05;
       }
-      if (effect?.type === 'equip' || effect?.type === 'fightMine') return p.controller === pl ? g.power(p) + this.permValue(g, p) * 0.3 + (g.hasKw(p, 'flying') ? 2 : 0) : -50;
+      if (effect?.type === 'equip' || effect?.type === 'fightMine') return p.controller === pl ? g.power(p) + this.permValue(g, p) * 0.3 + (g.hasKw(p, 'flying') ? 2 : 0) + (effect?.type === 'equip' ? this.condEquipBonus(g, pl, source, p) * 2 : 0) : -50;
       return p.controller === pl ? this.permValue(g, p) : -50;
     };
     // v1.129: divided damage — kill what the damage can kill (best first), then put the rest on an opponent.
@@ -358,7 +370,12 @@ export class AIController {
       return g.phase === 'main1' ? 1 + pw * n * 0.5 + this.defValue(g, a.card.def) * 0.2 + rnd : -1;
     }
     if (a.type === 'equip') {
-      if (a.perm.attachedTo && g.isCreature(a.perm.attachedTo)) return -1;
+      if (a.perm.attachedTo && g.isCreature(a.perm.attachedTo)) {
+        // v1.140: move it when another creature would get its "named …" bonus and the current one doesn't (Power Sword → Red Ranger).
+        const here = this.condEquipBonus(g, pl, a.perm, a.perm.attachedTo);
+        const best = Math.max(0, ...pl.battlefield.filter((c) => c !== a.perm.attachedTo && g.isCreature(c) && g.equipFits(a.perm.def.activated[a.index] || {}, c)).map((c) => this.condEquipBonus(g, pl, a.perm, c)));
+        return best > here ? best - here + 0.5 : -1;
+      }
       const s = a.perm.def.statics.find((x) => x.kind === 'attached');
       return (s ? s.p + s.t * 0.5 + s.keywords.length : 1) + 0.5;
     }

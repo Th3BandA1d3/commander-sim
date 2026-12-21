@@ -193,5 +193,104 @@ await test('v1.138: Megazord token gets its art for the owner only', async () =>
   setCustomOwner('Someone'); assert.equal(customTokenImage('Megazord'), null); setCustomOwner('TheBandAide');
 });
 
+// v1.140: the Ranger weapons and the Power Blaster — played through the real Equip, transform and combat code.
+const prism = () => makeDef({ name: 'Prism Field', type_line: 'Land', oracle_text: '{T}: Add one mana of any color.', oracle_id: 'test:prism' });
+const lands = async (g, pl, n) => { for (let i = 0; i < n; i++) await onField(g, pl, prism()); };
+const abIndex = (perm, re) => perm.def.activated.findIndex((a) => re.test(a.text || ''));
+const ranger = async (g, pl, full) => { // cast-free Ranger, transformed with its real {N}{C}: Transform ability
+  const c = await onField(g, pl, Z(full)); c.sick = false; await lands(g, pl, 4);
+  assert.ok(await g.activate(pl, c, abIndex(c, /transform/i)), 'transform activated'); for (let i = 0; i < 10 && g.stack.length; i++) await g.resolveStack();
+  for (const q of pl.battlefield) if (q.def.isLand) q.tapped = false;
+  return c;
+};
+const equipTo = async (g, pl, eq, who, re = /ranger/i) => {
+  pl.ctrl.chooseTargets = async (_g, _p, _s, cands) => cands.filter((x) => x.perm === who);
+  const i = eq.def.activated.findIndex((a) => re.test(a.text || '')); assert.ok(i >= 0, 'has the equip ability');
+  assert.ok(await g.equip(pl, eq, i), 'equipped'); assert.equal(eq.attachedTo, who);
+};
+await test('v1.140: all 8 weapon cards are fully automated, and Equip Ranger only fits Rangers', async () => {
+  for (const n of ['Power Sword', 'Power Axe', 'Power Lance', 'Power Daggers', 'Power Bow', 'Dragon Dagger', 'Megazord Sword', 'Power Blaster']) assert.deepEqual(unhandledOf(Z(n)), [], n);
+  const g = game(); clear(g); const a = g.players[0];
+  const sw = await onField(g, a, Z('Power Sword')); const zord = await onField(g, a, Z('Tyrannosaurus Zord')); const rg = await onField(g, a, Z('Zack Taylor // Black Ranger'));
+  const er = sw.def.activated.find((x) => /ranger/i.test(x.text || ''));
+  assert.ok(g.equipFits(er, rg), 'a Ranger fits Equip Ranger'); assert.ok(!g.equipFits(er, zord), 'a Zord does not');
+});
+await test('v1.140: Power Sword — +2/+0 on anyone, double strike only on Red Ranger (after Jason transforms)', async () => {
+  const g = game(); clear(g); const a = g.players[0];
+  const j = await ranger(g, a, 'Jason Lee Scott // Red Ranger'); assert.equal(j.def.name, 'Red Ranger', 'Jason transformed');
+  const zk = await onField(g, a, Z('Zack Taylor // Black Ranger'));
+  const sw = await onField(g, a, Z('Power Sword'));
+  await equipTo(g, a, sw, zk); assert.equal(g.power(zk), 4, 'Zack 2/2 +2'); assert.ok(!g.hasKw(zk, 'double strike'), 'not on Zack');
+  await equipTo(g, a, sw, j); assert.equal(g.power(j), 5, 'Red Ranger 3/3 +2'); assert.ok(g.hasKw(j, 'double strike'), 'Red Ranger has double strike');
+});
+await test('v1.140: Power Axe deathtouch, Power Lance unblockable, Power Daggers first strike — only on their own Ranger', async () => {
+  const g = game(); clear(g); const a = g.players[0];
+  for (const [full, w, kw] of [['Zack Taylor // Black Ranger', 'Power Axe', 'deathtouch'], ['Billy Cranston // Blue Ranger', 'Power Lance', 'unblockable'], ['Trini Kwan // Yellow Ranger', 'Power Daggers', 'first strike']]) {
+    const r = await ranger(g, a, full); const other = await onField(g, a, Z('Kimberly Hart // Pink Ranger'));
+    const eq = await onField(g, a, Z(w));
+    await equipTo(g, a, eq, other); assert.ok(!g.hasKw(other, kw), `${w}: not on Kimberly`);
+    await equipTo(g, a, eq, r); assert.ok(g.hasKw(r, kw), `${w}: ${kw} on ${r.def.name}`);
+  }
+  // Power Lance in a real combat: Blue Ranger can't be blocked.
+  const b = g.players[1]; const wall = await onField(g, b, Z('Mastodon Zord'));
+  const blue = a.battlefield.find((c) => c.def.name === 'Blue Ranger'); assert.ok(!g.canBlock(wall, blue), "Blue Ranger with Power Lance can't be blocked");
+});
+await test('v1.140: Power Bow — reach for anyone; Pink Ranger gets "{T}: 2 damage to any target" and it works', async () => {
+  const g = game(); clear(g); const [a, b] = g.players;
+  const pk = await ranger(g, a, 'Kimberly Hart // Pink Ranger'); const bow = await onField(g, a, Z('Power Bow'));
+  await equipTo(g, a, bow, pk); assert.ok(g.hasKw(pk, 'reach'));
+  const life0 = b.life; a.ctrl.chooseTargets = async (_g, _p, _s, cands) => cands.filter((x) => x.kind === 'player' && x.player === b).slice(0, 1);
+  const i = g.activatedOf(pk).findIndex((ab) => /deals 2 damage to any target/.test(ab.text || ''));
+  assert.ok(i >= 0, 'Pink Ranger has the bow ability');
+  assert.ok(await g.activate(a, pk, i)); for (let k = 0; k < 10 && g.stack.length; k++) await g.resolveStack();
+  assert.equal(b.life, life0 - 2, '2 damage to the opponent');
+});
+await test('v1.140: Dragon Dagger — Green Ranger attacks → a Zord from hand enters tapped and attacking and deals damage', async () => {
+  const g = game(); clear(g); const [a, b] = g.players;
+  const gr = await ranger(g, a, 'Tommy Oliver // Green Ranger'); const dd = await onField(g, a, Z('Dragon Dagger'));
+  await equipTo(g, a, dd, gr);
+  const zc = g.makeCard(Z('Pterodactyl Zord'), a); g.put(zc, a, 'hand');
+  a.ctrl.chooseCards = async (_g, _p, o) => o.cards.filter((c) => c === zc);
+  a.ctrl.declareAttackers = async () => [{ attacker: gr, defender: b }]; b.ctrl.declareBlockers = async () => [];
+  const life0 = b.life; await g.combatPhase(a);
+  assert.equal(zc.zone, 'battlefield'); assert.ok(zc.tapped, 'tapped');
+  assert.equal(b.life, life0 - 4 - 3, 'Green Ranger 3+1 and Pterodactyl 3 both hit');
+});
+await test('v1.140: Dragon Dagger does nothing for a creature not named Green Ranger', async () => {
+  const g = game(); clear(g); const [a, b] = g.players;
+  const zk = await ranger(g, a, 'Zack Taylor // Black Ranger'); const dd = await onField(g, a, Z('Dragon Dagger'));
+  await equipTo(g, a, dd, zk);
+  const zc = g.makeCard(Z('Pterodactyl Zord'), a); g.put(zc, a, 'hand'); a.ctrl.chooseCards = async (_g, _p, o) => o.cards;
+  a.ctrl.declareAttackers = async () => [{ attacker: zk, defender: b }]; b.ctrl.declareBlockers = async () => []; a.ctrl.chooseTargets = async () => [];
+  await g.combatPhase(a); assert.equal(zc.zone, 'hand');
+});
+await test('v1.140: Megazord Sword — Megazord attacks → deals damage equal to its power to a creature', async () => {
+  const g = game(); clear(g); const [a, b] = g.players;
+  const mz = await g.createToken(a, { type: 'token', p: '10', t: '10', colors: [], name: 'Megazord', subtypes: ['zord'], keywords: [], text: 'Zords you control get +1/+1 and have flying, first strike, trample, and ward {2}.', artifact: true, legendary: true }, 0, null);
+  mz.sick = false; await lands(g, a, 2);
+  const sw = await onField(g, a, Z('Megazord Sword')); await equipTo(g, a, sw, mz, /zord/i);
+  assert.equal(g.power(mz), 14, '10 +1 own bonus +3 sword');
+  const victim = await onField(g, b, Z('Titanus'));
+  a.ctrl.chooseTargets = async (_g, _p, _s, cands) => cands.filter((x) => x.perm === victim);
+  a.ctrl.declareAttackers = async () => [{ attacker: mz, defender: b }]; b.ctrl.declareBlockers = async () => [];
+  await g.combatPhase(a); assert.equal(victim.zone, 'graveyard', 'Titanus (5/7) took 14');
+});
+await test('v1.140: Power Blaster — 4 damage normally; 10 to it and 5 to its controller with all five Ranger weapons; cheaper per Equipment', async () => {
+  for (const all of [false, true]) {
+    const g = game(); clear(g); const [a, b] = g.players;
+    const weapons = all ? ['Power Sword', 'Power Axe', 'Power Lance', 'Power Daggers', 'Power Bow'] : ['Power Sword'];
+    for (const w of weapons) await onField(g, a, Z(w));
+    const t = await onField(g, b, Z('Titanus')); const life0 = b.life;
+    await lands(g, a, 4);
+    const pb = g.makeCard(Z('Power Blaster'), a); g.put(pb, a, 'hand');
+    a.ctrl.chooseTargets = async (_g, _p, _s, cands) => cands.filter((x) => x.perm === t);
+    const avail0 = a.battlefield.filter((c) => c.def.isLand && !c.tapped).length;
+    assert.ok(await g.castSpell(a, pb), 'cast'); for (let k = 0; k < 10 && g.stack.length; k++) await g.resolveStack();
+    const used = avail0 - a.battlefield.filter((c) => c.def.isLand && !c.tapped).length;
+    if (all) { assert.equal(t.zone, 'graveyard', '10 damage kills Titanus'); assert.equal(b.life, life0 - 5, '5 to its controller'); assert.equal(used, 2, '{2}{R}{W} minus 5 Equipment = {R}{W}'); }
+    else { assert.equal(t.zone, 'battlefield', '4 damage does not kill a 5/7'); assert.equal(t.damage, 4); assert.equal(b.life, life0); assert.equal(used, 3, 'one Equipment: {1}{R}{W}'); }
+  }
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

@@ -1,0 +1,111 @@
+Name Zordon Power Rangers
+
+Commander
+1 Zordon, Mentor of Eltar
+
+Deck
+// Custom: Rangers
+1 Jason Lee Scott // Red Ranger
+1 Zack Taylor // Black Ranger
+1 Billy Cranston // Blue Ranger
+1 Trini Kwan // Yellow Ranger
+1 Kimberly Hart // Pink Ranger
+1 Tommy Oliver // Green Ranger
+// Custom: Zords and the Megazord
+1 Tyrannosaurus Zord
+1 Mastodon Zord
+1 Triceratops Zord
+1 Sabertooth Tiger Zord
+1 Pterodactyl Zord
+1 Dragonzord
+1 Titanus
+1 Time for the Megazord
+// Ramp
+1 Sol Ring
+1 Arcane Signet
+1 Chromatic Lantern
+1 Birds of Paradise
+1 Cultivate
+1 Kodama's Reach
+1 Farseek
+1 Nature's Lore
+1 Three Visits
+// Zord and artifact support
+1 Foundry Inspector
+1 Etherium Sculptor
+1 Chief of the Foundry
+1 Steel Overseer
+1 Herald's Horn
+1 Urza's Incubator
+1 Vanquisher's Banner
+// Card draw
+1 Guardian Project
+1 Harmonize
+1 Rishkar's Expertise
+1 Fact or Fiction
+1 Night's Whisper
+1 Read the Bones
+1 Phyrexian Arena
+// Removal
+1 Swords to Plowshares
+1 Path to Exile
+1 Beast Within
+1 Generous Gift
+1 Chaos Warp
+1 Anguished Unmaking
+1 Assassin's Trophy
+1 Counterspell
+1 Cyclonic Rift
+// Board wipes
+1 Farewell
+1 Cleansing Nova
+// Protection
+1 Darksteel Forge
+1 Heroic Intervention
+1 Boros Charm
+1 Teferi's Protection
+1 Lightning Greaves
+1 Swiftfoot Boots
+// Custom: Ranger weapons, the Megazord Sword and the Power Blaster
+1 Power Sword
+1 Power Axe
+1 Power Lance
+1 Power Daggers
+1 Power Bow
+1 Dragon Dagger
+1 Megazord Sword
+1 Power Blaster
+// Other equipment
+1 Embercleave
+// Lands
+1 Command Center
+1 Command Tower
+1 Exotic Orchard
+1 City of Brass
+1 Mana Confluence
+1 Path of Ancestry
+1 Ancient Ziggurat
+1 Spara's Headquarters
+1 Raffine's Tower
+1 Xander's Lounge
+1 Ziatora's Proving Ground
+1 Jetmir's Garden
+1 Breeding Pool
+1 Temple Garden
+1 Stomping Ground
+1 Overgrown Tomb
+1 Hallowed Fountain
+1 Watery Grave
+1 Blood Crypt
+1 Godless Shrine
+1 Steam Vents
+1 Sacred Foundry
+1 Evolving Wilds
+1 Terramorphic Expanse
+1 Fabled Passage
+1 Prismatic Vista
+2 Forest
+2 Plains
+2 Island
+2 Swamp
+2 Mountain

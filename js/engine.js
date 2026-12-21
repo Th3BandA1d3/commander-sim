@@ -735,6 +735,7 @@ export class Game {
     const blk = () => (this.combat?.attackers || []).some((a) => a.blockers?.includes(p));
     switch (c.is) {
       case 'equipped': return att('equipment').length > 0;
+      case 'named': return [p.def.name, p.def.frontName].some((n) => String(n || '').toLowerCase() === c.what); // v1.140: Power Sword … Megazord Sword
       case 'enchanted': return att('aura').length > 0;
       case 'modified': return this.isModified(p);
       case 'tapped': return !!p.tapped;
@@ -4247,7 +4248,18 @@ export class Game {
         const cands = pl.hand.filter((c) => (typed ? (e.filter === 'creature' ? c.def.isCreature : this.cardMatchesText(c.def, e.filter)) : c.def.isPermanentCard && !c.def.isLand));
         if (!cands.length) return;
         const [c] = await pl.ctrl.chooseCards(this, pl, { title: `You may put ${typed ? (e.filter === 'creature' ? 'a' : 'an') + ' ' + e.filter : 'a permanent'} card from your hand onto the battlefield`, cards: cands, min: 0, max: 1, purpose: 'reanimate', source });
-        if (c) { this.lastAffected = c; this.log(`${pl.name} puts ${c.def.name} onto the battlefield.`); await this.moveCard(c, 'battlefield', { controller: pl, ...this.enterBonusFor(e, c) }); }
+        if (c) {
+          this.lastAffected = c; this.log(`${pl.name} puts ${c.def.name} onto the battlefield${e.attacking ? ' tapped and attacking' : ''}.`); await this.moveCard(c, 'battlefield', { controller: pl, ...this.enterBonusFor(e, c) });
+          // v1.140: "…tapped and attacking" (Dragon Dagger, Preeminent Captain): joins the attack beside the creature that triggered it.
+          if (e.attacking && c.zone === 'battlefield') {
+            c.tapped = true;
+            if (this.combat && this.combat.attacker === pl && this.isCreature(c)) {
+              const with_ = this.combat.attackers.find((a) => a.attacker === source || a.attacker === source?.attachedTo);
+              const d2 = with_?.defender || this.combat.attackers[0]?.defender || this.opponents(pl)[0];
+              if (d2) this.combat.attackers.push({ attacker: c, defender: d2, pw: with_?.pw || null, blockers: [] });
+            }
+          }
+        }
         return;
       }
       // v1.125: Level up — a level counter, then the card has the abilities and power/toughness of its LEVEL band.
@@ -5490,6 +5502,8 @@ export class Game {
         let mine = e.self ? source : e.prevMine ? (ctx.memo?.before || []).map((z) => z.perm).find((q) => q?.zone === 'battlefield' && this.isCreature(q)) || null : null;
         // "When ~ enters, it fights up to one target creature" (Apex Altisaur): with nothing targeted before, "it" is the source.
         if (e.prevMine && !mine && !(ctx.memo?.before || []).length && source?.zone === 'battlefield' && this.isCreature(source)) mine = source;
+        // v1.140: on an Equipment or Aura, "it deals damage equal to its power" is the creature it's attached to (Megazord Sword).
+        if (e.prevMine && !mine && !(ctx.memo?.before || []).length && source?.attachedTo?.zone === 'battlefield' && !this.isCreature(source) && this.isCreature(source.attachedTo)) mine = source.attachedTo;
         if (e.prevMine && !mine) return;
         if (!mine) {
           const c = this.legalTargets(e.mine || { types: ['creature'], controller: 'you', count: 1 }, pl, null).filter((z) => z.kind === 'perm');

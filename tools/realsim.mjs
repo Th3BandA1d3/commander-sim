@@ -1,11 +1,14 @@
 // Dev tool: play many 4-player AI games with real Commander precons and report problems.
-// Usage: node tools/realsim.mjs [games=40] [/tmp/realdata] [seedStart=1] [--decks="Title A|Title B"] [--list=deck.txt] (those decks always play)
+// Usage: node tools/realsim.mjs [games=40] [/tmp/realdata] [seedStart=1] [--decks="Title A|Title B"] [--list=deck.txt] [--owner=Name] (those decks always play;
+//   --owner adds that player's custom cards)
 import fs from 'node:fs';
 import { makeDef } from '../js/cards.js';
 import { Game } from '../js/engine.js';
 import { snapshot } from '../js/save.js';
 import { AIController } from '../js/ai.js';
 import { makeRng } from '../js/util.js';
+import { trim } from '../js/scryfall.js';
+import { setCustomOwner, myCustomCards } from '../js/custom.js';
 
 const args = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const JSON_OUT = (process.argv.find((a) => a.startsWith('--json=')) || '').slice(7);
@@ -14,6 +17,11 @@ const cards = new Map(JSON.parse(fs.readFileSync(DIR + '/cards.json', 'utf8')).m
 // Cards outside the precons (your own decks): fall back to the full Forge corpus.
 if (fs.existsSync(DIR + '/allcards.json')) for (const c of JSON.parse(fs.readFileSync(DIR + '/allcards.json', 'utf8'))) if (!cards.has(c.name)) cards.set(c.name, c);
 for (const c of [...cards.values()]) if (c.name.includes(' // ') && !cards.has(c.name.split(' // ')[0])) cards.set(c.name.split(' // ')[0], c); // front face names (Malakir Rebirth)
+// v1.140: --owner=TheBandAide also loads that player's custom cards (js/custom.js), so a custom deck list can play.
+const OWNER = (process.argv.find((a) => a.startsWith('--owner=')) || '').slice(8);
+// --grep=regex prints each game's matching log lines (e.g. --grep="Megazord|Power Sword").
+const GREP = (() => { const g = (process.argv.find((a) => a.startsWith('--grep=')) || '').slice(7); return g ? new RegExp(g, 'i') : null; })();
+if (OWNER) { setCustomOwner(OWNER); for (const c of myCustomCards()) { const t = trim(c); cards.set(c.name, t); if (c.name.includes(' // ')) cards.set(c.name.split(' // ')[0], t); } }
 const precons = JSON.parse(fs.readFileSync(DIR + '/precons.json', 'utf8')).filter((d) => d.cards.reduce((s, e) => s + e.qty, 0) >= 90);
 const FORCED = ((process.argv.find((a) => a.startsWith('--decks=')) || '').slice(8)).split('|').filter(Boolean).map((t) => {
   const d = precons.find((x) => x.title === t); if (!d) throw new Error(`No precon called "${t}"`); return d;
@@ -53,6 +61,7 @@ for (let g = 0; g < N; g++) {
     stats.games++; stats.rounds.push(Math.max(...game.players.map((p) => p.turnsTaken || 0)));
     if (game.logLines.some((l) => /Turn limit/.test(l.msg))) { stats.turnLimit++; console.log(`\nTurn limit: seed ${seed} (${pick.map((d) => d.title).join(', ')}) · last: ${game.logLines.slice(-3).map((l) => l.msg).join(' | ')}`); }
     if (w) stats.wins[diffs[game.players.indexOf(w)]]++;
+    if (GREP) { const hit = game.logLines.filter((l) => GREP.test(l.msg)); console.log(`\n[seed ${seed}] winner: ${w?.name || '—'} · ${hit.length} matching lines`); for (const l of hit.slice(0, 40)) console.log('  ' + l.msg); }
     for (const p of game.players) if (p.lostReason) stats.reasons.set(p.lostReason, (stats.reasons.get(p.lostReason) || 0) + 1);
     // Zone invariants
     for (const p of game.players) for (const z of ['library', 'hand', 'graveyard', 'exile', 'command', 'battlefield']) for (const c of p[z]) if (c.zone !== z) throw new Error(`zone mismatch ${c.def.name} ${c.zone}/${z}`);

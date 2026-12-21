@@ -409,6 +409,8 @@ rule(/^after this main phase, there is an additional combat phase followed by an
 rule(/^search your library for (?:a|an) ([a-z ]+?) card, reveal it, then shuffle and put (?:the|that) card on top$/, (m) => ({ type: 'tutor', filter: m[1].trim(), dest: 'top' }));
 // Master Transmuter: "put an artifact card from your hand onto the battlefield" (also enchantment).
 rule(/^(?:you may )?put (?:a|an) ((?:[a-z]+ )?(?:creature|artifact|enchantment|equipment|aura)) card from your hand onto the battlefield$/, (m) => ({ type: 'putFromHand', filter: m[1] }));
+// v1.140: "You may put a Zord card / a Soldier creature card from your hand onto the battlefield tapped and attacking" (Dragon Dagger, Preeminent Captain).
+rule(/^(?:you may )?put (?:a|an) ((?:[a-z]+ )?creature|(?!land\b)[a-z]+) card from your hand onto the battlefield tapped and attacking$/, (m) => ({ type: 'putFromHand', filter: m[1], attacking: true }));
 rule(/^~ deals damage equal to that creature's power to any target$/, () => ({ type: 'damage', n: 'x', xCount: '@subjectPower', target: parseTarget('any target') }));
 rule(/^sacrifice a (creature or land|land or creature)$/, () => ({ type: 'sacOwn', filter: 'creature or land' }));
 rule(/^sacrifice any number of lands$/, () => ({ type: 'sacAnyLands' }));
@@ -1018,6 +1020,11 @@ export function parseEffectText(text, depth = 0) {
     // "if you control …, <effect>": the effect happens only when the condition holds.
     let cond = null; let mc;
     // v1.86: "If <cond>, <effect> instead." replaces the sentence before it when the condition holds (Tragic Slip-style).
+    // v1.140 (Power Blaster): "If you control artifacts named A, B, and C, ~ deals 10 damage to that permanent instead and 5 damage
+    // to its controller." — the damage just before changes amount, and the controller of what it hit takes damage too.
+    { const kc = /^if (.+), (?:it|~) deals (\d+) damage to that (?:permanent|creature|planeswalker) instead and (\d+) damage to its controller$/.exec(s);
+      const kcond = kc && parseCond(kc[1]); const pv = effects[effects.length - 1];
+      if (kcond && pv?.type === 'damage' && pv.target && !pv.nIf) { pv.nIf = { cond: kcond, n: kc[2] }; effects.push({ type: 'damage', n: kc[3], who: 'prevController', cond: kcond }); continue; } }
     let instead = false;
     s = s.replace(/^(if [^,]+), instead (?:only )?(.+)$/, '$1, $2 instead'); // v1.115: "if seven or more creatures died this turn, instead you draw seven cards" (Tallyman)
     if (/^if .+, .+ instead$/.test(s) && effects.length) { instead = true; s = s.replace(/ instead$/, ''); }
@@ -1869,6 +1876,7 @@ function permState(w) {
   w = w.trim(); let m;
   if (STATE_WORDS.includes(w)) return { is: w };
   if (w === 'attacking or blocking') return { is: 'attackingOrBlocking' };
+  if ((m = /^named (.+)$/.exec(w))) return { is: 'named', what: m[1].trim() }; // v1.140: "As long as equipped creature is named Red Ranger" (Power Sword)
   if (w === 'attached to a creature') return { is: 'attachedToCreature' };
   if ((m = /^enchanted by exactly (one|two|three|\d+) auras?$/.exec(w))) return { is: 'auraCount', min: wordToNum(m[1], 1), max: wordToNum(m[1], 1) };
   if ((m = /^enchanted by (one|two|three|\d+) or more auras?$/.exec(w))) return { is: 'auraCount', min: wordToNum(m[1], 1), max: 99 };
@@ -2877,7 +2885,12 @@ function parseTrigger(p) {
   // v1.114: "attacks alone" (Bilbo's Ring; also "Whenever ~ attacks alone").
   if ((m = /^whenever (equipped creature|enchanted creature|~) attacks alone, (.+)$/.exec(l))) return trig({ event: 'attacks', alone: true, ...(m[1] === '~' ? { self: true } : { attached: true }) }, m[2]);
   if ((m = /^when(?:ever)? (?:equipped|enchanted) (?:creature|land|artifact|permanent) (dies|is put into a graveyard), (.+)$/.exec(l))) return trig({ event: 'dies', attached: true }, m[2]); // v1.135: Zendikons, Tezzeret's Touch
-  if ((m = /^when(?:ever)? (?:equipped|enchanted) creature (dies|attacks|deals combat damage to a player), (.+)$/.exec(l))) return trig({ event: m[1] === 'dies' ? 'dies' : m[1] === 'attacks' ? 'attacks' : 'combatDamage', attached: true }, m[2]);
+  if ((m = /^when(?:ever)? (?:equipped|enchanted) creature (dies|attacks|deals combat damage to a player), (.+)$/.exec(l))) {
+    const t = trig({ event: m[1] === 'dies' ? 'dies' : m[1] === 'attacks' ? 'attacks' : 'combatDamage', attached: true }, m[2]);
+    // v1.140: "…attacks, if it's named Megazord, it deals damage … to target creature" — "it" is the equipped creature, not the target.
+    if (t && m[1] !== 'dies') for (const e of t.effects || []) if (e.cond) e.cond = itIs(e.cond, 'attached');
+    return t;
+  }
   // ---- phases ----
   l = l.replace(/^at the beginning of each of your (postcombat|precombat) main phases, /, 'at the beginning of your $1 main phase, '); // v1.112: Kirri
   if ((m = /^at the beginning of (your|each|each opponent's|each player's|the) (upkeep|end step|draw step|precombat main phase|first main phase|second main phase|postcombat main phase|next end step), (.+)$/.exec(l))) {
@@ -3365,6 +3378,8 @@ function parseStatic(l) {
       return att ? { ...st, abilities: gr } : [st, { kind: 'groupGrant', selfOnly: true, filter: {}, cond: c, grant: gr }];
     }
   }
+  // v1.140: "As long as equipped creature is named Blue Ranger, it can't be blocked." (Power Lance)
+  if ((m = /^as long as ((?:equipped|enchanted) creature is .+?), it can't be blocked$/.exec(l))) { const c = parseCond(m[1]); if (c) return { kind: 'attachedIf', p: 0, t: 0, keywords: ['unblockable'], cond: itIs(c, 'attached') }; }
   // "~ has flying as long as you control an artifact", "~ gets +2/+2 as long as it's your turn", "during your turn, ~ has first strike".
   {
     let mm = /^(?:as long as (.+?), )(.+?) (gets? [+-]\d+\/[+-]\d+(?: and (?:has|have) .+)?|(?:has|have) .+)$/.exec(l.replace(/^(as long as (?:equipped|enchanted) creature is .+?), it gets an additional /, '$1, it gets ')); // v1.135: Heavy Mattock
