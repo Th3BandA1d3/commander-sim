@@ -4,7 +4,7 @@ import { makeDef, unhandledOf } from '../js/cards.js';
 import { Game, validateDeck } from '../js/engine.js';
 import { AIController } from '../js/ai.js';
 import { trim, getCached, commanderSuggest } from '../js/scryfall.js';
-import { CUSTOM_CARDS, CUSTOM_DECKS, customCard, setCustomOwner, seedCustomDecks, commanderOnly, myCustomDecks, restoreCustomDeck } from '../js/custom.js';
+import { CUSTOM_CARDS, CUSTOM_DECKS, customCard, setCustomOwner, customTokenImage, seedCustomDecks, commanderOnly, myCustomDecks, restoreCustomDeck } from '../js/custom.js';
 import { monoDeck } from './fixtures.mjs';
 
 let pass = 0; let fail = 0;
@@ -173,6 +173,24 @@ await test('v1.136: Titanus — if only two get exiled, no Ultrazord', async () 
   const ti = await onField(g, a, Z('Titanus')); await onField(g, a, Z('Dragonzord'));
   await g.runEffects(ti.def.activated[0].effects, { source: ti, controller: a, targets: [] });
   assert.ok(!a.battlefield.some((c) => c.def.name === 'Ultrazord'));
+});
+
+// v1.138: Zordon art on every card face and on the Megazord / Ultrazord tokens (owner only).
+await test('v1.138: every Zordon card face has art, and the files exist', async () => {
+  const { existsSync } = await import('fs');
+  setCustomOwner('TheBandAide');
+  for (const c of CUSTOM_CARDS.filter((x) => x.id.startsWith('custom-zordon'))) {
+    for (const f of c.card_faces || [c]) { assert.ok(f.image_uris?.normal, f.name); for (const u of [f.image_uris.normal, f.image_uris.art_crop]) assert.ok(existsSync(new URL('../' + u, import.meta.url)), u); }
+  }
+  const d = makeDef(trim(CUSTOM_CARDS.find((c) => c.name.startsWith('Jason'))));
+  assert.ok(JSON.stringify(d).includes('img/custom/zordon/red-ranger.jpg'), 'back face keeps its own picture');
+});
+await test('v1.138: Megazord token gets its art for the owner only', async () => {
+  setCustomOwner('TheBandAide');
+  const g = game(); clear(g); const a = g.players[0];
+  const tk = await g.createToken(a, { type: 'token', p: '10', t: '10', colors: [], name: 'Megazord', subtypes: ['zord'], keywords: [], text: '', artifact: true, legendary: true }, 0, null);
+  assert.ok(JSON.stringify(tk.def).includes('img/custom/zordon/megazord.jpg'));
+  setCustomOwner('Someone'); assert.equal(customTokenImage('Megazord'), null); setCustomOwner('TheBandAide');
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

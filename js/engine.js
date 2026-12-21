@@ -9,7 +9,7 @@ import { makeDef, parseCost, costTotal, BASIC_COLOR, parseAbilities, partnerInfo
 import { planPayment, executePayment, maxX, totalAvailable } from './mana.js';
 import { PREDEFINED, PHYREXIAN, ROLES } from './tokens.js';
 import { countRule } from './counts.js';
-import { commanderOnly } from './custom.js';
+import { commanderOnly, customTokenImage } from './custom.js';
 import { DUNGEONS, DUNGEON_NAMES } from './dungeons.js';
 const RING_LOOT = parseEffectText('Draw a card, then discard a card.').effects;
 
@@ -6005,6 +6005,7 @@ export class Game {
         const subs = cap((e.subtypes && e.subtypes.length ? e.subtypes.join(' ') : e.name) || 'Token');
         sf = { name: /token$/i.test(e.name) || e.name === 'Walker' || (e.subtypes?.length && cap(e.subtypes.join(' ')) !== e.name) ? e.name : `${e.name} Token`, type_line: `${e.legendary ? 'Legendary ' : ''}Token ${e.artifact ? 'Artifact ' : ''}${e.enchantment ? 'Enchantment ' : ''}Creature — ${subs}`, oracle_text: [kwText, extra].filter(Boolean).join('\n'), power: String(this.signed(e.p, x)), toughness: String(this.signed(e.t, x)), colors: e.colors || [], keywords: e.keywords || [] };
       }
+      const cImg = customTokenImage(sf.name); if (cImg && !sf.image_uris) sf = { ...sf, image_uris: cImg }; // v1.138: Megazord / Ultrazord art
       sf = { ...sf, oracle_id: sf.oracle_id || 'token:' + sf.name + ':' + (sf.power || '') + (sf.toughness || '') + ':' + (sf.oracle_text || '').length, cmc: 0, color_identity: [] };
     }
     const def = makeDef(sf);

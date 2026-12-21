@@ -5,7 +5,7 @@
 // in the same format the importer reads.
 import { fuzzy, cardSuggest } from '../scryfall.js';
 import { openHold } from './hold.js';
-import { myCustomCards } from '../custom.js';
+import { myCustomCards, customImg } from '../custom.js';
 import { deckToText } from '../deckparse.js';
 import { $, h, toast, download } from './dom.js';
 
@@ -124,7 +124,7 @@ export class Scanner {
     this.st = setTimeout(async () => {
       this.searchMsg = 'Searching…'; this.res = null; this.showResults();
       const words = q.toLowerCase().split(/\s+/);
-      const mine = myCustomCards().filter((c) => words.every((w) => c.name.toLowerCase().includes(w))).map((c) => ({ name: c.name, type: c.type_line, img: c.image_uris.art_crop, big: c.image_uris.normal }));
+      const mine = myCustomCards().filter((c) => words.every((w) => c.name.toLowerCase().includes(w))).map((c) => ({ name: c.name, type: c.type_line, img: customImg(c).art_crop, big: customImg(c).normal }));
       try { const list = await cardSuggest(q, null); if (my !== this.seq) return; this.res = [...mine, ...list]; this.searchMsg = ''; }
       catch { if (my !== this.seq) return; this.res = mine.length ? mine : null; this.searchMsg = mine.length ? '' : 'Couldn\'t search right now — check your connection.'; }
       this.showResults();

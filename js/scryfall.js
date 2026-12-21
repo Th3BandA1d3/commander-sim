@@ -2,7 +2,7 @@
 // Scryfall is the card database behind ManaBox, Moxfield, Archidekt and EDHREC, and has new sets
 // (including spoilers) within hours of release. Docs: https://scryfall.com/docs/api
 import { normName, sleep } from './util.js';
-import { customCard, customCommanders } from './custom.js';
+import { customCard, customCommanders, customImg } from './custom.js';
 import { printRow } from './art.js';
 
 const API = 'https://api.scryfall.com';
@@ -151,7 +151,7 @@ export async function autocomplete(q) {
 // Commanders whose name contains every typed word ("thran" → Thranduil cards, Yawgmoth, Thran Physician…),
 // most-played first. Returns [{ name, type, img }] (up to 20).
 export async function commanderSuggest(q) {
-  const mine = customCommanders(q).map((c) => ({ name: c.name, type: c.type_line, img: c.image_uris.art_crop }));
+  const mine = customCommanders(q).map((c) => ({ name: c.name, type: c.type_line, img: customImg(c).art_crop }));
   try { return [...mine, ...(await commanderSuggestScryfall(q))].slice(0, 20); } catch (e) { if (mine.length) return mine; throw e; }
 }
 async function commanderSuggestScryfall(q) {

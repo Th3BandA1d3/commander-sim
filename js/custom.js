@@ -37,6 +37,29 @@ export const CUSTOM_CARDS = [
   {"object": "card", "id": "custom-zordon-command-center", "oracle_id": "custom:zordon-command-center", "name": "Command Center", "layout": "normal", "mana_cost": "", "cmc": 0, "type_line": "Land", "oracle_text": "{T}: Add one mana of any color. Spend this mana only to cast a Ranger or Zord spell.\n{3}, {T}: Search your library for a Ranger or Zord card, reveal it, put it into your hand, then shuffle. Activate only as a sorcery and only once each turn.", "colors": [], "color_identity": [], "keywords": [], "produced_mana": ["W", "U", "B", "R", "G"], "legalities": {"commander": "legal"}, "set": "custom", "collector_number": "16", "artist": "Custom (no art yet)", "custom": true, "owner": "TheBandAide"},
 ];
 
+// v1.138: Zordon art. Card pictures drawn by tools/make_custom_card.py --spec (img/custom/zordon/<slug>.jpg, art crop
+// <slug>-art.jpg). Not in sw.js's install list, so only the owner ever downloads them (on first view, then cached).
+const zimg = (slug) => ({ small: `img/custom/zordon/${slug}.jpg`, normal: `img/custom/zordon/${slug}.jpg`, art_crop: `img/custom/zordon/${slug}-art.jpg` });
+const ZORDON_ART = {
+  'Zordon, Mentor of Eltar': 'zordon', 'Jason Lee Scott': 'jason', 'Red Ranger': 'red-ranger', 'Zack Taylor': 'zack', 'Black Ranger': 'black-ranger',
+  'Billy Cranston': 'billy', 'Blue Ranger': 'blue-ranger', 'Trini Kwan': 'trini', 'Yellow Ranger': 'yellow-ranger', 'Kimberly Hart': 'kimberly',
+  'Pink Ranger': 'pink-ranger', 'Tommy Oliver': 'tommy', 'Green Ranger': 'green-ranger', 'Tyrannosaurus Zord': 'tyrannosaurus', 'Mastodon Zord': 'mastodon',
+  'Triceratops Zord': 'triceratops', 'Sabertooth Tiger Zord': 'sabertooth', 'Pterodactyl Zord': 'pterodactyl', Dragonzord: 'dragonzord', Titanus: 'titanus',
+  'Time for the Megazord': 'time-for-the-megazord', 'Command Center': 'command-center',
+};
+for (const c of CUSTOM_CARDS) {
+  if (c.card_faces) { for (const f of c.card_faces) if (ZORDON_ART[f.name]) f.image_uris = zimg(ZORDON_ART[f.name]); }
+  else if (ZORDON_ART[c.name]) c.image_uris = zimg(ZORDON_ART[c.name]);
+}
+// Pictures for tokens that custom cards create (by token name), owner-only like the cards.
+const CUSTOM_TOKEN_ART = [
+  { name: 'Megazord', owner: 'TheBandAide', image_uris: zimg('megazord') },
+  { name: 'Ultrazord', owner: 'TheBandAide', image_uris: zimg('ultrazord') },
+];
+// The front picture of a custom card (double-faced cards keep theirs on the faces). {} when there is no art yet.
+export const customImg = (c) => c?.image_uris || c?.card_faces?.find((f) => f.image_uris)?.image_uris || {};
+export const customTokenImage = (name) => CUSTOM_TOKEN_ART.find((t) => normName(t.name) === normName(name || '') && same(t.owner, playerName()))?.image_uris || null;
+
 // A starter deck for each custom commander, added to My decks once for its owner (delete it and it stays gone).
 // Built Dec 2026 from real card data: landfall ramp, +1/+1 counters and proliferate, death-trigger tokens, and
 // board wipes Aetheris survives (indestructible). 99 cards, all Commander-legal and in its colours.
