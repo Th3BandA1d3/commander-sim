@@ -292,5 +292,27 @@ await test('v1.140: Power Blaster — 4 damage normally; 10 to it and 5 to its c
   }
 });
 
+// v1.141: Ultrazord is indestructible and, at the beginning of combat on your turn, gets +1/+1 counters equal to its power plus toughness.
+await test('v1.141: Ultrazord — indestructible; beginning of combat: X +1/+1 counters, X = power + toughness (13/13 → 39/39 → 117/117)', async () => {
+  const g = game(); clear(g); const [a, b] = g.players;
+  const ti = await onField(g, a, Z('Titanus')); await onField(g, a, Z('Dragonzord'));
+  await g.runEffects([{ type: 'token', n: 1, p: '10', t: '10', colors: [], name: 'Megazord', subtypes: ['zord'], keywords: [], text: '', artifact: true, legendary: true }], { source: ti, controller: a, targets: [] });
+  await g.runEffects(ti.def.activated[0].effects, { source: ti, controller: a, targets: [] });
+  const uz = a.battlefield.find((c) => c.def.name === 'Ultrazord'); assert.ok(uz); assert.deepEqual(unhandledOf(uz.def), []);
+  assert.ok(g.hasKw(uz, 'indestructible'), 'indestructible');
+  assert.equal(g.power(uz), 13); assert.equal(g.toughness(uz), 13);
+  const combat = async (pl) => { await g.fireTriggers('combat', { player: pl }); for (let k = 0; k < 10 && g.stack.length; k++) await g.resolveStack(); }; // as the turn loop does
+  await combat(a);
+  assert.equal(uz.counters.p1p1, 26, '13 + 13 = 26 counters'); assert.equal(g.power(uz), 39);
+  await combat(a);
+  assert.equal(uz.counters.p1p1, 26 + 78, '39 + 39 = 78 more'); assert.equal(g.power(uz), 117); assert.equal(g.toughness(uz), 117);
+  // Not on an opponent's turn.
+  await combat(b);
+  assert.equal(g.power(uz), 117, 'no counters on their turn');
+  // Indestructible: a destroy effect doesn't kill it.
+  await g.runEffects([{ type: 'destroy', target: { types: ['creature'], count: 1 } }], { source: ti, controller: b, targets: [[{ kind: 'perm', perm: uz }]] });
+  assert.equal(uz.zone, 'battlefield', 'survives destroy');
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

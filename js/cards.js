@@ -472,7 +472,8 @@ rule(new RegExp(`^search your library for (?:up to ${NUM} |a |an )?(basic land|b
 rule(/^search your library for an? (forest|plains|island|swamp|mountain) card and an? (forest|plains|island|swamp|mountain) card, put them onto the battlefield( tapped)?.*$/, (m) => ({ type: 'ramp', n: 2, filter: m[1] + '|' + m[2], dest: 'battlefield', tapped: !!m[3] }));
 rule(/^search your library for (?:a|an) (.*?)card(?: with [^,]+)?, (?:reveal it, )?put (?:it|that card) (into your hand|onto the battlefield|on top of your library)( tapped)?.*$/, (m) => ({ type: 'tutor', filter: m[1].trim(), dest: m[2].includes('hand') ? 'hand' : m[2].includes('battlefield') ? 'battlefield' : 'top', ...(m[3] ? { tapped: true } : {}) }));
 rule(/^(?:then )?shuffle(?: your library)?$/, () => ({ type: 'noop' }));
-rule(new RegExp(`^create ${NUM} (tapped )?(\\d+|x)/(\\d+|x) ([a-z ,-]+?) creature tokens?(?: with ([a-z ,]+?|[a-z ,]*?toxic \\d+))?(?:,? (?:and )?(?:with )?"([^"]+(?:" and "[^"]+)*)")?( that(?:'s| are)? (?:tapped and )?attacking| tapped and attacking)?(?: named ([^.,]+?))?(?: for each (.+?)(?: you control)?)?$`), (m) => {
+// v1.141: a token "with indestructible, "A," "B," and "C"" can carry several quoted abilities (Ultrazord).
+rule(new RegExp(`^create ${NUM} (tapped )?(\\d+|x)/(\\d+|x) ([a-z ,-]+?) creature tokens?(?: with ([a-z ,]+?|[a-z ,]*?toxic \\d+))?(?:,? (?:and )?(?:with )?"([^"]+(?:,?"(?:,? and)? "[^"]+)*)")?( that(?:'s| are)? (?:tapped and )?attacking| tapped and attacking)?(?: named ([^.,]+?))?(?: for each (.+?)(?: you control)?)?$`), (m) => {
   const desc = m[5].trim().split(' ');
   const cols = []; const sub = [];
   for (const w of desc.join(' ').replace(/,/g, '').split(' ')) {
@@ -481,7 +482,7 @@ rule(new RegExp(`^create ${NUM} (tapped )?(\\d+|x)/(\\d+|x) ([a-z ,-]+?) creatur
   }
   const cap = (s) => s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
   const sname = sub.join(' ');
-  return { type: 'token', n: m[10] ? 'x' : m[1], xCount: m[10] || undefined, tapped: !!m[2] || !!m[8], attacking: !!m[8], p: m[3], t: m[4], colors: cols, name: m[9] ? cap(m[9]) : cap(sname) || 'Token', subtypes: sub, keywords: [...kwList(m[6]), ...(/toxic \d+/.test(m[6] || '') ? [/toxic \d+/.exec(m[6])[0]] : [])], text: (m[7] || '').split('" and "').join('\n'), artifact: /artifact/.test(m[5]), enchantment: /enchantment/.test(m[5]) };
+  return { type: 'token', n: m[10] ? 'x' : m[1], xCount: m[10] || undefined, tapped: !!m[2] || !!m[8], attacking: !!m[8], p: m[3], t: m[4], colors: cols, name: m[9] ? cap(m[9]) : cap(sname) || 'Token', subtypes: sub, keywords: [...kwList(m[6]), ...(/toxic \d+/.test(m[6] || '') ? [/toxic \d+/.exec(m[6])[0]] : [])], text: (m[7] || '').split(/,?"(?:,? and)? "/).map((x) => x.replace(/,$/, '')).join('\n'), artifact: /artifact/.test(m[5]), enchantment: /enchantment/.test(m[5]) };
 });
 rule(new RegExp(`^create ${NUM} (tapped )?(treasure|food|clue|map|blood|gold|powerstone|junk|lander|mutagen|shard|walker) tokens?(?: and ${NUM} (treasure|food|clue|map|blood|gold|powerstone|junk|lander|mutagen) tokens?)?(?: for each (.+?)(?: you control)?)?$`), (m) => { const each = m[6] ? / for each (.+)$/.exec(m[0])[1] : null; if (each && !countable(each)) return null; return [
   // v1.115: the groups are NUM(1) tapped(2) kind(3) NUM(4) kind(5) for-each(6); "for each …" used to be read from the wrong group, so
@@ -1050,6 +1051,7 @@ export function parseEffectText(text, depth = 0) {
     else if ((mx = /,? where x is your life total$/.exec(s))) { xCount = '@life'; s = s.slice(0, mx.index); }
     else if ((mx = /,? where x is your devotion to (white|blue|black|red|green)$/.exec(s))) { xCount = '@devotion:' + COLOR_WORDS[mx[1]]; s = s.slice(0, mx.index); }
     else if ((mx = /,? where x is half the number of (.+?) you control, rounded (down|up)$/.exec(s))) { xCount = mx[1]; s = s.slice(0, mx.index); xHalf = mx[2]; }
+    else if ((mx = /,? where x is (?:~'s|its) power plus its toughness$/.exec(s))) { xCount = '@selfPowerToughness'; s = s.slice(0, mx.index); } // v1.141: Ultrazord
     else if ((mx = /,? where x is (?:that creature's|its) power$/.exec(s))) { xCount = '@targetPower'; s = s.slice(0, mx.index); }
     else if ((mx = /,? where x is (?:~|this creature)'s power$/.exec(s))) { xCount = '@selfPower'; s = s.slice(0, mx.index); }
     else if ((mx = /,? where x is (?:~|this creature)'s toughness$/.exec(s))) { xCount = '@selfToughness'; s = s.slice(0, mx.index); }

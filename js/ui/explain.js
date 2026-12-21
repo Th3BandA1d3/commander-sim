@@ -71,7 +71,7 @@ export function countText(x) {
   return {
     '@dmgDealt': 'the damage dealt this way', '@sacPower': "the sacrificed creature's power", '@sacToughness': "the sacrificed creature's toughness", '@hand': 'cards in your hand', '@life': 'your life total', '@amount': 'that much', '@prevCmc': "its mana value",
     '@destroyed': 'creatures destroyed this way', '@selfP1P1': '+1/+1 counters on this card', '@damagedCount': 'creatures dealt damage this way',
-    '@attackingSubtype': 'the attacking creatures of that type', '@spellColors': "that spell's colours", '@discardedMv': "the discarded card's mana value", '@prevMv': "its mana value", '@chosenTypeCount': 'your permanents of the chosen type', '@targetPower': "that creature's power", '@spellMv': "that spell's mana value", '@oppsAttacked': 'opponents you attacked this combat',
+    '@selfPowerToughness': 'its power plus its toughness', '@attackingSubtype': 'the attacking creatures of that type', '@spellColors': "that spell's colours", '@discardedMv': "the discarded card's mana value", '@prevMv': "its mana value", '@chosenTypeCount': 'your permanents of the chosen type', '@targetPower': "that creature's power", '@spellMv': "that spell's mana value", '@oppsAttacked': 'opponents you attacked this combat',
   }[x] || String(x || '').replace(/^the number of /, '');
 }
 

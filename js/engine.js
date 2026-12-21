@@ -3565,6 +3565,7 @@ export class Game {
     else if (/^@exiled(Power|Toughness|Mv)$/.test(e.xCount || '')) { const c = this.lastAffected; const k = e.xCount.slice(8); x = !c ? 0 : k === 'Mv' ? c.def.cmc || 0 : Math.max(0, parseInt(k === 'Power' ? c.def.power : c.def.toughness, 10) || 0); } // v1.115: the exiled card's printed power / toughness (it's a card in exile)
     else if (e.xCount === '@chosenPower') x = (ctx.memo?.chosenPerms || []).filter((p) => p.zone === 'battlefield').reduce((s2, p) => s2 + Math.max(0, this.power(p)), 0);
     else if (/^@devotion:/.test(e.xCount || '')) x = this.devotion(pl, e.xCount.slice(10));
+    else if (e.xCount === '@selfPowerToughness') x = source?.zone === 'battlefield' ? Math.max(0, this.power(source)) + Math.max(0, this.toughness(source)) : 0; // v1.141: Ultrazord
     else if (e.xCount === '@targetPower') { const tp = (t || []).find((z) => z?.kind === 'perm')?.perm || ctx.subject; x = tp && tp.zone === 'battlefield' ? Math.max(0, this.power(tp)) : 0; }
     else if (e.xCount === '@spellMv') x = ctx.subject?.def?.cmc || 0;
     else if (e.xCount === '@chosenTypeCount') { const ty = ctx.memo?.chosenType || source?.flags?.chosenType; x = ty ? pl.battlefield.filter((p) => this.hasSubtype(p, ty)).length : 0; }
