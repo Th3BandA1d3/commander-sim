@@ -89,7 +89,7 @@ await test('its deck: 99 cards + Aetheris; added once to My decks, only for TheB
   const store = []; const list = () => store; const save = (x) => { store.push(x); return x; };
   globalThis.localStorage = { m: {}, getItem(k) { return this.m[k] ?? null; }, setItem(k, v) { this.m[k] = String(v); } };
   setCustomOwner('Someone'); assert.equal(seedCustomDecks(list, save).length, 0);
-  setCustomOwner('TheBandAide'); assert.equal(seedCustomDecks(list, save).length, 1);
+  setCustomOwner('TheBandAide'); assert.equal(seedCustomDecks(list, save).length, CUSTOM_DECKS.length);
   store.length = 0; // deleted by the player…
   assert.equal(seedCustomDecks(list, save).length, 0, '…stays deleted');
 });
@@ -106,12 +106,31 @@ await test('v1.68: Dev menu can add the starter deck back (owner only)', () => {
   const store = []; const list = () => store; const save = (x) => { const i = store.findIndex((y) => y.id === x.id); if (i >= 0) store[i] = x; else store.push(x); return x; };
   setCustomOwner('Someone'); assert.deepEqual(myCustomDecks(list), []); assert.equal(restoreCustomDeck('custom-aetheris-deck', save), null);
   setCustomOwner('TheBandAide');
-  assert.deepEqual(myCustomDecks(list).map((d) => d.present), [false]);
+  assert.equal(myCustomDecks(list).find((d) => d.id === 'custom-aetheris-deck').present, false);
   restoreCustomDeck('custom-aetheris-deck', save);
-  assert.deepEqual(myCustomDecks(list).map((d) => d.present), [true]);
+  assert.equal(myCustomDecks(list).find((d) => d.id === 'custom-aetheris-deck').present, true);
   store[0].cards = store[0].cards.slice(0, 10); // edited…
   restoreCustomDeck('custom-aetheris-deck', save); // …reset
   assert.equal(store.length, 1); assert.equal(store[0].cards.reduce((n, c) => n + c.qty, 0), 99);
+});
+
+// v1.136: Zordon Power Rangers custom cards (owner TheBandAide, no art yet).
+const Z = (n) => makeDef(trim(CUSTOM_CARDS.find((c) => c.name === n)));
+await test('v1.136: Zordon cards are owner-only; Rangers are found by either face name', () => {
+  setCustomOwner('Someone'); assert.equal(customCard('Zordon'), null); assert.equal(customCard('Red Ranger'), null);
+  setCustomOwner('TheBandAide');
+  for (const n of ['Zordon', 'Jason Lee Scott', 'Red Ranger', 'Jason Lee Scott // Red Ranger', 'Dragonzord', 'Command Center']) assert.ok(customCard(n), n);
+  assert.ok(commanderOnly('Zordon, Mentor of Eltar'));
+});
+await test('v1.136: Zordon deck is 99 cards with no commander-only card in it', () => {
+  const d = CUSTOM_DECKS.find((x) => x.id === 'custom-zordon-deck');
+  assert.equal(d.cards.reduce((s, c) => s + c.qty, 0), 99);
+  assert.ok(!d.cards.some((c) => commanderOnly(c.name)));
+});
+await test('v1.136: Zord lords stack (Tyrannosaurus +1/+1, Pterodactyl flying, Sabertooth first strike)', async () => {
+  const g = game(); clear(g); const a = g.players[0];
+  await onField(g, a, Z('Tyrannosaurus Zord')); const p = await onField(g, a, Z('Pterodactyl Zord')); await onField(g, a, Z('Sabertooth Tiger Zord'));
+  assert.equal(g.power(p), 4); assert.ok(g.hasKw(p, 'flying') && g.hasKw(p, 'first strike'));
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);
