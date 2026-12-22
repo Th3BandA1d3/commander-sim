@@ -198,7 +198,7 @@ export class AIController {
     }
     if (purpose === 'crew') {
       const need = arguments[2].need || 1; const out = []; let pw = 0;
-      for (const c of [...cards].sort((a, b) => (a.sick ? 0 : 1) - (b.sick ? 0 : 1) || g.power(a) - g.power(b))) { if (pw >= need) break; out.push(c); pw += Math.max(0, g.power(c)); }
+      for (const c of [...cards].sort((a, b) => (a.sick ? 0 : 1) - (b.sick ? 0 : 1) || g.power(a) - g.power(b))) { if (pw >= need) break; out.push(c); pw += g.crewPower ? g.crewPower(c) : Math.max(0, g.power(c)); }
       return out;
     }
     // "Choose up to one … you may …" picks made on resolution: hurt opponents (negative) or help yourself.

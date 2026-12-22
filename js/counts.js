@@ -171,6 +171,8 @@ export const COUNT_RULES = [
       const st = new Set(); for (const c of pl.battlefield) if (isLand(c)) for (const s of c.def.subtypes || []) if (['plains', 'island', 'swamp', 'mountain', 'forest'].includes(s)) st.add(s);
       return st.size;
     } },
+  { id: 'namedLands', label: 'differently named lands you control', example: 'differently named land you control', // v1.144 (nightly): Astute Terraformer
+    re: /^differently named lands?(?: you control)?$/, count: (g, pl) => new Set(pl.battlefield.filter(isLand).map((c) => c.def.name)).size },
   { id: 'powerAtLeast', label: 'creatures with power N or greater', example: 'creature you control with power 4 or greater',
     re: /^(?:other )?creatures? (?:you control )?with power (\d+) or greater(?: you control| on the battlefield)?$/,
     count: (g, pl, m, self, t) => (/on the battlefield/.test(t) ? g.allPerms() : pl.battlefield).filter((p) => g.isCreature(p) && g.power(p) >= +m[1]).length },

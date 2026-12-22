@@ -89,7 +89,7 @@ export function explainCond(c) {
     anyOf: (c.of || []).map((q) => explainCond(q)).join(' or ') || 'either condition is true',
     attackedWithSub: `you attacked with a ${c.sub || 'creature'} this turn`, enteredSub: `${c.min > 1 ? c.min + ' or more' : c.other ? 'another' : 'a'} ${c.sub || 'creature'} entered the battlefield under ${c.opp ? "an opponent's" : 'your'} control this turn`,
     commander: 'you control your commander', myTurn: "it's your turn", notMyTurn: "it's not your turn", kicked: 'it was kicked', notKicked: "it wasn't kicked", altPaid: `its ${c.mode} cost was paid`,
-    x: `X is ${c.min} or more`, life: c.max != null ? `you have ${c.max} or less life` : `you have ${c.min} or more life`, hand: c.max === 0 ? 'you have no cards in hand' : `you have ${c.max ?? c.min} cards in hand`,
+    x: `X is ${c.min} or more`, life: c.max != null ? `you have ${c.max} or less life` : `you have ${c.min} or more life`, hand: c.max === 0 ? 'you have no cards in hand' : c.min != null ? `you have ${c.min} or more cards in hand` : `you have ${c.max} or fewer cards in hand`,
     count: c.max === 0 ? `you control no ${c.what}` : `you control ${c.min ?? 1} or more ${c.what}${c.other ? ' (other than this)' : ''}`, gy: `there are ${c.min} or more ${c.what} in your graveyard`,
     createdToken: "you've created a token this turn", castMain: 'you cast it during your main phase', selfTapped: 'this permanent is tapped', noSpellsLastTurn: 'no spells were cast last turn', twoSpellsLastTurn: 'a player cast two or more spells last turn', castNoncreature: "you've cast a noncreature spell this turn", castCount: `you've cast ${c.min} or more spells this turn`, selfUntapped: 'this card is untapped',
     declareAttackersStep: "it's the declare attackers step",
@@ -173,7 +173,7 @@ const E = {
   destroy: (e) => `destroy ${whoText(e)}`, exile: (e) => `exile ${whoText(e)}`, bounce: (e) => `return ${whoText(e)} to its owner's hand`,
   counters: (e) => `put ${many(e)} ${e.kind === 'm1m1' ? '-1/-1' : '+1/+1'} counter(s) on ${e.who === 'targetPlayerGroup' ? `each of ${describeFilter(e.filter)} the target player controls` : e.who === 'group' ? `each of ${describeFilter(e.filter)}` : whoText(e)}`,
   sacUnlessBounce: (e) => `sacrifice this unless you return ${e.what} you control to its owner's hand`,
-  perOppAct: (e) => e.act === 'reanimate' ? "for each opponent, put up to one creature card from that player's graveyard onto the battlefield under your control" : `for each opponent, ${{ destroy: 'destroy', exile: 'exile', bounce: "return to its owner's hand", tap: 'tap', goad: 'goad', damage: `deal ${num(e.n)} damage to` }[e.act]} up to one ${describeFilter(e.filter).replace(/s$/, '')} that player controls`,
+  perOppAct: (e) => e.act === 'reanimate' ? "for each opponent, put up to one creature card from that player's graveyard onto the battlefield under your control" : `for each opponent, ${{ destroy: 'destroy', exile: 'exile', bounce: "return to its owner's hand", tap: 'tap', goad: 'goad', stealEOT: 'gain control (until end of turn) of', steal: 'gain control of', damage: `deal ${num(e.n)} damage to` }[e.act]} up to one ${describeFilter(e.filter).replace(/s$/, '')} that player controls`,
   untapUpTo: (e) => `untap up to ${num(e.n)} ${e.what}s`,
   tapOrUntap: (e) => `tap or untap ${whoText(e)} (your choice)`,
   exileNamed: (e) => `${e.may ? 'you may ' : ''}exile ${e.self ? 'this and ' : ''}${(e.names || []).join(', ')}${e.needAll ? ' (only if you control all of them)' : ''} (the next part only happens if you do)`,
@@ -193,7 +193,7 @@ const E = {
     return `${whoText(e)}: ${bits.join(' + ') || 'nothing'} ${e.whileSrc ? 'for as long as you control this permanent' : e.dur === 'next' ? 'until your next turn' : 'until end of turn'}`;
   },
   pumpAll: (e) => `all creatures get ${e.p}/${e.t} until end of turn`, pumpOpp: (e) => `creatures your opponents control get ${e.p}/${e.t} until end of turn`,
-  pumpChosen: (e) => `creatures you control of the chosen type get ${e.p}/${e.t}${(e.keywords || []).length ? ` and ${e.keywords.join(', ')}` : ''} until end of turn`,
+  pumpChosen: (e) => `creatures ${e.all ? '' : 'you control '}of the chosen type get ${e.p}/${e.t}${(e.keywords || []).length ? ` and ${e.keywords.join(', ')}` : ''} until end of turn`,
   pumpNotChosen: (e) => `creatures that aren't of the chosen type get ${e.p}/${e.t} until end of turn`, pumpDefending: (e) => `creatures the defending player controls get ${e.p}/${e.t} until end of turn`,
   setBase: (e) => `${whoText(e)} has base power and toughness ${e.p}/${e.t} until end of turn`, kwCounter: (e) => `put a ${e.kw} counter on ${whoText(e)}`,
   multCounters: (e) => `multiply the +1/+1 counters on ${whoText(e)} by ${e.mult}`, monstrosity: (e) => `monstrosity ${e.n}: if not monstrous yet, +${e.n} counters and becomes monstrous`,
@@ -375,6 +375,13 @@ const E = {
   forage: (e) => `${e.may ? 'you may ' : ''}forage (exile three cards from your graveyard or sacrifice a Food)`,
   landsNoUntapNext: () => "lands you control don't untap during your next untap step",
   colorEOT: (e) => `${e.onSelf ? 'this' : 'the target'} becomes ${e.color === '' ? 'colorless' : e.color === 'choice' ? 'the color of your choice' : ({ W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' })[e.color]} until end of turn`,
+  flipSelf: (e) => `${e.may ? 'you may ' : ''}flip this card (it stays flipped)`, // v1.144 (nightly)
+  redirectNextSelf: (e) => `the next ${e.n} damage to this card this turn is dealt to the target creature you control instead`, // v1.144 (nightly)
+  sacOrDiscard: (e) => `you may sacrifice ${/^[aeiou]/.test(e.filter || '') ? 'an' : 'a'} ${e.filter} or discard a card`, // v1.144 (nightly)
+  moveOneCounterFromSelf: (e) => `move a ${e.kind === 'm1m1' ? '-1/-1' : '+1/+1'} counter from this card onto the target creature`, // v1.144 (nightly)
+  exert: () => `you may exert this creature (it won't untap during your next untap step); if you do, the rest happens`, // v1.144 (nightly)
+  digTakeMark: () => 'put one of the looked-at cards into your hand and the rest on the bottom', // v1.144 (nightly)
+  playItNextTurnMark: () => 'you may play the exiled card until the end of your next turn', // v1.144 (nightly)
   manual: (e) => `not automated — you'll be asked to do it by hand: ${(e.texts || []).join(' ')}`,
 };
 // Types that are builder field kinds, not effects (never produced by the parser as effects).
@@ -408,6 +415,10 @@ export const EVENTS = {
   cycled: 'a card is cycled', ringTempts: 'the Ring tempts you', targetedByAbility: 'one or more of your creatures become the target of an activated ability', tapped: 'becomes tapped', dealtDamage: 'is dealt damage', countersPut: '+1/+1 counters are put on it', playerAttacked: 'the enchanted player is attacked',
   becameTarget: "becomes the target of an opponent's spell or ability", becameTargetAny: 'becomes the target of a spell or ability', dealsDamagePlayer: 'deals damage to a player', landPlayed: 'plays a land', dealsDamage: 'deals damage', combatDamageCreature: 'deals combat damage to a creature', becameTargetSpell: 'becomes the target of a spell',
   sourceDamageOnce: 'deals damage (once for each batch of damage)',
+
+
+
+
   cardToGy: 'a card is put into a graveyard from anywhere', abilityActivated: 'an ability (mana abilities too) is activated', discarded: 'a card is discarded', surveil: 'you surveil',
 };
 export function explainTrigger(t) {
@@ -429,6 +440,10 @@ export function explainStatic(st) {
   const bits = [pt, (st.keywords || []).map((k) => (k === 'goadedAura' ? 'goaded' : kwWords(k))).join(', ')].filter(Boolean).join(' and ');
   const cond = st.cond ? ` (only while ${explainCond(st.cond)})` : '';
   const S = {
+    targetSpellTax: () => `spells your opponents cast that target this cost {${st.n}} more`, // v1.144 (nightly)
+    lifeFloor: () => `damage can't reduce your life total below ${st.n}`, // v1.144 (nightly)
+    crewBonus: () => `crews Vehicles (and saddles Mounts) as though its power were ${st.n} greater`, // v1.144 (nightly)
+    noCreatureEtbTriggers: () => "creatures entering don't cause abilities to trigger", // v1.144 (nightly)
     nullRod: () => "activated abilities of artifacts can't be activated (anyone's)", // v1.133
     preventDmg: () => `prevent all ${st.combat ? 'combat ' : ''}damage that would be dealt ${st.to && st.by ? 'to and by' : st.to ? 'to' : 'by'} ${st.onAttached ? 'enchanted creature' : 'this card'}${st.fromCreatures ? ' by creatures' : ''}`,
     exileOppDying: () => "if a creature an opponent controls would die, exile it instead", exileSelfDying: () => 'if this card would die, exile it instead',

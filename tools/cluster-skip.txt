@@ -21,3 +21,9 @@ sneak {M} # needs a bigger change: a casting window in the declare blockers step
 it perpetually gets ±N/±N # Alchemy (digital-only) mechanic, not on paper cards
 you may put a name sticker on it # Un-set stickers, not legal in Commander
 ~ enters prepared. # the card data has no prepared spell face for these cards yet (the prepare rule needs it); recheck when the corpus updates
+splice onto arcane {M}{M} # needs a bigger change: revealing Splice cards from hand while casting an Arcane spell and adding their effects to it (with their own targets)
+splice onto arcane {M} # needs a bigger change: revealing Splice cards from hand while casting an Arcane spell and adding their effects to it (with their own targets)
+prototype {M}{M} — N/N # needs a bigger change: casting a card as its smaller prototype (different cost, color, power and toughness) that stays that way on the battlefield
+prototype {M}{M}{M} — N/N # needs a bigger change: casting a card as its smaller prototype (different cost, color, power and toughness) that stays that way on the battlefield
+you may pay {M} to end this effect # needs a bigger change: Licids turning into Auras (an ability that becomes an Aura and a pay-to-end effect)
+~ loses this ability and becomes an aura enchantment with enchant creature # needs a bigger change: Licids turning into Auras (an ability that becomes an Aura and a pay-to-end effect)

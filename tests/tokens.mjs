@@ -6054,5 +6054,115 @@ await test('cipher: the spell is encoded on a creature and a free copy is cast w
   });
 }
 
+if (haveRD) {
+  // v1.144 (nightly)
+  const bear = (n = 'Test Bear', p = '2', t = '2', ty = 'Creature — Bear', extra = {}) => card(n, ty, '', { power: p, toughness: t, ...extra });
+  const runOn = (g, pl, effects, source, targets = [], extra = {}) => g.runEffects(effects, { source, controller: pl, targets, ...extra });
+  const P = (perm) => ({ kind: 'perm', perm }); const PL = (player) => ({ kind: 'player', player });
+  const ok = (...names) => { for (const n of names) assert.deepEqual(unhandledOf(real(n)), [], n); };
+  const handCard = (g, pl, def) => { const c = g.makeCard(def, pl); g.put(c, pl, 'hand'); return c; };
+  const land = (c = 'R') => card(({ W: 'Plains', U: 'Island', B: 'Swamp', R: 'Mountain', G: 'Forest' })[c], `Basic Land — ${({ W: 'Plains', U: 'Island', B: 'Swamp', R: 'Mountain', G: 'Forest' })[c]}`, `({T}: Add {${c}}.)`, { cmc: 0 });
+  await test('targeting tax, Mana Batteries, Kamigawa flip cards, hybrid cumulative upkeep, en-Kor redirect, sacrifice-or-discard, named-land discount, may-mill', async () => {
+    ok('Boreal Elemental', 'Charix, the Raging Isle', 'Black Mana Battery', 'Budoka Pupil', 'Jushi Apprentice', 'Callow Jushi', 'Bushi Tenderfoot', 'Arctic Nishoba', 'Earthen Goo', 'Lancers en-Kor', 'Nomads en-Kor', 'Contract Hero', 'Astute Terraformer', 'Survey Mechan', 'Archghoul of Thraben', 'Sarinth Steelseeker');
+    // Boreal Elemental: a {R} spell that targets it costs {2} more
+    let g = game(); let [a, b] = g.players; g.active = 0; g.phase = 'main1';
+    const be = await onField(g, b, real('Boreal Elemental'));
+    for (let i = 0; i < 2; i++) await onField(g, a, land('R'));
+    a.ctrl.chooseTargets = async () => [P(be)];
+    const zap = handCard(g, a, card('Test Zap', 'Instant', 'Test Zap deals 1 damage to target creature.', { mana_cost: '{R}', cmc: 1 }));
+    assert.ok(!(await g.castSpell(a, zap, {})), 'only two lands: {R}+{2} is too much');
+    await onField(g, a, land('R')); for (const l of a.battlefield) l.tapped = false;
+    assert.ok(await g.castSpell(a, zap, {})); assert.ok(a.battlefield.every((l) => l.tapped), 'paid three');
+    // Black Mana Battery: three counters removed → four {B}
+    const bat = await onField(g, a, real('Black Mana Battery')); bat.counters.charge = 3;
+    const src = manaSources(g, a).find((x) => x.perm === bat); assert.equal(src.units.length, 4);
+    // Budoka Pupil flips at the end step with two ki counters, and stays flipped
+    g = game(); [a, b] = g.players; g.active = 0;
+    const bp = await onField(g, a, real('Budoka Pupil')); bp.counters.ki = 2;
+    const tr = bp.def.triggers.find((t) => t.effects.some((e) => e.type === 'flipSelf'));
+    await runOn(g, a, tr.effects, bp); assert.equal(bp.def.name, 'Ichiga, Who Topples Oaks'); assert.equal(g.power(bp), 4);
+    await runOn(g, a, tr.effects, bp); assert.equal(bp.def.name, 'Ichiga, Who Topples Oaks', 'flipping again does nothing');
+    assert.ok(g.condMet(a, { k: 'hand', min: 9 }) === (a.hand.length >= 9));
+    // Arctic Nishoba: each age counter is paid with {G} or {W}
+    const an = await onField(g, a, real('Arctic Nishoba')); await onField(g, a, land('W')); await onField(g, a, land('G'));
+    an.counters.age = 1; g.active = 0; await g.runPhase(a, 'upkeep'); assert.equal(an.zone, 'battlefield'); assert.equal(an.counters.age, 2);
+    for (const l of a.battlefield) l.tapped = true; await g.runPhase(a, 'upkeep'); assert.equal(an.zone, 'graveyard', "can't pay three");
+    // Lancers en-Kor: the next 1 damage to it goes to another creature
+    const le = await onField(g, a, real('Lancers en-Kor')); const buddy = await onField(g, a, bear('Buddy', '2', '4'));
+    await runOn(g, a, le.def.activated[0].effects, le, [[P(buddy)]]);
+    g.dealDamage(buddy, P(le), 3); assert.equal(le.damage, 2); assert.equal(buddy.damage, 1);
+    g.dealDamage(buddy, P(le), 1); assert.equal(le.damage, 3, 'the shield is used up');
+    // Contract Hero: sacrifice an artifact or discard a card; if you do, +2/+0
+    const ch = await onField(g, a, real('Contract Hero')); const tre = a.battlefield.find((q) => q.def.name === 'Treasure'); assert.ok(tre);
+    a.ctrl.chooseCards = async (gg, pp, o) => o.cards.filter((c) => c === tre);
+    const atk = ch.def.triggers.find((t) => t.effects.some((e) => e.type === 'sacOrDiscard'));
+    const p0 = g.power(ch); await runOn(g, a, atk.effects, ch); assert.equal(tre.zone === 'battlefield', false); assert.equal(g.power(ch), p0 + 2);
+    a.ctrl.chooseCards = async () => []; await runOn(g, a, atk.effects, ch); assert.equal(g.power(ch), p0 + 2, 'chose nothing: no pump');
+    // Astute Terraformer: {X} less for each differently named land
+    const at = await onField(g, a, real('Astute Terraformer'));
+    assert.equal(g.countFor(a, 'differently named lands', at), 2, 'Plains and Forest');
+    // Archghoul: a non-Zombie top card may go to the graveyard
+    const top = g.makeCard(bear('Not A Zombie'), a); g.put(top, a, 'library');
+    const ag = await onField(g, a, real('Archghoul of Thraben')); await runOn(g, a, ag.def.triggers[0].effects, ag);
+    assert.equal(top.zone, 'graveyard');
+  });
+  await test('per-opponent steal, move a counter, life floor, crew bonus, untap lock while you control, he connives, tap enchanted permanent, type-of-your-choice pump, aura mana ability, color of your choice, sacrifice-or-pay costs, Torpor Orb, look-then-take, exert', async () => {
+    ok('Hideous Taskmaster', 'In the Darkness Bind Them', "Explorer's Cache", 'Simic Fluxmage', 'Ali from Cairo', 'Fortune Thief', 'Cloudspire Captain', 'Deathless Pilot', 'Dungeon Geists', 'Icefall Regent', 'Kang, Temporal Tyrant', 'Malfunction', 'Defensive Maneuvers', 'Tribal Unity', "Karametra's Favor", 'Multani\'s Harmony', 'Quickchange', 'Eaten Alive', 'Morkrut Behemoth', 'Lightning Axe', 'Pumpkin Bombardment', 'Torpor Orb', 'Hushwing Gryff', 'Prophetic Bolt', 'Creative Outburst', 'Machinate', 'Hooded Brawler', 'Khenra Scrapper', 'Ahn-Crop Crasher', 'Clockwork Percussionist');
+    let g = game(); let [a, b] = g.players; g.active = 0;
+    // For each opponent, gain control of up to one target creature until end of turn
+    const theirs = await onField(g, b, bear('Their Bear'));
+    a.ctrl.chooseCards = async (gg, pp, o) => o.cards.filter((c) => c === theirs);
+    await run(g, a, 'For each opponent, gain control of up to one target creature that player controls until end of turn.');
+    assert.equal(theirs.controller, a);
+    // Explorer's Cache moves one +1/+1 counter
+    const ec = await onField(g, a, real("Explorer's Cache")); ec.counters.p1p1 = 2; const mine = await onField(g, a, bear('Mine'));
+    await runOn(g, a, ec.def.activated[0].effects, ec, [[P(mine)]]); assert.equal(ec.counters.p1p1, 1); assert.equal(mine.counters.p1p1, 1);
+    // Ali from Cairo: damage can't take you below 1
+    await onField(g, a, real('Ali from Cairo')); a.life = 5; g.dealDamage(mine, PL(a), 10); assert.equal(a.life, 1);
+    // Cloudspire Captain crews as though its power were 2 greater
+    const cc = await onField(g, a, real('Cloudspire Captain')); assert.equal(g.crewPower(cc), g.power(cc) + 2);
+    // Dungeon Geists: the tapped creature stays tapped while you control the Geists
+    const dg = await onField(g, a, real('Dungeon Geists')); const victim = await onField(g, b, bear('Victim'));
+    await runOn(g, a, dg.def.triggers[0].effects, dg, [[P(victim)]]); assert.ok(victim.tapped);
+    g.active = 1; await g.runPhase(b, 'untap'); assert.ok(victim.tapped, 'locked');
+    await g.destroy(dg); await g.checkSBA(); await g.runPhase(b, 'untap'); assert.ok(!victim.tapped, 'free once the Geists are gone');
+    g.active = 0;
+    // Kang connives (himself)
+    const kang = real('Kang, Temporal Tyrant'); assert.equal(kang.triggers[0].effects[0].who, 'self');
+    // Malfunction taps the enchanted permanent
+    const mf = await onField(g, a, real('Malfunction')); const art = await onField(g, b, card('Rock', 'Artifact', '')); mf.attachedTo = art;
+    await runOn(g, a, mf.def.triggers[0].effects, mf); assert.ok(art.tapped);
+    // Defensive Maneuvers: everyone's creatures of the chosen type
+    const op = await onField(g, b, bear('Their Bear 2')); const t0 = g.toughness(op);
+    await runOn(g, a, real('Defensive Maneuvers').spell.effects, null); // the AI picks its favourite type (Bear here)
+    assert.equal(g.toughness(op), t0 + 4, "an opponent's Bear too"); assert.equal(g.toughness(mine), 2 + 1 + 4);
+    // Karametra's Favor: the enchanted creature taps for any color
+    const kf = await onField(g, a, real("Karametra's Favor")); kf.attachedTo = mine; mine.sick = false;
+    assert.ok(manaSources(g, a).some((x) => x.perm === mine), 'the creature is a mana source');
+    // Quickchange: a color of your choice
+    assert.equal(real('Quickchange').spell.effects[0].color, 'choice');
+    // Eaten Alive: sacrifice a creature or pay {3}{B}
+    g = game(); [a, b] = g.players; g.active = 0;
+    const ea = g.makeCard(real('Eaten Alive'), a); g.put(ea, a, 'hand');
+    assert.ok(!g.canPayAddCost(a, ea, ea.def.cost, 0, 0), 'no creature and no mana');
+    const fodder = await onField(g, a, bear('Fodder')); assert.ok(g.canPayAddCost(a, ea, ea.def.cost, 0, 0));
+    await g.payAddCost(a, ea); assert.equal(fodder.zone, 'graveyard', 'no mana: sacrificed');
+    for (let i = 0; i < 4; i++) await onField(g, a, land('B')); const keep = await onField(g, a, bear('Keep'));
+    await g.payAddCost(a, ea); assert.equal(keep.zone, 'battlefield', 'AI pays {3}{B} instead'); assert.equal(a.battlefield.filter((q) => q.tapped).length, 4);
+    // Torpor Orb: a creature entering doesn't trigger anything
+    await onField(g, b, real('Torpor Orb')); const life = a.life;
+    await onField(g, a, card('Gain Guy', 'Creature — Cleric', 'When Gain Guy enters, you gain 3 life.', { power: '1', toughness: '1' })); await g.flushEvents(); if (g.stack.length) await g.resolveStack();
+    assert.equal(a.life, life, 'no trigger');
+    // Prophetic Bolt: 4 damage, then look at four and take one
+    for (let i = 0; i < 6; i++) g.put(g.makeCard(bear('Lib ' + i), a), a, 'library');
+    const hand0 = a.hand.length; const lib0 = a.library.length;
+    await runOn(g, a, real('Prophetic Bolt').spell.effects, null, [[PL(b)]]); assert.equal(b.life, 36); assert.equal(a.hand.length, hand0 + 1); assert.equal(a.library.length, lib0 - 1);
+    // Hooded Brawler: exert for +2/+2, and it doesn't untap next time
+    const hb = await onField(g, a, real('Hooded Brawler')); hb.tapped = true;
+    await runOn(g, a, hb.def.triggers[0].effects, hb, [], { subject: hb }); assert.equal(g.power(hb), 5); assert.ok(hb.flags.skipUntap);
+    await g.runPhase(a, 'untap'); assert.ok(hb.tapped, 'exerted: stays tapped');
+  });
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
