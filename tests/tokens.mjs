@@ -6073,6 +6073,11 @@ if (haveRD) {
     assert.ok(!(await g.castSpell(a, zap, {})), 'only two lands: {R}+{2} is too much');
     await onField(g, a, land('R')); for (const l of a.battlefield) l.tapped = false;
     assert.ok(await g.castSpell(a, zap, {})); assert.ok(a.battlefield.every((l) => l.tapped), 'paid three');
+    // Jubilant Skybonder gives the tax to its flying creatures
+    const js = await onField(g, b, real('Jubilant Skybonder')); for (const l of a.battlefield) l.tapped = false;
+    const zap2 = handCard(g, a, card('Test Zap', 'Instant', 'Test Zap deals 1 damage to target creature.', { mana_cost: '{R}', cmc: 1 }));
+    a.ctrl.chooseTargets = async () => [P(js)]; a.battlefield.find((l) => l.def.name === 'Mountain').tapped = true;
+    assert.ok(!(await g.castSpell(a, zap2, {})), 'a flyer of theirs costs {2} more: two lands are not enough');
     // Black Mana Battery: three counters removed → four {B}
     const bat = await onField(g, a, real('Black Mana Battery')); bat.counters.charge = 3;
     const src = manaSources(g, a).find((x) => x.perm === bat); assert.equal(src.units.length, 4);

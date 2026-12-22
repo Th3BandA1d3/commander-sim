@@ -3126,7 +3126,7 @@ export function grantedAbilities(text) {
   try {
     const d = makeDef({ name: 'Granted ability', oracle_text: t, type_line: 'Creature', mana_cost: '', cmc: 0, colors: [], color_identity: [], keywords: [], power: '0', toughness: '0', legalities: {} }, { noOverride: true });
     const un = [...(d.unhandledStatic || []), ...d.triggers.flatMap((x) => x.unhandled || []), ...d.activated.flatMap((x) => x.unhandled || [])];
-    if (!un.length && !d.spell && (d.triggers.length || d.activated.length || d.mana.length || d.statics.length)) out = { triggers: d.triggers, activated: d.activated, mana: d.mana, keywords: d.statics.filter((x) => x.kind === 'selfKeyword').flatMap((x) => x.keywords), text: t };
+    if (!un.length && !d.spell && (d.triggers.length || d.activated.length || d.mana.length || d.statics.length)) out = { triggers: d.triggers, activated: d.activated, mana: d.mana, keywords: d.statics.filter((x) => x.kind === 'selfKeyword').flatMap((x) => x.keywords), statics: d.statics.filter((x) => x.kind !== 'selfKeyword'), text: t };
   } catch { out = null; }
   grantCache.set(t, out);
   return out;
