@@ -127,10 +127,20 @@ await test('v1.136: Zordon deck is 99 cards with no commander-only card in it', 
   assert.equal(d.cards.reduce((s, c) => s + c.qty, 0), 99);
   assert.ok(!d.cards.some((c) => commanderOnly(c.name)));
 });
-await test('v1.136: Zord lords stack (Tyrannosaurus +1/+1, Pterodactyl flying, Sabertooth first strike)', async () => {
+await test('v1.142: Zords — Tyrannosaurus gives every Zord +1/+1 per other Zord; every other Zord gives the others +1/+1 and all Zords its keyword', async () => {
   const g = game(); clear(g); const a = g.players[0];
-  await onField(g, a, Z('Tyrannosaurus Zord')); const p = await onField(g, a, Z('Pterodactyl Zord')); await onField(g, a, Z('Sabertooth Tiger Zord'));
-  assert.equal(g.power(p), 4); assert.ok(g.hasKw(p, 'flying') && g.hasKw(p, 'first strike'));
+  const t = await onField(g, a, Z('Tyrannosaurus Zord')); assert.equal(g.power(t), 3, 'alone: no other Zords');
+  const p = await onField(g, a, Z('Pterodactyl Zord'));
+  assert.equal(g.power(t), 5, 'T-rex: +1 (one other Zord) +1 from Pterodactyl'); assert.equal(g.power(p), 4, 'Pterodactyl: +1 from T-rex');
+  assert.ok(g.hasKw(p, 'flying') && g.hasKw(t, 'flying'), 'Pterodactyl flies itself, and gives flying to T-rex');
+  const sab = await onField(g, a, Z('Sabertooth Tiger Zord'));
+  assert.ok(g.hasKw(p, 'first strike') && g.hasKw(sab, 'first strike'));
+  for (const n of ['Mastodon Zord', 'Triceratops Zord', 'Dragonzord', 'Titanus']) await onField(g, a, Z(n));
+  // 7 Zords, 6 besides T-rex: every Zord +6 from T-rex; +1 from each of the six others except itself.
+  assert.equal(g.power(t), 3 + 6 + 6); assert.equal(g.toughness(t), 3 + 6 + 6);
+  assert.equal(g.power(p), 3 + 6 + 5); assert.equal(g.power(sab), 4 + 6 + 5);
+  for (const k of ['flying', 'first strike', 'trample', 'menace', 'vigilance']) assert.ok(g.hasKw(t, k), k);
+  assert.ok(g.hasKw(t, 'ward'), 'ward from Mastodon');
 });
 
 // v1.136: the combine abilities are automated.

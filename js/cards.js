@@ -3134,6 +3134,11 @@ function parseStatic(l) {
   l = l.replace(/\.$/, '');
   let m;
   // v1.136: "… get +1/+1 and have flying, trample, and ward {2}" (Megazord): ward ends a keyword list — read the rest, then add ward.
+  // v1.142: also ward alone after a pump — "Other Zords you control get +1/+1 and have ward {2}" (Mastodon Zord).
+  if ((m = /^(.+ get [+-]\d+\/[+-]\d+) and have ward \{(\d+)\}$/.exec(l))) {
+    const r = parseStatic(m[1]); const arr = [].concat(r || []);
+    if (arr.length && arr.every((x) => x.kind === 'anthem' && !x.unhandled)) { for (const x of arr) { x.keywords = [...(x.keywords || []), 'ward']; x.ward = +m[2]; } return r; }
+  }
   if ((m = /^(.+ (?:have|has) [a-z ,]+?),? and ward \{(\d+)\}$/.exec(l))) {
     const r = parseStatic(m[1]); const arr = [].concat(r || []);
     if (arr.length && arr.every((x) => x.kind === 'anthem' && !x.unhandled)) { for (const x of arr) { x.keywords = [...(x.keywords || []), 'ward']; x.ward = +m[2]; } return r; }

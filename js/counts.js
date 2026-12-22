@@ -8,6 +8,7 @@
 // Each rule: { id, label (plain words), example (a real wording), re (on the normalised phrase), ok?(m) (extra
 // check, e.g. every word of a filter is understood), count(g, pl, m, self) }.
 import { CREATURE_TYPES } from './data/creature-types.js';
+import { CUSTOM_CARDS } from './custom.js';
 
 // "the number of Dragons you control." → "dragons you control"
 export const normCount = (text) => String(text || '').toLowerCase().replace(/\.$/, '').replace(/^(the number of|twice the number of|each|a|an) /, '').trim()
@@ -20,7 +21,9 @@ const OTHER_SUBTYPES = `plains island swamp mountain forest desert gate lair loc
 equipment vehicle treasure food clue blood map powerstone vibranium junk gold fortification contraption attraction spacecraft
 aura saga shrine curse cartouche class rune room case role background shard
 ajani chandra garruk jace liliana nissa sorin teferi ugin vraska elspeth gideon karn nahiri sarkhan tamiyo tezzeret`;
-const SUBTYPES = new Set([...CREATURE_TYPES, ...OTHER_SUBTYPES.split(/\s+/)].filter(Boolean));
+// v1.142: creature types that only exist on custom cards (Zord) count too: "for each Zord you control".
+const CUSTOM_SUBTYPES = CUSTOM_CARDS.flatMap((c) => (c.type_line || '').split(' // ').map((t) => (t.split(' — ')[1] || '').toLowerCase().split(/\s+/))).flat();
+const SUBTYPES = new Set([...CREATURE_TYPES, ...OTHER_SUBTYPES.split(/\s+/), ...CUSTOM_SUBTYPES].filter(Boolean));
 const IRREGULAR = { colorless: 'colorless', elves: 'elf', dwarves: 'dwarf', wolves: 'wolf', mice: 'mouse', men: 'man', oxen: 'ox', leaves: 'leaf', thieves: 'thief', fungi: 'fungus', octopi: 'octopus' };
 // "zombies" → "zombie" (not "zomby"): a known type with just the s dropped wins (v1.88).
 const known = (w) => SUBTYPES.has(w) || TYPES.includes(w);
