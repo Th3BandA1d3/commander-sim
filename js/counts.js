@@ -179,6 +179,9 @@ export const COUNT_RULES = [
   { id: 'hand', label: 'cards in your hand', example: 'card in your hand', re: /^cards? in (your|their controller's) hand$/, count: (g, pl) => pl.hand.length },
   { id: 'graveyard', label: 'cards (of a type) in your graveyard', example: 'creature card in your graveyard',
     re: /^(.*?)cards? in your graveyard$/, ok: (m) => filterOk(m[1]), count: (g, pl, m) => pl.graveyard.filter((c) => g.cardMatchesText(c.def, m[1].trim())).length },
+  // v1.143: Ultrazord "for each Zord card you own in exile" (tokens don't count: they cease to exist there).
+  { id: 'exile', label: 'cards (of a type) you own in exile', example: 'creature card you own in exile',
+    re: /^(.*?)cards? (?:you own in exile|in exile you own|in your exile)$/, ok: (m) => filterOk(m[1]), count: (g, pl, m) => pl.exile.filter((c) => !c.isToken && (!c.owner || c.owner === pl) && g.cardMatchesText(c.def, m[1].trim())).length },
   { id: 'allGraveyards', label: 'cards (of a type) in all graveyards', example: 'creature card in all graveyards',
     re: /^(.*?)cards? in all graveyards$/, ok: (m) => filterOk(m[1]), count: (g, pl, m) => g.players.flatMap((q) => q.graveyard).filter((c) => g.cardMatchesText(c.def, m[1].trim())).length },
   // Terra Ravager (v1.110): "the number of lands defending player controls" — the player this creature is attacking.

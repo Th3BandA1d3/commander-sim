@@ -175,7 +175,7 @@ await test('v1.136: Titanus — needs Megazord and Dragonzord; exiles all three 
   assert.ok(!a.battlefield.some((c) => ['Titanus', 'Megazord', 'Dragonzord'].includes(c.def.name)), 'all three exiled');
   const uz = a.battlefield.find((c) => c.def.name === 'Ultrazord'); assert.ok(uz, 'Ultrazord created');
   assert.deepEqual(unhandledOf(uz.def), []);
-  assert.equal(g.power(uz), 13); for (const k of ['flying', 'first strike', 'trample', 'vigilance', 'menace']) assert.ok(g.hasKw(uz, k), k);
+  assert.equal(g.power(uz), 15, '12, +1 own bonus, +2 Zords in exile'); for (const k of ['flying', 'first strike', 'trample', 'vigilance', 'menace']) assert.ok(g.hasKw(uz, k), k);
   assert.ok(uz.def.triggers.some((t) => t.on.some((o) => o.event === 'attacks') && t.effects.some((e) => e.type === 'destroy')), 'attack trigger destroys');
 });
 await test('v1.136: Titanus — if only two get exiled, no Ultrazord', async () => {
@@ -302,24 +302,20 @@ await test('v1.140: Power Blaster — 4 damage normally; 10 to it and 5 to its c
   }
 });
 
-// v1.141: Ultrazord is indestructible and, at the beginning of combat on your turn, gets +1/+1 counters equal to its power plus toughness.
-await test('v1.141: Ultrazord — indestructible; beginning of combat: X +1/+1 counters, X = power + toughness (13/13 → 39/39 → 117/117)', async () => {
+// v1.143: Ultrazord is indestructible and gets +1/+1 for each Zord card you own in exile (no more growth at combat).
+await test('v1.143: Ultrazord — indestructible; +1/+1 per Zord card you own in exile (tokens and other players\' cards don\'t count)', async () => {
   const g = game(); clear(g); const [a, b] = g.players;
   const ti = await onField(g, a, Z('Titanus')); await onField(g, a, Z('Dragonzord'));
   await g.runEffects([{ type: 'token', n: 1, p: '10', t: '10', colors: [], name: 'Megazord', subtypes: ['zord'], keywords: [], text: '', artifact: true, legendary: true }], { source: ti, controller: a, targets: [] });
   await g.runEffects(ti.def.activated[0].effects, { source: ti, controller: a, targets: [] });
   const uz = a.battlefield.find((c) => c.def.name === 'Ultrazord'); assert.ok(uz); assert.deepEqual(unhandledOf(uz.def), []);
   assert.ok(g.hasKw(uz, 'indestructible'), 'indestructible');
-  assert.equal(g.power(uz), 13); assert.equal(g.toughness(uz), 13);
-  const combat = async (pl) => { await g.fireTriggers('combat', { player: pl }); for (let k = 0; k < 10 && g.stack.length; k++) await g.resolveStack(); }; // as the turn loop does
-  await combat(a);
-  assert.equal(uz.counters.p1p1, 26, '13 + 13 = 26 counters'); assert.equal(g.power(uz), 39);
-  await combat(a);
-  assert.equal(uz.counters.p1p1, 26 + 78, '39 + 39 = 78 more'); assert.equal(g.power(uz), 117); assert.equal(g.toughness(uz), 117);
-  // Not on an opponent's turn.
-  await combat(b);
-  assert.equal(g.power(uz), 117, 'no counters on their turn');
-  // Indestructible: a destroy effect doesn't kill it.
+  assert.equal(g.power(uz), 12 + 1 + 2, '12/12, +1 own Zord bonus, +2 (Titanus and Dragonzord in exile; the Megazord token does not count)');
+  for (const n of five) { const c = g.makeCard(Z(n), a); g.put(c, a, 'exile'); }
+  const theirs = g.makeCard(Z('Mastodon Zord'), b); g.put(theirs, b, 'exile');
+  assert.equal(g.power(uz), 20, '7 Zord cards of yours in exile → 20/20'); assert.equal(g.toughness(uz), 20);
+  await g.fireTriggers('combat', { player: a }); for (let k = 0; k < 10 && g.stack.length; k++) await g.resolveStack();
+  assert.equal(g.power(uz), 20, 'no growth at combat any more'); assert.ok(!uz.counters?.p1p1);
   await g.runEffects([{ type: 'destroy', target: { types: ['creature'], count: 1 } }], { source: ti, controller: b, targets: [[{ kind: 'perm', perm: uz }]] });
   assert.equal(uz.zone, 'battlefield', 'survives destroy');
 });
