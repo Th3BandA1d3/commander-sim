@@ -3291,6 +3291,8 @@ function parseStatic(l) {
   if ((m = /^damage that would reduce your life total to less than (\d+) reduces it to \1 instead$/.exec(l))) return { kind: 'lifeFloor', n: +m[1] };
   // v1.144 (nightly): Cloudspire Captain — "~ saddles Mounts and crews Vehicles as though its power were 2 greater."
   if ((m = /^~ (?:saddles mounts and )?crews vehicles as though its power were (\w+) greater$/.exec(l))) return { kind: 'crewBonus', n: wordToNum(m[1], 1) };
+  // v1.146: Zord Vehicles — "A creature you control named Red Ranger crews this Vehicle as though its power were 3 greater." (on the Vehicle)
+  if ((m = /^(?:a creature|creatures) you control named (.+?) crews? ~ as though (?:its|their) power were (\w+) greater$/.exec(l))) return { kind: 'crewedByBonus', name: m[1], n: wordToNum(m[2], 1) };
   if (/^creatures entering (?:the battlefield )?don't cause abilities to trigger$/.test(l)) return { kind: 'noCreatureEtbTriggers' }; // v1.144 (nightly): Torpor Orb
   if (/^activated abilities of artifacts your opponents control can't be activated$/.test(l)) return { kind: 'karnLock' }; // v1.122: Karn
   if (/^activated abilities of artifacts can't be activated$/.test(l)) return { kind: 'nullRod' }; // v1.133: Null Rod, Collector Ouphe (everyone's)

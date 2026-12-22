@@ -443,6 +443,7 @@ export function explainStatic(st) {
     targetSpellTax: () => `spells your opponents cast that target this cost {${st.n}} more`, // v1.144 (nightly)
     lifeFloor: () => `damage can't reduce your life total below ${st.n}`, // v1.144 (nightly)
     crewBonus: () => `crews Vehicles (and saddles Mounts) as though its power were ${st.n} greater`, // v1.144 (nightly)
+    crewedByBonus: () => `${(st.name || 'a named creature').replace(/\b[a-z]/g, (c) => c.toUpperCase())} crews this Vehicle as though its power were ${st.n} greater`, // v1.146
     noCreatureEtbTriggers: () => "creatures entering don't cause abilities to trigger", // v1.144 (nightly)
     nullRod: () => "activated abilities of artifacts can't be activated (anyone's)", // v1.133
     preventDmg: () => `prevent all ${st.combat ? 'combat ' : ''}damage that would be dealt ${st.to && st.by ? 'to and by' : st.to ? 'to' : 'by'} ${st.onAttached ? 'enchanted creature' : 'this card'}${st.fromCreatures ? ' by creatures' : ''}`,

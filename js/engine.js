@@ -250,7 +250,10 @@ export class Game {
     let n = 0; const own = /^\{(\d+)\}$/.exec(String(p.def.kw?.ward || '').trim()); if (own) n += +own[1];
     for (const a of this.allPerms()) if (a.attachedTo === p) for (const st of a.def.statics) if ((st.kind === 'attached' || (st.kind === 'attachedIf' && (!st.cond || this.condMet(a.controller, st.cond, a)))) && st.ward) n += st.ward; // v1.114: Winged Boots
     for (const src of p.controller?.battlefield || []) for (const st of src.def.statics) if (st.kind === 'anthem' && st.ward && st.filter && !(st.filter.other && src === p) && !(st.cond && !this.condMet(src.controller, st.cond, src))) {
-      this._staticEval = (this._staticEval || 0) + 1; let ok; try { ok = this.matchesFilter(p, st.filter, src.controller, src); } finally { this._staticEval--; }
+      this._staticEval = (this._staticEval || 0) + 1;
+      // v1.146: "Zords you control have ward {2}" also covers a parked Zord Vehicle (a Kindred artifact is a Zord even while it isn't a creature).
+      const f = st.filter.subtype && p.def.types.includes('kindred') && !/creature/i.test(st.text || '') ? { ...st.filter, types: [] } : st.filter;
+      let ok; try { ok = this.matchesFilter(p, f, src.controller, src); } finally { this._staticEval--; }
       if (ok) n += st.ward;
     }
     return n;
@@ -2144,7 +2147,7 @@ export class Game {
       });
       // Crew N: tap creatures with total power N or more; the Vehicle becomes a creature this turn.
       const crewN = parseInt(p.def.kw?.crew, 10);
-      if (crewN && !this.isCreature(p) && pl.battlefield.filter((c) => c !== p && this.isCreature(c) && !c.tapped).reduce((s2, c) => s2 + Math.max(0, this.power(c)), 0) >= crewN) {
+      if (crewN && !this.isCreature(p) && pl.battlefield.filter((c) => c !== p && this.isCreature(c) && !c.tapped).reduce((s2, c) => s2 + this.crewPower(c, p), 0) >= crewN) {
         acts.push({ type: 'crew', perm: p, n: crewN, label: `Crew ${p.def.name} (${crewN})` });
       }
       if (sorc && p.def.loyaltyAbilities.length && !p.flags.loyaltyUsed) {
@@ -3094,11 +3097,16 @@ export class Game {
   }
 
   // v1.144 (nightly): Cloudspire Captain — "crews Vehicles as though its power were 2 greater".
-  crewPower(c) { return Math.max(0, this.power(c) + c.def.statics.filter((st) => st.kind === 'crewBonus').reduce((k, st) => k + st.n, 0)); }
+  // v1.146: the Vehicle can favour a pilot by name (Tyrannosaurus Zord and Red Ranger); only the face that is up counts.
+  crewPower(c, vehicle = null) {
+    const own = c.def.statics.filter((st) => st.kind === 'crewBonus').reduce((k, st) => k + st.n, 0);
+    const pilot = (vehicle?.def.statics || []).filter((st) => st.kind === 'crewedByBonus' && st.name === c.def.name.toLowerCase()).reduce((k, st) => k + st.n, 0);
+    return Math.max(0, this.power(c) + own + pilot);
+  }
   async crew(pl, vehicle, n) {
     const cands = pl.battlefield.filter((c) => c !== vehicle && this.isCreature(c) && !c.tapped);
-    const picked = await pl.ctrl.chooseCards(this, pl, { title: `Crew ${vehicle.def.name}: tap creatures with total power ${n}+`, cards: cands, min: 1, max: cands.length, purpose: 'crew', need: n });
-    const power = picked.reduce((s2, c) => s2 + this.crewPower(c), 0);
+    const picked = await pl.ctrl.chooseCards(this, pl, { title: `Crew ${vehicle.def.name}: tap creatures with total power ${n}+`, cards: cands, min: 1, max: cands.length, purpose: 'crew', need: n, vehicle });
+    const power = picked.reduce((s2, c) => s2 + this.crewPower(c, vehicle), 0);
     if (power < n) { this.log(`Not enough power to crew ${vehicle.def.name}.`); return false; }
     for (const c of picked) c.tapped = true;
     this.th.crews.push({ v: vehicle.id, ids: picked.map((c) => c.id) }); // v1.115: "each creature that crewed it this turn"

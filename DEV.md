@@ -688,3 +688,12 @@ i's three opponents all play `PERSONALITY_KEYS[i % 4]` (js/sim.js records it as 
 - **Node:** `node tools/reportcard.mjs tools/decks/<file>.txt [games=50] [/tmp/realdata] [seed=1]` prints a report card
   against random Forge precons.
 - Tests: tests/run.mjs "Deck Report Card: grading function" and "a short fixed-seed batch returns every field".
+
+## v1.146: Zord Vehicles (custom Zordon cards)
+The five Zords and the Dragonzord are `Kindred Artifact — Zord Vehicle` with Crew 3 (Kindred keeps them Zord cards for searches and cost reduction).
+- "A creature you control named Red Ranger crews this Vehicle as though its power were 3 greater" → static `crewedByBonus` on the Vehicle;
+  `Game.crewPower(creature, vehicle)` adds it, and is used by the Crew button, paying the crew cost and the AI. Only the face that is up counts.
+- `wardTax`: "Zords you control have ward {2}" also covers a parked (Kindred, non-creature) Zord.
+- Time for the Megazord exiles by name, so parked Zords count. Titanus now says "permanents … named" (a parked Dragonzord counts).
+- Known gap: Dragon Dagger's "tapped and attacking" puts a Zord Vehicle in tapped, but it isn't a creature, so it doesn't attack.
+- Card pictures redrawn with tools/make_custom_card.py from the existing art crops. Tests: tests/custom.mjs "v1.146".

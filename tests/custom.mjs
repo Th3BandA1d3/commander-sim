@@ -115,6 +115,7 @@ await test('v1.68: Dev menu can add the starter deck back (owner only)', () => {
 });
 
 // v1.136: Zordon Power Rangers custom cards (owner TheBandAide, no art yet).
+const crewed = (z) => { z.flags.animated = true; z.flags.animatedEOT = true; return z; }; // v1.146: a Zord Vehicle that has been crewed this turn
 const Z = (n) => makeDef(trim(CUSTOM_CARDS.find((c) => c.name === n)));
 await test('v1.136: Zordon cards are owner-only; Rangers are found by either face name', () => {
   setCustomOwner('Someone'); assert.equal(customCard('Zordon'), null); assert.equal(customCard('Red Ranger'), null);
@@ -129,11 +130,12 @@ await test('v1.136: Zordon deck is 99 cards with no commander-only card in it', 
 });
 await test('v1.142: Zords — Tyrannosaurus gives every Zord +1/+1 per other Zord; every other Zord gives the others +1/+1 and all Zords its keyword', async () => {
   const g = game(); clear(g); const a = g.players[0];
-  const t = await onField(g, a, Z('Tyrannosaurus Zord')); assert.equal(g.power(t), 3, 'alone: no other Zords');
+  const t = crewed(await onField(g, a, Z('Tyrannosaurus Zord'))); assert.equal(g.power(t), 3, 'alone: no other Zords');
   const p = await onField(g, a, Z('Pterodactyl Zord'));
+  assert.equal(g.power(t), 5, 'a parked Zord still counts and still buffs'); crewed(p);
   assert.equal(g.power(t), 5, 'T-rex: +1 (one other Zord) +1 from Pterodactyl'); assert.equal(g.power(p), 4, 'Pterodactyl: +1 from T-rex');
   assert.ok(g.hasKw(p, 'flying') && g.hasKw(t, 'flying'), 'Pterodactyl flies itself, and gives flying to T-rex');
-  const sab = await onField(g, a, Z('Sabertooth Tiger Zord'));
+  const sab = crewed(await onField(g, a, Z('Sabertooth Tiger Zord')));
   assert.ok(g.hasKw(p, 'first strike') && g.hasKw(sab, 'first strike'));
   for (const n of ['Mastodon Zord', 'Triceratops Zord', 'Dragonzord', 'Titanus']) await onField(g, a, Z(n));
   // 7 Zords, 6 besides T-rex: every Zord +6 from T-rex; +1 from each of the six others except itself.
@@ -255,16 +257,18 @@ await test('v1.140: Power Bow — reach for anyone; Pink Ranger gets "{T}: 2 dam
   assert.ok(await g.activate(a, pk, i)); for (let k = 0; k < 10 && g.stack.length; k++) await g.resolveStack();
   assert.equal(b.life, life0 - 2, '2 damage to the opponent');
 });
-await test('v1.140: Dragon Dagger — Green Ranger attacks → a Zord from hand enters tapped and attacking and deals damage', async () => {
-  const g = game(); clear(g); const [a, b] = g.players;
-  const gr = await ranger(g, a, 'Tommy Oliver // Green Ranger'); const dd = await onField(g, a, Z('Dragon Dagger'));
-  await equipTo(g, a, dd, gr);
-  const zc = g.makeCard(Z('Pterodactyl Zord'), a); g.put(zc, a, 'hand');
-  a.ctrl.chooseCards = async (_g, _p, o) => o.cards.filter((c) => c === zc);
-  a.ctrl.declareAttackers = async () => [{ attacker: gr, defender: b }]; b.ctrl.declareBlockers = async () => [];
-  const life0 = b.life; await g.combatPhase(a);
-  assert.equal(zc.zone, 'battlefield'); assert.ok(zc.tapped, 'tapped');
-  assert.equal(b.life, life0 - 4 - 3, 'Green Ranger 3+1 and Pterodactyl 3 both hit');
+await test('v1.140: Dragon Dagger — Titanus from hand enters tapped and attacking; a Zord Vehicle enters too, but it is not a creature, so it does not attack (v1.146)', async () => {
+  for (const [name, extra] of [['Titanus', 5], ['Pterodactyl Zord', 0]]) {
+    const g = game(); clear(g); const [a, b] = g.players;
+    const gr = await ranger(g, a, 'Tommy Oliver // Green Ranger'); const dd = await onField(g, a, Z('Dragon Dagger'));
+    await equipTo(g, a, dd, gr);
+    const zc = g.makeCard(Z(name), a); g.put(zc, a, 'hand');
+    a.ctrl.chooseCards = async (_g, _p, o) => o.cards.filter((c) => c === zc);
+    a.ctrl.declareAttackers = async () => [{ attacker: gr, defender: b }]; b.ctrl.declareBlockers = async () => [];
+    const life0 = b.life; await g.combatPhase(a);
+    assert.equal(zc.zone, 'battlefield'); assert.ok(zc.tapped, 'tapped');
+    assert.equal(b.life, life0 - 4 - extra, name);
+  }
 });
 await test('v1.140: Dragon Dagger does nothing for a creature not named Green Ranger', async () => {
   const g = game(); clear(g); const [a, b] = g.players;
@@ -318,6 +322,68 @@ await test('v1.143: Ultrazord — indestructible; +1/+1 per Zord card you own in
   assert.equal(g.power(uz), 20, 'no growth at combat any more'); assert.ok(!uz.counters?.p1p1);
   await g.runEffects([{ type: 'destroy', target: { types: ['creature'], count: 1 } }], { source: ti, controller: b, targets: [[{ kind: 'perm', perm: uz }]] });
   assert.equal(uz.zone, 'battlefield', 'survives destroy');
+});
+
+// v1.146: the five Zords and the Dragonzord are Vehicles with Crew 3, each with its own Ranger as pilot.
+const PILOTS = [['Tyrannosaurus Zord', 'Jason Lee Scott // Red Ranger'], ['Mastodon Zord', 'Zack Taylor // Black Ranger'], ['Triceratops Zord', 'Billy Cranston // Blue Ranger'],
+  ['Sabertooth Tiger Zord', 'Trini Kwan // Yellow Ranger'], ['Pterodactyl Zord', 'Kimberly Hart // Pink Ranger'], ['Dragonzord', 'Tommy Oliver // Green Ranger']];
+const crewAct = (g, pl, v) => g.legalActions(pl).find((x) => x.type === 'crew' && x.perm === v);
+const myTurn = (g, pl) => { g.active = g.players.indexOf(pl); g.phase = 'main1'; };
+await test('v1.146: each Zord is a Kindred artifact Vehicle, not a creature, fully automated, still found as a Zord card', async () => {
+  for (const [z] of PILOTS) {
+    const d = Z(z); assert.deepEqual(unhandledOf(d), [], z); assert.ok(!d.isCreature && d.types.includes('artifact') && d.types.includes('kindred'), z);
+    assert.ok(d.subtypes.includes('zord') && d.subtypes.includes('vehicle'), z); assert.equal(String(d.kw.crew), '3', z);
+    const g = game(); clear(g); assert.ok(g.cardMatchesText(d, 'zord'), `${z}: searches for a Zord card find it`);
+  }
+});
+await test('v1.146: every Ranger crews its own Zord alone, even at 0 power; the wrong Ranger at 0 power and the unmorphed front face cannot', async () => {
+  for (const [i, [z, full]] of PILOTS.entries()) {
+    const g = game(); clear(g); const a = g.players[0]; myTurn(g, a);
+    const v = await onField(g, a, Z(z));
+    const front = await onField(g, a, Z(full)); assert.ok(!crewAct(g, a, v), `${z}: ${front.def.name} (not morphed) alone can't`); g.remove(front);
+    const wrong = await ranger(g, a, PILOTS[(i + 1) % 6][1]); wrong.counters.m1m1 = g.power(wrong); assert.ok(!crewAct(g, a, v), `${z}: ${wrong.def.name} gives no bonus`); g.remove(wrong);
+    const r = await ranger(g, a, full); r.counters.m1m1 = g.power(r); assert.equal(g.power(r), 0);
+    assert.equal(g.crewPower(r, v), 3); const act = crewAct(g, a, v); assert.ok(act, `${z}: ${r.def.name} alone can`);
+    a.ctrl.chooseCards = async () => [r]; assert.ok(await g.crew(a, v, act.n)); assert.ok(r.tapped && g.isCreature(v), z);
+  }
+});
+await test('v1.146: a crewed Zord attacks for its power, and damages the player', async () => {
+  const g = game(); clear(g); const [a, b] = g.players; myTurn(g, a);
+  const r = await ranger(g, a, 'Jason Lee Scott // Red Ranger'); const v = await onField(g, a, Z('Tyrannosaurus Zord')); v.sick = false;
+  a.ctrl.chooseCards = async () => [r]; await g.crew(a, v, 3);
+  a.ctrl.declareAttackers = async () => [{ attacker: v, defender: b }]; b.ctrl.declareBlockers = async () => [];
+  const life0 = b.life; await g.combatPhase(a); assert.equal(b.life, life0 - 3);
+});
+await test('v1.146: parked Zords keep ward {2} and can be targeted by Zordon; destroying one that is indestructible fails', async () => {
+  const g = game(); clear(g); const a = g.players[0];
+  await onField(g, a, Z('Mastodon Zord')); const t = await onField(g, a, Z('Tyrannosaurus Zord')); assert.equal(g.wardTax(t), 2);
+  const zo = await onField(g, a, Z('Zordon, Mentor of Eltar')); const ab = zo.def.activated[0]; const spec = ab.effects.find((e) => e.target).target;
+  assert.ok(g.legalTargets(spec, a, zo).some((x) => x.perm === t), 'Zordon can protect a parked Zord');
+  await g.runEffects(ab.effects, { source: zo, controller: a, targets: [[{ kind: 'perm', perm: t }]] }); assert.ok(g.hasKw(t, 'indestructible'));
+});
+await test('v1.146: the Megazord forms from parked, crewed or mixed Zords; the cards go to exile (Ultrazord counts them)', async () => {
+  for (const n of [0, 2, 5]) {
+    const g = game(); clear(g); const a = g.players[0];
+    const tm = await onField(g, a, Z('Time for the Megazord')); const zs = []; for (const x of five) zs.push(await onField(g, a, Z(x)));
+    zs.slice(0, n).forEach(crewed); assert.equal(zs.filter((z) => g.isCreature(z)).length, n);
+    await g.fireTriggers('endstep', { player: a }); await g.flushEvents?.(); for (let i = 0; i < 10 && g.stack.length; i++) await g.resolveStack();
+    assert.ok(a.battlefield.some((c) => c.isToken && c.def.name === 'Megazord'), `${n} crewed`); assert.ok(zs.every((z) => z.zone === 'exile'), `${n} crewed: exiled`);
+    assert.ok(tm.zone === 'battlefield');
+  }
+});
+await test('v1.146: full AI games with two Zordon decks finish without errors, and the AI crews its Zords', async () => {
+  const zc = CUSTOM_CARDS.filter((c) => c.id.startsWith('custom-zordon'));
+  const L = (n, c) => ({ name: n, type_line: `Basic Land — ${n}`, oracle_text: `({T}: Add {${c}}.)`, oracle_id: 'l:' + n, color_identity: [c], cmc: 0, mana_cost: '' });
+  const basics = [['Plains', 'W'], ['Island', 'U'], ['Swamp', 'B'], ['Mountain', 'R'], ['Forest', 'G']].map((x) => L(...x));
+  const five5 = { name: 'Prism Field', type_line: 'Land', oracle_text: '{T}: Add one mana of any color.', oracle_id: 'test:prism', color_identity: [], cmc: 0, mana_cost: '' };
+  const deck = { commanders: [zc[0]], cards: [...zc.slice(1), ...zc.slice(1), ...Array.from({ length: 38 }, (_, i) => (i < 8 ? five5 : basics[i % 5]))] };
+  let crews = 0;
+  for (let seed = 1; seed <= 6; seed++) {
+    const g = new Game({ players: [mkP('A', deck), mkP('B', deck)], seed, io: { assist: async () => {} }, settings: { maxTurns: 24 } });
+    const c0 = g.crew.bind(g); g.crew = async (...x) => { const ok = await c0(...x); if (ok) crews++; return ok; };
+    await g.run(); assert.ok(g.over, `seed ${seed} finished`);
+  }
+  assert.ok(crews > 0, 'the AI crewed at least one Zord');
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

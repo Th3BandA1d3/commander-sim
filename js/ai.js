@@ -198,7 +198,7 @@ export class AIController {
     }
     if (purpose === 'crew') {
       const need = arguments[2].need || 1; const out = []; let pw = 0;
-      for (const c of [...cards].sort((a, b) => (a.sick ? 0 : 1) - (b.sick ? 0 : 1) || g.power(a) - g.power(b))) { if (pw >= need) break; out.push(c); pw += g.crewPower ? g.crewPower(c) : Math.max(0, g.power(c)); }
+      for (const c of [...cards].sort((a, b) => (a.sick ? 0 : 1) - (b.sick ? 0 : 1) || g.power(a) - g.power(b))) { if (pw >= need) break; out.push(c); pw += g.crewPower ? g.crewPower(c, arguments[2].vehicle) : Math.max(0, g.power(c)); }
       return out;
     }
     // "Choose up to one … you may …" picks made on resolution: hurt opponents (negative) or help yourself.
@@ -355,7 +355,7 @@ export class AIController {
       if (g.phase !== 'main1' || g.activePlayer() !== pl) return -1;
       const v = a.perm; const crewers = pl.battlefield.filter((c) => c !== v && g.isCreature(c) && !c.tapped);
       const sick = crewers.filter((c) => c.sick && !g.hasKw(c, 'haste'));
-      const sickPower = sick.reduce((s2, c) => s2 + Math.max(0, g.power(c)), 0);
+      const sickPower = sick.reduce((s2, c) => s2 + g.crewPower(c, v), 0); // v1.146: a Ranger piloting its own Zord
       return !v.sick && (parseInt(v.def.power, 10) || 0) >= 3 && (sickPower >= a.n || crewers.length >= 2) ? 2 + rnd : -1;
     }
     if (a.type === 'handPut') return pl.landsPlayed >= (g.landCap ? g.landCap(pl) : pl.landLimit) && g.activePlayer() === pl ? 0.6 + rnd : -1; // v1.122: Talon Gates — after the land drop
