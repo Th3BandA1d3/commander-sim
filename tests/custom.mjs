@@ -386,5 +386,28 @@ await test('v1.146: full AI games with two Zordon decks finish without errors, a
   assert.ok(crews > 0, 'the AI crewed at least one Zord');
 });
 
+await test('v1.147: Ultrazord leaves in any way (dies, sacrificed, exiled, bounced, board wipe) → every Zord card you own in exile returns, not other cards or other players\' Zords', async () => {
+  const ways = {
+    dies: (g, a, u) => g.moveCard(u, 'graveyard'), sacrificed: (g, a, u) => g.sacrifice(u), exiled: (g, a, u) => g.moveCard(u, 'exile'), bounced: (g, a, u) => g.moveCard(u, 'hand'), tucked: (g, a, u) => g.moveCard(u, 'library'),
+    shrunk: async (g, a, u) => { u.counters.m1m1 = 99; await g.checkSBA(); },
+  };
+  for (const [way, go] of Object.entries(ways)) {
+    const g = game(); clear(g); const [a, b] = g.players;
+    // the real route: the five Zords form the Megazord, then Titanus, Megazord and Dragonzord form the Ultrazord
+    const tm = await onField(g, a, Z('Time for the Megazord')); for (const n of five) await onField(g, a, Z(n));
+    await g.runEffects(endStep(tm.def).effects, { source: tm, controller: a, targets: [] });
+    const ti = await onField(g, a, Z('Titanus')); await onField(g, a, Z('Dragonzord'));
+    await g.runEffects(ti.def.activated[0].effects, { source: ti, controller: a, targets: [] });
+    const uz = a.battlefield.find((c) => c.def.name === 'Ultrazord'); assert.ok(uz, way); assert.deepEqual(unhandledOf(uz.def), []); assert.equal(uz.def.triggers.length, 2);
+    assert.equal(g.power(uz), 12 + 1 + 7);
+    const other = g.makeCard(bear(), a); g.put(other, a, 'exile'); const theirs = g.makeCard(Z('Mastodon Zord'), b); g.put(theirs, b, 'exile');
+    await go(g, a, uz); await g.flushEvents?.(); for (let i = 0; i < 10 && g.stack.length; i++) await g.resolveStack();
+    assert.ok(!a.battlefield.includes(uz), `${way}: Ultrazord is gone`);
+    for (const n of [...five, 'Dragonzord', 'Titanus']) assert.equal(a.battlefield.filter((c) => c.def.name === n).length, 1, `${way}: ${n} is back`);
+    assert.equal(other.zone, 'exile', way); assert.equal(theirs.zone, 'exile', way);
+    assert.ok(!a.battlefield.some((c) => c.def.name === 'Megazord'), 'the Megazord token does not come back');
+  }
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

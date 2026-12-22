@@ -697,3 +697,8 @@ The five Zords and the Dragonzord are `Kindred Artifact — Zord Vehicle` with C
 - Time for the Megazord exiles by name, so parked Zords count. Titanus now says "permanents … named" (a parked Dragonzord counts).
 - Known gap: Dragon Dagger's "tapped and attacking" puts a Zord Vehicle in tapped, but it isn't a creature, so it doesn't attack.
 - Card pictures redrawn with tools/make_custom_card.py from the existing art crops. Tests: tests/custom.mjs "v1.146".
+
+## v1.147: Ultrazord returns the Zords
+- Ultrazord: "When this creature leaves the battlefield, return all Zord cards you own in exile to the battlefield." New general effect
+  `returnOwnedExile` ("return all <type> cards you own in exile to the battlefield"). It returns every Zord card you own in exile,
+  however it got there; tokens (Megazord) don't come back. Tests: tests/custom.mjs "v1.147".

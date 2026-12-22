@@ -163,6 +163,7 @@ const E = {
   selfToBottom: () => "put this card on the bottom of its owner's library",
   redirect: () => 'change the target of a spell that has a single target (to another legal target)',
   extraLandManaEot: (e) => `until end of turn, whenever a player taps a ${e.sub} for mana, they add an additional {${e.color}}`,
+  returnOwnedExile: (e) => `return all ${e.filter || ''} cards you own in exile to the battlefield${e.tapped ? ' tapped' : ''}`, // v1.147
   returnExiledWith: (e) => `put a ${e.filter || ''} card exiled with this permanent onto the battlefield under your control${e.tapped ? ' tapped' : ''}${e.counters ? ` with ${e.counters} additional +1/+1 counters` : ''}`,
   imprintHand: (e) => `you may exile a ${e.filter ? e.filter + ' ' : ''}card from your hand (this permanent remembers it)`,
   pumpOrShrink: (e) => `the target creature gets +${e.p}/+${e.t} or -${e.p}/-${e.t} until end of turn (your choice)`,

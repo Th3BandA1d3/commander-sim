@@ -3790,6 +3790,8 @@ rule(/^defending player sacrifices (?:a|an) (creature|artifact|enchantment|perma
 rule(/^(?:it|~|he|she) deals that much damage to each other opponent$/, () => ({ type: 'damage', n: 'x', xCount: '@amount', who: 'eachOtherOpponent' }));
 // Carmen: "Return up to one target permanent card with mana value less than or equal to ~'s power from your graveyard to the battlefield."
 rule(/^return up to one target (.*?)card with mana value less than or equal to ~'s power from your graveyard to the battlefield$/, (m) => ({ type: 'reanimate', filter: (m[1].trim() || 'permanent'), maxCmc: '@selfPower', dest: 'battlefield', from: 'you', may: true }));
+// v1.147: Ultrazord — "Return all Zord cards you own in exile to the battlefield."
+rule(/^(?:return|put) all ([a-z]+(?: creature)?) cards you own in exile (?:to|onto) the battlefield( tapped)?$/, (m) => ({ type: 'returnOwnedExile', filter: m[1], tapped: !!m[2] }));
 // v1.136: combining named permanents (Time for the Megazord, Titanus).
 // "Exile ~ and creatures you control named Megazord and Dragonzord." — one of each name, plus this permanent.
 const nameList = (t) => t.split(/,\s*(?:and\s+)?|\s+and\s+/).map((x) => x.trim()).filter(Boolean);

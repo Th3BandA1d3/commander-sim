@@ -4691,6 +4691,13 @@ export class Game {
         return;
       }
       // The Darkness Crystal: a creature card it exiled comes back under your control.
+      case 'returnOwnedExile': { // v1.147: Ultrazord — every card of that type you own in exile comes back (tokens don't exist there)
+        const back = pl.exile.filter((c) => !c.isToken && (!c.owner || c.owner === pl) && c.def.isPermanentCard && this.cardMatchesText(c.def, e.filter));
+        if (!back.length) return;
+        this.log(`${pl.name} returns ${back.map((c) => c.def.name).join(', ')} from exile to the battlefield.`);
+        for (const c of back) { await this.moveCard(c, 'battlefield', { controller: pl }); if (e.tapped && c.zone === 'battlefield') c.tapped = true; }
+        return;
+      }
       case 'returnExiledWith': {
         const cands = this.exiledWith(source).filter((c) => !e.filter || this.cardMatchesText(c.def, e.filter));
         if (!cands.length) return;
