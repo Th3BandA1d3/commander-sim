@@ -2147,7 +2147,7 @@ export class Game {
       // Crew N: tap creatures with total power N or more; the Vehicle becomes a creature this turn.
       // v1.148: a Vehicle that is already a creature can be crewed too when that does something ("Whenever ~ becomes crewed").
       const crewN = parseInt(p.def.kw?.crew, 10);
-      if (crewN && (!this.isCreature(p) || p.def.triggers.some((t) => t.on?.some((o) => o.event === 'crewed'))) && pl.battlefield.filter((c) => c !== p && this.isCreature(c) && !c.tapped).reduce((s2, c) => s2 + this.crewPower(c, p), 0) >= crewN) {
+      if (crewN && (!this.isCreature(p) || this.crewPowersUp(p)) && pl.battlefield.filter((c) => c !== p && this.isCreature(c) && !c.tapped).reduce((s2, c) => s2 + this.crewPower(c, p), 0) >= crewN) {
         acts.push({ type: 'crew', perm: p, n: crewN, label: `Crew ${p.def.name} (${crewN})` });
       }
       if (sorc && p.def.loyaltyAbilities.length && !p.flags.loyaltyUsed) {
@@ -3102,6 +3102,10 @@ export class Game {
     const own = c.def.statics.filter((st) => st.kind === 'crewBonus').reduce((k, st) => k + st.n, 0);
     const pilot = (vehicle?.def.statics || []).filter((st) => st.kind === 'crewedByBonus' && st.name === c.def.name.toLowerCase()).reduce((k, st) => k + st.n, 0);
     return Math.max(0, this.power(c) + own + pilot);
+  }
+  // v1.149: a Vehicle that is already a creature is worth crewing only while a "becomes crewed" ability can still trigger this turn.
+  crewPowersUp(v) {
+    return v.def.triggers.some((t, i) => t.on?.some((o) => o.event === 'crewed') && !(t.oncePerTurn && this.onceUsed(`trig:${v.id}:${v.ts || 0}:${i}`)));
   }
   async crew(pl, vehicle, n) {
     const cands = pl.battlefield.filter((c) => c !== vehicle && this.isCreature(c) && !c.tapped);

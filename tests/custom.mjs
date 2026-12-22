@@ -378,6 +378,18 @@ await test('v1.148: a Zord cast this turn cannot attack yet but can crew another
   assert.ok(crewAct(g, a, cart)); a.ctrl.chooseCards = async (_g, _p, o) => o.cards.slice(0, 1); assert.ok(await g.crew(a, cart, 1)); await onField(g, a, bear());
   assert.ok(g.isCreature(cart)); assert.ok(!crewAct(g, a, cart));
 });
+await test('v1.149: the crew bonus works once each turn: no second +2/+2, Crew is not offered again, and it is back next turn', async () => {
+  for (const [z, full] of PILOTS) {
+    const g = game(); clear(g); const a = g.players[0]; myTurn(g, a);
+    const v = await onField(g, a, Z(z)); const r = await ranger(g, a, full); const ogre = await onField(g, a, card('Ogre', 'Creature — Ogre', '', { power: '3', toughness: '3' }));
+    const p0 = g.power(v); a.ctrl.chooseCards = async () => [r]; assert.ok(crewAct(g, a, v), z);
+    await g.crew(a, v, 3); await settle(g); assert.equal(g.power(v), p0 + 2, z);
+    assert.ok(!crewAct(g, a, v), `${z}: not offered again this turn`);
+    a.ctrl.chooseCards = async () => [ogre]; await g.crew(a, v, 3); await settle(g); assert.equal(g.power(v), p0 + 2, `${z}: no second bonus`);
+    g.turn += 1; r.tapped = false; ogre.tapped = false; v.temp = [];
+    assert.ok(crewAct(g, a, v), `${z}: offered next turn`); a.ctrl.chooseCards = async () => [ogre]; await g.crew(a, v, 3); await settle(g); assert.equal(g.power(v), p0 + 2, `${z}: works next turn`);
+  }
+});
 await test('v1.146: the Megazord forms whether or not any Zord was crewed; the cards go to exile (Ultrazord counts them)', async () => {
   for (const n of [0, 2, 5]) {
     const g = game(); clear(g); const a = g.players[0];

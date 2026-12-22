@@ -693,6 +693,8 @@ i's three opponents all play `PERSONALITY_KEYS[i % 4]` (js/sim.js records it as 
 The five Zords and the Dragonzord are `Legendary Artifact Creature — Zord Vehicle`, Crew 3. They always are creatures; crewing is a power-up.
 - "Whenever this Vehicle becomes crewed, …" → trigger event `crewed` (fired by `Game.crew`). A Vehicle that is already a creature is offered
   Crew only if it has such a trigger. "If a creature named Red Ranger crewed it this turn" → cond `crewedByName` (`th.crews[].names`).
+- v1.149: the crew bonus "triggers only once each turn"; Crew is not offered again that turn (`Game.crewPowersUp`). If another creature crews first,
+  the Ranger bonus is missed that turn (owner accepted this).
 - "A creature you control named Red Ranger crews this Vehicle as though its power were 3 greater" → static `crewedByBonus` on the Vehicle;
   `Game.crewPower(creature, vehicle)` adds it. Only the face that is up counts.
 - AI: crews a creature Vehicle once a turn, before attacking, with its own Ranger or with creatures that can't attack this turn.
