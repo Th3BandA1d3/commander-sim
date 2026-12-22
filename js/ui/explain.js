@@ -111,7 +111,7 @@ export function explainCond(c) {
     evolve: 'the entering creature has more power or more toughness than this card (evolve)', training: 'it attacks with another creature with greater power (training)',
     dethrone: 'it attacks the player with the most life or tied for most (dethrone)',
     not: `not (${explainCond(c.c)})`, all: (c.of || []).map(explainCond).join(' and ') || 'all of these hold', cityBlessing: "you have the city's blessing (ascend)",
-    leftGy: `a ${c.what ? c.what + ' ' : ''}card left your graveyard this turn`, controlNames: `you control ${(c.names || []).join(' and ')}`, exiledThisWay: `${c.min} or more permanents were exiled this way`, namedSelf: `you control ${c.min} or more ${c.what}s with this card's name`,
+    leftGy: `a ${c.what ? c.what + ' ' : ''}card left your graveyard this turn`, crewedByName: `${c.name || 'a named creature'} crewed this Vehicle this turn`, controlNames: `you control ${(c.names || []).join(' and ')}`, exiledThisWay: `${c.min} or more permanents were exiled this way`, namedSelf: `you control ${c.min} or more ${c.what}s with this card's name`,
     countPhrase: c.max === 0 ? `there are no ${String(c.phrase).replace(/ on the battlefield$/, ' on the battlefield')}` : `there are ${c.min} or more ${c.phrase}`,
     oppMoreLife: 'an opponent has more life than you', subjectPT: `that creature is ${c.p}/${c.t}`, thatHand: c.max ? `that player has ${c.max} or fewer cards in hand` : 'that player has no cards in hand',
     selfAttacking: 'this card is attacking', selfCounters: `this card has ${c.min} or more ${c.kind} counters`,
@@ -413,7 +413,7 @@ export const EVENTS = {
   etb: 'enters', landToGy: 'one or more land cards are put into your graveyard', dies: 'dies', attacks: 'attacks', combatDamage: 'deals combat damage to a player', combatDamageOnce: 'deal combat damage to a player (once per combat)', cast: 'a spell is cast',
   upkeep: 'upkeep', drawstep: 'draw step', endstep: 'end step', combat: 'beginning of combat', main1: 'first main phase', main2: 'second main phase', leaves: 'leaves the battlefield', toGy: 'goes to a graveyard',
   blocks: 'blocks', blocked: 'becomes blocked', blockedBy: 'becomes blocked by a creature (once for each blocker)', draw: 'a card is drawn', gainLife: 'life is gained', loseLife: 'life is lost', boast: 'you activate a boast ability', sacrificed: 'a permanent is sacrificed', youAttack: 'you attack', landfall: 'a land enters',
-  cycled: 'a card is cycled', ringTempts: 'the Ring tempts you', targetedByAbility: 'one or more of your creatures become the target of an activated ability', tapped: 'becomes tapped', dealtDamage: 'is dealt damage', countersPut: '+1/+1 counters are put on it', playerAttacked: 'the enchanted player is attacked',
+  crewed: 'becomes crewed', cycled: 'a card is cycled', ringTempts: 'the Ring tempts you', targetedByAbility: 'one or more of your creatures become the target of an activated ability', tapped: 'becomes tapped', dealtDamage: 'is dealt damage', countersPut: '+1/+1 counters are put on it', playerAttacked: 'the enchanted player is attacked',
   becameTarget: "becomes the target of an opponent's spell or ability", becameTargetAny: 'becomes the target of a spell or ability', dealsDamagePlayer: 'deals damage to a player', landPlayed: 'plays a land', dealsDamage: 'deals damage', combatDamageCreature: 'deals combat damage to a creature', becameTargetSpell: 'becomes the target of a spell',
   sourceDamageOnce: 'deals damage (once for each batch of damage)',
 

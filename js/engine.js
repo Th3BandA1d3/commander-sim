@@ -251,9 +251,7 @@ export class Game {
     for (const a of this.allPerms()) if (a.attachedTo === p) for (const st of a.def.statics) if ((st.kind === 'attached' || (st.kind === 'attachedIf' && (!st.cond || this.condMet(a.controller, st.cond, a)))) && st.ward) n += st.ward; // v1.114: Winged Boots
     for (const src of p.controller?.battlefield || []) for (const st of src.def.statics) if (st.kind === 'anthem' && st.ward && st.filter && !(st.filter.other && src === p) && !(st.cond && !this.condMet(src.controller, st.cond, src))) {
       this._staticEval = (this._staticEval || 0) + 1;
-      // v1.146: "Zords you control have ward {2}" also covers a parked Zord Vehicle (a Kindred artifact is a Zord even while it isn't a creature).
-      const f = st.filter.subtype && p.def.types.includes('kindred') && !/creature/i.test(st.text || '') ? { ...st.filter, types: [] } : st.filter;
-      let ok; try { ok = this.matchesFilter(p, f, src.controller, src); } finally { this._staticEval--; }
+      let ok; try { ok = this.matchesFilter(p, st.filter, src.controller, src); } finally { this._staticEval--; }
       if (ok) n += st.ward;
     }
     return n;
@@ -661,6 +659,7 @@ export class Game {
       case 'uniqueName': { const s = ctx?.subject; if (!s) return false; const ctl = s.controller || pl; return !ctl.battlefield.some((q) => q !== s && this.isCreature(q) && q.def.name === s.def.name) && !ctl.graveyard.some((q) => q.def.isCreature && q.def.name === s.def.name); }
       case 'diedThisTurn': return this.histList('died', { ctl: c.any ? null : pl, what: c.what === 'creature' ? null : c.what }).filter((r) => !c.other || r.c.id !== source?.id).length >= (c.min || 1);
       case 'leftGy': return this.th.leftGy.some((r) => r.owner === pl.index && (!c.what || this.histMatch(r.c, c.what)));
+      case 'crewedByName': return this.th.crews.some((r) => r.v === source?.id && r.names?.includes(c.name)); // v1.148: Zords
       case 'controlNames': return c.names.every((n) => pl.battlefield.some((q) => q.def.name.toLowerCase() === n)); // v1.136: Titanus
       case 'exiledThisWay': return (ctx?.memo?.exiledN || 0) >= c.min; // v1.136: "If three permanents were exiled this way"
       case 'namedSelf': return !!source && pl.battlefield.filter((q) => q.def.name === source.def.name && (c.what !== 'creature' || this.isCreature(q))).length >= c.min;
@@ -2146,8 +2145,9 @@ export class Game {
         acts.push({ type: 'activate', perm: p, index: idx, label: `${p.def.name}: ${ab.text.slice(0, 60)}` });
       });
       // Crew N: tap creatures with total power N or more; the Vehicle becomes a creature this turn.
+      // v1.148: a Vehicle that is already a creature can be crewed too when that does something ("Whenever ~ becomes crewed").
       const crewN = parseInt(p.def.kw?.crew, 10);
-      if (crewN && !this.isCreature(p) && pl.battlefield.filter((c) => c !== p && this.isCreature(c) && !c.tapped).reduce((s2, c) => s2 + this.crewPower(c, p), 0) >= crewN) {
+      if (crewN && (!this.isCreature(p) || p.def.triggers.some((t) => t.on?.some((o) => o.event === 'crewed'))) && pl.battlefield.filter((c) => c !== p && this.isCreature(c) && !c.tapped).reduce((s2, c) => s2 + this.crewPower(c, p), 0) >= crewN) {
         acts.push({ type: 'crew', perm: p, n: crewN, label: `Crew ${p.def.name} (${crewN})` });
       }
       if (sorc && p.def.loyaltyAbilities.length && !p.flags.loyaltyUsed) {
@@ -3109,9 +3109,10 @@ export class Game {
     const power = picked.reduce((s2, c) => s2 + this.crewPower(c, vehicle), 0);
     if (power < n) { this.log(`Not enough power to crew ${vehicle.def.name}.`); return false; }
     for (const c of picked) c.tapped = true;
-    this.th.crews.push({ v: vehicle.id, ids: picked.map((c) => c.id) }); // v1.115: "each creature that crewed it this turn"
-    vehicle.flags.animated = true; vehicle.flags.animatedEOT = true;
+    this.th.crews.push({ v: vehicle.id, ids: picked.map((c) => c.id), names: picked.map((c) => c.def.name.toLowerCase()) }); // v1.115: "each creature that crewed it this turn"
+    if (!this.isCreature(vehicle)) { vehicle.flags.animated = true; vehicle.flags.animatedEOT = true; }
     this.log(`${pl.name} crews ${vehicle.def.name}.`);
+    await this.fireTriggers('crewed', { subject: vehicle, player: pl }); // v1.148
     this.io.update();
     return true;
   }

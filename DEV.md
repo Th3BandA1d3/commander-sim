@@ -689,16 +689,14 @@ i's three opponents all play `PERSONALITY_KEYS[i % 4]` (js/sim.js records it as 
   against random Forge precons.
 - Tests: tests/run.mjs "Deck Report Card: grading function" and "a short fixed-seed batch returns every field".
 
-## v1.146: Zord Vehicles (custom Zordon cards)
-The five Zords and the Dragonzord are `Kindred Artifact — Zord Vehicle` with Crew 3 (Kindred keeps them Zord cards for searches and cost reduction).
+## v1.148: Zords are creatures and Vehicles (includes v1.146 and v1.147, released together)
+The five Zords and the Dragonzord are `Legendary Artifact Creature — Zord Vehicle`, Crew 3. They always are creatures; crewing is a power-up.
+- "Whenever this Vehicle becomes crewed, …" → trigger event `crewed` (fired by `Game.crew`). A Vehicle that is already a creature is offered
+  Crew only if it has such a trigger. "If a creature named Red Ranger crewed it this turn" → cond `crewedByName` (`th.crews[].names`).
 - "A creature you control named Red Ranger crews this Vehicle as though its power were 3 greater" → static `crewedByBonus` on the Vehicle;
-  `Game.crewPower(creature, vehicle)` adds it, and is used by the Crew button, paying the crew cost and the AI. Only the face that is up counts.
-- `wardTax`: "Zords you control have ward {2}" also covers a parked (Kindred, non-creature) Zord.
-- Time for the Megazord exiles by name, so parked Zords count. Titanus now says "permanents … named" (a parked Dragonzord counts).
-- Known gap: Dragon Dagger's "tapped and attacking" puts a Zord Vehicle in tapped, but it isn't a creature, so it doesn't attack.
-- Card pictures redrawn with tools/make_custom_card.py from the existing art crops. Tests: tests/custom.mjs "v1.146".
-
-## v1.147: Ultrazord returns the Zords
+  `Game.crewPower(creature, vehicle)` adds it. Only the face that is up counts.
+- AI: crews a creature Vehicle once a turn, before attacking, with its own Ranger or with creatures that can't attack this turn.
+- Titanus counts "permanents … named" Megazord and Dragonzord.
 - Ultrazord: "When this creature leaves the battlefield, return all Zord cards you own in exile to the battlefield." New general effect
-  `returnOwnedExile` ("return all <type> cards you own in exile to the battlefield"). It returns every Zord card you own in exile,
-  however it got there; tokens (Megazord) don't come back. Tests: tests/custom.mjs "v1.147".
+  `returnOwnedExile`. It returns every Zord card you own in exile, however it got there; tokens (Megazord) don't come back.
+- Card pictures redrawn with tools/make_custom_card.py from the existing art crops. Tests: tests/custom.mjs "v1.146"–"v1.148".

@@ -198,7 +198,8 @@ export class AIController {
     }
     if (purpose === 'crew') {
       const need = arguments[2].need || 1; const out = []; let pw = 0;
-      for (const c of [...cards].sort((a, b) => (a.sick ? 0 : 1) - (b.sick ? 0 : 1) || g.power(a) - g.power(b))) { if (pw >= need) break; out.push(c); pw += g.crewPower ? g.crewPower(c, arguments[2].vehicle) : Math.max(0, g.power(c)); }
+      const veh = arguments[2].vehicle; const pilot = (c) => (veh?.def.statics.some((st) => st.kind === 'crewedByBonus' && st.name === c.def.name.toLowerCase()) ? 0 : 1); // v1.148: the Zord's own Ranger first
+      for (const c of [...cards].sort((a, b) => pilot(a) - pilot(b) || (a.sick ? 0 : 1) - (b.sick ? 0 : 1) || g.power(a) - g.power(b))) { if (pw >= need) break; out.push(c); pw += g.crewPower ? g.crewPower(c, arguments[2].vehicle) : Math.max(0, g.power(c)); }
       return out;
     }
     // "Choose up to one … you may …" picks made on resolution: hurt opponents (negative) or help yourself.
@@ -354,6 +355,13 @@ export class AIController {
     if (a.type === 'crew') {
       if (g.phase !== 'main1' || g.activePlayer() !== pl) return -1;
       const v = a.perm; const crewers = pl.battlefield.filter((c) => c !== v && g.isCreature(c) && !c.tapped);
+      // v1.148: a Zord is already a creature, so crewing is a power-up: once a turn, for one that can attack, with its own Ranger or creatures that can't attack anyway.
+      if (g.isCreature(v)) {
+        if (v.tapped || (v.sick && !g.hasKw(v, 'haste')) || g.th.crews.some((r) => r.v === v.id)) return -1;
+        const own = crewers.some((c) => v.def.statics.some((st) => st.kind === 'crewedByBonus' && st.name === c.def.name.toLowerCase()));
+        const idle = crewers.filter((c) => c.sick && !g.hasKw(c, 'haste')).reduce((s2, c) => s2 + g.crewPower(c, v), 0);
+        return own || idle >= a.n ? 2 + rnd : -1;
+      }
       const sick = crewers.filter((c) => c.sick && !g.hasKw(c, 'haste'));
       const sickPower = sick.reduce((s2, c) => s2 + g.crewPower(c, v), 0); // v1.146: a Ranger piloting its own Zord
       return !v.sick && (parseInt(v.def.power, 10) || 0) >= 3 && (sickPower >= a.n || crewers.length >= 2) ? 2 + rnd : -1;

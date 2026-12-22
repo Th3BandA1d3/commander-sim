@@ -1929,6 +1929,7 @@ export function parseCond(c) {
   c = c.trim(); let m;
   if ((m = /^you control (?:creatures |permanents |artifacts |a creature |a permanent )?named (.+)$/.exec(c))) return { k: 'controlNames', names: m[1].split(/,\s*(?:and\s+)?|\s+and\s+/).map((x) => x.trim()).filter(Boolean) }; // v1.136: Titanus
   if ((m = /^you control (one|two|three|four|five|six|seven|eight|nine|ten|twenty|\d+) or more ([a-z]+?)s? named ~$/.exec(c))) return { k: 'namedSelf', min: wordToNum(m[1], 1), what: m[2] };
+  if ((m = /^a creature named (.+?) crewed (?:it|~) this turn$/.exec(c))) return { k: 'crewedByName', name: m[1] }; // v1.148: Zords
   if (/^you control your commander$|^you control a commander$/.test(c)) return { k: 'commander' };
   if (/^it's your turn$/.test(c)) return { k: 'myTurn' };
   if (/^it's not your turn$/.test(c)) return { k: 'notMyTurn' };
@@ -2880,6 +2881,7 @@ function parseTrigger(p) {
   if ((m = /^when you cast ~, (.+)$/.exec(l))) return trig({ event: 'cast', self: true }, m[1]);
   if ((m = /^when you cast an? (creature|artifact|enchantment|instant|sorcery|noncreature|instant or sorcery|multicolored|blue|black|red|green|white) spell, (sacrifice ~)$/.exec(l))) return trig({ event: 'cast', scope: 'you', castFilter: m[1] }, m[2]); // v1.135: Skittering Horror
   if ((m = new RegExp(`^whenever ${SELF} is dealt damage, (.+)$`).exec(l))) return trig({ event: 'dealtDamage', self: true }, m[1]);
+  if ((m = new RegExp(`^whenever ${SELF} becomes crewed, (.+)$`).exec(l))) return trig({ event: 'crewed', self: true }, m[1]); // v1.148: Zords
   if ((m = new RegExp(`^whenever ${SELF} becomes tapped, (.+)$`).exec(l))) return trig({ event: 'tapped', self: true }, m[1]);
   if ((m = new RegExp(`^whenever ${SELF} becomes tapped during your turn, (.+)$`).exec(l))) return trig({ event: 'tapped', self: true, yourTurn: true }, m[1]); // v1.115: Dionus's granted ability
   if ((m = new RegExp(`^whenever ${SELF} attacks a player, (.+)$`).exec(l))) return trig({ event: 'attacks', self: true, atPlayer: true }, m[1]);
