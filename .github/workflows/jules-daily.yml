@@ -1,0 +1,23 @@
+# Hands 15 queued card-fix issues a day to Jules (Google's free coding agent; free plan ≈ 15 tasks/day) by moving them from
+# label `jules-queue` to label `jules`. No AI runs here. The Mon/Wed/Fri Claude run fills the queue and reviews Jules's PRs.
+name: Jules daily batch
+on:
+  schedule:
+    - cron: '17 13 * * *'   # 8:17 AM Detroit (EST)
+  workflow_dispatch:
+permissions:
+  issues: write
+jobs:
+  batch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Move 15 issues from jules-queue to jules
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh api "repos/$REPO/issues?labels=jules-queue&state=open&sort=created&direction=asc&per_page=15" --jq '.[].number' | while read n; do
+            gh api -X POST "repos/$REPO/issues/$n/labels" -f "labels[]=jules" > /dev/null
+            gh api -X DELETE "repos/$REPO/issues/$n/labels/jules-queue" > /dev/null || true
+            echo "handed #$n to Jules"
+          done
