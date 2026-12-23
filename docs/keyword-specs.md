@@ -68,3 +68,12 @@ Gemini's second reply is weaker: it paraphrased card text instead of quoting it,
 | Absorb, Aura swap, Transfigure, Frenzy, Ripple | 1 each | Single cards (Lymph Sliver, Arcanum Wings, Fleshwrither, Frenzy Sliver, Thrumming Stone). Use the real text. Absorb prevents N of the damage each time a source deals damage to it, not "each turn". |
 | Forecast, Infinity | 0 left | Already handled. |
 | Hidden agenda, Space sculptor | skip | Conspiracy draft / Un-set: not legal in Commander (Gemini agrees). |
+
+## Batch 3 (Gemini's last reply: Storied, Heal)
+
+Gemini didn't know either one. From the card data:
+
+| Keyword | Left | Notes |
+|---|---|---|
+| Storied | 9 of 10 | Real reminder: "If you control three or more artifacts, legendaries, and/or Sagas, you have an enduring story for the rest of the game." A per-player designation that never goes away; cards then check "If you have an enduring story, …" (Balin, Loremaster; Bifur; Bombur …). Small build: a player flag set by a state check, plus the condition. |
+| Heal | 0 | No card in the current card data uses it (Gemini calls it non-standard). Recheck when the card data updates. |
