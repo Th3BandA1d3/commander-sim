@@ -1,5 +1,6 @@
-// Next card-fix issues for Jules (Google's free coding agent): the most important Commander-legal cards that need only a
-// small fix (at most 2 unhandled sentences, none on the "needs a bigger change" skip list), as GitHub issue drafts.
+// Next small card-fix issues: the most important Commander-legal cards that need only a small fix (at most 2 unhandled
+// sentences, none on the "needs a bigger change" skip list), as GitHub issue drafts (label `card-fix`).
+// (Built for Google's Jules, which shut down on Dec 31, 2026; the Mon/Wed/Fri Claude run now works this queue itself.)
 //   node tools/priority.mjs --json --top 3000 > /tmp/pr.json
 //   node tools/jules-queue.mjs /tmp/pr.json 45 "<names with an open issue, one per line in a file>"  → JSON lines {title, body}
 // The Mon/Wed/Fri Claude run creates these issues with label `jules-queue`; .github/workflows/jules-daily.yml moves 15 a
