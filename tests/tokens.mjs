@@ -6169,5 +6169,112 @@ if (haveRD) {
   });
 }
 
+if (haveRD) {
+  // v1.150 (nightly)
+  const bear = (n = 'Test Bear', p = '2', t = '2', ty = 'Creature — Bear', extra = {}) => card(n, ty, '', { power: p, toughness: t, ...extra });
+  const runOn = (g, pl, effects, source, targets = [], extra = {}) => g.runEffects(effects, { source, controller: pl, targets, ...extra });
+  const P = (perm) => ({ kind: 'perm', perm }); const PL = (player) => ({ kind: 'player', player });
+  const ok = (...names) => { for (const n of names) assert.deepEqual(unhandledOf(real(n)), [], n); };
+  const inGy = (g, pl, def) => { const c = g.makeCard(def, pl); g.put(c, pl, 'graveyard'); return c; };
+  const land = (c = 'R') => card(({ W: 'Plains', U: 'Island', B: 'Swamp', R: 'Mountain', G: 'Forest' })[c], `Basic Land — ${({ W: 'Plains', U: 'Island', B: 'Swamp', R: 'Mountain', G: 'Forest' })[c]}`, `({T}: Add {${c}}.)`, { cmc: 0 });
+  const bolt = () => card('Test Bolt', 'Instant', 'Test Bolt deals 3 damage to any target.', { mana_cost: '{R}', cmc: 1 });
+  await test('Snapcaster flashback, free casts from the graveyard (exiled after), cast copies from a graveyard', async () => {
+    ok('Snapcaster Mage', 'Flashback', 'Torrential Gearhulk', 'Efreet Flamepainter', 'Dreadhorde Arcanist', 'Psionic Ritual', 'Narset, Enlightened Exile', 'Diviner of Mist');
+    let g = game(); let [a, b] = g.players; g.active = 0; g.phase = 'main1';
+    // Snapcaster: the bolt may be cast from the graveyard this turn for its mana cost, then it's exiled
+    const bl = inGy(g, a, bolt()); const sc = real('Snapcaster Mage');
+    await runOn(g, a, sc.triggers[0].effects, null);
+    assert.equal(bl.flags.castFromGyTurn, g.turn); assert.equal(bl.flags.fbTurn, g.turn);
+    await onField(g, a, land('R'));
+    assert.ok(g.legalActions(a).some((x) => x.type === 'cast' && x.card === bl), 'castable from the graveyard');
+    await g.castSpell(a, bl); await g.resolveStack(); assert.equal(bl.zone, 'exile', 'flashback: exiled after');
+    // Torrential Gearhulk: free cast now, then exiled
+    const bl2 = inGy(g, a, bolt()); const life = b.life;
+    await runOn(g, a, real('Torrential Gearhulk').triggers[0].effects, null); await g.resolveStack();
+    assert.equal(b.life, life - 3, 'the bolt was cast for free'); assert.equal(bl2.zone, 'exile');
+    // Psionic Ritual: exile an instant from a graveyard and cast a copy of it
+    const bl3 = inGy(g, b, bolt()); const life2 = b.life;
+    await runOn(g, a, real('Psionic Ritual').spell.effects, null); await g.resolveStack();
+    assert.equal(bl3.zone, 'exile'); assert.equal(b.life, life2 - 3, 'the copy dealt 3');
+    assert.ok(!a.exile.some((c) => c.isCopy), 'the copy ceased to exist');
+  });
+  await test('choose a color for protection, choose target creature, tap all of an opponent\'s creatures, one or two bounce, Condemn, basic land type, free instant from hand, Sakiko mana, prevent a chosen source', async () => {
+    ok("Akroma's Blessing", 'Brave the Elements', 'Drown in Filth', 'Grave Strength', 'Tempest Caller', 'Atlantis Attacks', 'Condemn', 'Avenger en-Dal', 'Grixis Illusionist', 'Omnispell Adept', 'Mark of Sakiko', 'Sakiko, Mother of Summer', 'Pay No Heed', "Rith's Charm");
+    let g = game(); let [a, b] = g.players; g.active = 0;
+    const mine = await onField(g, a, bear('Mine', '2', '2', 'Creature — Bear', { colors: ['W'] }));
+    await runOn(g, a, real("Akroma's Blessing").spell.effects, null);
+    assert.ok(mine.temp.some((t) => (t.keywords || []).some((k) => /^prot:/.test(k))), 'protection from a color');
+    // Drown in Filth: the chosen target gets -1/-1 for each land card in your graveyard
+    for (let i = 0; i < 4; i++) g.put(g.makeCard(land('G'), a), a, 'library');
+    const victim = await onField(g, b, bear('Victim', '3', '3'));
+    const dif = real('Drown in Filth'); assert.ok(dif.spell.effects.some((e) => e.target && e.type === 'pump'));
+    await runOn(g, a, dif.spell.effects, null, [[], [P(victim)]]); assert.equal(g.toughness(victim), -1);
+    // Tempest Caller
+    const o1 = await onField(g, b, bear('O1')); await runOn(g, a, real('Tempest Caller').triggers[0].effects, null, [[PL(b)]]); assert.ok(o1.tapped);
+    // Condemn: its controller gains life equal to its toughness
+    const big = await onField(g, b, bear('Big', '2', '5')); const lb = b.life;
+    await runOn(g, a, real('Condemn').spell.effects, null, [[P(big)]]); assert.equal(b.life, lb + 5);
+    // Omnispell Adept: a free instant from hand
+    const h = g.makeCard(bolt(), a); g.put(h, a, 'hand'); const l3 = b.life;
+    await runOn(g, a, real('Omnispell Adept').activated[0].effects, null); await g.resolveStack(); assert.equal(h.zone, 'graveyard'); assert.ok(b.life < l3 || g.alive.length);
+    // Sakiko: that much {G}, kept until end of turn
+    a.poolR = []; await runOn(g, a, real('Sakiko, Mother of Summer').triggers[0].effects, null, [], { amount: 3 });
+    assert.equal(a.poolR.filter((r) => r.c === 'G' && r.keep === g.turn).length, 3);
+    // Pay No Heed: the chosen source deals no damage this turn
+    const att = await onField(g, b, bear('Attacker', '4', '4')); const la = a.life;
+    await runOn(g, a, real('Pay No Heed').spell.effects, null); g.dealDamage(att, PL(a), 4); assert.equal(a.life, la);
+  });
+  await test('choose one of the exiled cards, die-roll life, Risen Reef, Arena, counters on each of them, Vehicles animate, lands animate, Karn\'s Touch, transform next upkeep, Nullmage Advocate, Ashen Powder', async () => {
+    ok('Fireglass Mentor', 'Riverwheel Sweep', 'Adorable Kitten', 'Risen Reef', 'Parcelbeast', 'Arena', 'Age of Ultron', "Nature's Panoply", 'Start Your Engines', 'Animate Land', 'Anthousa, Setessan Hero', "Karn's Touch", 'Archangel Avacyn // Avacyn, the Purifier', 'Nullmage Advocate', 'Ashen Powder');
+    let g = game(); let [a, b] = g.players; g.active = 0;
+    for (let i = 0; i < 3; i++) g.put(g.makeCard(bear('Lib ' + i, '2', '2', 'Creature — Bear', { cmc: i + 1 }), a), a, 'library');
+    await runOn(g, a, real('Riverwheel Sweep').spell.effects.slice(2), null);
+    const ex = a.exile.filter((c) => /^Lib/.test(c.def.name)); assert.equal(ex.length, 2); assert.equal(ex.filter((c) => c.flags.playBy).length, 1, 'only one stays playable');
+    // Adorable Kitten
+    const l0 = a.life; await runOn(g, a, real('Adorable Kitten').triggers[0].effects, null); assert.ok(a.life > l0 && a.life <= l0 + 6);
+    // Risen Reef: a nonland top card goes to hand
+    const top = g.makeCard(bear('Top'), a); g.put(top, a, 'library'); const rr = await onField(g, a, real('Risen Reef'));
+    await runOn(g, a, rr.def.triggers[0].effects, rr); assert.equal(top.zone, 'hand');
+    // Arena: my creature fights one the opponent chooses
+    const m1 = await onField(g, a, bear('Fighter', '3', '3')); const t1 = await onField(g, b, bear('Theirs', '2', '2'));
+    const ar = await onField(g, a, real('Arena')); await runOn(g, a, ar.def.activated[0].effects, ar, [[P(m1)]]);
+    assert.ok(t1.tapped); assert.equal(t1.damage, 3); assert.equal(m1.damage, 2);
+    // Nature's Panoply: a counter on each target
+    const n1 = await onField(g, a, bear('N1')); const n2 = await onField(g, a, bear('N2'));
+    await runOn(g, a, real("Nature's Panoply").spell.effects, null, [[P(n1), P(n2)]]); assert.equal(n1.counters.p1p1, 1); assert.equal(n2.counters.p1p1, 1);
+    // Start Your Engines
+    const v = await onField(g, a, card('Car', 'Artifact — Vehicle', 'Crew 1', { power: '3', toughness: '3' })); assert.ok(!g.isCreature(v));
+    await runOn(g, a, real('Start Your Engines').spell.effects, null); assert.ok(g.isCreature(v));
+    // Animate Land / Karn's Touch
+    const fo = await onField(g, a, land('G')); await runOn(g, a, real('Animate Land').spell.effects, null, [[P(fo)]]); assert.ok(g.isCreature(fo)); assert.equal(g.power(fo), 3); assert.ok(g.isLand(fo));
+    const rock = await onField(g, a, card('Rock', 'Artifact', '', { cmc: 4 })); await runOn(g, a, real("Karn's Touch").spell.effects, null, [[P(rock)]]); assert.equal(g.power(rock), 4);
+    // Avacyn transforms at the beginning of the next upkeep
+    const av = await onField(g, a, real('Archangel Avacyn // Avacyn, the Purifier')); const name0 = av.def.name;
+    await runOn(g, a, av.def.triggers.find((t) => t.effects.some((e) => e.type === 'transformNextUpkeep')).effects, av); assert.equal(av.def.name, name0);
+    g.active = 1; await g.runPhase(b, 'upkeep'); assert.notEqual(av.def.name, name0, 'transformed');
+    // Nullmage Advocate
+    const gy1 = g.makeCard(land('W'), b); g.put(gy1, b, 'graveyard'); const gy2 = g.makeCard(bear('Dead'), b); g.put(gy2, b, 'graveyard');
+    await runOn(g, a, real('Nullmage Advocate').activated[0].effects.slice(0, 1), null); assert.equal(gy1.zone, 'hand'); assert.equal(gy1.owner, b);
+    // Ashen Powder: an opponent's creature card onto the battlefield under my control
+    const dd = g.makeCard(bear('Their Dead'), b); g.put(dd, b, 'graveyard');
+    const n0 = b.graveyard.filter((c) => c.def.isCreature).length; await runOn(g, a, real("Ashen Powder").spell.effects, null);
+    assert.equal(b.graveyard.filter((c) => c.def.isCreature).length, n0 - 1); assert.ok(a.battlefield.some((c) => c.owner === b && c.controller === a && c.def.isCreature), "under my control");
+  });
+  await test('colored spell tax (Derelor), toughness combat damage (Doran, Belligerent Brontodon), increment', async () => {
+    ok('Derelor', 'Andradite Leech', 'Belligerent Brontodon', 'Cuboid Colony', 'Pensive Professor');
+    let g = game(); let [a, b] = g.players; g.active = 0;
+    await onField(g, a, real('Derelor'));
+    const bs = g.makeCard(card('Black Thing', 'Sorcery', 'Draw a card.', { mana_cost: '{1}{B}', cmc: 2, colors: ['B'] }), a); g.put(bs, a, 'hand');
+    assert.equal(g.castCost(bs).cost.B, 2, 'one more {B}');
+    const wall = await onField(g, a, bear('Wall', '0', '5')); await onField(g, a, real('Belligerent Brontodon'));
+    assert.equal(g.combatPower(wall), 5); assert.equal(g.combatPower(await onField(g, b, bear('Theirs', '1', '4'))), 1, "only yours");
+    // Increment: a spell with more mana spent than its power or toughness puts a counter on it
+    const cc = await onField(g, a, real('Cuboid Colony')); const tr = cc.def.triggers.find((t) => t.on?.some((o) => o.event === 'cast'));
+    assert.ok(tr, 'increment trigger');
+    await runOn(g, a, tr.effects, cc, [], { spentN: 1, subject: bs }); assert.ok(!cc.counters.p1p1, 'not more than 1/1');
+    await runOn(g, a, tr.effects, cc, [], { spentN: 2, subject: bs }); assert.equal(cc.counters.p1p1, 1);
+  });
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

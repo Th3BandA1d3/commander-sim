@@ -108,6 +108,7 @@ export function explainCond(c) {
     leftBf: `a ${c.what} you controlled left the battlefield this turn`, oppCast: 'an opponent has cast a spell this turn', descended: 'you descended this turn (a permanent card was put into your graveyard)',
     sacrificed: `you've sacrificed a ${c.what} this turn`, selfCombatDmgPlayer: 'it dealt combat damage to a player this turn', ringBearer: 'this creature is your Ring-bearer', ringTempted: `the Ring has tempted you ${c.min} or more times this game`,
     oppExcess: "a creature or planeswalker an opponent controlled was dealt excess damage this turn", selfDealt: `this card has dealt ${c.min} or more damage this turn`,
+    increment: 'the mana you spent on the spell is more than this creature\'s power or toughness (increment)', // v1.150 (nightly)
     evolve: 'the entering creature has more power or more toughness than this card (evolve)', training: 'it attacks with another creature with greater power (training)',
     dethrone: 'it attacks the player with the most life or tied for most (dethrone)',
     not: `not (${explainCond(c.c)})`, all: (c.of || []).map(explainCond).join(' and ') || 'all of these hold', cityBlessing: "you have the city's blessing (ascend)",
@@ -383,6 +384,14 @@ const E = {
   exert: () => `you may exert this creature (it won't untap during your next untap step); if you do, the rest happens`, // v1.144 (nightly)
   digTakeMark: () => 'put one of the looked-at cards into your hand and the rest on the bottom', // v1.144 (nightly)
   playItNextTurnMark: () => 'you may play the exiled card until the end of your next turn', // v1.144 (nightly)
+  // v1.150 (nightly)
+  fbCostMark: () => 'its flashback cost is equal to its mana cost', gyExileMark: () => 'if that spell would be put into your graveyard, it is exiled instead',
+  copyCardMark: () => 'copy the exiled card', castCopyMark: () => 'you may cast the copy without paying its mana cost', chooseColorMark: () => 'choose a color',
+  chooseTargetMark: (e) => `choose ${describeTarget(e.target)}`, impulsePickMark: () => 'choose one of the exiled cards (only that one may be played)', elseHandMark: () => "if you didn't put the card onto the battlefield, put it into your hand",
+  castGyNow: (e) => `you may cast ${/^[aeiou]/.test(e.filter) ? 'an' : 'a'} ${e.filter} card from your graveyard${e.maxMv != null ? ` with mana value ${e.maxMv === '@selfPower' ? "up to this creature's power" : `${e.maxMv} or less`}` : ''}${e.free ? ' without paying its mana cost' : ' this turn'}${e.exileAfter ? '; if it would go to your graveyard, it is exiled instead' : ''}`,
+  prevGainToughness: () => "its controller gains life equal to its toughness", preventFromChosen: () => 'choose a source; prevent all damage it would deal this turn',
+  fightPrevPair: () => "your creature fights a creature of an opponent's choice that they control (it's tapped)", animateVehicles: () => 'Vehicles you control become artifact creatures until end of turn',
+  transformNextUpkeep: () => 'transform this card at the beginning of the next upkeep', regrowOpp: (e) => `return ${e.n} cards from an opponent's graveyard to their hand`,
   manual: (e) => `not automated — you'll be asked to do it by hand: ${(e.texts || []).join(' ')}`,
 };
 // Types that are builder field kinds, not effects (never produced by the parser as effects).
@@ -441,6 +450,8 @@ export function explainStatic(st) {
   const bits = [pt, (st.keywords || []).map((k) => (k === 'goadedAura' ? 'goaded' : kwWords(k))).join(', ')].filter(Boolean).join(' and ');
   const cond = st.cond ? ` (only while ${explainCond(st.cond)})` : '';
   const S = {
+    costTaxYou: () => `your ${st.filter || ''} spells cost {${st.sym || '1'}} more to cast`, // v1.150 (nightly)
+    toughDamage: () => `each creature${st.who === 'all' ? '' : ' you control'}${st.greater ? ' with toughness greater than its power' : ''} assigns combat damage equal to its toughness rather than its power`, // v1.150 (nightly)
     targetSpellTax: () => `spells your opponents cast that target this cost {${st.n}} more`, // v1.144 (nightly)
     lifeFloor: () => `damage can't reduce your life total below ${st.n}`, // v1.144 (nightly)
     crewBonus: () => `crews Vehicles (and saddles Mounts) as though its power were ${st.n} greater`, // v1.144 (nightly)

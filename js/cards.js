@@ -256,7 +256,7 @@ export function parseGroup(phrase) {
 }
 
 // "+2/+2 and gains flying", "flying and trample", "your choice of flying or lifelink", "protection from red".
-const PROT_RE = /^protection from (white|blue|black|red|green|the color of your choice|everything|each color|all colors|creatures|artifacts)$/;
+const PROT_RE = /^protection from (white|blue|black|red|green|the color of your choice|the chosen color|everything|each color|all colors|creatures|artifacts)$/;
 export function parseGrant(body) {
   let b = body.trim(); const g = { p: '+0', t: '+0', keywords: [] }; let m;
   b = b.replace(/ until end of turn and /, ' and ');
@@ -275,6 +275,7 @@ export function parseGrant(body) {
     else if (/^hexproof from /.test(k)) g.keywords.push('hexproof');
     else if ((m = PROT_RE.exec(k))) {
       if (m[1] === 'the color of your choice') g.protChoice = true;
+      else if (m[1] === 'the chosen color') { g.protChoice = true; g.protChosen = true; } // v1.150: after "Choose a color."
       else if (COLOR_WORDS[m[1]]) g.keywords.push('prot:' + COLOR_WORDS[m[1]]);
       else if (m[1] === 'creatures') g.keywords.push('prot:creatures');
       else if (m[1] === 'artifacts') g.keywords.push('prot:artifacts');
@@ -1103,6 +1104,22 @@ export function parseEffectText(text, depth = 0) {
   for (let i = 1; i < effects.length; i++) if (effects[i].type === 'excessMark' && effects[i - 1].type === 'damage') { effects[i - 1].excessToCtl = true; effects.splice(i--, 1); }
   // v1.131: "Otherwise, put it into your graveyard." — the revealed top card that didn't go to hand goes to the graveyard.
   for (let i = 0; i < effects.length; i++) if (effects[i].type === 'elseGyMark') { const j = effects.slice(0, i).map((e) => e.type).lastIndexOf('topToHandIf'); if (j >= 0) { effects[j].elseGy = effects[i].may ? 'may' : true; effects[i].type = 'noop'; } else { effects.splice(i--, 1); unhandled.push('Otherwise, put it into your graveyard.'); } }
+  // ---- v1.150 (nightly) marks, joined to the effect they belong to ----
+  { const fix = (i, ok) => { if (!ok) unhandled.push(effects[i].text0 || ({ fbCostMark: 'The flashback cost is equal to its mana cost.', gyExileMark: 'If that spell would be put into your graveyard, exile it instead.', copyCardMark: 'Copy that card.', castCopyMark: 'You may cast the copy without paying its mana cost.', chooseColorMark: 'Choose a color.', chooseTargetMark: 'Choose target creature.', impulsePickMark: 'Choose one of them.', elseHandMark: "If you don't put the card onto the battlefield, put it into your hand." })[effects[i].type]); effects.splice(i, 1); };
+    const before = (i, ty) => { for (let j = i - 1; j >= 0; j--) if (ty.includes(effects[j].type)) return j; return -1; };
+    for (let i = 0; i < effects.length; i++) {
+      const ty = effects[i].type; let j;
+      if (ty === 'fbCostMark') { j = before(i, ['castFromGyThisTurn']); fix(i--, j >= 0 && effects[j].flashback); }
+      else if (ty === 'gyExileMark') { j = before(i, ['castGyNow', 'castFromGyThisTurn']); if (j >= 0) effects[j].exileAfter = true; fix(i--, j >= 0); }
+      else if (ty === 'copyCardMark') { j = before(i, ['exileGy']); if (j >= 0) effects[j].copy = true; fix(i--, j >= 0); }
+      else if (ty === 'copySpell' && effects[i].who === 'subject' && i > 0 && effects[i - 1].type === 'exileGy' && effects[i + 1]?.type === 'castCopyMark') { effects[i - 1].copy = true; effects.splice(i--, 1); }
+      else if (ty === 'castCopyMark') { j = before(i, ['exileGy']); if (j >= 0) { effects[j].castCopy = true; delete effects[j].copy; } fix(i--, j >= 0); }
+      else if (ty === 'chooseColorMark') { const k = effects.findIndex((e, q) => q > i && e.protChosen); fix(i--, k > i); }
+      else if (ty === 'chooseTargetMark') { const k = effects.findIndex((e, q) => q > i && e.onPrev && !e.target); if (k > i) { effects[k].target = effects[i].target; delete effects[k].onPrev; } fix(i--, k > i); }
+      else if (ty === 'impulsePickMark') { j = i > 0 && effects[i - 1].type === 'impulse' && !effects[i - 1].noPlay ? i - 1 : -1; if (j >= 0) effects[j].pick = 1; fix(i--, j >= 0); }
+      else if (ty === 'elseHandMark') { j = before(i, ['topToHandIf']); if (j >= 0) effects[j].elseHand = true; fix(i--, j >= 0); }
+    }
+    if (effects.some((e) => e.type === 'exileGy' && e.copy)) unhandled.push('Copy that card.'); }
   // v1.144 (nightly): "Exile the top card of your library. You may play it until the end of your next turn." (Clockwork Percussionist) —
   // the impulse before it already lasts that long; anywhere else the sentence stays a Manual step.
   for (let i = 0; i < effects.length; i++) if (effects[i].type === 'playItNextTurnMark') { if (i > 0 && effects[i - 1].type === 'impulse' && !effects[i - 1].noPlay) effects.splice(i--, 1); else { effects.splice(i--, 1); unhandled.push('You may play it until the end of your next turn.'); } }
@@ -1999,6 +2016,7 @@ export function parseCond(c) {
   // Guardian Project (v1.84)
   if (/^it doesn't have the same name as another creature you control or a creature card in your graveyard$/.test(c)) return { k: 'uniqueName' };
   if (/^that creature's power is greater than ~'s power or its toughness is greater than ~'s toughness$/.test(c)) return { k: 'evolve' };
+  if (/^the amount of mana you spent is greater than ~'s power or toughness$/.test(c)) return { k: 'increment' }; // v1.150 (nightly)
   // The Ozolith (v1.73)
   if (/^(?:it|that creature) had counters on it$/.test(c)) return { k: 'subjectHadCounters' };
   if (/^~ has counters on it$/.test(c)) return { k: 'selfHasCounters' };
@@ -2396,6 +2414,7 @@ export const KW_EXPAND = [
   // v1.38: these follow the reminder text exactly (no approximation).
   [/^extort$/, () => 'Whenever you cast a spell, you may pay {W/B}. If you do, each opponent loses 1 life and you gain life equal to the total life lost this way.'],
   [/^mentor$/, () => 'Whenever ~ attacks, put a +1/+1 counter on target attacking creature with lesser power.'],
+  [/^increment$/, () => "Whenever you cast a spell, if the amount of mana you spent is greater than ~'s power or toughness, put a +1/+1 counter on ~."], // v1.150 (nightly)
   [/^evolve$/, () => "Whenever another creature you control enters, if that creature's power is greater than ~'s power or its toughness is greater than ~'s toughness, put a +1/+1 counter on ~."],
   [/^training$/, () => 'Whenever ~ attacks with another creature with greater power, put a +1/+1 counter on ~.'],
   [/^battle cry$/, () => 'Whenever ~ attacks, each other attacking creature gets +1/+0 until end of turn.'],
@@ -3251,6 +3270,10 @@ function parseStatic(l) {
   if ((m = /^spells your opponents cast that target ~ cost an additional (\d+) life to cast$/.exec(l))) return { kind: 'targetLifeTax', n: +m[1] };
   // v1.144 (nightly): Boreal Elemental, Charix — "Spells your opponents cast that target ~ cost {2} more to cast."
   if ((m = /^spells your opponents cast that target ~ cost \{(\d+)\} more to cast$/.exec(l))) return { kind: 'targetSpellTax', n: +m[1] };
+  // v1.150 (nightly): Derelor, Andradite Leech — "Black spells you cast cost {B} more to cast." (your own spells, a coloured pip)
+  if ((m = /^(white|blue|black|red|green) spells you cast cost \{([wubrg])\} more to cast$/.exec(l))) return { kind: 'costTaxYou', filter: m[1], sym: m[2].toUpperCase() };
+  // v1.150 (nightly): Doran, Belligerent Brontodon, Bedrock Tortoise — combat damage equal to toughness rather than power.
+  if ((m = /^each creature( you control)?( with toughness greater than its power)? assigns combat damage equal to its toughness rather than its power$/.exec(l))) return { kind: 'toughDamage', who: m[1] ? 'you' : 'all', greater: !!m[2] };
   // Valgavoth, Terror Eater (v1.43).
   if (/^if a card you didn't control would be put into an opponent's graveyard from anywhere, exile it instead$/.test(l)) return { kind: 'valgavoth' };
   if (/^during your turn, you may play cards exiled with ~\. if you cast a spell this way, pay life equal to its mana value rather than pay its mana cost$/.test(l)) return { kind: 'valgaPlay' };
@@ -3903,3 +3926,63 @@ rule(new RegExp(`^(defending player|that player|target player|target opponent|ea
   return m[3] ? [e, { type: 'draw', n: m[3] }] : e;
 });
 rule(new RegExp(`^defending player gets ${NUM} poison counters?$`), (m) => ({ type: 'poison', n: m[1], who: 'defending' }));
+
+// ---- v1.150 (nightly) ----
+// Snapcaster Mage, Flashback, Dralnu: "Target instant or sorcery card in your graveyard gains flashback until end of turn. The flashback
+// cost is equal to its mana cost." — it may be cast from the graveyard this turn for its mana cost, then it's exiled.
+rule(/^target (instant or sorcery|instant|sorcery) card in your graveyard gains flashback until end of turn$/, (m) => ({ type: 'castFromGyThisTurn', filter: m[1], flashback: true }));
+rule(/^the flashback cost is equal to its mana cost$/, () => ({ type: 'fbCostMark' }));
+// Torrential Gearhulk, Efreet Flamepainter, Dreadhorde Arcanist, Chandra: "You may cast target instant or sorcery card [with mana value N or
+// less] from your graveyard [without paying its mana cost]." then "If that spell would be put into your graveyard [this turn], exile it instead."
+R.unshift([/^(?:you may )?cast target (instant or sorcery|instant|sorcery) card(?: with mana value (\d+) or less| with mana value less than or equal to ~'s power)? from your graveyard( without paying its mana cost)?$/, (m) => ({ type: 'castGyNow', filter: m[1], maxMv: m[2] ? +m[2] : /~'s power/.test(m[0]) ? '@selfPower' : null, free: !!m[3] })]);
+R.unshift([/^(?:you may )?cast an? (instant or sorcery|instant|sorcery) spell from your graveyard(?: with mana value (\d+) or less)? without paying its mana cost$/, (m) => ({ type: 'castGyNow', filter: m[1], maxMv: m[2] ? +m[2] : null, free: true })]);
+rule(/^if that spell would be put into (?:your|a) graveyard(?: this turn)?, exile it instead$/, () => ({ type: 'gyExileMark' }));
+// Psionic Ritual, Arcane Proxy, Narset: "Exile target instant or sorcery card from a graveyard [and copy it]. [Copy that card.] You may cast the
+// copy without paying its mana cost." — the card is exiled and a copy of it is cast for free.
+R.unshift([/^exile target (instant or sorcery|instant|sorcery|noncreature, nonland) card(?: with mana value (\d+) or less| with mana value (less than|less than or equal to) ~'s power)? from (a|your) graveyard(?:,? and copy it)?$/, (m) => ({ type: 'exileGy', n: 1, upTo: false, filter: m[1].replace(/, /, ' '), opp: false, ...(m[4] === 'your' ? { yours: true } : {}), ...(m[2] ? { maxMv: +m[2] } : m[3] ? { maxMv: m[3] === 'less than' ? '@selfPowerLess' : '@selfPower' } : {}) })]);
+rule(/^copy (?:that card|the exiled card)$/, () => ({ type: 'copyCardMark' }));
+rule(/^(?:you may )?cast the copy without paying its mana cost$/, () => ({ type: 'castCopyMark' }));
+// Akroma's Blessing, Brave the Elements: "Choose a color. … gain protection from the chosen color until end of turn."
+rule(/^choose a colou?r$/, () => ({ type: 'chooseColorMark' }));
+// Drown in Filth, Grave Strength, Hunter's Insight: "Choose target creature [you control]." — the target of the "that creature" that follows.
+rule(/^choose (target creature|target creature you control|target creature you don't control|target creature an opponent controls)$/, (m) => { const t = parseTarget(m[1]); return t && { type: 'chooseTargetMark', target: t, text0: `Choose ${m[1]}.` }; });
+// Tempest Caller, Assassin Gauntlet: "Tap all creatures target opponent controls."
+rule(/^tap all creatures target opponent controls$/, () => ({ type: 'tapAllOf', target: { playersOnly: true, opponentOnly: true, count: 1, types: [] } }));
+// Atlantis Attacks, Wanderwine Farewell: "Return one or two target nonland permanents to their owners' hands."
+rule(/^return one or two (target .+?) to their owners' hands$/, (m) => { const r = parseOne(`return up to two ${m[1]} to their owners' hands`); if (!r || r.length !== 1 || !r[0].target) return null; return { ...r[0], target: { ...r[0].target, min: 1 } }; });
+// Condemn, Avenger en-Dal: "Its controller gains life equal to its toughness."
+rule(/^its controller gains life equal to its toughness$/, () => ({ type: 'prevGainToughness' }));
+// Grixis Illusionist: "Target land you control becomes the basic land type of your choice until end of turn."
+rule(/^target land you control becomes the basic land type of your choice until end of turn$/, () => ({ type: 'landTypeEot', target: parseTarget('target land you control') }));
+// Omnispell Adept, Wildfire Eternal: "You may cast an instant or sorcery spell from your hand without paying its mana cost."
+rule(/^(?:you may )?cast an? (instant or sorcery|instant|sorcery) spell from your hand without paying its mana cost$/, (m) => ({ type: 'freeCast', filter: m[1], max: '99' }));
+// Mark of Sakiko, Sakiko: "Add that much {G}." (the combat damage just dealt), kept until end of turn when the next sentence says so.
+rule(/^add that much \{([wubrgc])\}$/, (m) => ({ type: 'addMana', n: 'x', xCount: '@amount', symbols: [m[1].toUpperCase()], keepSym: true })); // all three cards keep it until end of turn
+// Pay No Heed, Rith's Charm: "Prevent all damage a source of your choice would deal this turn."
+rule(/^prevent all damage a source of your choice would deal this turn$/, () => ({ type: 'preventFromChosen' }));
+// Fireglass Mentor, Riverwheel Sweep: "Exile the top two cards of your library. Choose one of them. … you may play that card."
+rule(/^choose one of them$/, () => ({ type: 'impulsePickMark' }));
+rule(/^until end of turn, you may play one of those cards$/, () => ({ type: 'impulsePickMark' }));
+// Adorable Kitten: "Roll a six-sided die. You gain life equal to the result."
+rule(/^(?:you )?gain life equal to the result$/, () => ({ type: 'gainLife', n: 'x', xCount: '@dieRoll' }));
+// Risen Reef, Parcelbeast: "If you don't put the card onto the battlefield, put it into your hand."
+rule(/^if you don't put the card onto the battlefield, put it into your hand$/, () => ({ type: 'elseHandMark' }));
+// Arena: "Tap target creature you control and target creature of an opponent's choice they control. Those creatures fight each other."
+rule(/^those creatures fight each other$/, () => ({ type: 'fightPrevPair' }));
+// Age of Ultron, Nature's Panoply: "Put a +1/+1 counter on each of them." (the creatures just affected or targeted)
+rule(/^put an? (\+1\/\+1|-1\/-1) counter on each of them$/, (m) => ({ type: 'counters', n: 1, onPrev: true, ...(m[1] === '-1/-1' ? { kind: 'm1m1' } : {}) }));
+// Start Your Engines, The Thanos-Copter: "Vehicles you control become artifact creatures until end of turn."
+rule(/^vehicles you control become artifact creatures until end of turn$/, () => ({ type: 'animateVehicles' }));
+// Animate Land, Anthousa, Kamahl's Will: lands that become creatures until end of turn and are "still lands".
+rule(/^(?:until end of turn, )?(target land|target land you control|up to (?:one|two|three) target lands you control|any number of target lands you control) (?:each )?becomes? (?:an? )?(\d+)\/(\d+) ([a-z ]*?)creatures?(?: with ([a-z, ]+?))?(?: until end of turn)?(?: that's still a land| that are still lands)?$/, (m) => {
+  if (!/^until end of turn, | until end of turn(?: that's still a land| that are still lands)?$/.test(m[0])) return null; const kws = kwList(m[5]); if (m[5] && !kws.length) return null;
+  const t = parseTarget(m[1].replace(/^up to (one|two|three) target lands/, 'up to $1 target lands')); return t && { type: 'animateTarget', target: t, p: +m[2], t: +m[3], keywords: kws }; });
+rule(/^(?:they're|it's) still (?:lands|a land)$/, () => ({ type: 'noop' }));
+// Karn's Touch, Karn, Silver Golem: "Target noncreature artifact becomes an artifact creature with power and toughness each equal to its mana value until end of turn."
+rule(/^target noncreature artifact becomes an artifact creature with power and toughness each equal to its mana value until end of turn$/, () => ({ type: 'animateTarget', target: parseTarget('target noncreature artifact'), p: 'mv', t: 'mv', keywords: [] }));
+// Avacyn, Aang: "Transform ~ at the beginning of the next upkeep."
+rule(/^transform ~ at the beginning of the next upkeep$/, () => ({ type: 'transformNextUpkeep' }));
+// Nullmage Advocate: "Return two target cards from an opponent's graveyard to their hand."
+rule(/^return (one|two|three) target cards from an opponent's graveyard to (?:their|its owner's|their owner's) hands?$/, (m) => ({ type: 'regrowOpp', n: wordToNum(m[1], 1) }));
+// Ashen Powder, Macabre Mockery: "Put target creature card from an opponent's graveyard onto the battlefield under your control."
+rule(/^put target creature card from an opponent's graveyard onto the battlefield under your control$/, () => ({ type: 'reanimate', filter: 'creature', dest: 'battlefield', from: 'opponents' }));

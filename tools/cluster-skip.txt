@@ -27,3 +27,9 @@ prototype {M}{M} — N/N # needs a bigger change: casting a card as its smaller 
 prototype {M}{M}{M} — N/N # needs a bigger change: casting a card as its smaller prototype (different cost, color, power and toughness) that stays that way on the battlefield
 you may pay {M} to end this effect # needs a bigger change: Licids turning into Auras (an ability that becomes an Aura and a pay-to-end effect)
 ~ loses this ability and becomes an aura enchantment with enchant creature # needs a bigger change: Licids turning into Auras (an ability that becomes an Aura and a pay-to-end effect)
+heist target opponent's library # Alchemy (digital-only) mechanic, not on paper cards
+seek a creature card of the most prevalent creature type in your library # Alchemy (digital-only) mechanic, not on paper cards
+it assembles a contraption # Un-set Contraptions need a separate Contraption deck, not legal in Commander
+~ assembles a contraption # Un-set Contraptions need a separate Contraption deck, not legal in Commander
+you control target player during that player's next turn # needs a bigger change: one player making every choice for another player for a whole turn (Mindslaver)
+change the text of target spell or permanent by replacing all instances of N color word with another # needs a bigger change: rewriting a card's rules text (color words) while it's in play
