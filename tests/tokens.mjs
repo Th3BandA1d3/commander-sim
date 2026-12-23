@@ -6276,5 +6276,34 @@ if (haveRD) {
   });
 }
 
+if (haveRD) {
+  // v1.151: the first fix handed over by the owner's Claude Duet reviewer (email "Commander Realms fix: Teferi's Protection")
+  const bear = (n = 'Test Bear', p = '2', t = '2') => card(n, 'Creature — Bear', '', { power: p, toughness: t });
+  await test("Teferi's Protection: life can't change, protection from everything, your permanents phase out and back in; Platinum Emperion", async () => {
+    for (const n of ["Teferi's Protection", 'Platinum Emperion']) assert.deepEqual(unhandledOf(real(n)), [], n);
+    const g = game(); const [a, b] = g.players; g.active = 0;
+    const mine = await onField(g, a, bear('Mine')); mine.counters.p1p1 = 2;
+    const theirs = await onField(g, b, bear('Theirs', '5', '5'));
+    const tp = real("Teferi's Protection"); assert.ok(tp.spell.effects.some((e) => e.type === 'exileSelfNow'), 'exiled after');
+    await g.runEffects(tp.spell.effects, { source: { def: tp }, controller: a, targets: [], item: {} });
+    assert.equal(mine.zone, 'phased'); assert.ok(!a.battlefield.includes(mine));
+    const life = a.life;
+    g.active = 1; g.dealDamage(theirs, { kind: 'player', player: a }, 5); g.loseLife(a, 3); g.gainLife(a, 4);
+    assert.equal(a.life, life, "life total can't change");
+    await g.runEffects([{ type: 'destroyAll', filter: { types: ['creature'], controller: null } }], { source: { def: { name: 'Wipe' } }, controller: b, targets: [] });
+    assert.equal(mine.zone, 'phased', 'not destroyed: it was phased out'); assert.equal(theirs.zone, 'graveyard');
+    g.active = 0; g.turn++; await g.runPhase(a, 'untap');
+    assert.equal(mine.zone, 'battlefield', 'phased back in'); assert.equal(mine.counters.p1p1, 2, 'same counters');
+    g.loseLife(a, 2); assert.equal(a.life, life - 2, 'the lock ended on your turn');
+    // Platinum Emperion: always
+    await onField(g, a, real('Platinum Emperion')); g.loseLife(a, 5); assert.equal(a.life, life - 2);
+    // Cast for real: it's exiled, not put into the graveyard
+    const g2 = game(); const [a2] = g2.players; g2.active = 0; g2.phase = 'main1';
+    for (let i = 0; i < 3; i++) await onField(g2, a2, card('Plains', 'Basic Land — Plains', '({T}: Add {W}.)', { cmc: 0 }));
+    const tpc = g2.makeCard(real("Teferi's Protection"), a2); g2.put(tpc, a2, 'hand');
+    await g2.castSpell(a2, tpc); await g2.resolveStack(); assert.equal(tpc.zone, 'exile');
+  });
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

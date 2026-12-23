@@ -1815,6 +1815,10 @@ rule(/^return any number of target nonland permanents with total mana value (\d+
 rule(/^target player skips their next untap step$/, () => ({ type: 'skipUntapPlayer', target: { playersOnly: true, count: 1 } }));
 // Unite the Coalition: "Target permanent phases out." (it's treated as though it doesn't exist until its controller's next untap step)
 rule(/^((?:up to one )?target (?:creature|nonland permanent|artifact|creature you control))(?: of your choice)? phases out$/, (m) => ({ type: 'phaseOut', target: parseTarget(m[1]) })); // v1.122: Talon Gates
+// v1.151: Teferi's Protection — "Until your next turn, your life total can't change and you gain protection from everything. All permanents you control phase out."
+rule(/^all permanents you control phase out$/, () => ({ type: 'phaseOut', allYours: true }));
+rule(/^until your next turn, your life total can't change and you gain protection from everything$/, () => [{ type: 'lifeLockNext' }, { type: 'protEverything' }]);
+rule(/^until your next turn, your life total can't change$/, () => ({ type: 'lifeLockNext' }));
 rule(/^target permanent phases out$/, () => ({ type: 'phaseOut', target: { types: ['permanent'], controller: null, count: 1 } }));
 // Cloudstone Curio
 rule(/^return another permanent you control that shares a permanent type with it to its owner's hand$/, () => ({ type: 'bounceSharedType' }));
@@ -3270,6 +3274,7 @@ function parseStatic(l) {
   if ((m = /^spells your opponents cast that target ~ cost an additional (\d+) life to cast$/.exec(l))) return { kind: 'targetLifeTax', n: +m[1] };
   // v1.144 (nightly): Boreal Elemental, Charix — "Spells your opponents cast that target ~ cost {2} more to cast."
   if ((m = /^spells your opponents cast that target ~ cost \{(\d+)\} more to cast$/.exec(l))) return { kind: 'targetSpellTax', n: +m[1] };
+  if (/^your life total can't change$/.test(l)) return { kind: 'lifeLocked' }; // v1.151: Platinum Emperion
   // v1.150 (nightly): Derelor, Andradite Leech — "Black spells you cast cost {B} more to cast." (your own spells, a coloured pip)
   if ((m = /^(white|blue|black|red|green) spells you cast cost \{([wubrg])\} more to cast$/.exec(l))) return { kind: 'costTaxYou', filter: m[1], sym: m[2].toUpperCase() };
   // v1.150 (nightly): Doran, Belligerent Brontodon, Bedrock Tortoise — combat damage equal to toughness rather than power.

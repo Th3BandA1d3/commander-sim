@@ -295,6 +295,8 @@ export class Game {
   // Karn, the Great Creator (v1.122): activated abilities of artifacts this player controls can't be activated if an opponent has Karn.
   karnLocked(pl, p) { if (p?.def?.types?.includes('artifact') && this.allPerms().some((q) => q.def.statics.some((st) => st.kind === 'nullRod') && !q.temp?.some((t) => t.keywords?.includes('noabilities')))) return true; /* v1.133: Null Rod */ return !!p?.def?.types?.includes('artifact') && this.opponents(pl).some((o) => o.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'karnLock'))); }
   // The One Ring (v1.122): protection from everything until your next turn (no targeting, damage to you is prevented).
+  // v1.151: "Your life total can't change" — Teferi's Protection (until your next turn), Platinum Emperion (static).
+  lifeLocked(pl) { const lk = pl?.lifeLock; if (lk && !(this.activePlayer() === pl && this.turn > lk.turn)) return true; return !!pl?.battlefield?.some((q) => q.def.statics.some((st) => st.kind === 'lifeLocked')); }
   protEverything(pl) { const pe = pl?.protEverything; return !!pe && !(this.activePlayer() === pl && this.turn > pe.turn); } // v1.113 (Ivory Mask)
   flashGranted(pl, def) {
     if (pl.flashTurn?.turn === this.turn && (!pl.flashTurn.creature || def.isCreature)) return true; // Emergence Zone (v1.122)
@@ -1166,8 +1168,8 @@ export class Game {
   }
 
   // ---------- life / damage ----------
-  loseLife(pl, n, source, silent) { if (n <= 0 || pl.lost) return; n *= this.lossMult(pl); pl.life -= n; pl.lifeLostTurn = (pl.lifeLostTurn || 0) + n; this.credit(pl, source, n); if (!silent) this.log(`${pl.name} loses ${n} life (${pl.life}).`); this.queueEvent('loseLife', { player: pl, amount: n }); }
-  gainLife(pl, n) { if (n <= 0 || pl.lost) return; if (this.allPerms().some((q) => q.def.statics.some((st) => st.kind === 'noLifeGain'))) return; for (const p of pl.battlefield) for (const s of p.def.statics) if (s.kind === 'lifeDouble') n *= 2; if (this.opponents(pl).some((o) => o.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'oppNoLifeGain')))) return; for (const p of pl.battlefield) for (const s of p.def.statics) if (s.kind === 'lifePlus') n += s.n; pl.life += n; const first = !pl.lifeGainedTurn; pl.lifeGainedTurn = (pl.lifeGainedTurn || 0) + n; this.queueEvent('gainLife', { player: pl, amount: n, first }); this.log(`${pl.name} gains ${n} life (${pl.life}).`); }
+  loseLife(pl, n, source, silent) { if (n <= 0 || pl.lost) return; if (this.lifeLocked(pl)) { if (!silent) this.log(`${pl.name}'s life total can't change.`); return; } n *= this.lossMult(pl); pl.life -= n; pl.lifeLostTurn = (pl.lifeLostTurn || 0) + n; this.credit(pl, source, n); if (!silent) this.log(`${pl.name} loses ${n} life (${pl.life}).`); this.queueEvent('loseLife', { player: pl, amount: n }); }
+  gainLife(pl, n) { if (n <= 0 || pl.lost) return; if (this.lifeLocked(pl)) { this.log(`${pl.name}'s life total can't change.`); return; } if (this.allPerms().some((q) => q.def.statics.some((st) => st.kind === 'noLifeGain'))) return; for (const p of pl.battlefield) for (const s of p.def.statics) if (s.kind === 'lifeDouble') n *= 2; if (this.opponents(pl).some((o) => o.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'oppNoLifeGain')))) return; for (const p of pl.battlefield) for (const s of p.def.statics) if (s.kind === 'lifePlus') n += s.n; pl.life += n; const first = !pl.lifeGainedTurn; pl.lifeGainedTurn = (pl.lifeGainedTurn || 0) + n; this.queueEvent('gainLife', { player: pl, amount: n, first }); this.log(`${pl.name} gains ${n} life (${pl.life}).`); }
 
   // Bloodletter of Aclazotz: an opponent of the active player loses twice as much life during that player's turn.
   lossMult(pl) {
@@ -1275,7 +1277,7 @@ export class Game {
       if (pl.lost) return 0;
       this.credit(pl, srcPerm || source, n);
       if (infect) { pl.poison += n; this.log(`${pl.name} gets ${n} poison (${pl.poison}).`); }
-      else { let lost = n * this.lossMult(pl); { const fl = Math.max(-Infinity, ...pl.battlefield.flatMap((q) => q.def.statics.filter((st) => st.kind === 'lifeFloor').map((st) => st.n))); if (fl > -Infinity && pl.life - lost < fl) { lost = Math.max(0, pl.life - fl); this.log(`Damage can't reduce ${pl.name}'s life below ${fl}.`); } } pl.life -= lost; pl.lifeLostTurn = (pl.lifeLostTurn || 0) + lost; this.log(`${srcPerm ? srcPerm.def.name : 'Damage'} deals ${n} to ${pl.name}${lost > n ? ` (they lose ${lost})` : ''} (${pl.life}).`); this.queueEvent('loseLife', { player: pl, amount: lost }); }
+      else { let lost = n * this.lossMult(pl); { const fl = Math.max(-Infinity, ...pl.battlefield.flatMap((q) => q.def.statics.filter((st) => st.kind === 'lifeFloor').map((st) => st.n))); if (fl > -Infinity && pl.life - lost < fl) { lost = Math.max(0, pl.life - fl); this.log(`Damage can't reduce ${pl.name}'s life below ${fl}.`); } } if (this.lifeLocked(pl)) { lost = 0; this.log(`${pl.name}'s life total can't change.`); } pl.life -= lost; pl.lifeLostTurn = (pl.lifeLostTurn || 0) + lost; this.log(`${srcPerm ? srcPerm.def.name : 'Damage'} deals ${n} to ${pl.name}${lost > n ? ` (they lose ${lost})` : ''} (${pl.life}).`); this.queueEvent('loseLife', { player: pl, amount: lost }); }
       if (combat && srcPerm?.isCommander) pl.commanderDamage[srcPerm.id] = (pl.commanderDamage[srcPerm.id] || 0) + n;
       if (combat && srcPerm?.zone === 'battlefield' && this.players.some((q) => q.exile.some((c) => c.flags.encodedOn === srcPerm.id))) (this.pendingCipher ||= []).push(srcPerm); // v1.132: cipher
       this.recordDamage(srcPerm || source, { toP: pl.index }, n, combat, 0);
@@ -4168,7 +4170,8 @@ export class Game {
         return;
       }
       case 'skipUntapPlayer': for (const q of players) { q.skipUntapSteps = (q.skipUntapSteps || 0) + 1; this.log(`${q.name} skips their next untap step.`); } return;
-      case 'phaseOut': for (const q of perms) await this.phaseOut(q); return;
+      case 'phaseOut': if (e.allYours) { for (const q of [...pl.battlefield]) if (!q.attachedTo || q.attachedTo.controller !== pl) await this.phaseOut(q); return; } for (const q of perms) await this.phaseOut(q); return; // v1.151: Teferi's Protection — all of yours (attached ones go with their host)
+      case 'lifeLockNext': pl.lifeLock = { turn: this.turn }; this.log(`${pl.name}'s life total can't change until their next turn.`); return; // v1.151
       case 'bounceSharedType': {
         const sj = ctx.subject; if (!sj) return;
         const PT = ['artifact', 'creature', 'enchantment', 'land', 'planeswalker', 'battle'];
@@ -4878,7 +4881,8 @@ export class Game {
           for (const c of back) { delete c.flags.exiledWith; await this.moveCard(c, 'battlefield', { controller: c.owner }); this.log(`${c.def.name} returns to the battlefield.`); } }
         return;
       case 'sacSelfNow': if (source?.zone === 'battlefield') { this.log(`${pl.name} sacrifices ${source.def.name}.`); await this.sacrifice(source); } return;
-      case 'exileSelfNow': if (source?.zone === 'battlefield') { this.log(`${source.def.name} is exiled.`); await this.moveCard(source, 'exile'); if (ctx.memo && source.zone === 'exile') ctx.memo.exiled.push(source); } return;
+      case 'exileSelfNow': if (ctx.item?.kind === 'spell' && ctx.item.card === source) { ctx.item.toExile = true; return; } // v1.151: "Exile ~." on an instant or sorcery (Teferi's Protection, Expropriate) — exiled instead of going to the graveyard
+        if (source?.zone === 'battlefield') { this.log(`${source.def.name} is exiled.`); await this.moveCard(source, 'exile'); if (ctx.memo && source.zone === 'exile') ctx.memo.exiled.push(source); } return;
       // v1.112: "Return it to its owner's hand at the beginning of the next end step" (The Scorpion God, Rienne),
       // "… return it to the battlefield tapped under its owner's control" (Mystifying Maze, Flickerwisp), "… under your control"
       // (Marchesa). "It" is the card exiled or returned just before, else the trigger's subject, else this card.

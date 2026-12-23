@@ -392,6 +392,7 @@ const E = {
   prevGainToughness: () => "its controller gains life equal to its toughness", preventFromChosen: () => 'choose a source; prevent all damage it would deal this turn',
   fightPrevPair: () => "your creature fights a creature of an opponent's choice that they control (it's tapped)", animateVehicles: () => 'Vehicles you control become artifact creatures until end of turn',
   transformNextUpkeep: () => 'transform this card at the beginning of the next upkeep', regrowOpp: (e) => `return ${e.n} cards from an opponent's graveyard to their hand`,
+  lifeLockNext: () => "until your next turn, your life total can't change", // v1.151
   manual: (e) => `not automated — you'll be asked to do it by hand: ${(e.texts || []).join(' ')}`,
 };
 // Types that are builder field kinds, not effects (never produced by the parser as effects).
@@ -450,6 +451,7 @@ export function explainStatic(st) {
   const bits = [pt, (st.keywords || []).map((k) => (k === 'goadedAura' ? 'goaded' : kwWords(k))).join(', ')].filter(Boolean).join(' and ');
   const cond = st.cond ? ` (only while ${explainCond(st.cond)})` : '';
   const S = {
+    lifeLocked: () => "your life total can't change", // v1.151
     costTaxYou: () => `your ${st.filter || ''} spells cost {${st.sym || '1'}} more to cast`, // v1.150 (nightly)
     toughDamage: () => `each creature${st.who === 'all' ? '' : ' you control'}${st.greater ? ' with toughness greater than its power' : ''} assigns combat damage equal to its toughness rather than its power`, // v1.150 (nightly)
     targetSpellTax: () => `spells your opponents cast that target this cost {${st.n}} more`, // v1.144 (nightly)
