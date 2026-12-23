@@ -628,5 +628,31 @@ await test('v1.153: Moon Palace — colourless for anything, any colour only for
   g.remove(a.battlefield.find((c) => c.def.name === 'Moon Palace')); assert.ok(!pay('{W}', bear()), 'Command Center: no colour for a Bear');
 });
 
+// v1.153: Lord Zedd art (img/custom/zedd/) on every Zedd card face, and on the Putty and Monster tokens his cards make (owner only).
+await test('v1.153: every Zedd card face has art, and the files exist', async () => {
+  const { existsSync } = await import('fs');
+  setCustomOwner('TheBandAide');
+  for (const c of ZEDD_CARDS) for (const f of c.card_faces || [c]) {
+    assert.ok(f.image_uris?.normal?.startsWith('img/custom/zedd/'), f.name);
+    for (const u of [f.image_uris.normal, f.image_uris.art_crop]) assert.ok(existsSync(new URL('../' + u, import.meta.url)), u);
+  }
+  assert.ok(JSON.stringify(makeDef(trim(ZEDD_CARDS.find((c) => c.card_faces)))).includes('img/custom/zedd/giant-scorpina.jpg'), 'Giant Scorpina keeps its own picture');
+  for (const u of ['putty', 'monster']) assert.ok(existsSync(new URL(`../img/custom/zedd/${u}.jpg`, import.meta.url)), u);
+});
+await test('v1.153: Putty and Monster tokens made by Zedd cards get their art for the owner only', async () => {
+  setCustomOwner('TheBandAide');
+  const g = game(); clear(g); const a = g.players[0];
+  const rt = await onField(g, a, Z('Rita Repulsa, Space Witch'));
+  await g.runEffects(rt.def.triggers.find((t) => t.on.some((o) => o.event === 'endstep')).effects, { source: rt, controller: a, targets: [] });
+  const pty = a.battlefield.find((c) => g.hasSubtype(c, 'putty')); assert.ok(pty, 'Putty made');
+  assert.ok(JSON.stringify(pty.def).includes('img/custom/zedd/putty.jpg'), 'Putty art');
+  const fi = await onField(g, a, Z('Finster, Monster Maker'));
+  const ab = fi.def.activated.find((x) => /monster/i.test(JSON.stringify(x.effects)));
+  await g.runEffects(ab.effects, { source: fi, controller: a, targets: [] });
+  const mon = a.battlefield.find((c) => c.isToken && g.hasSubtype(c, 'monster')); assert.ok(mon, 'Monster made');
+  assert.ok(JSON.stringify(mon.def).includes('img/custom/zedd/monster.jpg'), 'Monster art');
+  setCustomOwner('Someone'); assert.equal(customTokenImage('Putty'), null); assert.equal(customTokenImage('Monster'), null); setCustomOwner('TheBandAide');
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

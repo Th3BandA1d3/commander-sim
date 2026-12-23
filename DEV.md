@@ -704,7 +704,8 @@ The five Zords and the Dragonzord are `Legendary Artifact Creature — Zord Vehi
 - Card pictures redrawn with tools/make_custom_card.py from the existing art crops. Tests: tests/custom.mjs "v1.146"–"v1.148".
 
 ## v1.153: Lord Zedd and Rita Repulsa (Grixis villains), and tuning for both Power Rangers decks
-Owner TheBandAide, no art yet (previews show a text card). Approved card text is in the Claude Doc "Lord Zedd Commander deck: first draft".
+Owner TheBandAide. Approved card text is in the Claude Doc "Lord Zedd Commander deck: first draft".
+Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMPR custom cards: art list and prompts"). `tools/make_custom_card.py --spec` drew the framed cards into `img/custom/zedd/` (`<slug>.jpg` and `<slug>-art.jpg`). `ZEDD_ART` in custom.js maps card names to files; the Putty and Monster tokens are in `CUSTOM_TOKEN_ART`, matched with or without a trailing "Token". The frame tool now draws a mana symbol right after a quote mark (Zedd's Staff).
 - 21 custom cards in `CUSTOM_CARDS` (ids `custom-zedd-*`): partner commanders Lord Zedd, Emperor of Evil and Rita Repulsa, Space Witch
   (`commanderOnly`), 5 henchmen, 5 Monsters, Serpentera, 3 spells, 4 weapons, Moon Palace. Starter deck `custom-zedd-deck`
   ("Lord Zedd and Rita", 2 commanders + 98). Putties are only ever tokens.

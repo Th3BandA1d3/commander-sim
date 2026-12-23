@@ -45,7 +45,7 @@ export const CUSTOM_CARDS = [
   {"object": "card", "id": "custom-zordon-dragon-dagger", "oracle_id": "custom:zordon-dragon-dagger", "name": "Dragon Dagger", "layout": "normal", "mana_cost": "{2}{G}", "cmc": 3, "type_line": "Legendary Artifact — Equipment", "oracle_text": "Equipped creature gets +1/+1.\nWhenever equipped creature attacks, if it's named Green Ranger, you may put a Zord card from your hand onto the battlefield tapped and attacking.\nEquip Ranger {1}\nEquip {3}", "colors": ["G"], "color_identity": ["G"], "keywords": ["Equip"], "legalities": {"commander": "legal"}, "set": "custom", "collector_number": "22", "artist": "Custom (no art yet)", "custom": true, "owner": "TheBandAide"},
   {"object": "card", "id": "custom-zordon-megazord-sword", "oracle_id": "custom:zordon-megazord-sword", "name": "Megazord Sword", "layout": "normal", "mana_cost": "{3}", "cmc": 3, "type_line": "Legendary Artifact — Equipment", "oracle_text": "Equipped creature gets +3/+0.\nWhenever equipped creature attacks, if it's named Megazord, it deals damage equal to its power to target creature defending player controls.\nEquip Zord {2}\nEquip {5}", "colors": [], "color_identity": [], "keywords": ["Equip"], "legalities": {"commander": "legal"}, "set": "custom", "collector_number": "23", "artist": "Custom (no art yet)", "custom": true, "owner": "TheBandAide"},
   {"object": "card", "id": "custom-zordon-power-blaster", "oracle_id": "custom:zordon-power-blaster", "name": "Power Blaster", "layout": "normal", "mana_cost": "{2}{R}{W}", "cmc": 4, "type_line": "Instant", "oracle_text": "This spell costs {1} less to cast for each Equipment you control.\nPower Blaster deals 4 damage to target creature or planeswalker. If you control artifacts named Power Sword, Power Axe, Power Lance, Power Daggers, and Power Bow, Power Blaster deals 10 damage to that permanent instead and 5 damage to its controller.", "colors": ["R", "W"], "color_identity": ["R", "W"], "keywords": [], "legalities": {"commander": "legal"}, "set": "custom", "collector_number": "24", "artist": "Custom (no art yet)", "custom": true, "owner": "TheBandAide"},
-  // Lord Zedd and Rita (v1.153): Grixis villains, owner TheBandAide, no art yet (previews show a text card).
+  // Lord Zedd and Rita (v1.153): Grixis villains, owner TheBandAide; art in ZEDD_ART below.
   {"object": "card", "id": "custom-zedd-zedd", "oracle_id": "custom:zedd-zedd", "name": "Lord Zedd, Emperor of Evil", "layout": "normal", "mana_cost": "{2}{B}{R}", "cmc": 4, "type_line": "Legendary Creature — Alien Warlock", "power": "4", "toughness": "4", "oracle_text": "Partner with Rita Repulsa, Space Witch\nMenace\n{1}{B}{R}, Sacrifice a Putty: Put two +1/+1 counters on target Monster you control. It gains haste until end of turn.", "colors": ["B", "R"], "color_identity": ["B", "R"], "keywords": ["Partner with", "Menace"], "commanderOnly": true, "legalities": {"commander": "legal"}, "set": "custom", "artist": "Custom (no art yet)", "custom": true, "owner": "TheBandAide", "collector_number": "1"},
   {"object": "card", "id": "custom-zedd-rita", "oracle_id": "custom:zedd-rita", "name": "Rita Repulsa, Space Witch", "layout": "normal", "mana_cost": "{2}{U}{B}", "cmc": 4, "type_line": "Legendary Creature — Alien Warlock", "power": "2", "toughness": "4", "oracle_text": "Partner with Lord Zedd, Emperor of Evil\nAt the beginning of your end step, create a 1/1 black Putty creature token.\n{1}, {T}: Look at the top card of target player's library. You may put that card into their graveyard.", "colors": ["U", "B"], "color_identity": ["U", "B"], "keywords": ["Partner with"], "commanderOnly": true, "legalities": {"commander": "legal"}, "set": "custom", "artist": "Custom (no art yet)", "custom": true, "owner": "TheBandAide", "collector_number": "2"},
   {"object": "card", "id": "custom-zedd-goldar", "oracle_id": "custom:zedd-goldar", "name": "Goldar, Zedd's Warrior", "layout": "normal", "mana_cost": "{2}{B}{R}", "cmc": 4, "type_line": "Legendary Creature — Griffin Warrior", "power": "3", "toughness": "3", "oracle_text": "Flying\nWhenever this creature attacks, create a 1/1 black Putty creature token that's tapped and attacking.", "colors": ["B", "R"], "color_identity": ["B", "R"], "keywords": ["Flying"], "legalities": {"commander": "legal"}, "set": "custom", "artist": "Custom (no art yet)", "custom": true, "owner": "TheBandAide", "collector_number": "3"},
@@ -82,18 +82,31 @@ const ZORDON_ART = {
   'Power Sword': 'power-sword', 'Power Axe': 'power-axe', 'Power Lance': 'power-lance', 'Power Daggers': 'power-daggers', 'Power Bow': 'power-bow',
   'Dragon Dagger': 'dragon-dagger', 'Megazord Sword': 'megazord-sword', 'Power Blaster': 'power-blaster',
 };
+// v1.153: Lord Zedd art supplied by TheBandAide (made in ChatBox), cards drawn by tools/make_custom_card.py --spec (img/custom/zedd/).
+const zeddImg = (slug) => ({ small: `img/custom/zedd/${slug}.jpg`, normal: `img/custom/zedd/${slug}.jpg`, art_crop: `img/custom/zedd/${slug}-art.jpg` });
+const ZEDD_ART = {
+  'Lord Zedd, Emperor of Evil': 'lord-zedd', 'Rita Repulsa, Space Witch': 'rita-repulsa', "Goldar, Zedd's Warrior": 'goldar', 'Finster, Monster Maker': 'finster',
+  Scorpina: 'scorpina', 'Giant Scorpina': 'giant-scorpina', 'Squatt and Baboo': 'squatt-and-baboo', 'Evil Green Ranger': 'evil-green-ranger',
+  'Pudgy Pig': 'pudgy-pig', Bones: 'bones', 'Eye Guy': 'eye-guy', 'King Sphinx': 'king-sphinx', Pirantishead: 'pirantishead', Serpentera: 'serpentera',
+  'Make My Monster Grow!': 'make-my-monster-grow', 'Putty Patrol': 'putty-patrol', 'Space Dumpster': 'space-dumpster', "Zedd's Staff": 'zedds-staff',
+  "Rita's Wand": 'ritas-wand', "Goldar's Sword": 'goldars-sword', 'Sword of Darkness': 'sword-of-darkness', 'Moon Palace': 'moon-palace',
+};
+const artFor = (name) => (ZORDON_ART[name] ? zimg(ZORDON_ART[name]) : ZEDD_ART[name] ? zeddImg(ZEDD_ART[name]) : null);
 for (const c of CUSTOM_CARDS) {
-  if (c.card_faces) { for (const f of c.card_faces) if (ZORDON_ART[f.name]) f.image_uris = zimg(ZORDON_ART[f.name]); }
-  else if (ZORDON_ART[c.name]) c.image_uris = zimg(ZORDON_ART[c.name]);
+  if (c.card_faces) { for (const f of c.card_faces) { const a = artFor(f.name); if (a) f.image_uris = a; } }
+  else { const a = artFor(c.name); if (a) c.image_uris = a; }
 }
 // Pictures for tokens that custom cards create (by token name), owner-only like the cards.
 const CUSTOM_TOKEN_ART = [
   { name: 'Megazord', owner: 'TheBandAide', image_uris: zimg('megazord') },
   { name: 'Ultrazord', owner: 'TheBandAide', image_uris: zimg('ultrazord') },
+  { name: 'Putty', owner: 'TheBandAide', image_uris: zeddImg('putty') },
+  { name: 'Monster', owner: 'TheBandAide', image_uris: zeddImg('monster') },
 ];
 // The front picture of a custom card (double-faced cards keep theirs on the faces). {} when there is no art yet.
 export const customImg = (c) => c?.image_uris || c?.card_faces?.find((f) => f.image_uris)?.image_uris || {};
-export const customTokenImage = (name) => CUSTOM_TOKEN_ART.find((t) => normName(t.name) === normName(name || '') && same(t.owner, playerName()))?.image_uris || null;
+const tokenKey = (n) => normName(n || '').replace(/ token$/, ''); // v1.153: the engine names a plain Putty "Putty Token"
+export const customTokenImage = (name) => CUSTOM_TOKEN_ART.find((t) => tokenKey(t.name) === tokenKey(name) && same(t.owner, playerName()))?.image_uris || null;
 
 // A starter deck for each custom commander, added to My decks once for its owner (delete it and it stays gone).
 // Built Dec 2026 from real card data: landfall ramp, +1/+1 counters and proliferate, death-trigger tokens, and

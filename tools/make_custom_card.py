@@ -76,7 +76,7 @@ def rules(d, box, lines):
         for li, line in enumerate(lines):
             # tokens: words (italic inside parentheses), symbols {X}
             toks = []; italic = False
-            for part in re.findall(r'\{[^}]+\}|\S+\s*', line):
+            for part in re.findall(r'\{[^}]+\}|[^\s{]+\s*', line):
                 if part.startswith('('): italic = True
                 toks.append((part, italic))
                 if part.rstrip().endswith(')'): italic = False
