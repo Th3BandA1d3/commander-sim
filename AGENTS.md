@@ -1,10 +1,10 @@
-# Instructions for coding agents (Jules and others)
+# Instructions for coding agents
 
 Commander Realms is a Magic: The Gathering Commander simulator in plain JavaScript (no build step, Node 22 for tests).
 The app is always called "Commander Realms" in user-facing text.
 
 ## Your job: one card-fix issue = one small pull request
-Each issue labelled `jules` names ONE card the game can't fully read yet ("Card fix: <name>"), with its Oracle text and
+Each issue labelled `card-fix` names ONE card the game can't fully read yet ("Card fix: <name>"), with its Oracle text and
 the sentences the game hands back to the player. Make the game read those sentences correctly, the general way, so every
 other card with the same wording benefits too.
 
