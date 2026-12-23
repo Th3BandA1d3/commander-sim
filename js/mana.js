@@ -69,6 +69,7 @@ export function manaSources(game, player, opts = {}) {
     for (const a of abilities) {
       if (a.restrict === 'artifact' && !opts.artifact) continue;
       if (a.restrictSub && !(opts.subtypes || []).includes(a.restrictSub) && !(a.restrictSub === 'legendary' && (opts.supertypes || []).includes('legendary'))) continue;
+      if (a.restrictSubs && !a.restrictSubs.some((k) => (opts.subtypes || []).includes(k))) continue; // v1.153: either type (Moon Palace, Command Center)
       if (a.cost.tap && (p.tapped || (p.sick && game.isCreature(p) && !game.hasKw(p, 'haste')))) continue;
       if (a.cost.life && player.life <= a.cost.life) continue;
       // Bloom Tender: one mana of each colour among permanents you control.

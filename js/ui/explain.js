@@ -59,7 +59,7 @@ const whoText = (e) => {
   return {
     creatureOrVehicle: 'each creature and Vehicle you control', self: 'this card', subject: 'the creature that triggered it', allYours: `${e.other ? 'other ' : ''}creatures you control${e.subtype ? ` (${typeName(e.subtype)})` : ''}`,
     allPerms: 'permanents you control', attacking: 'your attacking creatures', attached: 'the creature it is attached to', group: describeFilter(e.filter),
-    you: 'you', eachOpponent: 'each opponent', each: 'each player', player: 'each player', target: 'the target player', that: 'that player', defending: 'the defending player',
+    you: 'you', eachOpponent: 'each opponent', each: 'each player', player: 'each player', target: 'the target player', that: 'that player', defending: 'the defending player', defendingCreatures: 'each creature the defending player controls',
     eachOtherOpponent: 'each other opponent', itsCtl: 'its controller', thatPermCtl: "that creature's controller", thatPerm: 'that creature', attacker: 'the attacking opponent', subjectController: "that creature's controller", prev: 'their controller', prevPlayer: 'that player', sameTarget: 'the same player', all: describeFilter(e.filter),
   }[e.who] || e.who || '';
 };
@@ -340,6 +340,7 @@ const E = {
   castFromGyThisTurn: (e) => `choose a ${e.filter || ''}card in your graveyard; you may cast it this turn`.replace('  ', ' '),
   loseKw: (e) => `${whoText(e)} loses ${(e.kws || []).join(' and ')} until end of turn`,
   shuffleGyCards: (e) => `the target player shuffles up to ${e.n} chosen cards from their graveyard into their library`,
+  millTopMay: () => "you may put that card into its owner's graveyard",
   lookTopOf: (e) => `look at the top card of ${describeTarget(e.target)}'s library`, skipTurn: () => 'you skip your next turn',
   landTypeEot: (e) => `${whoText(e)} becomes the basic land type of your choice until end of turn (it taps for that color)`,
   typeEot: (e) => `${e.onSelf ? 'this creature' : whoText(e)} becomes the creature type of your choice until end of turn`,

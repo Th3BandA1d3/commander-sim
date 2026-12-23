@@ -1006,6 +1006,12 @@ export class Game {
 
   // Leave-the-battlefield triggers, death triggers, and undying/persist.
   async afterLeave(card, controller, zone, { wasCreature, atts, had, kw }) {
+    // v1.153: cards exiled "until ~ leaves the battlefield" (Banisher Priest, Pudgy Pig, Space Dumpster) return under their owners' control.
+    for (const c of this.players.flatMap((q) => q.exile).filter((x) => x.flags?.exiledUntil === card.id)) {
+      delete c.flags.exiledUntil; delete c.flags.exiledWith;
+      if (c.isToken) continue;
+      await this.moveCard(c, 'battlefield', { controller: c.owner }); this.log(`${c.def.name} returns to the battlefield (${card.def.name} left).`);
+    }
     card.lastPower = had.power;
     // Ugin, the Ineffable: "When that token leaves the battlefield, put the exiled card into your hand."
     if (card.linkedExile) { const ex = card.linkedExile; card.linkedExile = null; if (ex.zone === 'exile') { this.remove(ex); this.put(ex, ex.owner, 'hand'); delete ex.flags.faceDown; this.log(`${ex.owner.name} puts the card exiled with ${card.def.name} into their hand.`); } }
@@ -3445,8 +3451,11 @@ export class Game {
         if (a && a !== ctx.controller && !a.lost && this.opponents(ctx.controller).includes(a)) { this.log(`${a.name} does the same.`); await this.runEffects(effects.slice(0, i), { ...ctx, controller: a, targets: [] }); }
         continue;
       }
-      const d0 = this.dmgSeq || 0;
+      // v1.153: "Create a 3/3 Monster token, then put three +1/+1 counters on it." — "it" is the token just made.
+      if (effects[i].onPrev && effects[i - 1]?.type === 'token' && memo.tokStep?.i === i - 1 && memo.tokStep.list.length) { memo.before = memo.prev; memo.prev = memo.tokStep.list.filter((c) => c.zone === 'battlefield').map((c) => ({ perm: c, controller: c.controller, power: this.isCreature(c) ? this.power(c) : 0 })); }
+      const d0 = this.dmgSeq || 0; const c0 = memo.created?.length || 0;
       if ((await this.runEffect(effects[i], { ...ctx, t, memo, ...(memo.that ? { that: memo.that } : {}) })) === 'stop') break;
+      if (effects[i].type === 'token') memo.tokStep = { i, list: (memo.created || []).slice(c0) };
       if ((this.dmgSeq || 0) > d0) memo.dmgDealt = (memo.dmgDealt || 0) + this.dmgSeq - d0; // v1.126: "the damage dealt this way" (Creeping Bloodsucker)
       await this.flushEvents();
     }
@@ -4833,6 +4842,7 @@ export class Game {
         else if (e.who === 'eachOtherOpponent') { for (const o of this.opponents(pl)) if (o !== ctx.that) this.dealDamage(source, { kind: 'player', player: o }, n); }
         else if (e.who === 'you') this.dealDamage(source, { kind: 'player', player: pl }, n);
         else if (e.who === 'defending') { for (const d of this.whoList(e, ctx, pl, players, source)) this.dealDamage(source, { kind: 'player', player: d }, n); } // v1.114 (Barret Wallace)
+        else if (e.who === 'defendingCreatures') { for (const d of this.whoList({ who: 'defending' }, ctx, pl, players, source)) for (const p of d.battlefield.filter((q) => this.isCreature(q))) this.dealDamage(source, { kind: 'perm', perm: p }, n); } // v1.153 Serpentera
         else if (e.who === 'that') { if (ctx.that && !ctx.that.lost) this.dealDamage(source, { kind: 'player', player: ctx.that }, n); }
         else if (e.who === 'counteredCtl') { const c = ctx.memo?.counteredCtl; if (c && !c.lost) this.dealDamage(source, { kind: 'player', player: c }, n); } // v1.131: Ionize
         else if (e.who === 'prevController') { for (const c of this.whoList(e, ctx, pl, players, source)) this.dealDamage(source, { kind: 'player', player: c }, n); } // v1.131: Chandra's Outrage
@@ -4857,7 +4867,7 @@ export class Game {
         return;
       }
       case 'exile': if (e.target?.playersOnly) { for (const q of players) { const n2 = q.graveyard.length; for (const c of [...q.graveyard]) await this.moveCard(c, 'exile'); this.log(`${q.name}'s graveyard is exiled (${n2} card${n2 === 1 ? '' : 's'}).`); } return; }
-        for (const p of perms) { if (source?.def?.statics?.some((st) => st.kind === 'duplicant') && source.zone === 'battlefield' && p.def.isCreature) source.flags.imprinted = p.def; this.lastAffected = p; this.log(`${p.def.name} is exiled.`); await this.moveCard(p, 'exile'); if (p.zone === 'exile' && source?.id && source.def) p.flags.exiledWith = source.id; if (ctx.memo) ctx.memo.exiled.push(p); } return;
+        for (const p of perms) { if (source?.def?.statics?.some((st) => st.kind === 'duplicant') && source.zone === 'battlefield' && p.def.isCreature) source.flags.imprinted = p.def; this.lastAffected = p; this.log(`${p.def.name} is exiled.`); await this.moveCard(p, 'exile'); if (p.zone === 'exile' && source?.id && source.def) { p.flags.exiledWith = source.id; if (e.untilLeaves) { if (source.zone === 'battlefield') p.flags.exiledUntil = source.id; else { delete p.flags.exiledWith; await this.moveCard(p, 'battlefield', { controller: p.owner }); this.log(`${p.def.name} returns at once (${source.def.name} already left).`); } } } if (ctx.memo) ctx.memo.exiled.push(p); } return;
       // Karoo lands, Quickling (v1.110): "Sacrifice it unless you return an untapped Plains you control to its owner's hand."
       case 'sacUnlessBounce': {
         if (!source || source.zone !== 'battlefield') return;
@@ -4922,7 +4932,7 @@ export class Game {
       }
       case 'counterExileMark': return;
       case 'powerSinkMark': return;
-      case 'basilisk': { const ent = this.combat?.attackers.find((a) => a.attacker === source); const list = ctx.that ? [ctx.that] : ent ? ent.blockers : []; const COL = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' }; for (const p of list) if (p && (e.except ? (e.except === 'artifact' ? !p.def.types.includes('artifact') : !this.colorsOf(p).includes(COL[e.except])) : !this.hasSubtype(p, 'wall'))) { p.flags.destroyEOC = true; this.log(`${p.def.name} will be destroyed at end of combat.`); } return; }
+      case 'basilisk': { const ent = this.combat?.attackers.find((a) => a.attacker === source); const list = ctx.that?.def ? [ctx.that] : ent ? ent.blockers : []; /* v1.153: when it becomes blocked, "that" is the defending player, so use its blockers */ const COL = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' }; for (const p of list) if (p && (e.except ? (e.except === 'artifact' ? !p.def.types.includes('artifact') : !this.colorsOf(p).includes(COL[e.except])) : !this.hasSubtype(p, 'wall'))) { p.flags.destroyEOC = true; this.log(`${p.def.name} will be destroyed at end of combat.`); } return; }
       case 'gainLife': if (/^@subject/.test(e.n)) { const sj = ctx.subject; const v = sj ? (e.n === '@subjectToughness' ? this.toughness(sj) : this.power(sj)) : 0; this.gainLife(pl, v); return; }
         if (e.who === 'each') { for (const q of this.alive) { this.gainLife(q, n); } return; }
         // v1.112: "target player gains 3 life" goes to that player (it used to go to you), and other players by word.
@@ -5916,6 +5926,17 @@ export class Game {
         this.log(`${p.def.name} becomes a ${p.flags.landTypeEot.sub} until end of turn.`);
       } return;
       case 'typeEot': for (const p of perms) { const sub = await this.pickCreatureType(pl, source); p.flags.typeSet = { turn: this.turn, sub }; this.log(`${p.def.name} becomes a ${sub} until end of turn.`); } return;
+      case 'millTopMay': { // v1.153 Rita Repulsa: "You may put that card into their graveyard." (the player looked at just before)
+        const who = (ctx.targets || []).flat().filter((z) => z?.kind === 'player').map((z) => z.player).filter((q) => !q.lost);
+        for (const q of who) {
+          const top = q.library[q.library.length - 1]; if (!top) continue;
+          const mine = q === pl; const land = top.def.isLand;
+          const want = pl.isAI ? (mine ? land && pl.battlefield.filter((c) => c.def.isLand).length >= 5 : !land) : await pl.ctrl.yesNo(this, pl, `Put ${top.def.name} from the top of ${mine ? 'your' : `${q.name}'s`} library into ${mine ? 'your' : 'their'} graveyard?`, source);
+          if (!want) { this.log(`${pl.name} leaves the top card of ${q.name}'s library where it is.`); continue; }
+          q.library.pop(); this.put(top, q, 'graveyard'); this.log(`${pl.name} puts ${top.def.name} from the top of ${q.name}'s library into their graveyard.`);
+        }
+        return;
+      }
       case 'lookTopOf': for (const q of players) this.log(`${pl.name} looks at the top card of ${q.name}'s library${pl.isAI ? '' : `: ${q.library[q.library.length - 1]?.def?.name || 'empty'}`}.`); return;
       case 'skipTurn': { const who = e.target ? players : [pl]; for (const q of who) { q.skipTurns = (q.skipTurns || 0) + 1; this.log(`${q.name} will skip their next turn.`, 'big'); } return; }
       case 'regen': { const list = e.who === 'self' ? [source] : e.who === 'attached' ? [source?.attachedTo].filter(Boolean) : e.who === 'allMine' ? pl.battlefield.filter((q) => this.isCreature(q)) : perms; for (const p of list) if (p.zone === 'battlefield') p.flags.regen = this.turn; return; }

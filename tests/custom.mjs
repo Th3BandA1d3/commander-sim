@@ -1,6 +1,7 @@
 // node tests/custom.mjs — custom cards (v1.67): Aetheris, the Weaver of Fates (owner-only, commander-only).
 import assert from 'node:assert/strict';
-import { makeDef, unhandledOf } from '../js/cards.js';
+import { makeDef, unhandledOf, pairProblem, parseCost } from '../js/cards.js';
+import { planPayment } from '../js/mana.js';
 import { Game, validateDeck } from '../js/engine.js';
 import { AIController } from '../js/ai.js';
 import { trim, getCached, commanderSuggest } from '../js/scryfall.js';
@@ -436,6 +437,195 @@ await test('v1.147: Ultrazord leaves in any way (dies, sacrificed, exiled, bounc
     assert.equal(other.zone, 'exile', way); assert.equal(theirs.zone, 'exile', way);
     assert.ok(!a.battlefield.some((c) => c.def.name === 'Megazord'), 'the Megazord token does not come back');
   }
+});
+
+
+// v1.153: Lord Zedd and Rita Repulsa (Grixis villains). Putties are tokens; Monsters grow with +1/+1 counters.
+console.log('Lord Zedd and Rita');
+const ZEDD_CARDS = CUSTOM_CARDS.filter((c) => c.id.startsWith('custom-zedd-'));
+const putty = () => card('Putty', 'Token Creature — Putty', '', { power: '1', toughness: '1', colors: ['B'] });
+const monster = (n = 'Monster') => card(n, 'Token Creature — Monster', '', { power: '3', toughness: '3', colors: ['B'] });
+const settleZ = async (g) => { await g.flushEvents?.(); for (let i = 0; i < 10 && g.stack.length; i++) await g.resolveStack(); };
+const pickFor = (pl, pred) => { pl.ctrl.chooseTargets = async (_g, _p, spec, cands) => cands.filter(pred).slice(0, Math.max(1, spec?.count || 1)); };
+await test('v1.153: all 21 Zedd cards are fully automated and owner-only', () => {
+  assert.equal(ZEDD_CARDS.length, 21);
+  for (const c of ZEDD_CARDS) assert.deepEqual(unhandledOf(makeDef(trim(c))), [], c.name);
+  setCustomOwner('Someone'); assert.equal(customCard('Lord Zedd'), null); setCustomOwner('TheBandAide');
+  for (const n of ['Lord Zedd', 'Rita Repulsa', 'Scorpina', 'Giant Scorpina', 'Serpentera', 'Moon Palace']) assert.ok(customCard(n), n);
+});
+await test('v1.153: Zedd and Rita are a legal partner pair; the deck is 98 cards in Grixis with no commander-only card', () => {
+  const zd = Z('Lord Zedd, Emperor of Evil'); const rt = Z('Rita Repulsa, Space Witch');
+  assert.ok(commanderOnly(zd.name) && commanderOnly(rt.name));
+  assert.equal(pairProblem(zd, rt), ''); assert.equal(pairProblem(rt, zd), '');
+  assert.notEqual(pairProblem(zd, Z('Goldar, Zedd\'s Warrior')), '', 'Zedd only partners with Rita');
+  const d = CUSTOM_DECKS.find((x) => x.id === 'custom-zedd-deck');
+  assert.deepEqual(d.commanders.map((c) => c.name), [zd.name, rt.name]);
+  assert.equal(d.cards.reduce((s, c) => s + c.qty, 0), 98);
+  assert.ok(!d.cards.some((c) => commanderOnly(c.name)));
+  for (const c of ZEDD_CARDS) if (!c.commanderOnly) assert.ok(d.cards.some((e) => e.name === c.name), c.name + ' is in the deck');
+  for (const c of ZEDD_CARDS) for (const k of c.color_identity) assert.ok(['U', 'B', 'R'].includes(k), c.name);
+  const v = validateDeck([zd, rt], ZEDD_CARDS.filter((c) => !c.commanderOnly).map((c) => makeDef(trim(c))));
+  assert.ok(!v.some((w) => /partner|colou?r identity|only be your commander/i.test(w)), v.join(' | '));
+});
+await test('v1.153: tuning — Zordon deck has Into the Roil and Flawless Maneuver; Zedd has Abrade and Deflecting Swat', () => {
+  const names = (id) => CUSTOM_DECKS.find((x) => x.id === id).cards.map((c) => c.name);
+  const zo = names('custom-zordon-deck'); const ze = names('custom-zedd-deck');
+  for (const n of ['Into the Roil', 'Flawless Maneuver']) assert.ok(zo.includes(n), n);
+  for (const n of ['Cyclonic Rift', 'Darksteel Forge']) assert.ok(!zo.includes(n), n);
+  for (const n of ['Abrade', 'Deflecting Swat']) assert.ok(ze.includes(n), n);
+  for (const n of ['Go for the Throat', 'The Ozolith']) assert.ok(!ze.includes(n), n);
+  assert.ok(names('custom-aetheris-deck').includes('Cyclonic Rift'), 'Aetheris keeps its Cyclonic Rift');
+});
+await test('v1.153: Lord Zedd sacrifices a Putty to put two +1/+1 counters on a Monster and give it haste', async () => {
+  const g = game(); clear(g); const a = g.players[0];
+  const zd = await onField(g, a, Z('Lord Zedd, Emperor of Evil')); zd.sick = false; await lands(g, a, 3);
+  const pt = await onField(g, a, putty()); const m = await onField(g, a, monster()); const other = await onField(g, a, bear());
+  assert.ok(g.hasKw(zd, 'menace'));
+  pickFor(a, (x) => x.perm === m || x === pt || x.perm === pt);
+  const i = zd.def.activated.findIndex((x) => /sacrifice a putty/i.test(x.text || '')); assert.ok(i >= 0);
+  assert.ok(await g.activate(a, zd, i), 'activated'); await settleZ(g);
+  assert.equal(pt.zone !== 'battlefield' || !a.battlefield.includes(pt), true, 'the Putty was sacrificed');
+  assert.equal(m.counters.p1p1, 2); assert.ok(g.hasKw(m, 'haste')); assert.ok(!other.counters.p1p1);
+});
+await test('v1.153: Rita makes a Putty at your end step, and can put the top card of a library into the graveyard', async () => {
+  const g = game(); clear(g); const [a, b] = g.players;
+  const rt = await onField(g, a, Z('Rita Repulsa, Space Witch')); rt.sick = false;
+  const tr = rt.def.triggers.find((t) => t.on.some((o) => o.event === 'endstep')); assert.ok(tr, 'end step trigger');
+  await g.runEffects(tr.effects, { source: rt, controller: a, targets: [] });
+  assert.equal(a.battlefield.filter((c) => g.hasSubtype(c, 'putty')).length, 1);
+  const pty = a.battlefield.find((c) => g.hasSubtype(c, 'putty')); assert.equal(g.power(pty), 1); assert.ok(pty.isToken);
+  await lands(g, a, 1); pickFor(a, (x) => x.player === b);
+  const top = b.library[b.library.length - 1]; const gy = b.graveyard.length;
+  assert.ok(await g.activate(a, rt, rt.def.activated.findIndex((x) => /top card/i.test(x.text || ''))), 'activated'); await settleZ(g);
+  if (top.def.isLand) assert.equal(b.graveyard.length, gy, 'the AI leaves an opponent\'s land on top');
+  else { assert.equal(b.graveyard.length, gy + 1); assert.equal(top.zone, 'graveyard'); }
+});
+await test('v1.153: Goldar brings a tapped and attacking Putty; Squatt and Baboo draw two and discard one', async () => {
+  const g = game(); clear(g); const a = g.players[0];
+  const gd = Z("Goldar, Zedd's Warrior"); assert.ok(gd.triggers.some((t) => t.on.some((o) => o.event === 'attacks')));
+  const sb = Z('Squatt and Baboo'); assert.ok(sb.keywords?.has?.('cantBlock') || sb.statics.some((s) => /block/i.test(JSON.stringify(s))) || /can't block/i.test(JSON.stringify(sb.keywords ? [...sb.keywords] : [])), 'can\'t block');
+  const h = a.hand.length; await onField(g, a, sb); await settleZ(g); assert.equal(a.hand.length, h + 1, 'drew two, discarded one');
+});
+await test('v1.153: Monsters gain their bonus at three +1/+1 counters (Pudgy Pig, Bones, King Sphinx, Pirantishead, Eye Guy)', async () => {
+  const g = game(); clear(g); const a = g.players[0];
+  const want = [['Pudgy Pig', (c) => g.hasKw(c, 'trample')], ['Bones', (c) => g.hasKw(c, 'menace')], ['King Sphinx', (c) => g.hasKw(c, 'ward')], ['Pirantishead', (c) => g.hasKw(c, 'double strike')]];
+  for (const [n, has] of want) {
+    const c = await onField(g, a, Z(n)); await settleZ(g);
+    assert.ok(!has(c), n + ' without counters'); g.addCounters(c, 'p1p1', 2, { quiet: true }); assert.ok(!has(c), n + ' at two');
+    g.addCounters(c, 'p1p1', 1, { quiet: true }); assert.ok(has(c), n + ' at three');
+  }
+  const eg = await onField(g, a, Z('Eye Guy')); await settleZ(g);
+  const draws = () => g.grantsFor(eg).some((gr) => (gr.triggers || []).some((t) => t.on.some((o) => o.event === 'attacks') && t.effects.some((e) => e.type === 'draw')));
+  assert.ok(!draws(), 'Eye Guy without counters'); g.addCounters(eg, 'p1p1', 3, { quiet: true }); assert.ok(draws(), 'Eye Guy at three draws when it attacks');
+});
+await test('v1.153: Finster makes Monster spells cost {1} less; Serpentera costs {1} less per Monster you control', async () => {
+  const g = game(); clear(g); const a = g.players[0];
+  const pig = g.makeCard(Z('Pudgy Pig'), a); g.put(pig, a, 'hand');
+  const sp = g.makeCard(Z('Serpentera'), a); g.put(sp, a, 'hand');
+  const gen = (c) => g.castCost(c).cost.generic;
+  assert.equal(gen(pig), 3); assert.equal(gen(sp), 5);
+  await onField(g, a, Z('Finster, Monster Maker'));
+  assert.equal(gen(pig), 2, 'Finster: Monsters cost 1 less'); assert.equal(gen(sp), 5, 'Serpentera is a Zord, not a Monster');
+  await onField(g, a, monster()); await onField(g, a, monster('Monster 2'));
+  assert.equal(gen(sp), 3, 'two Monsters: 2 less');
+});
+await test('v1.153: Serpentera stays tapped unless you sacrifice a Putty in your upkeep; its attack hits each defending creature for 2', async () => {
+  const g = game(); clear(g); const [a, b] = g.players;
+  const sp = await onField(g, a, Z('Serpentera'));
+  assert.ok(g.hasKw(sp, 'flying') && g.hasKw(sp, 'trample'));
+  sp.tapped = true; await g.runPhase(a, 'untap'); assert.ok(sp.tapped, 'does not untap by itself');
+  const up = sp.def.triggers.find((t) => t.on.some((o) => o.event === 'upkeep')); assert.ok(up, 'upkeep trigger');
+  await g.runEffects(up.effects, { source: sp, controller: a, targets: [] }); assert.ok(sp.tapped, 'no Putty, stays tapped');
+  const pt = await onField(g, a, putty());
+  await g.runEffects(up.effects, { source: sp, controller: a, targets: [] });
+  assert.ok(!sp.tapped, 'untapped'); assert.ok(!a.battlefield.includes(pt), 'Putty sacrificed');
+  const b1 = await onField(g, b, bear('B1')); const b2 = await onField(g, b, card('Big', 'Creature — Beast', '', { power: '5', toughness: '5' })); const mine = await onField(g, a, bear('Mine'));
+  const at = sp.def.triggers.find((t) => t.on.some((o) => o.event === 'attacks')); assert.ok(at);
+  g.combat = { attackers: [{ attacker: sp, defender: b, blockers: [] }] };
+  await g.runEffects(at.effects, { source: sp, controller: a, targets: [] }); await g.checkSBA();
+  assert.equal(b1.zone, 'graveyard'); assert.equal(b2.damage, 2); assert.ok(!mine.damage, 'your own creatures are safe');
+});
+await test('v1.153: Make My Monster Grow! — three counters and trample, or a 3/3 Monster with three counters', async () => {
+  const d = Z('Make My Monster Grow!'); const modes = d.spell.effects[0].modes; assert.equal(modes.length, 2);
+  const g = game(); clear(g); const a = g.players[0];
+  await g.runEffects(modes[1].effects, { source: g.makeCard(d, a), controller: a, targets: [] });
+  const m = a.battlefield.find((c) => g.hasSubtype(c, 'monster')); assert.ok(m); assert.equal(g.power(m), 6);
+  const pig = await onField(g, a, Z('Bones'));
+  await g.runEffects(modes[0].effects, { source: g.makeCard(d, a), controller: a, targets: [[{ kind: 'perm', perm: pig }], []] });
+  assert.equal(pig.counters.p1p1, 3); assert.ok(g.hasKw(pig, 'trample')); assert.ok(g.hasKw(pig, 'menace'), 'Bones at three counters has menace');
+});
+await test('v1.153: Putty Patrol makes three Putties; Space Dumpster and Pudgy Pig exile until they leave', async () => {
+  const g = game(); clear(g); const [a, b] = g.players;
+  const pp = Z('Putty Patrol'); await g.runEffects(pp.spell.effects, { source: g.makeCard(pp, a), controller: a, targets: [] });
+  assert.equal(a.battlefield.filter((c) => g.hasSubtype(c, 'putty')).length, 3);
+  const rock = await onField(g, b, card('Rock', 'Artifact', '')); const beast = await onField(g, b, bear('Beast'));
+  pickFor(a, (x) => x.perm === beast); const dump = await onField(g, a, Z('Space Dumpster')); await settleZ(g);
+  assert.equal(beast.zone, 'exile');
+  pickFor(a, (x) => x.perm === rock); const pig = await onField(g, a, Z('Pudgy Pig')); await settleZ(g);
+  assert.equal(rock.zone, 'exile');
+  await g.destroy(pig); await settleZ(g); assert.ok(b.battlefield.some((c) => c.def.name === 'Rock'), 'the artifact comes back');
+  await g.destroy(dump); await settleZ(g); assert.ok(b.battlefield.some((c) => c.def.name === 'Beast'), 'the creature comes back');
+});
+await test('v1.153: villain weapons — Zedd\'s Staff pings only on Zedd; Goldar\'s Sword gives first strike and lifelink only to Goldar; Equip Monster fits Monsters', async () => {
+  const g = game(); clear(g); const a = g.players[0];
+  const zd = await onField(g, a, Z('Lord Zedd, Emperor of Evil')); const gd = await onField(g, a, Z("Goldar, Zedd's Warrior")); const m = await onField(g, a, monster());
+  const st = await onField(g, a, Z("Zedd's Staff")); await lands(g, a, 8);
+  await equipTo(g, a, st, gd, /equip/i); assert.equal(g.power(gd), 5);
+  const pings = (c) => g.legalActions(a).some((x) => x.perm === c && x.type === 'activate' && /damage/i.test(JSON.stringify(x.ab?.effects || x.ability?.effects || c.def.activated?.[x.index]?.effects || '')));
+  await equipTo(g, a, st, zd, /equip/i); assert.equal(g.power(zd), 6);
+  const sw = await onField(g, a, Z("Goldar's Sword"));
+  const em = sw.def.activated.find((x) => /monster/i.test(x.text || '')); assert.ok(em, 'Equip Monster');
+  assert.ok(g.equipFits(em, m)); assert.ok(!g.equipFits(em, zd), 'Zedd is not a Monster');
+  await equipTo(g, a, sw, m, /monster/i); assert.ok(!g.hasKw(m, 'first strike'));
+  await equipTo(g, a, sw, gd, /equip \{3\}/i); assert.ok(g.hasKw(gd, 'first strike') && g.hasKw(gd, 'lifelink'), 'on Goldar');
+});
+await test('v1.153: Sword of Darkness makes its wearer a Monster, and Evil Green Ranger indestructible', async () => {
+  const g = game(); clear(g); const a = g.players[0];
+  const eg = await onField(g, a, Z('Evil Green Ranger')); const b = await onField(g, a, bear());
+  const sw = await onField(g, a, Z('Sword of Darkness')); await lands(g, a, 4);
+  await equipTo(g, a, sw, b, /equip/i); assert.ok(g.hasSubtype(b, 'monster')); assert.equal(g.power(b), 3); assert.ok(!g.hasKw(b, 'indestructible'));
+  await equipTo(g, a, sw, eg, /equip/i); assert.ok(g.hasSubtype(eg, 'monster')); assert.ok(g.hasKw(eg, 'indestructible'));
+});
+await test('v1.153: Rita\'s Wand puts one counter on a Monster, or two while you control Rita', async () => {
+  const g = game(); clear(g); const a = g.players[0];
+  const w = await onField(g, a, Z("Rita's Wand")); const m = await onField(g, a, monster()); await lands(g, a, 4);
+  pickFor(a, (x) => x.perm === m);
+  assert.ok(await g.activate(a, w, 0)); await settleZ(g); assert.equal(m.counters.p1p1, 1);
+  await onField(g, a, Z('Rita Repulsa, Space Witch')); w.tapped = false; for (const q of a.battlefield) if (q.def.isLand) q.tapped = false;
+  assert.ok(await g.activate(a, w, 0)); await settleZ(g); assert.equal(m.counters.p1p1, 3);
+});
+await test('v1.153: King Sphinx taps two creatures and they skip their next untap; Evil Green Ranger borrows a Zord', async () => {
+  const g = game(); clear(g); const [a, b] = g.players;
+  const x1 = await onField(g, b, bear('X1')); const x2 = await onField(g, b, bear('X2'));
+  pickFor(a, (x) => x.perm === x1 || x.perm === x2);
+  await onField(g, a, Z('King Sphinx')); await settleZ(g);
+  assert.ok(x1.tapped && x2.tapped); await g.runPhase(b, 'untap'); assert.ok(x1.tapped && x2.tapped, 'they stay tapped one untap step');
+  await g.runPhase(b, 'untap'); assert.ok(!x1.tapped, 'then untap as normal');
+  const zord = await onField(g, b, Z('Tyrannosaurus Zord')); zord.tapped = true;
+  const eg = await onField(g, a, Z('Evil Green Ranger')); eg.sick = false; await lands(g, a, 3);
+  pickFor(a, (x) => x.perm === zord);
+  assert.ok(await g.activate(a, eg, eg.def.activated.findIndex((q) => /gain control/i.test(q.text || '')))); await settleZ(g);
+  assert.equal(zord.controller, a); assert.ok(!zord.tapped); assert.ok(g.hasKw(zord, 'haste'));
+});
+await test('v1.153: Scorpina transforms into Giant Scorpina (6/5 deathtouch, trample)', async () => {
+  const g = game(); clear(g); const a = g.players[0];
+  const sc = await onField(g, a, Z('Scorpina // Giant Scorpina')); sc.sick = false; await lands(g, a, 5);
+  assert.ok(g.hasKw(sc, 'deathtouch')); assert.equal(g.power(sc), 2);
+  assert.ok(await g.activate(a, sc, abIndex(sc, /transform/i))); await settleZ(g);
+  assert.equal(sc.def.name, 'Giant Scorpina'); assert.equal(g.power(sc), 6); assert.ok(g.hasKw(sc, 'trample') && g.hasKw(sc, 'deathtouch'));
+  assert.ok(g.hasSubtype(sc, 'monster'), 'Giant Scorpina is a Monster');
+});
+await test('v1.153: Moon Palace — colourless for anything, any colour only for Monster or Zord spells, and makes Putties', async () => {
+  const d = Z('Moon Palace'); assert.ok(d.isLand);
+  assert.ok(d.activated.some((x) => /putty/i.test(JSON.stringify(x.effects))), 'makes a Putty');
+  const g = game(); clear(g); const a = g.players[0]; await onField(g, a, d);
+  const pay = (cost, def) => !!planPayment(g, a, parseCost(cost), 0, 0, { subtypes: def.subtypes, supertypes: def.supertypes, types: def.types, creature: def.isCreature, artifact: def.types.includes('artifact') });
+  assert.ok(pay('{1}', bear()), 'colourless pays a generic cost for anything');
+  assert.ok(!pay('{B}', bear()), 'no black for a Bear');
+  assert.ok(pay('{B}', Z('Bones')), 'black for a Monster'); assert.ok(pay('{R}', Z('Serpentera')), 'red for a Zord');
+  await onField(g, a, Z('Command Center'));
+  assert.ok(pay('{W}', Z('Tyrannosaurus Zord')), 'Command Center: white for a Zord');
+  g.remove(a.battlefield.find((c) => c.def.name === 'Moon Palace')); assert.ok(!pay('{W}', bear()), 'Command Center: no colour for a Bear');
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

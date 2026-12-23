@@ -702,3 +702,25 @@ The five Zords and the Dragonzord are `Legendary Artifact Creature — Zord Vehi
 - Ultrazord: "When this creature leaves the battlefield, return all Zord cards you own in exile to the battlefield." New general effect
   `returnOwnedExile`. It returns every Zord card you own in exile, however it got there; tokens (Megazord) don't come back.
 - Card pictures redrawn with tools/make_custom_card.py from the existing art crops. Tests: tests/custom.mjs "v1.146"–"v1.148".
+
+## v1.153: Lord Zedd and Rita Repulsa (Grixis villains), and tuning for both Power Rangers decks
+Owner TheBandAide, no art yet (previews show a text card). Approved card text is in the Claude Doc "Lord Zedd Commander deck: first draft".
+- 21 custom cards in `CUSTOM_CARDS` (ids `custom-zedd-*`): partner commanders Lord Zedd, Emperor of Evil and Rita Repulsa, Space Witch
+  (`commanderOnly`), 5 henchmen, 5 Monsters, Serpentera, 3 spells, 4 weapons, Moon Palace. Starter deck `custom-zedd-deck`
+  ("Lord Zedd and Rita", 2 commanders + 98). Putties are only ever tokens.
+- New general wording support:
+  - "Exile target … until ~ leaves the battlefield" (Banisher Priest style): exile effect `untilLeaves`; the card gets `flags.exiledUntil`
+    and `Game.afterLeave` returns it under its owner's control. Before this the exile was permanent.
+  - "You may put that card into their graveyard" after "look at the top card of target player's library" → `millTopMay` (AI: mills an
+    opponent's nonland, its own land when it has 5+ lands).
+  - "It deals N damage to each creature defending player controls" → damage `who: 'defendingCreatures'` (Serpentera).
+  - "Spend this mana only to cast a X or Y spell" → mana `restrictSubs: [x, y]` (Moon Palace; also fixes Command Center, which was unrestricted).
+  - "Those creatures don't untap during their controllers' next untap steps" (plural "steps").
+  - A card name with a comma inside a condition: "If you control a creature named Rita Repulsa, Space Witch, … instead" and
+    "As long as equipped creature is named Goldar, Zedd's Warrior, it has …". `controlNames` with "a creature named" is one name.
+  - "Create a token, then put N +1/+1 counters on it": "it" is the token just made (`memo.tokStep` in `runEffects`).
+  - "You may choose new targets for target spell or ability" (Deflecting Swat) → `redirect` (a spell with one target, like Imp's Mischief).
+- Tuning (owner's choice "Tune both decks"): Zedd plays Abrade and Deflecting Swat; Zordon swaps Darksteel Forge → Flawless Maneuver
+  and Cyclonic Rift → Into the Roil. A Zordon deck already in My decks changes only after Dev → Decks → Reset to original list.
+- Fix: Thicket Basilisk crashed when it became blocked ("that" was the defending player); it now marks its blockers.
+- Tests: tests/custom.mjs "v1.153". realsim with the Zedd and Zordon lists (`--owner=TheBandAide --list=…`): no errors.

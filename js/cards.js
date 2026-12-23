@@ -163,6 +163,8 @@ rule(/^equipped creature or a creature you control named (~|[a-z ,'-]+?) gets ([
 rule(/^put (?:it|~) on the bottom of its owner's library$/, () => ({ type: 'selfToBottom' }));
 // Imp's Mischief
 rule(/^change the target of target spell with a single target$/, () => ({ type: 'redirect' }));
+// v1.153 Deflecting Swat: "You may choose new targets for target spell or ability." (here: a spell with one target, like Imp's Mischief)
+rule(/^(?:you may )?choose new targets for target spell or ability$/, () => ({ type: 'redirect' }));
 rule(/^(?:you )?lose life equal to that spell's mana value$/, () => ({ type: 'loseLife', n: 'x', who: 'you', xCount: '@targetSpellMv' }));
 // Bubbling Muck: "Until end of turn, whenever a player taps a Swamp for mana, that player adds an additional {B}."
 rule(/^until end of turn, whenever a player taps an? (swamp|forest|island|mountain|plains) for mana, that player adds an additional \{([wubrg])\}$/, (m) => ({ type: 'extraLandManaEot', sub: m[1], color: m[2].toUpperCase() }));
@@ -867,6 +869,8 @@ rule(/^switch (target creature's|~'s) power and toughness until end of turn$/, (
 rule(/^(target creature|~) has base power and toughness (\d+)\/(\d+) until end of turn$/, (m) => ({ type: 'setBase', p: +m[2], t: +m[3], ...(m[1] === '~' ? { who: 'self' } : { target: parseTarget(m[1]) }) }));
 // Ayli, Bushmeat Poacher: "You gain life equal to the sacrificed creature's toughness."
 rule(/^you gain life equal to the sacrificed creature's toughness$/, () => ({ type: 'gainLife', n: 'x', xCount: '@sacToughness' }));
+// v1.153 Serpentera: "Whenever ~ attacks, it deals 2 damage to each creature defending player controls."
+rule(/^(?:~|it) deals (\d+) damage to each creature defending player controls$/, (m) => ({ type: 'damage', n: m[1], who: 'defendingCreatures' }));
 // Burn Down the House: "~ deals 5 damage to each creature and each planeswalker."
 rule(/^(~|it) deals (\d+|x) damage to each creature and each planeswalker$/, (m) => ({ type: 'damage', n: m[2], who: 'all', filter: { types: ['creature', 'planeswalker'] }, players: false }));
 // "Tap ~." (Cement Shoes' granted trigger, Deep Spawn); "~ phases out." (Blink Dog, Crystal Golem).
@@ -1031,6 +1035,9 @@ export function parseEffectText(text, depth = 0) {
     // v1.110: "You may have ~ deal 5 damage to any target" / "… have target player mill two cards": the same as "~ deals …".
     s = s.replace(/^(?:you may )?have (it|~|target (?:player|opponent|creature(?: you control)?)|that player|each opponent|each player|its controller|that creature|they) (deal|mill|lose|gain|draw|discard|sacrifice|return|fight|get|exile|put|create|search|shuffle)\b/, (z, who, v) => `${who} ${who === 'they' ? v : v + 's'}`);
     if (!s) continue;
+    // v1.153: "Exile target … until ~ leaves the battlefield" (Banisher Priest, Pudgy Pig, Space Dumpster): the card comes back when this does.
+    { const ul = /^(.*\bexile .+?) until ~ leaves the battlefield$/.exec(s); const r = ul && trySplit(ul[1]);
+      if (r && r.some((e) => e.type === 'exile')) { r.forEach((e) => { if (e.type === 'exile') e.untilLeaves = true; }); effects.push(...r); continue; } }
     // v1.114: "Otherwise, <effect>" after an "If <condition>, …" sentence: the effect happens when the condition doesn't hold
     // ("If you win the flip, … Otherwise, …"). Specific "otherwise" rules (monarch, revealed card) still come first.
     { const om = /^otherwise, (.+)$/.exec(s); const prevS = starts[starts.length - 2]; const prevC = prevS && effects.length > prevS.at ? effects[prevS.at].cond : null;
@@ -1053,7 +1060,12 @@ export function parseEffectText(text, depth = 0) {
       const parts = uc ? trySplit(um[1].replace(/^you (draw|lose|discard|sacrifice|create|gain|return|exile|put)\b/, '$1')) : null;
       if (parts) { const c2 = um[2] === 'unless' ? { k: 'not', c: uc } : uc; parts.forEach((e) => { e.cond = e.cond ? { k: 'all', of: [e.cond, c2] } : c2; }); effects.push(...parts); continue; }
     }
-    if ((mc = /^if (.+?), (?:you may )?(.+)$/.exec(s)) && (cond = parseCond(mc[1]))) { s = mc[2]; const an = /^(equipped|enchanted) creature /.exec(mc[1]); if (an) s = s.replace(/ on it$/, ` on ${an[1]} creature`); else if (/^~ /.test(mc[1])) s = s.replace(/ on it$/, ' on ~'); } // v1.114: "it" is that creature
+    mc = /^if (.+?), (?:you may )?(.+)$/.exec(s);
+    if (mc && /\bnamed /.test(mc[1])) { // v1.153: a name with a comma in it ("named Rita Repulsa, Space Witch"): split where the rest reads as an effect
+      const bits = s.slice(3).split(', ');
+      for (let k = 1; k < bits.length; k++) { const c1 = bits.slice(0, k).join(', '); const r1 = bits.slice(k).join(', ').replace(/^you may /, ''); if (parseCond(c1) && (trySplit(r1) || forEach(r1))) { mc = [s, c1, r1]; break; } }
+    }
+    if (mc && (cond = parseCond(mc[1]))) { s = mc[2]; const an = /^(equipped|enchanted) creature /.exec(mc[1]); if (an) s = s.replace(/ on it$/, ` on ${an[1]} creature`); else if (/^~ /.test(mc[1])) s = s.replace(/ on it$/, ' on ~'); } // v1.114: "it" is that creature
     else cond = null;
     // v1.131 (nightly): "If this spell was kicked, it deals 4 damage instead." (Burst Lightning) — the damage just before changes amount.
     { const kd = cond && instead && /^(?:it|~) deals (\d+|x) damage$/.exec(s); if (kd && effects[effects.length - 1]?.type === 'damage' && !effects[effects.length - 1].nIf) { effects[effects.length - 1].nIf = { cond, n: kd[1] }; continue; } }
@@ -1347,6 +1359,7 @@ rule(/^all creatures able to block (target creature(?: you control)?) this turn 
 rule(/^target player shuffles up to (one|two|three|four|five|\d+) target cards from their graveyard into their library$/, (m) => ({ type: 'shuffleGyCards', n: wordToNum(m[1]), target: { playersOnly: true, count: 1 } }));
 // Telepathic Spies: "Look at target opponent's hand." Dewdrop Spy: "Look at the top card of target player's library."
 rule(/^look at target opponent's hand$/, () => ({ type: 'lookHand', target: { playersOnly: true, opponentOnly: true, count: 1 } }));
+rule(/^(?:you may )?put that card into (?:their|that player's|its owner's) graveyard$/, () => ({ type: 'millTopMay' })); // v1.153: Rita Repulsa, after "look at the top card of target player's library"
 rule(/^look at the top card of target (player|opponent)'s library$/, (m) => ({ type: 'lookTopOf', target: { playersOnly: true, opponentOnly: m[1] === 'opponent', count: 1 } }));
 // Elvish Berserker, Gang of Elk: "It gets +1/+1 until end of turn for each creature blocking it." (after "becomes blocked")
 rule(/^(?:it|~) gets \+(\d+)\/\+(\d+) until end of turn for each creature blocking it$/, (m) => (m[2] !== '0' && m[1] !== m[2] ? null : { type: 'pump', p: '+x', t: m[2] === '0' ? '+0' : '+x', keywords: [], who: 'subject', xCount: '@blockers', ...(+m[1] > 1 ? { xTimes: +m[1] } : {}) }));
@@ -1575,7 +1588,7 @@ rule(/^exile the top card of your library face down$/, () => ({ type: 'intetExil
 rule(/^(?:you may )?look at that card for as long as it remains exiled$/, () => ({ type: 'noop' }));
 rule(/^(?:you may )?play that card without paying its mana cost for as long as ~ remains on the battlefield$/, () => ({ type: 'noop' }));
 rule(/^until end of turn, ~ becomes a copy of (target creature you control of the chosen type), except it's an artifact in addition to its other types$/, (m) => ({ type: 'tempCopy', target: { ...parseTarget(m[1]), chosenType: true }, addType: 'artifact' }));
-rule(/^(?:that permanent|it|that creature|that land|that artifact) doesn't untap during its controller's next untap step$|^(?:those creatures|those permanents|they|those lands) don't untap during their controllers?'s? next untap step$/, () => ({ type: 'skipNextUntap' }));
+rule(/^(?:that permanent|it|that creature|that land|that artifact) doesn't untap during its controller's next untap step$|^(?:those creatures|those permanents|they|those lands) don't untap during their controllers?'s? next untap steps?$/, () => ({ type: 'skipNextUntap' }));
 rule(/^put a \+1\/\+1 counter on ~ for each of that spell's colou?rs$/, () => ({ type: 'counters', who: 'self', n: 'x', xCount: '@spellColors' }));
 rule(/^search your library for an? (.+?) card and put it into your graveyard$/, (m) => ({ type: 'searchToGy', filter: m[1] }));
 // Entomb, Buried Alive, Vampiric Tutor, Varragoth
@@ -1948,6 +1961,7 @@ function itIs(c, of) {
 
 export function parseCond(c) {
   c = c.trim(); let m;
+  if ((m = /^you control an? (?:creature|permanent|artifact) named (.+)$/.exec(c))) return { k: 'controlNames', names: [m[1].trim()] }; // v1.153: one card's name may hold a comma (Rita's Wand: "a creature named Rita Repulsa, Space Witch")
   if ((m = /^you control (?:creatures |permanents |artifacts |a creature |a permanent )?named (.+)$/.exec(c))) return { k: 'controlNames', names: m[1].split(/,\s*(?:and\s+)?|\s+and\s+/).map((x) => x.trim()).filter(Boolean) }; // v1.136: Titanus
   if ((m = /^you control (one|two|three|four|five|six|seven|eight|nine|ten|twenty|\d+) or more ([a-z]+?)s? named ~$/.exec(c))) return { k: 'namedSelf', min: wordToNum(m[1], 1), what: m[2] };
   if ((m = /^a creature named (.+?) crewed (?:it|~) this turn$/.exec(c))) return { k: 'crewedByName', name: m[1] }; // v1.148: Zords
@@ -2570,7 +2584,7 @@ export function parseAbilities(def) {
     if ((m = manaRe.exec(raw)) && !/^\[/.test(raw) && raw.slice(0, m.index).split('"').length % 2 === 1) {
       const produce = parseManaProduce(m[2], def.ci);
       const cost = parseActivatedCost(m[1]);
-      if (produce && !cost.unhandled) { const rs = /spend this mana only to cast (?:an? )?([a-z]+)(?: creature)? spells?/i.exec(raw); def.mana.push({ cost, produce, dynamic: produce.dynamic, removeAll: produce.removeAll, plus: produce.plus, text: raw, afterCounter: (/\. put an? ([a-z]+) counter on (?:~|this [a-z]+)\.?$/i.exec(raw) || [])[1]?.toLowerCase(), restrict: /can't be spent to cast (?:a )?nonartifact/i.test(raw) ? 'artifact' : null, restrictSub: rs && !['creature', 'artifact', 'instant', 'sorcery'].includes(rs[1].toLowerCase()) ? rs[1].toLowerCase() : null }); continue; }
+      if (produce && !cost.unhandled) { const rs = /spend this mana only to cast (?:an? )?([a-z]+)(?: creature)? spells?/i.exec(raw); const rs2 = /spend this mana only to cast an? ([a-z]+) or ([a-z]+) spell/i.exec(raw); /* v1.153: "a Monster or Zord spell" (Moon Palace), "a Ranger or Zord spell" (Command Center) */ def.mana.push({ cost, produce, dynamic: produce.dynamic, removeAll: produce.removeAll, plus: produce.plus, text: raw, afterCounter: (/\. put an? ([a-z]+) counter on (?:~|this [a-z]+)\.?$/i.exec(raw) || [])[1]?.toLowerCase(), restrict: /can't be spent to cast (?:a )?nonartifact/i.test(raw) ? 'artifact' : null, restrictSub: rs && !rs2 && !['creature', 'artifact', 'instant', 'sorcery'].includes(rs[1].toLowerCase()) ? rs[1].toLowerCase() : null, ...(rs2 ? { restrictSubs: [rs2[1].toLowerCase(), rs2[2].toLowerCase()] } : {}) }); continue; }
     }
     if (!lower.replace(/[.\s]/g, '')) continue; // reminder text only
     if (/enters (the battlefield )?tapped/.test(lower) && !/unless|if you control|if it's not your turn|you may pay|creatures? (your opponents|you don't|an opponent)|tokens?/.test(lower)) {
@@ -3467,7 +3481,7 @@ function parseStatic(l) {
   if ((m = /^as long as ((?:equipped|enchanted) creature is .+?), it can't be blocked$/.exec(l))) { const c = parseCond(m[1]); if (c) return { kind: 'attachedIf', p: 0, t: 0, keywords: ['unblockable'], cond: itIs(c, 'attached') }; }
   // "~ has flying as long as you control an artifact", "~ gets +2/+2 as long as it's your turn", "during your turn, ~ has first strike".
   {
-    let mm = /^(?:as long as (.+?), )(.+?) (gets? [+-]\d+\/[+-]\d+(?: and (?:has|have) .+)?|(?:has|have) .+)$/.exec(l.replace(/^(as long as (?:equipped|enchanted) creature is .+?), it gets an additional /, '$1, it gets ')); // v1.135: Heavy Mattock
+    let mm = /^as long as ((?:equipped|enchanted) creature is named .+), (it) (gets? [+-]\d+\/[+-]\d+(?: and (?:has|have) .+)?|(?:has|have) .+)$/.exec(l) || /^(?:as long as (.+?), )(.+?) (gets? [+-]\d+\/[+-]\d+(?: and (?:has|have) .+)?|(?:has|have) .+)$/.exec(l.replace(/^(as long as (?:equipped|enchanted) creature is .+?), it gets an additional /, '$1, it gets ')); // v1.135: Heavy Mattock
     let cond = mm && mm[1]; let who = mm && mm[2]; let what = mm && mm[3];
     if (!mm && (mm = /^(~|equipped creature|enchanted creature) (gets? [+-]\d+\/[+-]\d+(?: and (?:has|have) .+?)?|has .+?) as long as (.+)$/.exec(l))) { who = mm[1]; what = mm[2]; cond = mm[3]; }
     // v1.112: "Saprolings you control get +2/+2 as long as you have the city's blessing" (Tendershoot Dryad)
