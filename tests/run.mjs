@@ -616,5 +616,22 @@ await test('v1.139: the version shown in the app (APP_VERSION) matches sw.js VER
   assert.equal(APP_VERSION, sw, 'bump both: sw.js VERSION and js/devfixes.js APP_VERSION');
 });
 
+await test('EDHREC: a dropped connection is retried; the message says to check the connection (proxy hint only after repeated failures)', async () => {
+  const ed = await import('../js/edhrec.js');
+  ed.RETRY_DELAYS.splice(0, 2, 1, 1); // fast for the test
+  const real = globalThis.fetch; let calls = 0;
+  try {
+    globalThis.fetch = async () => { calls++; if (calls < 3) throw new TypeError('Load failed'); return { ok: true, status: 200, json: async () => ({ deck: { commander: ['Reaper King'], cards: {} } }) }; };
+    ed._resetEdhrecFailures(); await ed.getAverageDeck('Reaper King'); assert.equal(calls, 3, 'worked on the third try');
+    globalThis.fetch = async () => { throw new TypeError('Load failed'); };
+    let msg = ''; try { await ed.getAverageDeck('Reaper King'); } catch (e) { msg = e.message; }
+    assert.match(msg, /^Could not reach EDHREC\. Check your connection and try again\./); assert.doesNotMatch(msg, /proxy/);
+    for (let i = 0; i < 2; i++) { try { await ed.getAverageDeck('Reaper King'); } catch (e) { msg = e.message; } }
+    assert.match(msg, /proxy/, 'hint after repeated failures');
+    globalThis.fetch = async () => ({ ok: false, status: 404 }); calls = 0;
+    try { await ed.getAverageDeck('Nobody'); } catch (e) { msg = e.message; } assert.match(msg, /Not found/);
+  } finally { globalThis.fetch = real; ed._resetEdhrecFailures(); }
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

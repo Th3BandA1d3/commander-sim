@@ -6,19 +6,33 @@ const BASE = 'https://json.edhrec.com/pages';
 let proxy = '';
 export function setProxy(p) { proxy = (p || '').trim(); }
 
+// v1.152: a dropped connection (e.g. weak mobile signal) is retried twice before giving up, and the message says to check the
+// connection first; the proxy hint only appears after EDHREC has failed several loads in a row.
+export const RETRY_DELAYS = [800, 2000];
+let failStreak = 0;
+export function _resetEdhrecFailures() { failStreak = 0; }
+const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 async function getJson(url) {
   const tries = [url];
   if (proxy) tries.push(proxy.includes('{url}') ? proxy.replace('{url}', encodeURIComponent(url)) : proxy + encodeURIComponent(url));
   let lastErr;
-  for (const u of tries) {
-    try {
-      const r = await fetch(u, { headers: { Accept: 'application/json' } });
-      if (r.status === 404) throw Object.assign(new Error('Not found on EDHREC'), { notFound: true });
-      if (!r.ok) throw new Error(`EDHREC error ${r.status}`);
-      return await r.json();
-    } catch (e) { lastErr = e; if (e.notFound) break; }
+  for (let attempt = 0; attempt <= RETRY_DELAYS.length; attempt++) {
+    if (attempt) await sleep(RETRY_DELAYS[attempt - 1]);
+    for (const u of tries) {
+      try {
+        const r = await fetch(u, { headers: { Accept: 'application/json' } });
+        if (r.status === 404) throw Object.assign(new Error('Not found on EDHREC'), { notFound: true });
+        if (!r.ok) throw Object.assign(new Error(`EDHREC error ${r.status}`), { retry: r.status === 429 || r.status >= 500 });
+        const j = await r.json(); failStreak = 0; return j;
+      } catch (e) { lastErr = e; if (e.notFound) break; }
+    }
+    if (lastErr?.notFound || (lastErr?.message?.startsWith('EDHREC error') && !lastErr.retry)) break; // a real answer from EDHREC: retrying won't help
   }
-  if (lastErr && !lastErr.notFound && !proxy) lastErr.message = 'Could not reach EDHREC (the browser may be blocking it). Add a proxy in Settings. ' + lastErr.message;
+  if (lastErr && !lastErr.notFound) {
+    failStreak++;
+    const hint = failStreak >= 3 && !proxy ? ' If it keeps failing on a good connection, your browser may be blocking EDHREC: add a proxy in Settings.' : '';
+    lastErr.message = `Could not reach EDHREC. Check your connection and try again.${hint} (${lastErr.message})`;
+  }
   throw lastErr;
 }
 
