@@ -303,6 +303,8 @@ export async function executePayment(game, player, plan) {
   }
   if (plan.lifePaid) game.loseLife(player, plan.lifePaid, null, true);
   player.lastSpent = plan.spent || [];
+  // v1.158: expend (700.14) — "when you spend your Nth total mana in a turn".
+  if (player.lastSpent.length) { const was = player.spentTurn?.turn === game.turn ? player.spentTurn.n : 0; const now = was + player.lastSpent.length; player.spentTurn = { turn: game.turn, n: now }; for (let i = was + 1; i <= Math.min(now, 20); i++) game.queueEvent?.('expend', { player, n: i }); }
   player.pool.push(...plan.floating);
   // Coin of Mastery: remember how much of this payment came from artifact sources.
   player.lastArtifactMana = plan.sources.filter((s) => !s.convoke && s.perm.def.types.includes('artifact')).reduce((n, s) => n + s.units.length, 0)

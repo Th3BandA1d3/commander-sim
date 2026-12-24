@@ -750,6 +750,16 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - New activation costs: "Discard a <type> card", "Reveal a <colour> card in your hand", "Return two <type>s you control".
 - Tests: tests/tokens.mjs "v1.156".
 
+## v1.158: the sentence-parts reader (`js/parts.js`)
+- A sentence is WHEN + IF + WHAT + HOW MANY. `whenPart(clause)` → trigger events, `ifPart(text)` → a condition, `amountPart(words)` → `{ xCount, xAdd, xTimes }`. cards.js asks them only after its whole-sentence rules (parseTrigger → parts, end of parseCond, `byAmount` in the sentence loop / trySplit). Every word must be understood or the answer is null (Manual step). `whenFits` refuses effects whose "it / that creature / that much" the event can't supply.
+- To teach a new trigger, condition or amount: add ONE line to `PLAYER`/`DOES`, `IFS` or `AMOUNTS` in parts.js, the event/condition/amount in engine.js, and its plain words in ui/explain.js (a test checks the words).
+- New events: scried, proliferated, crime, expend, becameMonarch, dungeonDone, clashed, playerDamaged, becameMonstrous, exploited, explored, connived. New trigger filters: `while`, `batch` ("one or more": once per group; events made by one effect share `ctx.batch`), `atkWith/atkMin`, `isAll`, `alsoType`, `notColor`, `traits`, `ToughMin/Max`, `MvMin/Max`, `byOpp`, `srcCtl`. Tribute (702.104) is in enterBattlefield.
+- Known gap: cards that exile from graveyards pick as they resolve, so they don't count as a crime.
+- parseTarget is strict now: an unknown describing word, a second effect after "and", or "card … from a graveyard" gives null instead of "any permanent". New: `subtype` is enforced, `cap` ("with power less than or equal to …"), `pt`, `orSub` for Vehicle/Spacecraft, "other than ~". A rule whose `target` came back null doesn't count as a match.
+- parseSubject: describing words (legendary, colours, artifact creature, non-Human, equipped, outlaw…) are filters; an unknown one gives null. They used to be stored as a creature type nothing has, so the trigger never happened.
+- `tools/compare.mjs /tmp/old names`: how every card is read before and after a change. Read the CHANGED list, that's where misreads show.
+- Tests: tests/tokens.mjs "v1.158".
+
 ## v1.157: Disguise, Megamorph, Warp, Plot, Backup
 - Disguise / Megamorph reuse Morph (`faceKw`, `faceDownDef`; cast mode is 'morph' for all three): Disguise's face-down text is "Ward {2}", Megamorph passes `mega` to turnFaceUp for the counter.
 - Warp: cast mode 'warp'; `flags.atEnd = 'warp'` exiles it at the end step and sets `flags.warped` (castable from exile on a later turn). Not built: warping from the graveyard (Timeline Culler), "a spell was warped this turn" (Void).

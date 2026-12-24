@@ -20,10 +20,11 @@ const TYPES = ['creature', 'land', 'artifact', 'enchantment', 'instant', 'sorcer
 const OTHER_SUBTYPES = `plains island swamp mountain forest desert gate lair locus mine power-plant tower urza's cave sphere town
 equipment vehicle treasure food clue blood map powerstone vibranium junk gold fortification contraption attraction spacecraft
 aura saga shrine curse cartouche class rune room case role background shard
-ajani chandra garruk jace liliana nissa sorin teferi ugin vraska elspeth gideon karn nahiri sarkhan tamiyo tezzeret`;
+ajani chandra garruk jace liliana nissa sorin teferi ugin vraska elspeth gideon karn chandra nahiri sarkhan tamiyo tezzeret`;
 // v1.142: creature types that only exist on custom cards (Zord) count too: "for each Zord you control".
 const CUSTOM_SUBTYPES = CUSTOM_CARDS.flatMap((c) => (c.type_line || '').split(' // ').map((t) => (t.split(' — ')[1] || '').toLowerCase().split(/\s+/))).flat();
 const SUBTYPES = new Set([...CREATURE_TYPES, ...OTHER_SUBTYPES.split(/\s+/), ...CUSTOM_SUBTYPES].filter(Boolean));
+export const isSubtype = (w) => SUBTYPES.has(w); // creature types (custom ones too), land, artifact and enchantment types
 const IRREGULAR = { colorless: 'colorless', elves: 'elf', dwarves: 'dwarf', wolves: 'wolf', mice: 'mouse', men: 'man', oxen: 'ox', leaves: 'leaf', thieves: 'thief', fungi: 'fungus', octopi: 'octopus' };
 // "zombies" → "zombie" (not "zomby"): a known type with just the s dropped wins (v1.88).
 const known = (w) => SUBTYPES.has(w) || TYPES.includes(w);
@@ -71,6 +72,14 @@ export const COUNT_RULES = [
       const ex = /\bnon-?([a-z]+) creatures?\b/.exec(m[1]); const skip = ex && !['token', 'legendary'].includes(ex[1]) ? ex[1] : null;
       return Math.max(0, ...pool.filter((p) => g.isCreature(p) && !(skip && g.hasSubtype(p, skip))).map((p) => g.power(p)));
     } },
+  // v1.158: Party (700.8) — up to one each of Cleric, Rogue, Warrior and Wizard, each creature counted once.
+  { id: 'party', label: 'creatures in your party', example: 'creature in your party', re: /^creatures? in your party$/, count: (g, pl) => g.partySize(pl) },
+  { id: 'countersAmongAll', label: 'counters of every kind among your permanents', example: 'counters among permanents you control', re: /^counters? among (permanents|creatures|artifacts) you control$/, // v1.158: Dimension X Pizzasaur
+    count: (g, pl, m) => pl.battlefield.filter((c) => m[1] === 'permanents' || (m[1] === 'creatures' ? g.isCreature(c) : g.isType(c, 'artifact'))).reduce((s, c) => s + Object.values(c.counters || {}).reduce((a, v) => a + (v > 0 ? v : 0), 0), 0) },
+  { id: 'namedSelfGy', label: 'cards with this card\'s name in your graveyard (or all graveyards)', example: 'cards named ~ in all graveyards',
+    re: /^cards? named ~ in (your graveyard|all graveyards|each graveyard)$/, count: (g, pl, m, self) => (m[1] === 'your graveyard' ? [pl] : g.players).flatMap((q) => q.graveyard).filter((c) => c.def.name === self?.def?.name).length },
+  { id: 'greatestMv', label: 'the greatest mana value among your permanents of a type', example: 'the greatest mana value among permanents you control',
+    re: /^(?:the )?greatest mana value among (.+?) you control$/, ok: (m) => filterOk(m[1]), count: (g, pl, m, self) => { const h = countRule(`the highest mana value among ${m[1]} you control`); return h ? h.rule.count(g, pl, h.m, self, h.t) : 0; } },
   // Inspiring Call (v1.73)
   { id: 'withP1P1', label: 'your creatures with a +1/+1 counter on them', example: 'creature you control with a +1/+1 counter on it',
     re: /^(other )?creatures? you control with (?:a |one or more )?\+1\/\+1 counters? on (?:it|them)$/, count: (g, pl, m, self) => pl.battlefield.filter((p) => g.isCreature(p) && (p.counters?.p1p1 || 0) > 0 && !(m[1] && p === self)).length },
@@ -202,7 +211,7 @@ export const COUNT_RULES = [
       // v1.112: "tapped lands your opponents control" (Mana Geyser), "creatures with defender you control" (Overgrown Battlement).
       const ex = permExtras(m[2]);
       if (ex.tapped != null || ex.kw) return pool.filter((c) => (ex.tapped == null || !!c.tapped === ex.tapped) && (!ex.kw || g.hasKw(c, ex.kw)) && (!m[1] || c !== self) && (ex.f === 'creature' ? g.isCreature(c) : ex.f === 'permanent' || g.cardMatchesText(c.def, ex.f))).length;
-      let f = m[2].split(/\s+/).map(singular).join(' ');
+      let f = m[2].replace(/ and (?=[a-z-]+$)/, ' or ').split(/\s+/).map(singular).join(' '); // v1.158: "Mounts and Vehicles you control" = either one (it always counted 0)
       // "token you control", "creature token you control" (v1.73)
       const tok = /\btoken\b/.test(f) && !/\bnontoken\b/.test(f); if (tok) f = f.replace(/\s*\btoken\b/, '').trim() || 'permanent';
       return pool.filter((c) => (!m[1] || c !== self) && (!tok || c.isToken) && (f === 'creature' ? g.isCreature(c) : f === 'permanent' || g.cardMatchesText(c.def, f))).length;

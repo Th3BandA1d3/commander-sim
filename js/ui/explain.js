@@ -69,6 +69,7 @@ const many = (e) => (e.xCount ? `X (${countText(e.xCount)})` : num(e.n));
 export function countText(x) {
   if (/^@devotion:/.test(String(x || ''))) return `your devotion to ${COLOR[x.slice(10)] || x.slice(10)}`;
   return {
+    '@itsToughness': "that creature's toughness", '@itsPower': "that creature's power", '@doerPower': "that creature's power", '@doerToughness': "that creature's toughness", '@sacMv': "the sacrificed permanent's mana value", '@spellSpent': 'the mana spent on that spell', '@selfSpent': 'the mana spent to cast this', '@kicks': 'times it was kicked', '@exiledCreatures': 'creature cards exiled this way', '@destroyedCreatures': 'creatures destroyed this way', '@destroyedAll': 'permanents destroyed this way', '@lastCountersAll': 'the counters on this card', // v1.158
     '@dmgDealt': 'the damage dealt this way', '@sacPower': "the sacrificed creature's power", '@sacToughness': "the sacrificed creature's toughness", '@hand': 'cards in your hand', '@life': 'your life total', '@amount': 'that much', '@prevCmc': "its mana value",
     '@destroyed': 'creatures destroyed this way', '@selfP1P1': '+1/+1 counters on this card', '@damagedCount': 'creatures dealt damage this way',
     '@selfPowerToughness': 'its power plus its toughness', '@attackingSubtype': 'the attacking creatures of that type', '@spellColors': "that spell's colours", '@discardedMv': "the discarded card's mana value", '@prevMv': "its mana value", '@chosenTypeCount': 'your permanents of the chosen type', '@targetPower': "that creature's power", '@spellMv': "that spell's mana value", '@oppsAttacked': 'opponents you attacked this combat',
@@ -79,6 +80,12 @@ export function countText(x) {
 export function explainCond(c) {
   if (!c) return '';
   const T = {
+    // v1.158: js/parts.js
+    tributePaid: 'an opponent paid tribute', resolvedNth: `this is the ${{ 2: 'second', 3: 'third', 4: 'fourth' }[c.n] || c.n} time this ability has resolved this turn`, void: 'a nonland permanent left the battlefield this turn or a spell was warped this turn (void)',
+    spentTotal: `at least ${c.min} mana was spent to cast it`, spellSpent: `at least ${c.min} mana was spent on that spell`, subjectHad: `it had ${c.min > 1 ? c.min : 'a'} ${c.kind === 'p1p1' ? '+1/+1' : c.kind === 'm1m1' ? '-1/-1' : c.kind} counter on it`,
+    castFromHandTurn: "you've cast a spell from your hand this turn", exiledWas: `a ${c.what} card was exiled this way`, handVs: c.most ? 'you have more cards in hand than each opponent' : 'an opponent has more cards in hand than you',
+    itsMv: c.max != null ? `its mana value was ${c.max} or less` : `its mana value was ${c.min} or more`, sacWas: `the sacrificed permanent was a ${c.what}`, attachedPower: c.max != null ? `the enchanted/equipped creature has power ${c.max} or less` : `the enchanted/equipped creature has power ${c.min} or more`,
+    discardedTurn: `you discarded a ${c.what ? c.what + ' ' : ''}card this turn`, noMonarch: 'there is no monarch', allLife: `each player has ${c.max} or less life`, selfDmgOpp: 'this card dealt damage to an opponent this turn', putCounterTurn: 'you put a counter on a creature this turn', notFirst: "you weren't the starting player", subjectType: `it's ${/^[aeiou]/.test(c.what || '') ? 'an' : 'a'} ${c.what}`,
     subjectHadCounters: 'that creature had counters on it', selfHasCounters: 'this permanent has counters on it',
     completedDungeon: c.name ? `you've completed ${c.name.replace(/\b[a-z]/g, (z) => z.toUpperCase())}` : "you've completed a dungeon", lostLife: `you lost ${c.min} or more life this turn`,
     totalTough: `creatures you control have total toughness ${c.min} or greater`, wasCast: 'you cast it', escaped: 'it escaped (was cast with escape)', subjectStrictlyBiggest: "its power is greater than each other creature's power",
@@ -114,7 +121,7 @@ export function explainCond(c) {
     not: `not (${explainCond(c.c)})`, all: (c.of || []).map(explainCond).join(' and ') || 'all of these hold', cityBlessing: "you have the city's blessing (ascend)",
     leftGy: `a ${c.what ? c.what + ' ' : ''}card left your graveyard this turn`, crewedByName: `${c.name || 'a named creature'} crewed this Vehicle this turn`, controlNames: `you control ${(c.names || []).join(' and ')}`, exiledThisWay: `${c.min} or more permanents were exiled this way`, namedSelf: `you control ${c.min} or more ${c.what}s with this card's name`,
     countPhrase: c.max === 0 ? `there are no ${String(c.phrase).replace(/ on the battlefield$/, ' on the battlefield')}` : `there are ${c.min} or more ${c.phrase}`,
-    oppMoreLife: 'an opponent has more life than you', subjectPT: `that creature is ${c.p}/${c.t}`, thatHand: c.max ? `that player has ${c.max} or fewer cards in hand` : 'that player has no cards in hand',
+    oppMoreLife: 'an opponent has more life than you', subjectPT: `that creature is ${c.p}/${c.t}`, thatHand: c.min ? `that player has ${c.min} or more cards in hand` : c.max ? `that player has ${c.max} or fewer cards in hand` : 'that player has no cards in hand',
     selfAttacking: 'this card is attacking', selfCounters: `this card has ${c.min} or more ${c.kind} counters`,
     // v1.114: coin flips, dice, the state of a permanent
     flip: c.won ? 'you won the coin flip' : 'you lost the coin flip', flipsWon: `you won ${c.min} or more of the flips`,
@@ -127,6 +134,9 @@ export function explainCond(c) {
 }
 
 const E = {
+  // v1.158
+  exploited: () => 'it exploits that creature', damagePlayerAndBoard: (e) => `deals ${num(e.n)} damage to ${describeTarget(e.target)} and each creature${e.pw ? ' and planeswalker' : ''} they control`,
+  spreadLike: (e) => `${explainEffect({ ...e.effect, target: e.target })}, and the same for every other one that ${e.by === 'color' ? 'shares a color with it' : 'has the same name'}`,
   // v1.110 (Captain America deck)
   returnSelfAttacking: () => 'return this card from your graveyard to the battlefield tapped and attacking',
   copyCountersToSelf: () => 'put the same number and kind of counters on this card',
@@ -446,6 +456,8 @@ export function explainEffect(e) {
 
 // Trigger events.
 export const EVENTS = {
+  // v1.158: js/parts.js
+  scried: 'you scry', proliferated: 'you proliferate', crime: 'you commit a crime (target an opponent, something of theirs, or a card in their graveyard)', expend: 'you spend your Nth mana this turn (expend)', becameMonarch: 'you become the monarch', dungeonDone: 'you complete a dungeon', clashed: 'you clash', playerDamaged: 'is dealt damage (a player)', becameMonstrous: 'becomes monstrous', exploited: 'exploits a creature', explored: 'explores', connived: 'connives',
   turnedFaceUp: 'it is turned face up', // v1.133
   unblocked: 'attacks and isn\'t blocked',
   coinWon: 'you win a coin flip', coinLost: 'you lose a coin flip', dieRolled: 'you roll a die (or a result in the range shown)',
@@ -469,7 +481,7 @@ export function explainTrigger(t) {
       o.color ? String(COLOR[o.color] || '').toLowerCase() : '', o.countSubtype ? `${cap(o.countSubtype)} (one or more)` : o.subtype ? typeName(o.subtype) : (o.types || []).join(' or ') || (o.event === 'sourceDamageOnce' ? 'source' : '') || (['etb', 'dies', 'attacks', 'leaves'].includes(o.event) ? 'creature' : ''),
       o.chosenOf ? 'of the chosen type' : '', o.withKw ? `with ${o.withKw}` : '', o.minPower != null ? `with power ${o.minPower}+` : '', o.withCounter ? 'with a counter' : '',
       o.scope === 'you' ? 'you control' : o.scope === 'opponent' ? 'an opponent controls' : ''].filter(Boolean).join(' ');
-    const extra = [o.fromGy ? 'while this card is in your graveyard' : '', o.fromHand ? 'from your hand' : '', o.castFilter ? `(${o.castFilter} spells)` : '', o.nth ? `(${o.nth === 1 ? 'first' : o.nth === 2 ? 'second' : o.nth === 3 ? 'third' : o.nth + 'th'} ${o.event === 'cast' ? 'spell' : 'card'} each turn)` : '', o.firstTime || o.firstTurn ? '(the first time each turn)' : '', o.firstAttack ? '(first attack each turn)' : '', o.dmgBySelf ? '(a creature this card dealt damage to this turn)' : '', o.attacksYou ? '(attacking you)' : ''].filter(Boolean).join(' ');
+    const extra = [o.while ? `while ${explainCond(o.while)}` : '', o.batch ? '(once for the whole group)' : '', o.yourTurn ? 'during your turn' : '', o.noncombat ? '(noncombat damage)' : o.combatOnly ? '(combat damage)' : '', o.alone ? 'alone' : '', o.isAll ? `(only if ${o.isAll.join(' and ')})` : '', o.ToughMin != null ? `(toughness ${o.ToughMin} or more)` : '', o.MvMin != null ? `(mana value ${o.MvMin} or more)` : o.MvMax != null ? `(mana value ${o.MvMax} or less)` : '', o.atkMin ? `with ${o.atkMin} or more` : '', o.fromGy ? 'while this card is in your graveyard' : '', o.fromHand ? 'from your hand' : '', o.castFilter ? `(${o.castFilter} spells)` : '', o.nth ? `(${o.nth === 1 ? 'first' : o.nth === 2 ? 'second' : o.nth === 3 ? 'third' : o.nth + 'th'} ${o.event === 'cast' ? 'spell' : 'card'} each turn)` : '', o.firstTime || o.firstTurn ? '(the first time each turn)' : '', o.firstAttack ? '(first attack each turn)' : '', o.dmgBySelf ? '(a creature this card dealt damage to this turn)' : '', o.attacksYou ? '(attacking you)' : ''].filter(Boolean).join(' ');
     const phase = ['upkeep', 'drawstep', 'endstep', 'combat', 'main1', 'main2'].includes(o.event);
     return phase ? `at the beginning of ${o.scope === 'you' ? 'your' : o.scope === 'opponent' ? "each opponent's" : 'each'} ${EVENTS[o.event]}` : `${who ? who + ' ' : ''}${EVENTS[o.event] || o.event}${extra ? ' ' + extra : ''}`;
   }).join(' or ');
