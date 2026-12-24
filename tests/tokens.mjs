@@ -6634,5 +6634,79 @@ if (haveRD) {
   });
 }
 
+if (haveRD) {
+  // v1.156 (Dec 24): Morph, Madness, Bestow, Foretell, Ninjutsu
+  const bear = (n = 'Test Bear', p = '2', t = '2', x = {}) => card(n, 'Creature — Bear', '', { power: p, toughness: t, cmc: 2, mana_cost: '{2}', ...x });
+  const ok = (...names) => { for (const n of names) assert.deepEqual(unhandledOf(real(n)), [], n); };
+  const start = () => { const g = game(); g.active = 0; g.phase = 'main1'; for (const q of g.players) q.isAI = true; return [g, ...g.players]; };
+  const inZone = (g, pl, def, zone) => { const c = g.makeCard(def, pl); g.put(c, pl, zone); return c; };
+  const lands = async (g, pl, n, name, col) => { for (let i = 0; i < n; i++) await onField(g, pl, land(name, col)); };
+  const acts = (g, pl, f) => g.legalActions(pl).filter(f);
+  const untap = (pl) => pl.battlefield.forEach((c) => { c.tapped = false; });
+
+  await test('Morph: cast face down for {3}, turned up for its cost; same object; no abilities while face down', async () => {
+    ok('Exalted Angel', 'Hooded Hydra', 'Gathan Raiders', 'Ruthless Ripper', 'Fathom Seer');
+    const [g, a, b] = start(); await lands(g, a, 3, 'Plains', 'W'); const ea = inZone(g, a, real('Exalted Angel'), 'hand');
+    const down = acts(g, a, (x) => x.type === 'cast' && x.card === ea); assert.deepEqual(down.map((x) => x.flashback), ['morph'], 'three lands: only face down');
+    await g.perform(a, down[0]); assert.equal(ea.zone, 'battlefield'); assert.equal(ea.def.name, 'Face-down creature'); assert.equal(g.power(ea), 2); assert.ok(!g.hasKw(ea, 'flying')); assert.equal(ea.def.cmc, 0); assert.ok(!/Exalted|\{W\}/.test(ea.def.oracle || ''), 'nothing given away in its text');
+    assert.equal(acts(g, a, (x) => x.type === 'activate' && x.perm === ea).length, 0, 'no mana left'); await lands(g, a, 4, 'Plains', 'W'); untap(a);
+    ea.counters.p1p1 = 1; ea.damage = 1; ea.sick = false; ea.tapped = true; const up = acts(g, a, (x) => x.type === 'activate' && x.perm === ea); assert.equal(up.length, 1); assert.match(up[0].label, /Turn Exalted Angel face up/);
+    await g.perform(a, up[0]); assert.equal(ea.def.name, 'Exalted Angel'); assert.equal(g.power(ea), 5); assert.ok(g.hasKw(ea, 'flying')); assert.equal(ea.damage, 1); assert.ok(ea.tapped, 'the same creature'); assert.equal(ea.permDef, undefined);
+    // Bounced or killed face down: it is the real card again, and its own "when it dies" doesn't happen
+    const hy = inZone(g, a, real('Hooded Hydra'), 'hand'); untap(a); await g.castSpell(a, hy, { flashback: 'morph' }); assert.equal(hy.def.name, 'Face-down creature'); const n = a.battlefield.length; await g.moveCard(hy, 'graveyard'); await g.flushEvents(); assert.equal(hy.def.name, 'Hooded Hydra'); assert.equal(a.battlefield.length, n - 1, 'no Snakes');
+    // "As ~ is turned face up, put five +1/+1 counters on it"
+    const h2 = inZone(g, a, real('Hooded Hydra'), 'hand'); untap(a); await g.castSpell(a, h2, { flashback: 'morph' }); await g.turnFaceUp(h2); assert.equal(h2.counters.p1p1, 5); assert.equal(g.power(h2), 5);
+    // Odd costs: discard a card; reveal a black card, then its "when turned face up" trigger
+    const gr = inZone(g, a, real('Gathan Raiders'), 'hand'); untap(a); await g.castSpell(a, gr, { flashback: 'morph' }); a.hand.length = 0; const can = (c) => acts(g, a, (x) => x.type === 'activate' && x.perm === c); assert.equal(can(gr).length, 0, 'nothing to discard'); const fod = inZone(g, a, bear('Fodder'), 'hand'); await g.perform(a, can(gr)[0]); assert.equal(fod.zone, 'graveyard'); assert.equal(gr.def.name, 'Gathan Raiders');
+    const rr = inZone(g, a, real('Ruthless Ripper'), 'hand'); untap(a); await g.castSpell(a, rr, { flashback: 'morph' }); inZone(g, a, card('Black Card', 'Sorcery', 'You gain 1 life.', { colors: ['B'], mana_cost: '{B}', cmc: 1 }), 'hand'); const l = [a, b, ...g.players.slice(2)].reduce((s, q) => s + q.life, 0); await g.perform(a, can(rr)[0]); assert.equal(rr.def.name, 'Ruthless Ripper'); assert.equal([a, b, ...g.players.slice(2)].reduce((s, q) => s + q.life, 0), l - 2, 'target player loses 2 life');
+  });
+
+  await test('Bestow: an Aura on a creature, a creature again when that creature leaves; or cast as a creature', async () => {
+    ok('Boon Satyr', 'Hopeful Eidolon');
+    const [g, a] = start(); await lands(g, a, 6, 'Forest', 'G'); const bs = inZone(g, a, real('Boon Satyr'), 'hand');
+    assert.ok(!acts(g, a, (x) => x.card === bs && x.flashback === 'bestow').length, 'nothing to enchant'); const host = await onField(g, a, bear('Host'));
+    assert.deepEqual(acts(g, a, (x) => x.type === 'cast' && x.card === bs).map((x) => x.flashback || 'plain').sort(), ['bestow', 'plain']);
+    await g.castSpell(a, bs, { flashback: 'bestow' }); assert.equal(bs.zone, 'battlefield'); assert.equal(bs.attachedTo, host); assert.ok(!g.isCreature(bs)); assert.ok(bs.def.subtypes.includes('aura')); assert.equal(g.power(host), 6); assert.equal(g.toughness(host), 4);
+    await g.moveCard(host, 'graveyard'); await g.checkSBA(); assert.equal(bs.zone, 'battlefield'); assert.ok(g.isCreature(bs)); assert.equal(g.power(bs), 4); assert.equal(bs.attachedTo, null);
+    const b2 = inZone(g, a, real('Boon Satyr'), 'hand'); untap(a); await g.castSpell(a, b2); assert.ok(g.isCreature(b2)); assert.equal(b2.permDef, undefined);
+    const b3 = inZone(g, a, real('Boon Satyr'), 'hand'); untap(a); await g.castSpell(a, b3, { flashback: 'bestow' }); await g.moveCard(b3, 'hand'); assert.equal(b3.def.name, 'Boon Satyr'); assert.ok(b3.def.isCreature, 'the real card in hand');
+  });
+
+  await test('Foretell: {2} now, cast on a later turn for the foretell cost', async () => {
+    ok('Behold the Multiverse', 'Saw It Coming');
+    const [g, a] = start(); await lands(g, a, 3, 'Island', 'U'); const bm = inZone(g, a, real('Behold the Multiverse'), 'hand'); const f = acts(g, a, (x) => x.type === 'foretell'); assert.equal(f.length, 1); await g.perform(a, f[0]);
+    assert.equal(bm.zone, 'exile'); assert.ok(bm.flags.faceDown); assert.equal(a.battlefield.filter((c) => c.tapped).length, 2); untap(a); const cast = () => acts(g, a, (x) => x.type === 'cast' && x.card === bm); assert.equal(cast().length, 0, 'not this turn');
+    g.turn += 4; assert.deepEqual(cast().map((x) => x.flashback), ['foretell']); a.battlefield[0].tapped = true; assert.equal(cast().length, 1, '{1}{U}: two lands are enough'); const h = a.hand.length; await g.perform(a, cast()[0]); assert.equal(a.hand.length, h + 2); assert.equal(bm.zone, 'graveyard'); assert.equal(bm.flags.foretold, undefined);
+    g.active = 1; const b2 = inZone(g, a, real('Behold the Multiverse'), 'hand'); untap(a); assert.ok(!acts(g, a, (x) => x.type === 'foretell' && x.card === b2).length, 'only during your turn');
+  });
+
+  await test('Madness: discarded cards can be cast for the madness cost, or go to the graveyard', async () => {
+    ok('Fiery Temper', 'Basking Rootwalla', 'Shadowgrange Archfiend', 'Emrakul, the World Anew');
+    const [g, a] = start(); await lands(g, a, 1, 'Mountain', 'R'); const ft = inZone(g, a, real('Fiery Temper'), 'hand'); const total = () => g.players.reduce((s, q) => s + q.life, 0) - g.players.flatMap((q) => q.battlefield).reduce((s, c) => s + (c.damage || 0), 0); const t0 = total();
+    await g.moveCard(ft, 'graveyard'); assert.equal(ft.zone, 'exile', 'discarded into exile'); await g.flushEvents(); assert.equal(ft.zone, 'graveyard'); assert.equal(total(), t0 - 3, 'cast for {R}');
+    const f2 = inZone(g, a, real('Fiery Temper'), 'hand'); await g.moveCard(f2, 'graveyard'); await g.flushEvents(); assert.equal(f2.zone, 'graveyard'); assert.equal(total(), t0 - 3, 'no mana: just discarded');
+    const br = inZone(g, a, real('Basking Rootwalla'), 'hand'); await g.moveCard(br, 'graveyard'); await g.flushEvents(); assert.equal(br.zone, 'battlefield', 'madness {0}');
+    const milled = inZone(g, a, real('Fiery Temper'), 'library'); await g.moveCard(milled, 'graveyard'); assert.equal(milled.zone, 'graveyard', 'only from the hand');
+    a.isAI = false; a.ctrl = Object.assign(Object.create(a.ctrl), { yesNo: async () => false }); const b2 = inZone(g, a, real('Basking Rootwalla'), 'hand'); await g.moveCard(b2, 'graveyard'); await g.flushEvents(); assert.equal(b2.zone, 'graveyard', 'the player said no');
+  });
+
+  await test('Ninjutsu: swaps in for an unblocked attacker, from hand or (Yuriko) the command zone', async () => {
+    ok('Ninja of the Deep Hours');
+    for (const blocked of [false, true]) {
+      const [g, a, b] = start(); await lands(g, a, 2, 'Island', 'U'); const small = await onField(g, a, bear('Small', '1', '1')); small.sick = false; const nj = inZone(g, a, real('Ninja of the Deep Hours'), 'hand'); const wall = blocked && await onField(g, b, bear('Wall', '0', '5')); inZone(g, a, bear('Lib'), 'library');
+      a.ctrl = Object.assign(Object.create(a.ctrl), { declareAttackers: async () => [{ attacker: small, defender: b }] }); b.ctrl = Object.assign(Object.create(b.ctrl), { declareBlockers: async () => (wall ? [{ blocker: wall, attacker: small }] : []) });
+      const l = b.life; const h = a.hand.length; await g.combatPhase(a);
+      if (blocked) { assert.equal(nj.zone, 'hand', 'a blocked attacker is no use'); assert.equal(b.life, l); } else { assert.equal(nj.zone, 'battlefield'); assert.equal(small.zone, 'hand'); assert.ok(nj.tapped); assert.equal(b.life, l - 2, 'the Ninja connects'); assert.equal(a.hand.length, h + 1, 'one back, one out, one drawn'); }
+    }
+    const [g, a, b] = start(); await lands(g, a, 1, 'Island', 'U'); await lands(g, a, 1, 'Swamp', 'B'); const small = await onField(g, a, bear('Small', '0', '1')); small.sick = false; const yu = inZone(g, a, real("Yuriko, the Tiger's Shadow"), 'command'); yu.isCommander = true; a.ctrl = Object.assign(Object.create(a.ctrl), { declareAttackers: async () => [{ attacker: small, defender: b }] }); b.ctrl = Object.assign(Object.create(b.ctrl), { declareBlockers: async () => [] }); await g.combatPhase(a); assert.equal(yu.zone, 'battlefield'); assert.equal(small.zone, 'hand');
+  });
+
+  await test('a saved game keeps a face-down card face down and still knows what it is', async () => {
+    const [g, a] = start(); await lands(g, a, 3, 'Plains', 'W'); const ea = inZone(g, a, real('Exalted Angel'), 'hand'); await g.castSpell(a, ea, { flashback: 'morph' });
+    const g2 = gameFromSnapshot(JSON.parse(JSON.stringify(snapshot(g))), { io: g.io, makeCtrl: () => new AIController('normal') });
+    const c = (g2.game || g2).players[0].battlefield.find((x) => x.permDef); assert.ok(c); assert.equal(c.def.name, 'Face-down creature'); assert.equal(c.permDef.name, 'Exalted Angel'); assert.ok(c.def.activated.length, 'can still be turned up');
+  });
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

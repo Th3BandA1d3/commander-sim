@@ -739,3 +739,13 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - Keywords that were recognised by COST_KW but did nothing, now built: Modular, Bloodthirst, Fabricate, Afflict, Graft, Unearth, Embalm, Eternalize, Scavenge, Evoke and Dash (alternate costs from hand; mana costs only).
 - STILL MISSING (counted as automated, but the engine never carries them out): see the top of docs/keyword-specs.md.
 - `becomePerm` (Frodo, Sauron's Bane; Figure of Destiny; Warden of the First Tree): a new def until it leaves (`card.permDef`).
+
+## v1.156: Morph, Madness, Bestow, Foretell, Ninjutsu
+- Swapped definitions: `card.permDef` holds the real definition while `card.def` is something else (face-down 2/2 from `faceDownDef`, Aura from `bestowDef`, or `becomePerm`). `put()` gives it back when the card leaves the battlefield; saves keep both (`pd` in js/save.js). castSpell does the swap for flashback modes 'morph' and 'bestow' (`opts.swapped`).
+- Morph: the face-down definition has a hidden 'unmorph' ability (sf.morphCost); turning up is a special action (no responses). A face-down creature's own dies/leaves triggers don't happen (`wasFaceDown`).
+- Bestow: an unattached bestowed Aura becomes a creature again in checkSBA.
+- Foretell: action 'foretell' ({2}, exile face down, `flags.foretold` = turn); castable from exile on a later turn.
+- Madness: moveCard sends a discarded madness card to exile and queues it; `madnessStep` (from flushEvents) offers the cast.
+- Ninjutsu: `ninjutsuStep` in combatPhase, right after blocks (hand, or the command zone for Commander ninjutsu). The AI rarely keeps mana for it.
+- New activation costs: "Discard a <type> card", "Reveal a <colour> card in your hand", "Return two <type>s you control".
+- Tests: tests/tokens.mjs "v1.156".

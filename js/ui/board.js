@@ -1423,7 +1423,7 @@ export class GameView {
     const shown = zone === 'library' ? [] : [...list].reverse();
     const s = sheet(`<h3>${h(p.name)} — ${ZONE_LABEL[zone]} (${list.length})</h3>
       ${zone === 'library' ? `<div class="acts"><button class="btn ghost" data-l="draw">Draw a card</button><button class="btn ghost" data-l="shuffle">Shuffle</button><button class="btn ghost" data-l="search">Search (move a card)</button><button class="btn ghost" data-l="mill">Mill 1</button><button class="btn ghost" data-l="top">Look at top 3</button></div>` : ''}
-      <div class="cardgrid">${shown.map((c) => this.cardHtml(c, { mini: true })).join('') || (zone === 'library' ? '' : '<p class="empty">Empty</p>')}</div>`, { tall: true });
+      <div class="cardgrid">${shown.map((c) => (c.flags?.faceDown && c.owner !== this.me && c.flags.playBy !== this.me ? '<div class="card mini"><p class="empty">Face-down card</p></div>' : this.cardHtml(c, { mini: true }))).join('') || (zone === 'library' ? '' : '<p class="empty">Empty</p>')}</div>`, { tall: true });
     s.el.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-l]');
       const cardEl = e.target.closest('[data-card]');

@@ -176,6 +176,7 @@ const E = {
   becomePerm: (e) => `${e.need ? `if this is a ${e.need}, it` : 'this'} becomes a ${e.types}${e.pt ? ` with base power and toughness ${e.pt.join('/')}` : ''}${e.keywords?.length ? ` and has ${e.keywords.join(', ')}` : ''}${e.gain ? ' with a new ability' : ''} for good`,
   ringLose: (e) => `that player loses the game if the Ring has tempted you ${e.n} or more times; otherwise the Ring tempts you`,
   losePerGyCreature: () => 'each opponent loses 1 life for each creature card in their graveyard', oddEvenNoBlock: () => "choose odd or even: creatures with such a mana value can't block this turn",
+  unmorph: () => 'turn this card face up',
   baseXAll: (e) => `creatures you control have base power and toughness X/X${e.allTypes ? ' and every creature type' : ''} until end of turn`,
   eachCreatureHitsCtl: (e) => `each creature deals ${e.n} damage to its controller`,
   tokenPerDied: (e) => `for each permanent destroyed this way, its controller creates a ${e.token?.p}/${e.token?.t} ${e.token?.name || ''} token`,

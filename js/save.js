@@ -53,7 +53,8 @@ export function snapshot(game, extra = {}, opts = {}) {
     for (const z of ZONES) {
       for (const c of pl[z]) {
         cards.push({
-          id: c.id, d: defRef(c.def), o: pIdx(c.owner), c: pIdx(c.controller), z, zo: pl.index,
+          id: c.id, d: defRef(c.def), pd: c.permDef ? defRef(c.permDef) : undefined, // v1.156: a face-down, bestowed or changed card's real definition
+          o: pIdx(c.owner), c: pIdx(c.controller), z, zo: pl.index,
           t: c.tapped || undefined, s: c.sick || undefined, n: Object.keys(c.counters).length ? c.counters : undefined,
           dm: c.damage || undefined, dt: c.deathtouched || undefined, at: c.attachedTo?.id, tok: c.isToken || undefined,
           cmd: c.isCommander || undefined, tmp: c.temp.length ? encodeRefs(c.temp) : undefined, ts: c.ts, f: Object.keys(c.flags).length ? encodeRefs(c.flags) : undefined, gd: c.goadedBy || undefined,
@@ -107,6 +108,7 @@ export function restoreInto(game, snap, makeCtrl, defCache) {
       counters: clone(r.n) || {}, goadedBy: r.gd || null, damage: r.dm || 0, deathtouched: !!r.dt, isToken: !!r.tok, isCommander: !!r.cmd,
       temp: clone(r.tmp) || [], ts: r.ts || 0, flags: clone(r.f) || {},
     });
+    if (r.pd != null) c.permDef = defs[r.pd];
     c._at = r.at;
     pl[r.z].push(c);
     byId.set(r.id, c);

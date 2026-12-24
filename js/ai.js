@@ -327,6 +327,7 @@ export class AIController {
       const ab = (a.perm.zone === 'battlefield' ? g.activatedOf(a.perm) : a.perm.def.activated)[a.index];
       const key = a.perm.id + ':' + a.index;
       if ((this.usedThisTurn.get(key) || 0) >= 2) return -1;
+      if (ab.effects[0]?.type === 'unmorph') return a.perm.permDef ? 4 + this.defValue(g, a.perm.permDef) * 0.3 + rnd : -1; // v1.156
       if (ab.effects.some((e) => e.type === 'addMana')) return -1;
       if (!ab.effects.length) return -1; // nothing the engine can do automatically
       let v = this.effectsValue(g, pl, ab.effects, a.perm, { combat }) + (ab.unhandled.length ? 0.5 : 0);
@@ -367,6 +368,7 @@ export class AIController {
       return !v.sick && (parseInt(v.def.power, 10) || 0) >= 3 && (sickPower >= a.n || crewers.length >= 2) ? 2 + rnd : -1;
     }
     if (a.type === 'handPut') return pl.landsPlayed >= (g.landCap ? g.landCap(pl) : pl.landLimit) && g.activePlayer() === pl ? 0.6 + rnd : -1; // v1.122: Talon Gates — after the land drop
+    if (a.type === 'foretell') return !g.canAfford(pl, a.card.def.cost) ? 1 + rnd : -1; // v1.156: when it can't cast the card this turn anyway
     if (a.type === 'suspend') {
       // Suspend when the card is too expensive to hard-cast soon (the free cast comes in a few turns).
       const d = a.card.def; const lands = pl.battlefield.filter((p) => g.isLand(p)).length; const su = d.kw.suspend;

@@ -2070,9 +2070,10 @@ export function parseCond(c) {
   if (/^it's your turn$/.test(c)) return { k: 'myTurn' };
   if (/^it's not your turn$/.test(c)) return { k: 'notMyTurn' };
   if (/^(?:~|it|he|she|this spell) was kicked$/.test(c)) return { k: 'kicked' };
-  if ((m = /^(?:its|~'s|this spell's) (surge|spectacle|prowl|freerunning|awaken|dash|blitz|sneak) cost was paid$/.exec(c))) return { k: 'altPaid', mode: m[1] }; // v1.131
+  if ((m = /^(?:its|~'s|this spell's) (surge|spectacle|prowl|freerunning|awaken|dash|blitz|sneak|madness|bestow|evoke) cost was paid$/.exec(c))) return { k: 'altPaid', mode: m[1] }; // v1.131
   if (/^(?:~|it|he|she|this spell) wasn't kicked$/.test(c)) return { k: 'notKicked' };
   if ((m = /^(?:~|it|this spell) was kicked with its ((?:\{[^}]+\})+) kicker$/.exec(c))) return { k: 'kickedWith', cost: m[1] }; // v1.154: Kicker A and/or B
+  if (/^(?:~|it|this spell) was foretold$/.test(c)) return { k: 'altPaid', mode: 'foretell' }; // v1.156
   if (/^(?:~|it|this spell) was kicked twice$/.test(c)) return { k: 'kickedTwice' };
   if ((m = /^you have at least (\d+) life more than your starting life total$/.exec(c))) return { k: 'lifeAboveStart', n: +m[1] };
   if (/^you control the creature with the greatest power or tied for the greatest power$/.test(c)) return { k: 'greatestPowerYours' };
@@ -2367,6 +2368,9 @@ function parseActivatedCost(costStr) {
     else if (/^sacrifice (~|this [a-z]+)$/i.test(part)) c.sacSelf = true;
     else if (/^pay (\d+) life$/i.test(part)) c.life = +/\d+/.exec(part)[0];
     else if (/^discard (a|one) card$/i.test(part)) c.discard = 1;
+    else if ((m2 = /^discard an? ([a-z]+) card$/i.exec(part))) c.discardOf = m2[1].toLowerCase(); // v1.156: Putrid Raptor
+    else if ((m2 = /^reveal a (white|blue|black|red|green) card in your hand$/i.exec(part))) c.revealColor = COLOR_WORDS[m2[1].toLowerCase()]; // v1.156: Ruthless Ripper
+    else if ((m2 = /^return (two|three) ([a-z]+?)s you control to their owner's hand$/i.exec(part))) c.bounce = { filter: m2[2].toLowerCase(), n: wordToNum(m2[1], 2) }; // v1.156: Fathom Seer
     else if (/^discard a card with mana value x$/i.test(part)) c.discardMvX = true;
     else if ((m2 = /^remove (a|an|one|two|three|four|five|six|seven|eight|nine|ten|x|\d+|any number of) ([a-z+\/1-]+) counters? from ~$/i.exec(part))) c.removeCounter = { n: /any number/i.test(m2[1]) ? 0 : wordToNum(m2[1].toLowerCase(), 1), kind: m2[2].toLowerCase() === '+1/+1' ? 'p1p1' : m2[2].toLowerCase(), ...(/^x$/i.test(m2[1]) ? { x: true } : {}) };
     else if (/^remove .* counters? from ~$/i.test(part)) c.unhandled = true;
@@ -2641,6 +2645,10 @@ export function parseAbilities(def) {
     // Keyword lines whose cost contains commas ("Flashback—{1}{R}, Pay 3 life").
     let km;
     const lk = lower.replace(/\.$/, '').trim();
+    // v1.156: Morph (702.37), Madness (702.35), Commander ninjutsu (702.49d). A cost the game can't charge stays a Manual step.
+    if ((km = /^morph\s?[—-]?\s?(.+)$/.exec(lk))) { const cs = km[1].replace(/^./, (z) => z.toUpperCase()); if (!parseActivatedCost(cs).unhandled) { def.kw.morph = cs; continue; } }
+    if ((km = /^madness\s?[—-]?\s?(.+)$/.exec(lk))) { const cs = km[1].replace(/^pay (\w+) \{c\}$/, (z, n) => '{c}'.repeat(wordToNum(n, 1))); if (/^(\{[^}]+\})+(?:, pay \d+ life)?$/.test(cs)) { def.kw.madness = cs; continue; } }
+    if ((km = /^commander ninjutsu ((?:\{[^}]+\})+)$/.exec(lk))) { def.kw['commander ninjutsu'] = km[1]; continue; }
     if ((km = /^(flashback|escape|overload|echo|mayhem|entwine|disturb)\s?[—-]?\s?(\{.+)$/.exec(lk))) { def.kw[km[1]] = km[2]; continue; } // v1.125: entwine (choose all modes for an extra cost) // v1.115: mayhem (cast from your graveyard if you discarded it this turn)
     if ((km = /^level up (\{.+\})$/.exec(lk))) { def.activated.push({ kind: 'ability', cost: parseActivatedCost(km[1].toUpperCase()), effects: [{ type: 'levelCounter' }], unhandled: [], sorcery: true, text: raw }); continue; } // v1.125
     if (lk === 'daybound' || lk === 'nightbound') { def.flags[lk] = true; continue; } // v1.125: day/night (the engine transforms it)
@@ -2924,6 +2932,8 @@ export function parseAbilities(def) {
   }
   for (const a of def.activated) if ((a.effects || []).some((e) => e.type === 'returnSelfGy' || e.type === 'unearth')) a.fromGy = true;
   for (const a of def.activated) if (a.cost?.fromGraveyard) a.fromGy = true;
+  // v1.156: a face-down card (Morph): a 2/2 with no text; its owner may turn it face up for the morph cost.
+  if (def.sf?.morphCost && !def.activated.some((x) => x.effects?.[0]?.type === 'unmorph')) def.activated.push({ kind: 'ability', cost: parseActivatedCost(def.sf.morphCost), effects: [{ type: 'unmorph' }], unhandled: [], text: 'Turn face up' });
   // v1.114: die table rows that stay a Manual step are shown as printed ("1—9 | …"), not as the inline markers.
   const dec = (u) => (typeof u === 'string' && u.includes('⟦') ? u.replace(/\s*⟦(\d+)(?:-(\d+)|(\+))?⟧\s*/g, (z, a, b, pl) => `\n${a}${pl ? '+' : b ? '—' + b : ''} | `) : u);
   const fix = (o) => { if (o?.unhandled?.length) o.unhandled = o.unhandled.map(dec); };
