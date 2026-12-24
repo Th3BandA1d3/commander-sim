@@ -69,7 +69,9 @@ export function parseTarget(phrase) {
   if (/^(player|opponent)s?\b/.test(p)) return { ...spec, playersOnly: true, opponentOnly: p.startsWith('opponent') };
   // v1.158: "with power less than or equal to the number of creatures you control" — read the limit, then the rest without it.
   { const lm = /^(.+?)( (?:you control|an opponent controls|you don't control))? with (power|toughness|mana value) less than( or equal to)? (.+?)(?: until end of turn)?$/.exec(p);
-    if (lm) { const txt = lm[5]; if (txt !== "~'s power" && !(/^the number of /.test(txt) && countable(txt))) return null; spec.cap = { stat: lm[3], strict: !lm[4], text: txt }; p = lm[1] + (lm[2] || ''); } }
+    if (lm) { const txt = lm[5]; if (txt !== "~'s power" && txt !== "that spell's mana value" && !(/^the number of /.test(txt) && countable(txt))) return null; spec.cap = { stat: lm[3], strict: !lm[4], text: txt }; p = lm[1] + (lm[2] || ''); } }
+  { const hm = /^(.+?) controlled by a player who was dealt combat damage by (one|two|three|four|five) or more ([a-z]+) this turn$/.exec(p); // v1.159: Admiral Beckett Brass
+    if (hm) { const sub = singular(hm[3]); if (!isSubtype(sub)) return null; spec.hitBy = { n: wordToNum(hm[2], 1), sub }; p = hm[1]; } }
   if (/ other than ~/.test(p)) spec.other = true;
   if ((m = /^(\d+)\/(\d+) (?=creature)/.exec(p))) { spec.pt = [+m[1], +m[2]]; p = p.slice(m[0].length); } // Pendelhaven: "target 1/1 creature"
   if (/an opponent controls|you don't control|your opponents control/.test(p)) spec.controller = 'opponent';
@@ -119,7 +121,7 @@ export function parseTarget(phrase) {
   if (/\bpermanents?\b/.test(head) || !spec.types.length) spec.types = spec.types.length ? spec.types : ['permanent'];
   if (/\bor player\b|or planeswalker or player/.test(p)) spec.players = true;
   // v1.158: every describing word has to mean something. "target Dragon" used to be any permanent; a word nobody knows is now a Manual step.
-  if (/ less than | shares? a | with the same | not named | attached to | unless | if | whose | where x | is blocking | all (?:other|auras|equipment|tokens|white) /.test(` ${p} `)) return null;
+  if (/ less than | shares? a | with the same | not named | attached to | unless | if | whose | where x | is blocking | all (?:other|auras|equipment|tokens|white) | of an opponent's choice /.test(` ${p} `)) return null;
   { const list = head.replace(/^(?:(?:attacking|blocking|tapped|untapped|legendary|nontoken) )+/, ''); const left = head.split(/[ ,]+/).filter((w) => w && !TARGET_WORDS.has(w.replace(/s$/, '')) && !TARGET_WORDS.has(w) && !/^non-?[a-z]+$/.test(w));
     if (left.length) { const subs = left.map(singular);
       if (globalThis.TW) for (const w of subs) if (!TARGET_SUBS.has(w)) globalThis.TW[w] = (globalThis.TW[w] || 0) + 1;
@@ -738,6 +740,9 @@ rule(/^(all|other) creatures get ([+-]\d+)\/([+-]\d+) until end of turn$/, (m) =
 rule(/^return ~ to its owner's hand$/, () => ({ type: 'returnSelf', dest: 'hand' }));
 rule(/^investigate$/, () => ({ type: 'token', n: 1, kind: 'clue', name: 'Clue' }));
 rule(/^proliferate$/, () => ({ type: 'proliferate' }));
+// v1.159: "You may play that card this turn." after a card was exiled from a graveyard or the battlefield (Rooting Moloch): it used to do
+// nothing there. After "exile the top card of your library" the permission is already part of that effect (impulse).
+rule(/^(?:until (?:the )?end of (your next )?turn, )?you may (?:play|cast) (?:it|that card|them|those cards)(?: (?:this turn|until (?:the )?end of (your next )?turn))?$/, (m) => (/^you may (?:play|cast) (?:it|that card|them|those cards)$/.test(m[0]) ? null : { type: 'mayPlay', next: !!(m[1] || m[2]), text0: m[0] }));
 rule(/^~ deals damage to you equal to .+$|^~ doesn't untap.*$|^sacrifice it unless you pay .+$|^(then )?if you control (four|\d+) or more lands, untap that land$|^if it's a permanent card, (they|its owner) (may )?puts? it onto the battlefield$|^you may play (them|that card|those cards|it)( this turn| until (the )?end of (your next )?turn| until the end of your next turn)?$|^(until (the )?end of (your next )?turn, )?you may play (that card|them|those cards)$|^(then )?put the rest on the bottom of your library in a random order$|^this ability triggers only once each turn$/, () => ({ type: 'noop' }));
 rule(/^(its|their) controllers? gains? life equal to its power$/, () => ({ type: 'prevGainPower' }));
 rule(/^(its|their) controllers? may search (their|his or her) library for a basic land card, put (it|that card) onto the battlefield( tapped)?,? then shuffle$/, (m) => ({ type: 'prevRamp', tapped: !!m[4] }));
@@ -1186,6 +1191,13 @@ export function parseEffectText(text, depth = 0) {
     if (e.insteadOfPrev && e.who === 'that' && pv.target?.playersOnly) e.who = 'prevPlayer'; // "that player mills ten cards instead": the target
     if (e.cond?.k === 'x' && e.cond.xc == null) { const src = effects.slice(0, i).reverse().find((q) => q.xCount); if (src && (src.xCount === '@spellSpent' || !String(src.xCount).startsWith('@'))) e.cond = { ...e.cond, xc: src.xCount }; } // "If X is 4 or more": the X of the sentence before
   }
+  for (let i = 0; i < effects.length; i++) if (effects[i].type === 'mayPlay') {
+    const before = effects.slice(0, i); const src = [...before].reverse().find((e) => ['exileGy', 'exile', 'impulse'].includes(e.type)); const { text0 } = effects[i]; delete effects[i].text0;
+    if (src?.type === 'exileGy' || (src?.type === 'exile' && src.target)) continue;
+    if (/\bcast\b/.test(text0) && src?.type !== 'impulse') { effects.splice(i--, 1); unhandled.push(text0); } else effects[i] = { type: 'noop' };
+  }
+  // v1.159: "At the beginning of the next end step, sacrifice it. If you do, you gain life equal to its toughness." — all of it then, not now.
+  if (/at the beginning of the next end step, sacrifice it\. if you do, you gain life equal to its toughness/i.test(text)) for (let i = 1; i < effects.length; i++) if (effects[i].type === 'gainLife' && effects[i].n === '@subjectToughness' && effects[i - 1].type === 'atEnd') { effects[i - 1].act = 'sacLife'; effects[i] = { type: 'noop' }; }
   for (let i = 0; i < starts.length; i++) {
     const { at, ifDo } = starts[i]; const end = starts[i + 1]?.at ?? effects.length;
     if (!ifDo || !at || !DID_SETTERS.has(effects[at - 1]?.type)) continue;
@@ -1210,7 +1222,7 @@ export function parseEffectText(text, depth = 0) {
       else if (ty === 'copyCardMark') { j = before(i, ['exileGy']); if (j >= 0) effects[j].copy = true; fix(i--, j >= 0); }
       else if (ty === 'copySpell' && effects[i].who === 'subject' && i > 0 && effects[i - 1].type === 'exileGy' && effects[i + 1]?.type === 'castCopyMark') { effects[i - 1].copy = true; effects.splice(i--, 1); }
       else if (ty === 'castCopyMark') { j = before(i, ['exileGy']); if (j >= 0) { effects[j].castCopy = true; delete effects[j].copy; } fix(i--, j >= 0); }
-      else if (ty === 'chooseColorMark') { const k = effects.findIndex((e, q) => q > i && e.protChosen); fix(i--, k > i); }
+      else if (ty === 'chooseColorMark') { const k = effects.findIndex((e, q) => q > i && (e.protChosen || e.effect?.protChosen)); fix(i--, k > i); }
       else if (ty === 'chooseTargetMark') { const k = effects.findIndex((e, q) => q > i && e.onPrev && !e.target); if (k > i) { effects[k].target = effects[i].target; delete effects[k].onPrev; } fix(i--, k > i); }
       else if (ty === 'impulsePickMark') { j = i > 0 && effects[i - 1].type === 'impulse' && !effects[i - 1].noPlay ? i - 1 : -1; if (j >= 0) effects[j].pick = 1; fix(i--, j >= 0); }
       else if (ty === 'elseHandMark') { j = before(i, ['topToHandIf']); if (j >= 0) effects[j].elseHand = true; fix(i--, j >= 0); }
@@ -1949,6 +1961,26 @@ rule(/^(target [a-z ]+? you control) deals damage equal to its power to (any tar
 // Bane of Bala Ged: "Defending player exiles two permanents they control."
 rule(new RegExp(`^(defending player|target opponent|each opponent) exiles ${NUM} (creatures|permanents|nonland permanents) they control$`), (m) => ({ type: 'edict', who: m[1] === 'defending player' ? 'defending' : m[1] === 'each opponent' ? 'opponents' : 'target', n: m[2], filter: filterAll(m[3].replace(/s$/, '')), exile: true, ...(m[1] === 'target opponent' ? { target: { playersOnly: true, opponentOnly: true, count: 1 } } : {}) }));
 // Gain control (Threaten effects, Dragonlord Silumgar, Karrthus, Hellkite Tyrant, Assault Suit).
+// ---- v1.159: precon cards ----
+rule(/^gain control of target equipment, then create (an? .+? creature token) and attach that equipment to it$/, (m) => { const a = parseOne('gain control of target equipment'); const b = parseOne(`create ${m[1]}`); return a && b ? [...a, ...b, { type: 'attachEquip', which: 'target', to: 'created' }] : null; }); // Grip of Phyresis
+rule(/^untap (target .+?) and gain control of it$/, (m) => { const t = parseTarget(m[1]); return t ? [{ type: 'untap', target: t }, { type: 'gainControl', onPrev: true, eot: false }] : null; }); // Spinal Embrace
+rule(/^destroy (target .+? you don't control) and (target .+?) of an opponent's choice you don't control$/, (m) => { const a = parseOne(`destroy ${m[1]}`); const sp = parseTarget(`${m[2]} you don't control`); return a && sp ? [...a, { type: 'oppChoice', act: 'destroy', spec: sp }] : null; }); // Volcanic Offering
+rule(/^~ deals (\d+) damage to (target .+? you don't control) and (\d+) damage to (target .+?) of an opponent's choice you don't control$/, (m) => { const a = parseOne(`~ deals ${m[1]} damage to ${m[2]}`); const sp = parseTarget(`${m[4]} you don't control`); return a && sp ? [...a, { type: 'oppChoice', act: 'damage', n: +m[3], spec: sp }] : null; });
+// "… unless that creature's controller has ~ deal 5 damage to them" (Craig Boone, Blazing Salvo, Lava Blister): its controller decides.
+rule(/^(.+?\btarget .+?) unless (?:that (?:creature|land|permanent)'s|its) controller has ~ deal (that much|\d+) damage to them$/, (m) => {
+  const p = parseOne(m[1]) || forEach(m[1]) || equalToCount(m[1]) || byAmount(m[1]); if (p?.length !== 1 || !p[0].target || !['damage', 'destroy'].includes(p[0].type)) return null;
+  const { target, ...eff } = p[0]; if (m[2] === 'that much' && eff.type !== 'damage') return null;
+  return { type: 'unlessDamage', target, n: m[2] === 'that much' ? eff.n : m[2], ...(m[2] === 'that much' && eff.xCount ? { xCount: eff.xCount, ...(eff.xTimes ? { xTimes: eff.xTimes } : {}), ...(eff.xMul ? { xMul: eff.xMul } : {}) } : {}), effect: { ...eff, target: null } };
+});
+rule(/^target creature becomes (white|blue|black|red|green) and (gains|gets) (.+?) until end of turn$/, (m) => { const a = parseOne(`target creature becomes ${m[1]} until end of turn`); const b = parseOne(`target creature ${m[2]} ${m[3]} until end of turn`); if (!a || b?.length !== 1 || b[0].type !== 'pump') return null; const { target, ...z } = b[0]; return [...a, { ...z, onPrev: true }]; }); // Crimson Wisps
+rule(/^destroy (target creature you control) unless you pay ((?:\{[^}]+\})+) and repeat this process$/, (m) => ({ type: 'flipAgain', target: parseTarget(m[1]), cost: m[2] })); // Crooked Scales
+rule(/^exile (target nonland permanent an opponent controls) and all tokens that player controls with the same name as that permanent$/, (m) => ({ type: 'spreadLike', by: 'name', sameCtl: true, tokensOnly: true, target: parseTarget(m[1]), effect: { type: 'exile', target: null } })); // Legions to Ashes
+rule(/^exile target card with a cycling ability from your graveyard$/, () => ({ type: 'exileGy', n: 1, upTo: false, filter: '', opp: false, yours: true, cycling: true })); // Rooting Moloch
+rule(/^exile target ([a-z ]*?)card with mana value x from a graveyard$/, (m) => ({ type: 'exileGy', n: 1, upTo: false, filter: m[1].trim(), opp: false, mvX: true })); // Sequence Engine
+rule(/^exile target creature if its power is less than or equal to the revealed card's power$/, () => ({ type: 'exile', target: parseTarget('target creature'), cond: { k: 'powLeRevealed' } })); // Titan's Presence
+rule(/^put all (creatures|artifacts|enchantments|nonland permanents) on the bottom of their owners' libraries$/, (m) => ({ type: 'tuckAll', what: m[1] })); // Terminus
+rule(/^put target artifact, creature, or enchantment on the bottom of its owner's library$/, () => ({ type: 'tuck', top: false, target: { types: ['artifact', 'creature', 'enchantment'], controller: null, count: 1, upTo: false } })); // Banishing Stroke
+rule(/^return all artifact and enchantment cards from your graveyard to the battlefield$/, () => ({ type: 'returnAllGy', filter: 'artifact or enchantment' })); // Redress Fate
 // ---- v1.158: two targets in one sentence, and "target X and each other X …" ----
 // "Destroy target artifact and target enchantment", "Return target creature you control and target creature you don't control to their owners' hands".
 rule(/^destroy target creature if it's (white|blue|black|red|green)$/, (m) => parseOne(`destroy target ${m[1]} creature`)); // Soul Rend
@@ -2464,6 +2496,7 @@ function parseActivatedCost(costStr) {
     else if ((m2 = /^reveal a (white|blue|black|red|green) card in your hand$/i.exec(part))) c.revealColor = COLOR_WORDS[m2[1].toLowerCase()]; // v1.156: Ruthless Ripper
     else if ((m2 = /^return (two|three) ([a-z]+?)s you control to their owner's hand$/i.exec(part))) c.bounce = { filter: m2[2].toLowerCase(), n: wordToNum(m2[1], 2) }; // v1.156: Fathom Seer
     else if (/^discard a card with mana value x$/i.test(part)) c.discardMvX = true;
+    else if ((m2 = /^remove all (\+1\/\+1|-1\/-1|[a-z]+) counters from ~$/i.exec(part))) c.removeCounter = { n: 0, kind: { '+1/+1': 'p1p1', '-1/-1': 'm1m1' }[m2[1]] || m2[1].toLowerCase(), x: true, all: true }; // v1.159: X = how many were removed
     else if ((m2 = /^remove (a|an|one|two|three|four|five|six|seven|eight|nine|ten|x|\d+|any number of) ([a-z+\/1-]+) counters? from ~$/i.exec(part))) c.removeCounter = { n: /any number/i.test(m2[1]) ? 0 : wordToNum(m2[1].toLowerCase(), 1), kind: m2[2].toLowerCase() === '+1/+1' ? 'p1p1' : m2[2].toLowerCase(), ...(/^x$/i.test(m2[1]) ? { x: true } : {}) };
     else if (/^remove .* counters? from ~$/i.test(part)) c.unhandled = true;
     else if ((m2 = /^put (?:a|an) ([a-z]+|-1\/-1) counter on ~$/i.exec(part))) c.addCounter = m2[1] === '-1/-1' ? 'm1m1' : m2[1].toLowerCase(); // Devoted Druid (v1.112)
@@ -2760,6 +2793,15 @@ export function parseAbilities(def) {
     if (lk === 'jump-start') { def.kw['jump-start'] = true; continue; }
     // Gift (702.174): as you cast it you may promise an opponent a gift; they get it when it resolves / enters.
     if ((km = /^gift (a card|a food|a treasure|a clue|a tapped fish|an extra turn|an octopus|a cards?)$/.exec(lk))) { def.kw.gift = km[1].replace(/^an? /, ''); continue; }
+    // v1.159: Squad (702.157) — pay it any number of times as you cast the card; that many token copies when it enters.
+    if ((km = /^squad\s?[—-]?\s?(.+)$/.exec(lk))) {
+      const sq = { mana: (/^(\{[^}]+\})+/.exec(km[1]) || [''])[0], discard: 0, exileGy: 0 }; const restS = km[1].slice(sq.mana.length).replace(/^, /, ''); let sm;
+      if (restS === 'discard a card') sq.discard = 1; else if ((sm = new RegExp(`^exile ${NUM} cards from your graveyard$`).exec(restS))) sq.exileGy = wordToNum(sm[1], 1);
+      if (!restS || sq.discard || sq.exileGy) { def.kw.squad = km[1]; def.squad = sq; def.triggers.push({ on: [{ event: 'etb', self: true, squad: true }], optional: false, oncePerTurn: false, effects: [{ type: 'squadTokens' }], unhandled: [], text: raw }); continue; }
+    }
+    // v1.159: cards that give dredge or miracle to other cards (The Necrobloom, Lorehold, Molecule Man, Aminatou).
+    if ((km = /^(land|creature|nonland|instant and sorcery|[a-z]+) cards in your graveyard have dredge (\d+)$/.exec(lk))) { def.statics.push({ kind: 'grantDredge', filter: km[1], n: +km[2], text: raw }); continue; }
+    if ((km = /^(?:each )?(nonland|land|instant and sorcery|creature|artifact|enchantment|instant|sorcery) cards? in your hand ha(?:s|ve) miracle(?: ((?:\{[^}]+\})+)|\. its miracle cost is equal to its mana cost reduced by \{(\d+)\})$/.exec(lk))) { def.statics.push({ kind: 'grantMiracle', filter: km[1], cost: km[2] || null, reduce: +(km[3] || 0), text: raw }); continue; }
     if ((km = /^(vanishing|backup|dredge|fading|devour) (\d+)((?:, backup \d+)*)$/.exec(lk))) {
       def.kw[km[1]] = +km[2];
       if (km[1] === 'backup') for (let i = 0; i < (km[3] || '').split('backup').length; i++) def.triggers.push({ on: [{ event: 'etb', self: true }], effects: [{ type: 'counters', n: +km[2], target: parseTarget('target creature') }, { type: 'backupGrant' }], unhandled: [], text: raw }); // v1.157: the second part (another creature gets the abilities below)
@@ -2999,7 +3041,8 @@ export function parseAbilities(def) {
       const abCond = rx ? rx.cond : onlyIf ? parseCond(onlyIf[1].toLowerCase()) : null;
       if (abCond && onlyIf) m[2] = m[2].replace(onlyIf[0], '');
       const restrictions = /activate (?:only|this ability only) (as a sorcery|once each turn|during your turn|any time you could cast a sorcery)/ig;
-      const body = m[2].replace(restrictions, '').replace(/\s+\./g, '.').replace(/\.\s*\./g, '.').trim();
+      let body = m[2].replace(restrictions, '').replace(/\s+\./g, '.').replace(/\.\s*\./g, '.').trim();
+      if (cost.removeCounter?.all) body = body.replace(/, where x is the number of counters removed this way/i, '').replace(/\bdamage equal to the number of counters removed this way\b/i, 'X damage');
       const eff = parseEffectText(body || '.');
       // "Exile the top card of your library." with no play permission (Mystic Forge) only exiles it.
       if (!/\b(?:play|cast)\b/i.test(body)) for (const e of eff.effects || []) if (e.type === 'impulse') e.noPlay = true;
@@ -3055,7 +3098,7 @@ export function parseSubject(phrase) {
   // v1.158: describing words, one after the other ("another nontoken legendary permanent", "non-Human creature", "artifact creature",
   // "equipped creature"). They used to be read as a creature type nothing has, so those triggers never happened.
   { const st = { enchanted: 'enchanted', equipped: 'equipped', attacking: 'attacking', blocking: 'blocking', goaded: 'goaded', renowned: 'renowned', 'face-down': 'faceDown', tapped: 'tapped' }; let w;
-    while ((w = /^(nontoken|legendary|nonlegendary|multicolored|nonbasic|nonland|nonartifact|noncreature|non(?:white|blue|black|red|green)|non-[a-z]+|enchanted|equipped|attacking|goaded|renowned|face-down|tapped|\d+\/\d+|(?:artifact|enchantment|land)(?= creature)) (?=[a-z])/.exec(p))) {
+    while ((w = /^(nontoken|legendary|nonlegendary|multicolored|nonbasic|nonland|nonartifact|noncreature|non(?:white|blue|black|red|green)|non-[a-z]+|enchanted|equipped|attacking|blocking|goaded|renowned|face-down|tapped|\d+\/\d+|(?:artifact|enchantment|land)(?= creature)) (?=[a-z])/.exec(p))) {
       const k = w[1]; const pt = /^(\d+)\/(\d+)$/.exec(k);
       if (k === 'nontoken') f.nontoken = true; else if (k === 'legendary') f.legendary = true; else if (st[k]) (f.isAll ||= []).push(st[k]);
       else if (pt) f.pt = [+pt[1], +pt[2]]; else if (/^(?:artifact|enchantment|land)$/.test(k)) (f.alsoType ||= []).push(k);
@@ -3108,6 +3151,8 @@ function trig(on, body, extra = {}) {
 export function parseTrigger(p, strict = false) {
   { const bm = /^((?:[^,]+ — )?)whenever ~ and at least (one|two|three|four|five) other creatures? attack, (.+)$/i.exec(p.replace(/\.$/, '')); // Battalion: never triggered before
     if (bm) return trig({ event: 'attacks', self: true, minAttackers: wordToNum(bm[2].toLowerCase(), 2) + 1 }, bm[3].toLowerCase());
+    const em = /^whenever (equipped|enchanted) creature and at least (one|two|three|four|five) other creatures? attack, (.+)$/i.exec(p.replace(/\.$/, '')); // v1.159: Glimmer Lens
+    if (em) return trig({ event: 'attacks', attached: true, minAttackers: wordToNum(em[2].toLowerCase(), 1) + 1 }, em[3].toLowerCase());
     const eq = /^whenever ~ or (equipped|enchanted) creature (attacks|deals combat damage to a player), (.+)$/i.exec(p.replace(/\.$/, ''));
     if (eq && !/^(?:it|you may sacrifice it)\b/i.test(eq[3])) { const ev = /attacks/i.test(eq[2]) ? 'attacks' : 'combatDamage'; return trig([{ event: ev, self: true }, { event: ev, attached: true }], eq[3].toLowerCase()); } }
   const whole = parseTriggerWhole(p); if (whole || strict) return strict ? whole : fixIt(whole, p);

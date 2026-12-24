@@ -32,7 +32,7 @@ export const singular = (w) => IRREGULAR[w] || (known(w) ? w : /s$/.test(w) && k
 const wordOk = (w) => {
   if (!w) return true;
   const s = singular(w);
-  if (['permanent', 'card', 'legendary', 'basic', 'other', 'or', 'and', 'and/or', 'token', 'white', 'blue', 'black', 'red', 'green', 'multicolored', 'colorless'].includes(s)) return true; // colours: v1.112
+  if (['permanent', 'card', 'legendary', 'basic', 'other', 'or', 'and', 'and/or', 'token', 'white', 'blue', 'black', 'red', 'green', 'multicolored', 'colorless', 'snow', 'historic'].includes(s)) return true; // colours: v1.112; snow, historic: v1.159
   if (s.startsWith('non')) return wordOk(s.slice(3).replace(/^-/, ''));
   return TYPES.includes(s) || SUBTYPES.has(s);
 };
@@ -180,6 +180,15 @@ export const COUNT_RULES = [
       const st = new Set(); for (const c of pl.battlefield) if (isLand(c)) for (const s of c.def.subtypes || []) if (['plains', 'island', 'swamp', 'mountain', 'forest'].includes(s)) st.add(s);
       return st.size;
     } },
+  // v1.159: wordings that were read but always counted 0 (Field of the Dead, The Necrobloom, Coven, Aven Heartstabber).
+  { id: 'differentNames', label: 'permanents of a type you control, counting each name once', example: 'lands with different names you control',
+    re: /^([a-z]+?)s? with different names you control$/, ok: (m) => filterOk(m[1]), count: (g, pl, m) => new Set(pl.battlefield.filter((c) => (m[1] === 'creature' ? g.isCreature(c) : m[1] === 'permanent' || g.cardMatchesText(c.def, singular(m[1])))).map((c) => c.def.name)).size },
+  { id: 'differentPowers', label: 'different powers among your creatures (coven)', example: 'creatures with different powers you control',
+    re: /^creatures? with different powers you control$/, count: (g, pl) => new Set(pl.battlefield.filter((c) => g.isCreature(c)).map((c) => g.power(c))).size },
+  { id: 'mvAmongGy', label: 'different mana values among cards in your graveyard', example: 'mana values among cards in your graveyard',
+    re: /^(?:different )?mana values? among cards in your graveyard$/, count: (g, pl) => new Set(pl.graveyard.map((c) => c.def.cmc || 0)).size },
+  { id: 'withCounterAny', label: 'your creatures (or permanents) with a counter on them', example: 'creature with a counter on it you control',
+    re: /^(creature|permanent)s? with an? (\+1\/\+1 )?counters? on (?:it|them) you control$/, count: (g, pl, m) => pl.battlefield.filter((c) => (m[1] === 'permanent' || g.isCreature(c)) && (m[2] ? c.counters?.p1p1 > 0 : Object.values(c.counters || {}).some((v) => v > 0))).length },
   { id: 'namedLands', label: 'differently named lands you control', example: 'differently named land you control', // v1.144 (nightly): Astute Terraformer
     re: /^differently named lands?(?: you control)?$/, count: (g, pl) => new Set(pl.battlefield.filter(isLand).map((c) => c.def.name)).size },
   { id: 'powerAtLeast', label: 'creatures with power N or greater', example: 'creature you control with power 4 or greater',

@@ -750,6 +750,16 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - New activation costs: "Discard a <type> card", "Reveal a <colour> card in your hand", "Return two <type>s you control".
 - Tests: tests/tokens.mjs "v1.156".
 
+## v1.159: Squad, Dredge, Miracle; precon cards that had gone back to Manual
+- Squad (702.157): `def.squad = { mana, discard, exileGy }`, paid in castSpell (like multikicker), `item.squad` → `flags.squad`; the trigger has `on.squad` and the effect 'squadTokens'. Like kicker, it isn't offered when the spell is cast for free.
+- Dredge (702.52): `dredgeInstead(pl)` at the top of `draw()`; it replaces that draw (no draw trigger). `dredgeOf` also reads static 'grantDredge'. The AI dredges at most once a turn and only with a big library.
+- Miracle (702.94): the first card drawn each turn goes in `miracleQ`; `miracleStep` (from flushEvents and the draw step) offers it with cast mode 'miracle'. `miracleCost` reads the card or static 'grantMiracle' (a cost, or "mana cost reduced by {N}").
+- "You may play that card this turn / until the end of your next turn" after exiling from a graveyard or the battlefield is effect 'mayPlay' (it did nothing before).
+- New effects: oppChoice ("of an opponent's choice"; picked on resolution), unlessDamage, flipAgain, tuckAll. New target fields: `hitBy`, cap "that spell's mana value" (`trigSubject`). Cost "Remove all +1/+1 counters": `removeCounter.all`, X = how many.
+- Fixed: a dead creature's power counted as 0 for "where X is that creature's power"; "modified creature dies" matched every creature.
+- counts.js: different names / powers / mana values, snow, historic (about 50 cards always counted 0). Wordings still not counted show "Manual step: the game can't count …" in the game log.
+- Tests: tests/tokens.mjs "v1.159".
+
 ## v1.158: the sentence-parts reader (`js/parts.js`)
 - A sentence is WHEN + IF + WHAT + HOW MANY. `whenPart(clause)` → trigger events, `ifPart(text)` → a condition, `amountPart(words)` → `{ xCount, xAdd, xTimes }`. cards.js asks them only after its whole-sentence rules (parseTrigger → parts, end of parseCond, `byAmount` in the sentence loop / trySplit). Every word must be understood or the answer is null (Manual step). `whenFits` refuses effects whose "it / that creature / that much" the event can't supply.
 - To teach a new trigger, condition or amount: add ONE line to `PLAYER`/`DOES`, `IFS` or `AMOUNTS` in parts.js, the event/condition/amount in engine.js, and its plain words in ui/explain.js (a test checks the words).

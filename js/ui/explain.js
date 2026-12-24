@@ -80,6 +80,7 @@ export function countText(x) {
 export function explainCond(c) {
   if (!c) return '';
   const T = {
+    powLeRevealed: "its power is no more than the revealed card's", // v1.159
     // v1.158: js/parts.js
     tributePaid: 'an opponent paid tribute', resolvedNth: `this is the ${{ 2: 'second', 3: 'third', 4: 'fourth' }[c.n] || c.n} time this ability has resolved this turn`, void: 'a nonland permanent left the battlefield this turn or a spell was warped this turn (void)',
     spentTotal: `at least ${c.min} mana was spent to cast it`, spellSpent: `at least ${c.min} mana was spent on that spell`, subjectHad: `it had ${c.min > 1 ? c.min : 'a'} ${c.kind === 'p1p1' ? '+1/+1' : c.kind === 'm1m1' ? '-1/-1' : c.kind} counter on it`,
@@ -134,6 +135,10 @@ export function explainCond(c) {
 }
 
 const E = {
+  // v1.159
+  mayPlay: (e) => `you may play the exiled card${e.next ? ' until the end of your next turn' : ' this turn'}`,
+  squadTokens: () => 'create a token copy of this for each time its squad cost was paid', oppChoice: (e) => (e.act === 'destroy' ? `an opponent chooses another ${describeTarget(e.spec).replace(/^target /, '')} to destroy` : `an opponent chooses another ${describeTarget(e.spec).replace(/^target /, '')} to be dealt ${e.n} damage`),
+  unlessDamage: (e) => `${explainEffect({ ...e.effect, target: e.target })}, unless its controller takes ${e.n === 'x' ? 'that much' : e.n} damage instead`, flipAgain: (e) => `destroy ${describeTarget(e.target)}, unless you pay ${e.cost.toUpperCase()} and flip again`, tuckAll: (e) => `put all ${e.what} on the bottom of their owners' libraries`,
   // v1.158
   exploited: () => 'it exploits that creature', damagePlayerAndBoard: (e) => `deals ${num(e.n)} damage to ${describeTarget(e.target)} and each creature${e.pw ? ' and planeswalker' : ''} they control`,
   spreadLike: (e) => `${explainEffect({ ...e.effect, target: e.target })}, and the same for every other one that ${e.by === 'color' ? 'shares a color with it' : 'has the same name'}`,
@@ -548,6 +553,7 @@ export function explainStatic(st) {
     grantEquip: () => `Equipment you control have equip ${st.cost}${st.cond ? ` while ${explainCond(st.cond)}` : ''}`, equipInstant: () => 'during your turn you may equip any time you could cast an instant', equipFreeFirst: () => 'the first equip ability you activate each of your turns is free',
     colorlessTwice: () => 'abilities of your colorless spells and other colorless permanents trigger an additional time', equippedTwice: () => 'while this is equipped, its abilities and those of Equipment attached to it trigger an additional time',
     groupEvadeLess: () => "creatures with less power than this one can't block your creatures", annihilatorCounters: () => 'annihilator X, where X is the number of +1/+1 counters on this',
+grantDredge: () => `${st.filter} cards in your graveyard have dredge ${st.n}`, grantMiracle: () => `${st.filter} cards in your hand have miracle ${st.cost ? st.cost.toUpperCase() : `(their mana cost, {${st.reduce}} less)`}`, // v1.159
     grantBloodthirst: () => `your other colorless creatures enter with ${st.n} +1/+1 counters if an opponent was dealt damage this turn`, castExiledTurn: () => 'once each turn, you may cast a small enough spell exiled with this card this turn for free',
     cantLose: () => `${st.whileAttached ? 'while this is attached to a creature you control, ' : ''}you can't lose the game and your opponents can't win the game`, gyAbilities: () => `this has all activated abilities of all ${cap(st.sub)} cards in your graveyard`,
     extraColorless: () => 'whenever you tap a permanent for {C}, add an additional {C}', extraLandMana: () => `whenever you tap a ${st.sub} for mana, add an additional {${st.color}}`, allLandsType: () => `each land is a ${st.sub} too`,

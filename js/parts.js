@@ -119,7 +119,13 @@ export function whenPart(clause, depth = 0) {
   if ((m = /^(.+?) while (.+)$/.exec(c))) { let cond = parseCond(m[2]); if (cond?.k === 'count' && !countable(`${cond.what} you control`)) cond = null; const on = cond && (whenPart(`whenever ${m[1]}`, depth + 1) || oldWhen(`whenever ${m[1]}`)); return on ? on.map((o) => ({ ...o, while: cond })) : null; }
   for (const [re, fn] of PLAYER) if ((m = re.exec(c))) { const r = fn(m); if (r) return r; }
   for (const [re, on] of DOES) if ((m = re.exec(c))) {
-    const w = whoPart(m[1]); if (!w) continue;
+    const w = whoPart(m[1]);
+    if (!w) { // v1.159: two different creatures: "an attacking creature you control or a blocking creature an opponent controls dies", "enchanted creature or another modified creature you control dies"
+      const i = m[1].indexOf(' or '); if (i < 0) continue; let a = m[1].slice(0, i); let b = m[1].slice(i + 4);
+      if (!/^(?:an?|another|enchanted|equipped|one or more) /.test(b)) { b = `a ${b}`; if (/ you control$/.test(b) && !/ controls?$/.test(a)) a += ' you control'; } // "an enchanted creature or enchantment creature you control"
+      const A = whoPart(a); const B = A && whoPart(b); if (!A || !B || A.includeSelf || B.includeSelf || A.self || B.self) continue;
+      return on.flatMap((o) => [{ ...o, ...A }, { ...o, ...B }]);
+    }
     if (/^one or more /.test(m[1])) w.batch = true;
     const cr = CREATURE_EVENTS.has(on[0].event);
     if (cr && w.types && !w.types.includes('creature') && !w.types.every((t) => CARD_TYPES.includes(t) && t !== 'permanent')) return null;
