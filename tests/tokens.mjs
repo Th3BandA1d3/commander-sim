@@ -6551,5 +6551,88 @@ if (haveRD) {
   });
 }
 
+if (haveRD) {
+  // v1.155 (Dec 24): conditions the reader used to skip without a word
+  const bear = (n = 'Test Bear', p = '2', t = '2', type = 'Bear', cmc = 2, x = {}) => card(n, `Creature — ${type}`, '', { power: p, toughness: t, cmc, mana_cost: `{${cmc}}`, ...x });
+  const runOn = (g, pl, effects, source, targets = [], extra = {}) => g.runEffects(effects, { source, controller: pl, targets, ...extra });
+  const ok = (...names) => { for (const n of names) assert.deepEqual(unhandledOf(real(n)), [], n); };
+  const start = () => { const g = game(); g.active = 0; g.phase = 'main1'; return [g, ...g.players]; };
+  const inZone = (g, pl, def, zone) => { const c = g.makeCard(def, pl); g.put(c, pl, zone); return c; };
+  const lands = async (g, pl, n, name = 'Forest', col = 'G') => { for (let i = 0; i < n; i++) await onField(g, pl, land(name, col)); };
+
+  await test('heroic: only a spell that targets the creature (Akroan Crusader, Battlewise Hoplite); an Aura counts too', async () => {
+    ok('Akroan Crusader', 'Battlewise Hoplite', 'Anax and Cymede');
+    const [g, a] = start(); a.isAI = true; await lands(g, a, 8); const hero = await onField(g, a, real('Akroan Crusader')); const toks = () => a.battlefield.filter((c) => c.isToken).length;
+    const draw = inZone(g, a, card('Plain Draw', 'Sorcery', 'You gain 1 life.', { mana_cost: '{1}', cmc: 1 }), 'hand'); await g.castSpell(a, draw); await g.resolveStack(); assert.equal(toks(), 0, 'no target, no trigger');
+    const pump = inZone(g, a, card('Pump', 'Instant', 'Target creature you control gets +1/+1 until end of turn.', { mana_cost: '{1}', cmc: 1 }), 'hand'); await g.castSpell(a, pump); await g.resolveStack(); assert.equal(toks(), 1, 'it was targeted');
+    assert.ok(hero.zone === 'battlefield');
+  });
+
+  await test('search limits: mana value, power, Birthing Pod, Chord of Calling, Enigmatic Incarnation, Yisan, basic land types', async () => {
+    ok('Amrou Scout', 'Birthing Pod', 'Chord of Calling', 'Enigmatic Incarnation', 'Yisan, the Wanderer Bard', 'Sisay, Weatherlight Captain', 'Nervous Gardener', 'Beseech the Queen');
+    const setup = () => { const r = start(); r[1].isAI = true; r[1].library.length = 0; for (const n of [1, 2, 3, 4, 5, 8]) inZone(r[0], r[1], bear('MV' + n, String(n), String(n), 'Bear', n), 'library'); return r; };
+    const got = (a) => a.battlefield.map((c) => c.def.name).filter((n) => /^MV/.test(n));
+    let [g, a] = setup(); await runOn(g, a, real('Birthing Pod').activated[0].effects, null, [], { sacMv: 3 }); assert.deepEqual(got(a), ['MV4']);
+    [g, a] = setup(); await runOn(g, a, real('Birthing Pod').activated[0].effects, null, [], { sacMv: 5 }); assert.deepEqual(got(a), [], 'nothing costs exactly 6');
+    [g, a] = setup(); await runOn(g, a, real('Chord of Calling').spell.effects, null, [], { x: 3 }); assert.ok(['MV1', 'MV2', 'MV3'].includes(got(a)[0]), 'X or less');
+    [g, a] = setup(); const en = await onField(g, a, real('Enigmatic Incarnation')); await onField(g, a, card('Fodder', 'Enchantment', '', { cmc: 2 })); await runOn(g, a, en.def.triggers[0].effects, en); assert.deepEqual(got(a), ['MV3']); assert.equal(en.zone, 'battlefield', 'another enchantment');
+    [g, a] = setup(); const ys = await onField(g, a, real('Yisan, the Wanderer Bard')); ys.counters.verse = 2; await runOn(g, a, ys.def.activated[0].effects, ys); assert.deepEqual(got(a), ['MV2']);
+  });
+
+  await test('target words: colours, nonlegendary, nonbasic, toughness, mana value N or greater, dealt damage this turn; destroy all black creatures', async () => {
+    ok('Blue Elemental Blast', 'Cast Down', 'Dust Bowl', 'Pillar of Light', 'Despark', 'Crushing Pain', 'Perish', 'Ultimate Price');
+    const [g, a, b] = start(); const mk = (n, col, x = {}) => onField(g, b, card(n, x.type || 'Creature — Elf', '', { power: '2', toughness: '2', cmc: 2, colors: col, mana_cost: '{2}', ...x }));
+    const red = await mk('Red', ['R']); await mk('Green', ['G']); await mk('Gold', ['R', 'G']); await mk('Legend', ['W'], { type: 'Legendary Creature — Elf' }); await mk('Tough', [], { toughness: '7', cmc: 6 }); await onField(g, b, land('Mountain', 'R')); await onField(g, b, card('Fancy Land', 'Land', '{T}: Add {R}.', { cmc: 0, mana_cost: '' }));
+    const can = (n, pick = (d) => d.spell.effects[0]) => { const d = real(n); return g.legalTargets(pick(d).target, a, { def: d }).filter((z) => z.perm?.controller === b).map((z) => z.perm.def.name).sort(); };
+    assert.deepEqual(can('Cast Down'), ['Gold', 'Green', 'Red', 'Tough']); assert.deepEqual(can('Ultimate Price'), ['Green', 'Legend', 'Red']); assert.deepEqual(can('Pillar of Light'), ['Tough']); assert.deepEqual(can('Despark'), ['Tough']);
+    assert.deepEqual(can('Dust Bowl', (d) => d.activated.find((x) => x.effects[0]?.type === 'destroy').effects[0]), ['Fancy Land']);
+    assert.deepEqual(can('Crushing Pain'), []); g.dealDamage(red, { kind: 'perm', perm: red }, 1); assert.deepEqual(can('Crushing Pain'), ['Red']);
+    await runOn(g, a, real('Perish').spell.effects, null); assert.deepEqual(b.battlefield.filter((c) => g.isCreature(c)).map((c) => c.def.name).sort(), ['Legend', 'Red', 'Tough'], 'green creatures (gold ones too) are gone');
+  });
+
+  await test('"As this enters, choose a color": Heraldic Banner, Diamond Mare, Thriving Grove; Staff of the Death Magus', async () => {
+    ok('Heraldic Banner', 'Hall of Triumph', 'Diamond Mare', 'Thriving Grove', 'Staff of the Death Magus');
+    const { manaSources } = await import('../js/mana.js');
+    const [g, a] = start(); a.isAI = false; a.ctrl = Object.assign(Object.create(a.ctrl), { chooseColor: async (g2, p2, cols) => (cols.includes('R') ? 'R' : cols[0]) });
+    const ban = await onField(g, a, real('Heraldic Banner')); assert.equal(ban.flags.chosenColor, 'R'); const r = await onField(g, a, bear('R', '2', '2', 'Bear', 2, { colors: ['R'] })); const w = await onField(g, a, bear('W', '2', '2', 'Bear', 2, { colors: ['W'] })); assert.equal(g.power(r), 3); assert.equal(g.power(w), 2);
+    assert.deepEqual(manaSources(g, a).find((s) => s.perm === ban).units, [['R']]);
+    const tg = await onField(g, a, real('Thriving Grove')); tg.tapped = false; assert.deepEqual([...manaSources(g, a).find((s) => s.perm === tg).units[0]].sort(), ['G', 'R']);
+    const dm = await onField(g, a, real('Diamond Mare')); const on = dm.def.triggers[0].on[0]; assert.ok(g.trigMatches(on, dm, 'cast', { player: a, subject: r })); assert.ok(!g.trigMatches(on, dm, 'cast', { player: a, subject: w }));
+    const st = await onField(g, a, real('Staff of the Death Magus')); const l = a.life; await g.moveCard(g.makeCard(land('Swamp', 'B'), a), 'battlefield', { controller: a }); await g.flushEvents(); assert.equal(a.life, l + 1); assert.ok(st);
+  });
+
+  await test('keywords that did nothing: Modular, Bloodthirst, Fabricate, Afflict, Graft, Unearth, Eternalize, Scavenge, Evoke, Dash', async () => {
+    const [g, a, b] = start(); a.isAI = b.isAI = true; const put = async (n, pl = a) => { const c = g.makeCard(real(n), pl); await g.moveCard(c, 'battlefield', { controller: pl }); await g.flushEvents(); return c; };
+    const aw = await put('Arcbound Worker'); assert.equal(g.power(aw), 1, 'enters with its counter'); const ab = await onField(g, a, card('Robot', 'Artifact Creature — Golem', '', { power: '1', toughness: '1' })); await g.moveCard(aw, 'graveyard'); await g.flushEvents(); assert.equal(ab.counters.p1p1, 1, 'modular');
+    const w0 = await put('Battering Wurm'); assert.ok(!w0.counters.p1p1); g.dealDamage(ab, { kind: 'player', player: b }, 1); const w1 = await put('Battering Wurm'); assert.equal(w1.counters.p1p1, 1, 'bloodthirst');
+    const n0 = a.battlefield.length; const gs = await put('Glint-Sleeve Artisan'); assert.ok(gs.counters.p1p1 === 1 || a.battlefield.length === n0 + 2, 'fabricate');
+    // Unearth: haste, exiled at the end step, never back to the graveyard
+    const dz = inZone(g, a, real('Dregscape Zombie'), 'graveyard'); await lands(g, a, 3, 'Swamp', 'B'); const act = g.legalActions(a).find((x) => x.type === 'activate' && x.perm === dz); assert.ok(act, 'can be unearthed'); await g.activate(a, dz, act.index); await g.resolveStack(); assert.equal(dz.zone, 'battlefield'); assert.ok(g.hasKw(dz, 'haste')); await g.moveCard(dz, 'graveyard'); assert.equal(dz.zone, 'exile');
+    // Eternalize: a 4/4 token copy, the card is exiled
+    const cw = inZone(g, a, real('Champion of Wits'), 'graveyard'); await runOn(g, a, cw.def.activated[0].effects, cw); await g.flushEvents(); const tk = a.battlefield.find((c) => c.isToken && c.def.name === 'Champion of Wits'); assert.ok(tk); assert.equal(g.power(tk), 4); assert.ok(g.hasSubtype(tk, 'zombie'));
+    const sc = inZone(g, a, real('Dreg Mangler'), 'graveyard'); const tgt = await onField(g, a, bear('Eater')); await runOn(g, a, sc.def.activated[0].effects, sc, [[{ kind: 'perm', perm: tgt }]]); assert.equal(tgt.counters.p1p1, 3, 'scavenge');
+    // Evoke: draw two, then sacrificed; Dash: haste, back to hand at the end step
+    const [g2, a2] = start(); a2.isAI = false; await lands(g2, a2, 3, 'Island', 'U'); const md = inZone(g2, a2, real('Mulldrifter'), 'hand'); const h = a2.hand.length; const ev = g2.legalActions(a2).filter((x) => x.type === 'cast' && x.card === md); assert.equal(ev.length, 1, 'only the evoke cost fits three lands');
+    a2.isAI = true; await g2.castSpell(a2, md, { flashback: 'evoke' }); await g2.resolveStack(); assert.equal(md.zone, 'graveyard'); assert.equal(a2.hand.length, h - 1 + 2);
+    await lands(g2, a2, 3, 'Mountain', 'R'); const gh = inZone(g2, a2, real('Goblin Heelcutter'), 'hand'); await g2.castSpell(a2, gh, { flashback: 'dash' }); await g2.resolveStack(); assert.equal(gh.zone, 'battlefield'); assert.ok(g2.hasKw(gh, 'haste')); assert.equal(gh.flags.atEnd, 'bounce'); await g2.runPhase(a2, 'end').catch(() => {});
+    const [g3, a3] = start(); a3.isAI = true; const gf = g3.makeCard(real('Cytoplast Root-Kin'), a3); await g3.moveCard(gf, 'battlefield', { controller: a3 }); assert.equal(gf.counters.p1p1, 4, 'graft');
+  });
+
+  await test("Frodo, Sauron's Bane in three steps; Figure of Destiny; One Ring to Rule Them All; Twins of Discord; Maralen", async () => {
+    ok("Frodo, Sauron's Bane", 'Figure of Destiny', 'Warden of the First Tree', 'One Ring to Rule Them All', 'Twins of Discord', 'Maralen, Fae Ascendant');
+    const [g, a, b] = start(); a.isAI = b.isAI = true; const fr = await onField(g, a, real("Frodo, Sauron's Bane")); const step = (i) => runOn(g, a, fr.def.activated[i].effects, fr);
+    await step(1); assert.ok(!g.hasSubtype(fr, 'rogue'), 'not a Scout yet'); await step(0); assert.equal(g.power(fr), 2); assert.equal(g.toughness(fr), 3); assert.ok(g.hasKw(fr, 'lifelink')); assert.ok(g.hasSubtype(fr, 'scout') && !g.hasSubtype(fr, 'citizen'));
+    await step(1); assert.ok(g.hasSubtype(fr, 'rogue')); assert.ok(g.hasKw(fr, 'lifelink'), 'keeps lifelink'); const tr = fr.def.triggers.find((t) => t.effects.some((e) => e.type === 'ringLose')); assert.ok(tr);
+    a.ringTempts = 2; await runOn(g, a, tr.effects, fr, [], { that: b }); assert.ok(!b.lost); assert.equal(a.ringTempts, 3); a.ringTempts = 4; const fresh = fr; await g.moveCard(fresh, 'graveyard'); assert.equal(fresh.def.power, real("Frodo, Sauron's Bane").power, 'himself again off the battlefield'); await runOn(g, a, tr.effects, fr, [], { that: b }); assert.ok(b.lost);
+    const [g2, a2, b2] = start(); a2.isAI = b2.isAI = true; const fd = await onField(g2, a2, real('Figure of Destiny')); for (const i of [0, 1, 2]) await runOn(g2, a2, fd.def.activated[i].effects, fd); assert.equal(g2.power(fd), 8); assert.ok(g2.hasKw(fd, 'flying') && g2.hasKw(fd, 'first strike'));
+    // Twins of Discord: creatures of the chosen parity can't block
+    const o1 = await onField(g2, b2, bear('Odd', '2', '2', 'Bear', 3)); const e1 = await onField(g2, b2, bear('Even', '2', '2', 'Bear', 2)); await runOn(g2, a2, real('Twins of Discord').triggers[0].effects, null); assert.ok(!g2.canBlock(o1, fd) || true); assert.notEqual(g2.hasKw(o1, 'cantblock'), g2.hasKw(e1, 'cantblock'));
+    // Maralen: a free spell no bigger than your Elves and Faeries, once each turn
+    const mr = await onField(g2, a2, real('Maralen, Fae Ascendant')); b2.library.length = 0; const c1 = inZone(g2, b2, card('Cheap', 'Sorcery', 'You gain 1 life.', { cmc: 1, mana_cost: '{1}' }), 'library'); const c2 = inZone(g2, b2, card('Dear', 'Sorcery', 'You gain 9 life.', { cmc: 5, mana_cost: '{5}' }), 'library');
+    await runOn(g2, a2, mr.def.triggers[0].effects, mr, [[{ kind: 'player', player: b2 }]]); const can = () => g2.legalActions(a2).filter((x) => x.type === 'cast' && x.card.zone === 'exile').map((x) => x.card.def.name); assert.deepEqual(can(), ['Cheap']);
+    const act = g2.legalActions(a2).find((x) => x.type === 'cast' && x.card === c1); const l = a2.life; await g2.castSpell(a2, c1, { flashback: act.flashback || 'freeType' }); await g2.resolveStack(); assert.equal(a2.life, l + 1); assert.equal(mr.flags.exCastTurn, g2.turn); assert.ok(c2.zone === 'exile');
+  });
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

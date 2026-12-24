@@ -732,4 +732,10 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - New statics: abilityHaste, yourManaFlare, grantEquip (extra equip ability via activatedOf), equipInstant, equipFreeFirst, colorlessTwice, equippedTwice, cantLose, gyAbilities (grantsFor), groupEvadeLess, annihilatorCounters; `attached.noAttackYou` (the Vows); `base: '@life'`.
 - "Kicker A and/or B": each kicker is its own choice; `flags.kickedWith` (carried by the stack item) and conditions kickedWith / kickedTwice.
 - `memo.died` records what a destroy effect really destroyed (indestructible permanents don't count).
-- Known, not fixed: Disciple of Bolas uses the wrong creature's power; Enigmatic Incarnation ignores the mana value.
+
+## v1.155: conditions and keywords that were skipped silently
+- Audit idea: a card can read as "automated" while part of its text is dropped. Fixed: "a spell that targets ~" (heroic, `on.castAt`), search limits ("with mana value 3 or less", Birthing Pod; `cardLimit` / `limitOk`), target words (colours, nonlegendary, nonbasic, snow, toughness, mana value N or greater, dealt damage this turn), "destroy all black creatures", "As ~ enters, choose a color" (`flags.chosenColor`).
+- A cast-trigger tail or a search limit the reader doesn't know now makes a Manual step instead of being ignored (36 cards went from "automated" to honest).
+- Keywords that were recognised by COST_KW but did nothing, now built: Modular, Bloodthirst, Fabricate, Afflict, Graft, Unearth, Embalm, Eternalize, Scavenge, Evoke and Dash (alternate costs from hand; mana costs only).
+- STILL MISSING (counted as automated, but the engine never carries them out): see the top of docs/keyword-specs.md.
+- `becomePerm` (Frodo, Sauron's Bane; Figure of Destiny; Warden of the First Tree): a new def until it leaves (`card.permDef`).

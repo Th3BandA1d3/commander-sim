@@ -85,7 +85,7 @@ export function manaSources(game, player, opts = {}) {
         : a.dynamic ? Array.from({ length: (a.dynamic === '@power' ? Math.max(0, game.power(p)) : p.counters[a.dynamic] || 0) + (a.plus || 0) }, () => a.produce[0]) : a.produce;
       const net = produce.length - (a.cost.mana ? costTotal(a.cost.mana) : 0);
       if (net <= 0) continue;
-      const units = produce.slice(produce.length - net).map((u) => (u.includes('CI') ? ci : u));
+      const units = produce.slice(produce.length - net).map((u) => (u.includes('CI') ? (p.flags?.chosenColor && /of the chosen colou?r/i.test(a.text || '') ? [...new Set([...u.filter((k) => k !== 'CI'), p.flags.chosenColor])] : ci) : u)); // v1.155: the chosen colour
       const score = units.length * 10 + new Set(units.flat()).size;
       if (!best || score > best.score) best = { a, units, score };
     }
