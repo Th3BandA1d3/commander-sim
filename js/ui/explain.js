@@ -39,7 +39,7 @@ export function describeTarget(t) {
   if (t.maxTotalMv != null) return `any number of target ${describeFilter({ ...t, types: t.types })}s with total mana value ${t.maxTotalMv} or less`;
   const n = t.upTo ? `up to ${t.count} target` : t.count > 1 ? `${t.count} target` : 'target';
   const d = describeFilter({ ...t, types: t.types }).replace(/s( |$)/, (m, sp) => (t.count > 1 ? 's' + sp : sp));
-  return `${n} ${d}`;
+  return `${n} ${d}${t.kwAny ? ` with ${t.kwAny.join(' or ')}` : t.kwNone ? ` without ${t.kwNone.join(' or ')}` : ''}`; // v1.154
 }
 
 // v1.127: words for the engine's combat keywords that aren't printed keywords.
@@ -88,7 +88,7 @@ export function explainCond(c) {
     topIs: `the top card of your library is ${/^[aeiou]/.test(c.what || '') ? 'an' : 'a'} ${c.what}${/^(white|blue|black|red|green|colorless|multicolored)$/.test(c.what || '') ? '' : ' card'}`,
     anyOf: (c.of || []).map((q) => explainCond(q)).join(' or ') || 'either condition is true',
     attackedWithSub: `you attacked with a ${c.sub || 'creature'} this turn`, enteredSub: `${c.min > 1 ? c.min + ' or more' : c.other ? 'another' : 'a'} ${c.sub || 'creature'} entered the battlefield under ${c.opp ? "an opponent's" : 'your'} control this turn`,
-    commander: 'you control your commander', myTurn: "it's your turn", notMyTurn: "it's not your turn", kicked: 'it was kicked', notKicked: "it wasn't kicked", altPaid: `its ${c.mode} cost was paid`,
+    commander: 'you control your commander', myTurn: "it's your turn", notMyTurn: "it's not your turn", kicked: 'it was kicked', notKicked: "it wasn't kicked", kickedWith: `it was kicked with its ${String(c.cost || '').toUpperCase()} kicker`, kickedTwice: 'it was kicked twice', castFromGy: 'it was cast from a graveyard', greatestPowerYours: 'you control the creature with the greatest power (or tied)', altPaid: `its ${c.mode} cost was paid`,
     x: `X is ${c.min} or more`, life: c.max != null ? `you have ${c.max} or less life` : `you have ${c.min} or more life`, hand: c.max === 0 ? 'you have no cards in hand' : c.min != null ? `you have ${c.min} or more cards in hand` : `you have ${c.max} or fewer cards in hand`,
     count: c.max === 0 ? `you control no ${c.what}` : `you control ${c.min ?? 1} or more ${c.what}${c.other ? ' (other than this)' : ''}`, gy: `there are ${c.min} or more ${c.what} in your graveyard`,
     createdToken: "you've created a token this turn", castMain: 'you cast it during your main phase', selfTapped: 'this permanent is tapped', noSpellsLastTurn: 'no spells were cast last turn', twoSpellsLastTurn: 'a player cast two or more spells last turn', castNoncreature: "you've cast a noncreature spell this turn", castCount: `you've cast ${c.min} or more spells this turn`, selfUntapped: 'this card is untapped',
@@ -159,6 +159,29 @@ const E = {
   punishEach: (e) => `each player loses ${e.n} life unless they ${e.pay === 'discard' ? 'discard a card' : 'sacrifice an artifact, a creature, or a land'}`,
   oubliette: () => 'discard a card and sacrifice an artifact, a creature, and a land',
   madWizard: () => 'draw three cards and reveal them; you may cast one of them without paying its mana cost',
+  // v1.154
+  sacAllYours: (e) => `sacrifice all ${e.filter}s you control`,
+  payXDraw: () => 'you may pay {X}, up to the life you just gained; if you do, draw X cards',
+  kodama: () => 'you may put a permanent card with the same or lower mana value from your hand onto the battlefield (not for a permanent this ability put there)',
+  payTakeMilled: (e) => `you may pay ${e.cost} and ${e.life} life to put one of the milled cards into your hand`,
+  revealHandOrTop: () => 'reveal a card from your hand or the top of your library; a creature card goes onto the battlefield',
+  selectiveObliteration: () => "each player chooses a color, then every permanent that isn't colorless or only its controller's color is exiled",
+  tutorGy: (e) => `search your library and graveyard for ${e.named ? `a card named ${e.named}` : `a ${e.filter || ''} card`}${e.maxMv != null ? ` with mana value ${e.maxMv === 'x' ? 'X' : e.maxMv} or less` : ''} and put it ${e.dest === 'hand' ? 'into your hand' : 'onto the battlefield'}`,
+  exileSelfGy: () => 'exile this card from your graveyard',
+  tokenPerChosen: (e) => `create a ${e.kind} token for each creature you control of the chosen type`,
+  behold: (e) => `behold a ${e.sub} (choose one you control or reveal one from your hand)`,
+  untapFound: () => 'untap the land you just found',
+  baseXAll: (e) => `creatures you control have base power and toughness X/X${e.allTypes ? ' and every creature type' : ''} until end of turn`,
+  eachCreatureHitsCtl: (e) => `each creature deals ${e.n} damage to its controller`,
+  tokenPerDied: (e) => `for each permanent destroyed this way, its controller creates a ${e.token?.p}/${e.token?.t} ${e.token?.name || ''} token`,
+  tokenOthers: (e) => `each player except the target creates a ${e.token?.p}/${e.token?.t} ${e.token?.name || ''} token`,
+  rampWho: (e) => `${{ each: 'each player', eachOpponent: 'each opponent', prevController: "that land's controller" }[e.who] || 'the target player'} searches for a basic land and puts it onto the battlefield${e.tapped ? ' tapped' : ''}`,
+  livingDeath: () => 'each player exiles the creature cards in their graveyard, sacrifices their creatures, then puts the exiled cards onto the battlefield',
+  gyAllToHand: (e) => `return all creature cards with power ${e.maxPower} or less from your graveyard to your hand`,
+  exileTopHalf: () => 'the target opponent exiles the top half of their library',
+  exiledToHand: () => "return the exiled card to its owner's hand",
+  returnExiledNow: () => 'the exiled creature returns to the battlefield under your control',
+  cutDeal: () => 'each opponent draws a card, then you draw a card for each opponent who did',
   tokenUnlessSac: (e) => `for each opponent, you create a ${e.token?.p}/${e.token?.t} ${e.token?.name || ''} token unless that player sacrifices a ${e.filter}`,
   pumpEquippedOrNamed: (e) => `the equipped creature or a creature you control named ${e.name} gets ${e.p}/${e.t} until end of turn`,
   selfToBottom: () => "put this card on the bottom of its owner's library",
@@ -425,7 +448,7 @@ export const EVENTS = {
   upkeep: 'upkeep', drawstep: 'draw step', endstep: 'end step', combat: 'beginning of combat', main1: 'first main phase', main2: 'second main phase', leaves: 'leaves the battlefield', toGy: 'goes to a graveyard',
   blocks: 'blocks', blocked: 'becomes blocked', blockedBy: 'becomes blocked by a creature (once for each blocker)', draw: 'a card is drawn', gainLife: 'life is gained', loseLife: 'life is lost', boast: 'you activate a boast ability', sacrificed: 'a permanent is sacrificed', youAttack: 'you attack', landfall: 'a land enters',
   crewed: 'becomes crewed', cycled: 'a card is cycled', ringTempts: 'the Ring tempts you', targetedByAbility: 'one or more of your creatures become the target of an activated ability', tapped: 'becomes tapped', dealtDamage: 'is dealt damage', countersPut: '+1/+1 counters are put on it', playerAttacked: 'the enchanted player is attacked',
-  becameTarget: "becomes the target of an opponent's spell or ability", becameTargetAny: 'becomes the target of a spell or ability', dealsDamagePlayer: 'deals damage to a player', landPlayed: 'plays a land', dealsDamage: 'deals damage', combatDamageCreature: 'deals combat damage to a creature', becameTargetSpell: 'becomes the target of a spell',
+  becameTarget: "becomes the target of an opponent's spell or ability", becameTargetAny: 'becomes the target of a spell or ability', dealsDamagePlayer: 'deals damage to a player', landPlayed: 'plays a land', dealsDamage: 'deals damage', combatDamageCreature: 'deals combat damage to a creature', damageToCreature: 'deals damage to a creature', cardLeftGy: 'leaves your graveyard', becameTargetSpell: 'becomes the target of a spell',
   sourceDamageOnce: 'deals damage (once for each batch of damage)',
 
 
@@ -501,6 +524,12 @@ export function explainStatic(st) {
     gyAbilityDiscount: () => `activated abilities of cards in your graveyard cost {${st.n}} less (not below one mana)`, grantCycling: () => `${cap(st.subtype)} cards in every hand have ${st.cycling} ${st.cost}`,
     costReduceColored: () => 'spells of the chosen type cost {W}{U}{B}{R}{G} less (coloured mana only)', grantCascade: () => st.firstEachTurn ? 'the first spell you cast each turn has cascade' : `${st.filter} spells you cast${st.fromHand ? ' from your hand' : ''}${st.minMv ? ` with mana value ${st.minMv}+` : ''} have cascade${st.times > 1 ? ' ×' + st.times : ''}`,
     monolithAlt: () => 'once each turn, cast a colorless spell from your hand for {0}', duplicant: () => 'has the power, toughness and creature types of the last creature card exiled with it',
+    // v1.154
+    abilityHaste: () => 'you may activate abilities of your creatures the turn they arrive', yourManaFlare: () => 'whenever you tap a land for mana, add one more mana of any type it made',
+    grantEquip: () => `Equipment you control have equip ${st.cost}${st.cond ? ` while ${explainCond(st.cond)}` : ''}`, equipInstant: () => 'during your turn you may equip any time you could cast an instant', equipFreeFirst: () => 'the first equip ability you activate each of your turns is free',
+    colorlessTwice: () => 'abilities of your colorless spells and other colorless permanents trigger an additional time', equippedTwice: () => 'while this is equipped, its abilities and those of Equipment attached to it trigger an additional time',
+    groupEvadeLess: () => "creatures with less power than this one can't block your creatures", annihilatorCounters: () => 'annihilator X, where X is the number of +1/+1 counters on this',
+    cantLose: () => `${st.whileAttached ? 'while this is attached to a creature you control, ' : ''}you can't lose the game and your opponents can't win the game`, gyAbilities: () => `this has all activated abilities of all ${cap(st.sub)} cards in your graveyard`,
     extraColorless: () => 'whenever you tap a permanent for {C}, add an additional {C}', extraLandMana: () => `whenever you tap a ${st.sub} for mana, add an additional {${st.color}}`, allLandsType: () => `each land is a ${st.sub} too`,
     boastTwice: () => 'your creatures can boast twice during each of your turns', noHandPlay: () => "you can't play lands or cast spells from your hand", blackForLife: () => 'you may pay 2 life instead of each {B} in a cost', skipDraw: () => 'you skip your draw step', oppNoLifeGain: () => "your opponents can't gain life", doubleOppLoss: () => 'during your turn, opponents lose twice as much life', counterThreshold: () => `when it has ${st.n}+ ${st.counter} counters: ${(st.effects || []).map(explainEffect).join(', ')}`,
     exileInsteadDie: () => `an opponent's nontoken creature that would die is exiled instead${st.token ? `, and you create a ${st.token.name || ''} token` : ''}${st.gain ? `, and you gain ${st.gain} life` : ''}`,

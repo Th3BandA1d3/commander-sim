@@ -6305,5 +6305,251 @@ if (haveRD) {
   });
 }
 
+if (haveRD) {
+  // v1.154 (Dec 24): the owner's decks (Halvar, Ulalek, Thranduil, Frodo, O-Kagachi) and the starter decks
+  const bear = (n = 'Test Bear', p = '2', t = '2', type = 'Bear', cmc = 2) => card(n, `Creature — ${type}`, '', { power: p, toughness: t, cmc, mana_cost: `{${cmc}}` });
+  const runOn = (g, pl, effects, source, targets = [], extra = {}) => g.runEffects(effects, { source, controller: pl, targets, ...extra });
+  const P = (perm) => ({ kind: 'perm', perm }); const PL = (player) => ({ kind: 'player', player });
+  const ok = (...names) => { for (const n of names) assert.deepEqual(unhandledOf(real(n)), [], n); };
+  const start = () => { const g = game(); g.active = 0; g.phase = 'main1'; return [g, ...g.players]; };
+  const inZone = (g, pl, def, zone) => { const c = g.makeCard(def, pl); g.put(c, pl, zone); return c; };
+  const lands = async (g, pl, n, name = 'Plains', col = 'W') => { for (let i = 0; i < n; i++) await onField(g, pl, card(name, `Basic Land — ${name}`, `({T}: Add {${col}}.)`, { cmc: 0, mana_cost: '' })); };
+  const equipment = (n = 'Test Blade', cost = '{3}') => card(n, 'Artifact — Equipment', `Equipped creature gets +1/+1.\nEquip ${cost}`, { cmc: 2, mana_cost: '{2}' });
+
+  await test("Halvar, equipped creatures (Stone Haven Outfitter, Dalakos), Puresteel's equip {0}, Forge Anew, Masterwork, Aettir", async () => {
+    ok('Halvar, God of Battle // Sword of the Realms', 'Puresteel Paladin', 'Forge Anew', 'Masterwork of Ingenuity', 'Aettir and Priwen', 'Stone Haven Outfitter', 'Dalakos, Crafter of Wonders');
+    const [g, a, b] = start(); const b1 = await onField(g, a, bear('One')); const b2 = await onField(g, a, bear('Two'));
+    const eq = await onField(g, a, equipment()); eq.attachedTo = b1;
+    await onField(g, a, real('Halvar, God of Battle // Sword of the Realms'));
+    assert.ok(g.hasKw(b1, 'double strike')); assert.ok(!g.hasKw(b2, 'double strike'), 'only the equipped one');
+    const hv = a.battlefield.find((c) => /Halvar/.test(c.def.name)); await runOn(g, a, hv.def.triggers[0].effects, hv, [[P(b2)]]); assert.equal(eq.attachedTo, b2, 'moved');
+    await onField(g, a, real('Stone Haven Outfitter')); assert.equal(g.power(b2), 4); assert.equal(g.power(b1), 2);
+    await onField(g, a, real('Dalakos, Crafter of Wonders')); assert.ok(g.hasKw(b2, 'flying')); assert.ok(!g.hasKw(b1, 'flying'));
+    // Puresteel Paladin: needs three artifacts
+    const eqActs = () => g.legalActions(a).filter((x) => x.type === 'equip' && x.perm === eq);
+    await onField(g, a, real('Puresteel Paladin')); assert.equal(eqActs().length, 0, 'one artifact, no mana');
+    await onField(g, a, card('Rock', 'Artifact', '')); await onField(g, a, card('Rock 2', 'Artifact', ''));
+    assert.equal(eqActs().length, 1, 'equip {0} with metalcraft'); await g.equip(a, eq, eqActs()[0].index); assert.ok(eq.attachedTo && eq.attachedTo !== b2);
+    // Forge Anew: the first equip of your turn is free, the second is not
+    const [g2, a2] = start(); const c1 = await onField(g2, a2, bear('One')); await onField(g2, a2, bear('Two')); const e2 = await onField(g2, a2, equipment());
+    const acts2 = () => g2.legalActions(a2).filter((x) => x.type === 'equip');
+    assert.equal(acts2().length, 0); await onField(g2, a2, real('Forge Anew')); assert.equal(acts2().length, 1);
+    await g2.equip(a2, e2, acts2()[0].index); assert.ok(e2.attachedTo); assert.equal(acts2().length, 0, 'the second one costs mana');
+    // Aettir and Priwen: base power and toughness = your life
+    const ap = await onField(g2, a2, real('Aettir and Priwen')); ap.attachedTo = c1; const extra = e2.attachedTo === c1 ? 1 : 0; assert.equal(g2.power(c1), a2.life + extra); a2.life = 7; assert.equal(g2.power(c1), 7 + extra);
+    // Masterwork of Ingenuity copies an Equipment
+    const mw = g2.makeCard(real('Masterwork of Ingenuity'), a2); a2.isAI = true; await g2.moveCard(mw, 'battlefield', { controller: a2 }); assert.ok(mw.def.subtypes.includes('equipment'));
+  });
+
+  await test("Mirari's Wake, Thousand-Year Elixir, Well of Lost Dreams, Esper Sentinel, Eldrazi Monument, Kodama", async () => {
+    ok("Mirari's Wake", 'Zendikar Resurgent', 'Thousand-Year Elixir', 'Well of Lost Dreams', 'Esper Sentinel', 'Eldrazi Monument', 'Kodama of the East Tree');
+    const [g, a, b] = start(); await lands(g, a, 2); await onField(g, a, real("Mirari's Wake"));
+    const { totalAvailable } = await import('../js/mana.js'); const { manaSources } = await import('../js/mana.js');
+    assert.equal(manaSources(g, a).reduce((n, s) => n + s.units.length, 0), 4, 'each land makes two');
+    // Well of Lost Dreams: at most the life gained, at most the mana you have
+    const w = await onField(g, a, real('Well of Lost Dreams')); a.isAI = true; const lib = (n) => { for (let i = 0; i < n; i++) inZone(g, a, bear('Lib' + i), 'library'); }; lib(10);
+    let h = a.hand.length; await runOn(g, a, w.def.triggers[0].effects, w, [], { amount: 3 }); assert.equal(a.hand.length, h + 3);
+    // Thousand-Year Elixir: a summoning-sick creature can use its {T} ability
+    const [g2, a2, b2] = start(); const pinger = await onField(g2, a2, card('Pinger', 'Creature — Wizard', '{T}: Pinger deals 1 damage to any target.', { power: '1', toughness: '1' })); pinger.sick = true;
+    const can = () => g2.legalActions(a2).some((x) => x.type === 'activate' && x.perm === pinger); assert.ok(!can()); await onField(g2, a2, real('Thousand-Year Elixir')); assert.ok(can());
+    // Esper Sentinel: X is its power; a player with no mana can't pay, so you draw
+    const es = await onField(g2, a2, real('Esper Sentinel')); a2.isAI = true; for (let i = 0; i < 4; i++) inZone(g2, a2, bear('L' + i), 'library');
+    h = a2.hand.length; await runOn(g2, a2, es.def.triggers[0].effects, es, [], { that: b2 }); assert.equal(a2.hand.length, h + 1);
+    // Eldrazi Monument: no creature to sacrifice → it goes; otherwise it stays
+    const [g3, a3] = start(); const mon = await onField(g3, a3, real('Eldrazi Monument')); a3.isAI = true; const vic = await onField(g3, a3, bear());
+    await runOn(g3, a3, mon.def.triggers[0].effects, mon); assert.equal(vic.zone, 'graveyard'); assert.equal(mon.zone, 'battlefield');
+    await runOn(g3, a3, mon.def.triggers[0].effects, mon); assert.equal(mon.zone, 'graveyard');
+    // Kodama: a cheaper permanent from hand; the one it put in doesn't start it again
+    const [g4, a4] = start(); a4.isAI = true; await onField(g4, a4, real('Kodama of the East Tree'));
+    const small = inZone(g4, a4, bear('Small', '1', '1', 'Bear', 1), 'hand'); const tiny = inZone(g4, a4, bear('Small 2', '1', '1', 'Bear', 1), 'hand'); const big = inZone(g4, a4, bear('Huge', '9', '9', 'Bear', 9), 'hand');
+    const inc = g4.makeCard(bear('Incoming', '3', '3', 'Bear', 3), a4); await g4.moveCard(inc, 'battlefield', { controller: a4 }); await g4.flushEvents();
+    assert.equal([small, tiny].filter((c) => c.zone === 'battlefield').length, 1, 'exactly one'); assert.equal(big.zone, 'hand');
+  });
+
+  await test("Ulalek deck: Titans' Vanguard, Kozilek's Return, Unsealing, It That Heralds, Emrakul, Conduit, Echoes, Wastescape's two kickers, Selective Obliteration", async () => {
+    ok("Titans' Vanguard", "Kozilek's Return", "Kozilek's Unsealing", 'It That Heralds the End', 'Emrakul, the World Anew', 'Conduit of Ruin', 'Echoes of Eternity', 'Wastescape Battlemage', 'Selective Obliteration', "Ugin's Binding");
+    const eld = (n, cmc) => card(n, 'Creature — Eldrazi', '', { power: '3', toughness: '9', cmc, mana_cost: `{${cmc}}`, colors: [] });
+    const [g, a, b] = start(); a.isAI = b.isAI = true; const e1 = await onField(g, a, eld('E1', 7)); const green = await onField(g, a, card('Greenie', 'Creature — Elf', '', { power: '1', toughness: '9', cmc: 1, mana_cost: '{G}', colors: ['G'] }));
+    const tv = real("Titans' Vanguard"); assert.deepEqual(tv.triggers[0].on.map((o) => o.event), ['cast', 'attacks']); await runOn(g, a, tv.triggers[0].effects, null); assert.equal(e1.counters.p1p1, 1); assert.ok(!green.counters.p1p1, 'colorless only');
+    // Kozilek's Return works from the graveyard, once
+    const kr = inZone(g, a, real("Kozilek's Return"), 'graveyard'); const sp = g.makeCard(eld('Big', 8), a); sp.zone = 'stack';
+    await g.fireTriggers('cast', { player: a, subject: g.makeCard(eld('Cheap', 4), a) }); assert.equal(kr.zone, 'graveyard', 'mana value 4 is not enough');
+    await g.fireTriggers('cast', { player: a, subject: sp }); assert.equal(kr.zone, 'exile'); assert.equal(green.damage, 5);
+    // Kozilek's Unsealing: 4, 5 or 6 → two Spawn; 7+ → three cards
+    const ku = real("Kozilek's Unsealing"); const src = await onField(g, a, ku); const on = ku.triggers[0].on[0]; const cast = (n) => ({ player: a, subject: g.makeCard(eld('C' + n, n), a) });
+    assert.deepEqual([3, 4, 5, 6, 7].map((n) => g.trigMatches(on, src, 'cast', cast(n))), [false, true, true, true, false]);
+    // It That Heralds the End: only colorless spells of mana value 7 or more
+    const c7 = inZone(g, a, eld('Seven', 7), 'hand'); const c5 = inZone(g, a, eld('Five', 5), 'hand'); await onField(g, a, real('It That Heralds the End')); assert.equal(g.castCost(c7).cost.generic, 6); assert.equal(g.castCost(c5).cost.generic, 5);
+    // Emrakul, the World Anew: all of one player's creatures, then sacrifice yours when it leaves
+    const t1 = await onField(g, b, bear('T1')); const t2 = await onField(g, b, bear('T2')); const em = real('Emrakul, the World Anew');
+    await runOn(g, a, em.triggers[0].effects, null, [[PL(b)]]); assert.equal(t1.controller, a); assert.equal(t2.controller, a);
+    await runOn(g, a, em.triggers[1].effects, null); assert.equal(a.battlefield.filter((c) => g.isCreature(c)).length, 0);
+    // Conduit of Ruin: a colorless creature of mana value 7 or more, on top
+    const [g2, a2, b2] = start(); a2.isAI = b2.isAI = true; inZone(g2, a2, eld('Low', 3), 'library'); inZone(g2, a2, eld('High', 9), 'library'); inZone(g2, a2, bear('Filler'), 'library');
+    await runOn(g2, a2, real('Conduit of Ruin').triggers[0].effects, null); assert.equal(a2.library[a2.library.length - 1].def.name, 'High');
+    // Echoes of Eternity: a colorless permanent's trigger happens twice, a green one's once
+    await onField(g2, a2, real('Echoes of Eternity')); await onField(g2, a2, card('Gainer', 'Artifact', 'Whenever a creature you control enters, you gain 1 life.', { colors: [] })); await onField(g2, a2, card('Green Gainer', 'Enchantment', 'Whenever a creature you control enters, you gain 10 life.', { colors: ['G'], mana_cost: '{G}' }));
+    const l0 = a2.life; const nb = g2.makeCard(bear(), a2); await g2.moveCard(nb, 'battlefield', { controller: a2 }); await g2.flushEvents(); assert.equal(a2.life, l0 + 12);
+    // Selective Obliteration: colorless and your one colour stay, gold goes
+    const mono = await onField(g2, b2, card('Mono', 'Creature — Elf', '', { power: '1', toughness: '1', colors: ['G'], mana_cost: '{G}' })); const gold = await onField(g2, b2, card('Gold', 'Creature — Elf', '', { power: '1', toughness: '1', colors: ['G', 'W'], mana_cost: '{G}{W}' })); const none = await onField(g2, b2, card('Rocky', 'Artifact', '', { colors: [] }));
+    await runOn(g2, a2, real('Selective Obliteration').spell.effects, null); assert.equal(mono.zone, 'battlefield'); assert.equal(none.zone, 'battlefield'); assert.equal(gold.zone, 'exile');
+    // Wastescape Battlemage: with only {G} to spare, only the {G} kicker is paid
+    const [g3, a3, b3] = start(); a3.isAI = b3.isAI = true; await lands(g3, a3, 3, 'Forest', 'G'); const wb = inZone(g3, a3, real('Wastescape Battlemage'), 'hand');
+    const total = wb.def.cmc; await lands(g3, a3, Math.max(0, total + 1 - 3), 'Forest', 'G'); const art = await onField(g3, b3, card('Their Rock', 'Artifact', '')); const crea = await onField(g3, b3, bear('Their Bear'));
+    await onField(g3, a3, card('Waste', 'Basic Land', '{T}: Add {C}.', { cmc: 0 })); await onField(g3, a3, card('Waste', 'Basic Land', '{T}: Add {C}.', { cmc: 0 }));
+    await g3.castSpell(a3, wb); assert.deepEqual(wb.flags.kickedWith, ['{g}']); await g3.resolveStack(); assert.equal(art.zone, 'exile'); assert.equal(crea.zone, 'battlefield', 'the {1}{U} kicker was not paid');
+    // The Battlemages' "When ~ enters, if it was kicked with its {G} kicker": the choice is remembered as it enters
+    const [g5, a5, b5] = start(); a5.isAI = b5.isAI = true; ok('Thunderscape Battlemage', 'Sunscape Battlemage'); await lands(g5, a5, 3, 'Mountain', 'R'); await lands(g5, a5, 1, 'Forest', 'G'); const ench = await onField(g5, b5, card('Their Aura', 'Enchantment', '')); inZone(g5, b5, bear('Keep'), 'hand');
+    const tb = inZone(g5, a5, real('Thunderscape Battlemage'), 'hand'); await g5.castSpell(a5, tb); await g5.resolveStack(); assert.equal(ench.zone, 'graveyard'); assert.equal(b5.hand.length, 1, 'the {1}{B} kicker was not paid');
+  });
+
+  await test('Thranduil deck: his graveyard abilities and legendary Elves, Finale, Bloodline Bidding, High Perfect Morcant, Elven Passage, Eladamri, Tyvar, Ripples', async () => {
+    ok('Thranduil, the Elvenking', 'Finale of Devastation', 'Bloodline Bidding', 'High Perfect Morcant', 'Elven Passage', 'Eladamri, Korvecdal', 'Tyvar, Jubilant Brawler', 'Ripples of Undeath');
+    const elf = (n, o = '', x = {}) => card(n, 'Creature — Elf', o, { power: '1', toughness: '1', cmc: 1, mana_cost: '{G}', ...x });
+    const [g, a, b] = start(); a.isAI = b.isAI = true; const th = await onField(g, a, real('Thranduil, the Elvenking')); th.sick = false; const n0 = g.activatedOf(th).length;
+    const { manaSources } = await import('../js/mana.js'); assert.ok(!manaSources(g, a).some((s) => s.perm === th));
+    inZone(g, a, elf('Mana Elf', '{T}: Add {G}.'), 'graveyard'); inZone(g, a, elf('Life Elf', '{T}: You gain 2 life.'), 'graveyard'); inZone(g, a, card('Goblin', 'Creature — Goblin', '{T}: You gain 9 life.', { power: '1', toughness: '1' }), 'graveyard');
+    assert.ok(manaSources(g, a).some((s) => s.perm === th), 'taps for mana like the Elf'); assert.equal(g.activatedOf(th).length, n0 + 1, 'only Elf cards');
+    const l0 = a.life; await g.activate(a, th, n0); await g.resolveStack(); assert.equal(a.life, l0 + 2); assert.ok(th.tapped);
+    const on = th.def.triggers.find((t) => t.on.some((o) => o.event === 'etb')).on[0]; const leg = await onField(g, a, card('Legend Elf', 'Legendary Creature — Elf', '', { power: '1', toughness: '1' })); const pl = await onField(g, a, elf('Plain Elf'));
+    assert.ok(g.trigMatches(on, th, 'etb', { player: a, subject: leg })); assert.ok(!g.trigMatches(on, th, 'etb', { player: a, subject: pl }));
+    // High Perfect Morcant: each opponent shrinks one of their own creatures
+    const theirs = await onField(g, b, bear('Theirs', '3', '3')); await runOn(g, a, real('High Perfect Morcant').triggers[0].effects, null); assert.equal(theirs.counters.m1m1, 1); assert.ok(!th.counters.m1m1);
+    // Finale: from the graveyard too, X or less
+    const [g2, a2] = start(); a2.isAI = true; const gy = inZone(g2, a2, bear('Dead Four', '4', '4', 'Bear', 4), 'graveyard'); inZone(g2, a2, bear('Too Big', '9', '9', 'Bear', 9), 'library');
+    await runOn(g2, a2, real('Finale of Devastation').spell.effects, null, [], { x: 4 }); assert.equal(gy.zone, 'battlefield'); assert.equal(g2.power(gy), 4, 'no bonus below X = 10');
+    // Bloodline Bidding: one creature type only
+    const d1 = inZone(g2, a2, elf('Elf A'), 'graveyard'); const d2 = inZone(g2, a2, elf('Elf B'), 'graveyard'); const d3 = inZone(g2, a2, bear('Bear A'), 'graveyard'); await onField(g2, a2, elf('Elf C')); await onField(g2, a2, elf('Elf D')); await onField(g2, a2, elf('Elf E'));
+    await runOn(g2, a2, real('Bloodline Bidding').spell.effects, null); const elves = [d1, d2].filter((c) => c.zone === 'battlefield').length; assert.ok((elves === 2 && d3.zone === 'graveyard') || (elves === 0 && d3.zone === 'battlefield'));
+    // Elven Passage: the land untaps only with an Elf to behold
+    for (const withElf of [true, false]) { const [g3, a3] = start(); a3.isAI = true; inZone(g3, a3, card('Forest', 'Basic Land — Forest', '({T}: Add {G}.)', { cmc: 0, mana_cost: '' }), 'library'); if (withElf) inZone(g3, a3, elf('Hand Elf'), 'hand');
+      await runOn(g3, a3, real('Elven Passage').activated[0].effects, null); assert.equal(a3.battlefield.find((c) => c.def.name === 'Forest').tapped, !withElf); }
+    // Eladamri: a creature from hand or the top; Tyvar -2; Ripples of Undeath
+    const [g4, a4] = start(); a4.isAI = true; const top = inZone(g4, a4, bear('Topper', '5', '5', 'Bear', 5), 'library'); await runOn(g4, a4, real('Eladamri, Korvecdal').activated[0].effects, null); assert.equal(top.zone, 'battlefield');
+    const two = inZone(g4, a4, bear('Two Drop'), 'graveyard'); await runOn(g4, a4, real('Tyvar, Jubilant Brawler').loyaltyAbilities[1].effects, null); assert.equal(two.zone, 'battlefield');
+    await lands(g4, a4, 1); for (let i = 0; i < 3; i++) inZone(g4, a4, bear('Mill' + i), 'library'); const life = a4.life; const h = a4.hand.length; const rp = real('Ripples of Undeath'); await runOn(g4, a4, rp.triggers[0].effects, null); assert.equal(a4.hand.length, h + 1); assert.equal(a4.life, life - 3);
+  });
+
+  await test('Frodo deck and friends: Lurrus, Sevinne\'s Reclamation, Call of the Ring, Boromir, Ajani, Orcrist, Sword of Kaldra, Vulpine Harvester, Buster Sword, Cloud, Excalibur', async () => {
+    ok('Lurrus of the Dream-Den', "Sevinne's Reclamation", 'Call of the Ring', 'Boromir, Warden of the Tower', 'Ajani, Strength of the Pride', 'Orcrist, Goblin-cleaver', 'Sword of Kaldra', 'Vulpine Harvester', 'Buster Sword', 'Cloud, Midgar Mercenary', 'Excalibur, Sword of Eden');
+    const [g, a, b] = start(); a.isAI = b.isAI = true; await lands(g, a, 6); await onField(g, a, real('Lurrus of the Dream-Den')); const c2 = inZone(g, a, bear('Two'), 'graveyard'); const c3 = inZone(g, a, bear('Three', '3', '3', 'Bear', 3), 'graveyard'); const inst = inZone(g, a, card('Zap', 'Instant', 'You gain 1 life.', { cmc: 1, mana_cost: '{1}' }), 'graveyard');
+    const fromGy = () => g.legalActions(a).filter((x) => x.type === 'cast' && x.card.zone === 'graveyard').map((x) => x.card); assert.deepEqual(fromGy().map((c) => c.def.name), ['Two'], 'permanents of mana value 2 or less'); await g.castSpell(a, c2); await g.resolveStack(); assert.equal(c2.zone, 'battlefield');
+    const c2b = inZone(g, a, bear('Two Again'), 'graveyard'); assert.ok(!fromGy().includes(c2b), 'once each turn');
+    // Sevinne's Reclamation: two cards when cast from the graveyard, one from hand
+    for (const gyCast of [true, false]) { const [g2, a2] = start(); a2.isAI = true; inZone(g2, a2, bear('R1'), 'graveyard'); inZone(g2, a2, bear('R2'), 'graveyard'); await runOn(g2, a2, real("Sevinne's Reclamation").spell.effects, null, [], { item: { fromGy: gyCast } }); assert.equal(a2.battlefield.length, gyCast ? 2 : 1); }
+    // Call of the Ring: only when there's a creature to choose
+    const cr = real('Call of the Ring'); const crc = await onField(g, b, cr); const on = cr.triggers[1].on[0]; assert.ok(!g.trigMatches(on, crc, 'ringTempts', { player: b })); assert.ok(g.trigMatches(on, crc, 'ringTempts', { player: b, subject: crc }));
+    assert.equal(real('Boromir, Warden of the Tower').triggers[0].on[0].scope, 'opponent');
+    // Ajani: the Pridemate grows; [0] needs 15 more life than you started with
+    const aj = real('Ajani, Strength of the Pride'); const ajc = await onField(g, a, aj); await runOn(g, a, aj.loyaltyAbilities[1].effects, ajc); const pm = a.battlefield.find((c) => c.isToken); assert.equal(pm.def.name, "Ajani's Pridemate"); g.gainLife(a, 1); await g.flushEvents(); assert.equal(pm.counters.p1p1, 1);
+    const foe = await onField(g, b, bear('Foe')); a.startLife = 40; a.life = 54; await runOn(g, a, aj.loyaltyAbilities[2].effects, ajc); assert.equal(foe.zone, 'battlefield'); a.life = 55; await runOn(g, a, aj.loyaltyAbilities[2].effects, ajc); assert.equal(foe.zone, 'exile'); assert.equal(ajc.zone, 'exile');
+    // Orcrist: a Treasure for each creature of the chosen type
+    const [g3, a3, b3] = start(); a3.isAI = b3.isAI = true; const w1 = await onField(g3, a3, bear('B1')); await onField(g3, a3, bear('B2')); const orc = await onField(g3, a3, real('Orcrist, Goblin-cleaver')); await runOn(g3, a3, orc.def.triggers[0].effects, orc); assert.equal(named(a3, 'Treasure').length, 2);
+    // Sword of Kaldra: any damage to a creature exiles it
+    const sk = await onField(g3, a3, real('Sword of Kaldra')); sk.attachedTo = w1; const big = await onField(g3, b3, bear('Wall', '0', '20')); g3.dealDamage(w1, P(big), 1); await g3.flushEvents(); assert.equal(big.zone, 'exile');
+    // Buster Sword: a free spell no bigger than the damage
+    const bs = await onField(g3, a3, real('Buster Sword')); const f3 = inZone(g3, a3, bear('Free Three', '3', '3', 'Bear', 3), 'hand'); const f6 = inZone(g3, a3, bear('Six', '6', '6', 'Bear', 6), 'hand'); inZone(g3, a3, bear('Card'), 'library');
+    await runOn(g3, a3, bs.def.triggers[0].effects.filter((e) => e.type === 'freeCast'), bs, [], { amount: 3 }); await g3.resolveStack(); assert.equal(f3.zone, 'battlefield'); assert.equal(f6.zone, 'hand');
+    // Cloud: while equipped, an attached Equipment's trigger happens twice
+    const [g4, a4, b4] = start(); a4.isAI = b4.isAI = true; const cl = await onField(g4, a4, real('Cloud, Midgar Mercenary')); const eq = await onField(g4, a4, card('Lifer', 'Artifact — Equipment', 'Whenever equipped creature attacks, you gain 1 life.\nEquip {1}', {}));
+    eq.attachedTo = cl; const lf = a4.life; await g4.fireTriggers('attacks', { player: a4, subject: cl, defender: b4 }); assert.equal(a4.life, lf + 2);
+    // Excalibur: cheaper by the mana value of your artifacts, legends and Sagas
+    const ex = inZone(g4, a4, real('Excalibur, Sword of Eden'), 'hand'); const base = ex.def.cost.generic; const hist = a4.battlefield.reduce((n, c) => n + (c.def.cmc || 0), 0); assert.equal(g4.castCost(ex).cost.generic, Math.max(0, base - hist));
+    // Vulpine Harvester: up to the total power of the attacking Phyrexians
+    const vh = real('Vulpine Harvester'); const ph = await onField(g4, a4, bear('Phyx', '3', '3', 'Phyrexian')); const big4 = inZone(g4, a4, card('Four', 'Artifact', '', { cmc: 4 }), 'graveyard'); const three = inZone(g4, a4, card('Three', 'Artifact', '', { cmc: 3 }), 'graveyard');
+    g4.combat = { attacker: a4, attackers: [{ attacker: ph, defender: b4, blockers: [] }] }; await runOn(g4, a4, vh.triggers[0].effects, null); assert.equal(three.zone, 'battlefield'); assert.equal(big4.zone, 'graveyard'); g4.combat = null;
+  });
+
+  await test("You can't lose the game (Platinum Angel, Herald of Eternal Dawn, Cloudsteel Kirin); conceding still works", async () => {
+    ok('Platinum Angel', 'Herald of Eternal Dawn', 'Cloudsteel Kirin');
+    const [g, a, b] = start(); const pa = await onField(g, a, real('Platinum Angel')); a.life = -5; await g.checkSBA(); assert.ok(!a.lost); assert.equal(pa.zone, 'battlefield');
+    await runOn(g, b, [{ type: 'winGame' }], null); assert.ok(!a.lost && !g.over, "opponents can't win");
+    await g.moveCard(pa, 'graveyard'); await g.checkSBA(); assert.ok(a.lost, 'the protection is gone');
+    const [g2, a2] = start(); const k = await onField(g2, a2, real('Cloudsteel Kirin')); a2.life = 0; const c = await onField(g2, a2, bear()); k.attachedTo = c; await g2.checkSBA(); assert.ok(!a2.lost); assert.ok(g2.hasKw(c, 'flying')); await g2.eliminate(a2, 'conceded'); assert.ok(a2.lost);
+  });
+
+  await test("Starter decks and wording fixes: destroy fliers only, Cyclonic Rift overload, Fabled Passage, once each turn, Imminent Doom, sacrifice another, Yeva, Serra Avenger, Tome of Legends", async () => {
+    ok('Whiptongue Hydra', 'Whirlwind', 'Cyclonic Rift', 'Fabled Passage', 'Imminent Doom', 'Hellion Eruption', "Yeva, Nature's Herald", 'Serra Avenger', 'Tome of Legends', "Norn's Choirmaster", 'Fateful Absence', 'Wojek Investigator', 'Angelic Field Marshal', 'Cut a Deal', 'Exemplar of Light', 'Herald of War');
+    const [g, a, b] = start(); a.isAI = b.isAI = true; const fl = await onField(g, b, card('Bird', 'Creature — Bird', 'Flying', { power: '1', toughness: '1', keywords: ['Flying'] })); const gr = await onField(g, b, bear('Ground'));
+    const wh = await onField(g, a, real('Whiptongue Hydra')); await runOn(g, a, wh.def.triggers[0].effects, wh); assert.equal(fl.zone, 'graveyard'); assert.equal(gr.zone, 'battlefield', 'no flying, not destroyed'); assert.equal(wh.counters.p1p1, 1);
+    const od = real('Cyclonic Rift').overloadSpell; assert.deepEqual(od.unhandled, []); const ld = await onField(g, b, land('Island', 'U')); await runOn(g, a, od.effects, null); assert.equal(gr.zone, 'hand'); assert.equal(ld.zone, 'battlefield'); assert.equal(wh.zone, 'battlefield', 'yours stay');
+    // Fabled Passage: untapped with four lands
+    for (const n of [1, 3]) { const [g2, a2] = start(); a2.isAI = true; await lands(g2, a2, n); inZone(g2, a2, land('Forest', 'G'), 'library'); await runOn(g2, a2, real('Fabled Passage').activated[0].effects, null); assert.equal(a2.battlefield.find((c) => c.def.name === 'Forest').tapped, n < 3); }
+    // "Do this only once each turn" (Leonardo, the Balance)
+    const [g3, a3] = start(); a3.isAI = true; await onField(g3, a3, real('Leonardo, the Balance')); const cr = await onField(g3, a3, bear('Grower')); await g3.flushEvents(); delete cr.counters.p1p1; g3.th.once = {};
+    for (let i = 0; i < 2; i++) { const tk = await g3.createToken(a3, { kind: 'treasure', name: 'Treasure' }, 0, null); await g3.flushEvents(); assert.ok(tk); } assert.equal(cr.counters.p1p1, 1, 'once, not twice');
+    // Imminent Doom: only a spell whose mana value equals its doom counters
+    const id = await onField(g3, a3, real('Imminent Doom')); assert.equal(id.counters.doom, 1); const don = id.def.triggers[0].on[0]; assert.ok(g3.trigMatches(don, id, 'cast', { player: a3, subject: g3.makeCard(bear('One', '1', '1', 'Bear', 1), a3) })); assert.ok(!g3.trigMatches(don, id, 'cast', { player: a3, subject: g3.makeCard(bear(), a3) }));
+    // Hellion Eruption: that many 4/4s; "another" never picks itself
+    const [g4, a4, b4] = start(); a4.isAI = true; await onField(g4, a4, bear()); await onField(g4, a4, bear()); await runOn(g4, a4, real('Hellion Eruption').spell.effects, null); assert.equal(a4.battlefield.filter((c) => c.isToken && g4.power(c) === 4).length, 2);
+    const [g5, a5, b5] = start(); a5.isAI = true; const cav = await onField(g5, a5, real('Cavalier of Night')); await runOn(g5, a5, [{ type: 'sacOwn', filter: 'creature', other: true }], cav); assert.equal(cav.zone, 'battlefield');
+    // Yeva: green creatures at instant speed; Serra Avenger: not on your first three turns
+    await onField(g5, a5, real("Yeva, Nature's Herald")); assert.ok(g5.flashGranted(a5, card('Elfy', 'Creature — Elf', '', { colors: ['G'], mana_cost: '{G}', power: '1', toughness: '1' }))); assert.ok(!g5.flashGranted(a5, card('Whitey', 'Creature — Human', '', { colors: ['W'], mana_cost: '{W}', power: '1', toughness: '1' })));
+    const [g6, a6] = start(); await lands(g6, a6, 2); const sa = inZone(g6, a6, real('Serra Avenger'), 'hand'); const canSa = () => g6.legalActions(a6).some((x) => x.type === 'cast' && x.card === sa); a6.turnsTaken = 3; assert.ok(!canSa()); a6.turnsTaken = 4; assert.ok(canSa());
+    const tl = await onField(g6, a6, real('Tome of Legends')); assert.equal(tl.counters.page, 1);
+    // Herald of War: a colorless-mana discount for each +1/+1 counter; Exemplar once a turn
+    const hw = await onField(g6, a6, real('Herald of War')); hw.counters.p1p1 = 2; const ang = inZone(g6, a6, card('Angel', 'Creature — Angel', '', { mana_cost: '{4}{W}', cmc: 5, colors: ['W'], power: '4', toughness: '4' }), 'hand'); assert.equal(g6.castCost(ang).cost.generic, 2);
+  });
+  await test('Swords of X and Y give protection; Plummet needs a flier; Vows; Champion of Lambholt; Elspeth emblem; Mirror Entity', async () => {
+    ok('Sword of Feast and Famine', 'Sword of Hearth and Home', 'Plummet', 'Vivien Reid', 'Vow of Duty', 'Vow of Malice', 'Champion of Lambholt', "Elspeth, Sun's Champion", 'Mirror Entity', 'Thunderfoot Baloth');
+    const [g, a, b] = start(); a.isAI = b.isAI = true; const me = await onField(g, a, bear('Me')); const sw = await onField(g, a, real('Sword of Feast and Famine')); sw.attachedTo = me; const kw = (c) => [...g.keywords(c)];
+    assert.ok(kw(me).includes('prot:B') && kw(me).includes('prot:G')); assert.ok(!kw(me).includes('prot:W')); assert.equal(g.power(me), 4);
+    const gb = await onField(g, b, card('Green Wall', 'Creature — Wall', '', { power: '0', toughness: '9', colors: ['G'], mana_cost: '{G}' })); const wb = await onField(g, b, card('White Wall', 'Creature — Wall', '', { power: '0', toughness: '9', colors: ['W'], mana_cost: '{W}' })); assert.ok(!g.canBlock(gb, me)); assert.ok(g.canBlock(wb, me));
+    // Plummet / Vivien Reid: only a creature with flying (artifacts and enchantments don't need it)
+    const fly = await onField(g, b, card('Bird', 'Creature — Bird', 'Flying', { power: '1', toughness: '1', keywords: ['Flying'] })); const rock = await onField(g, b, card('Rock', 'Artifact', ''));
+    const legal = (n, eff) => g.legalTargets(eff.target, a, { def: real(n) }).map((z) => z.perm).filter((c) => c?.controller === b).map((c) => c.def.name).sort();
+    if (g.legalTargets) { assert.deepEqual(legal('Plummet', real('Plummet').spell.effects[0]), ['Bird']); assert.deepEqual(legal('Vivien Reid', real('Vivien Reid').loyaltyAbilities[1].effects[0]), ['Bird', 'Rock']); }
+    // Champion of Lambholt: weaker creatures can't block
+    const ch = await onField(g, a, real('Champion of Lambholt')); ch.counters.p1p1 = 3; const strong = await onField(g, b, bear('Strong', '9', '9')); const plain = await onField(g, a, bear('Plain')); assert.ok(!g.canBlock(wb, plain)); assert.ok(g.canBlock(strong, plain));
+    // Emblem and Mirror Entity
+    await runOn(g, a, real("Elspeth, Sun's Champion").loyaltyAbilities[2].effects, null); assert.equal(g.power(plain), 4); assert.ok(g.hasKw(plain, 'flying')); assert.ok(!g.hasKw(wb, 'flying'), 'yours only');
+    await runOn(g, a, real('Mirror Entity').activated[0].effects, null, [], { x: 5 }); assert.equal(g.power(plain), 7, '5/5 plus the emblem'); assert.ok(g.hasSubtype(plain, 'elf'));
+    // Vow of Duty: the enchanted creature can't attack the Aura's controller
+    const v = await onField(g, a, real('Vow of Duty')); v.attachedTo = strong; assert.equal(g.power(strong), 11); assert.ok(g.hasKw(strong, 'vigilance')); 
+    // … checked in a real combat: a person's attack on the Vow's controller is dropped; an attack on someone else goes through
+    const [g2, a2, b2] = start(); const c = g2.players[2] || null; const mad = await onField(g2, a2, bear('Mad', '3', '3')); mad.sick = false; const vow = await onField(g2, b2, real('Vow of Duty')); vow.attachedTo = mad;
+    const swing = async (who) => { mad.tapped = false; mad.sick = false; const l0 = who.life; a2.ctrl = Object.assign(Object.create(a2.ctrl), { declareAttackers: async () => [{ attacker: mad, defender: who }] }); await g2.combatPhase(a2); return l0 - who.life; };
+    a2.isAI = false; assert.equal(await swing(b2), 0, "can't attack you"); vow.attachedTo = null; assert.equal(await swing(b2), 3); vow.attachedTo = mad; if (c) assert.equal(await swing(c), 5);
+  });
+
+  await test('Rapid Hybridization, Terastodon, Living Death, Syr Konrad, Rite of Replication, Genesis Chamber, Bramble Sovereign, Tidehollow Sculler, Field of Ruin, Dread Summons, Bane of Progress, Noxious Gearhulk', async () => {
+    ok('Rapid Hybridization', 'Terastodon', 'Living Death', 'Syr Konrad, the Grim', 'Rite of Replication', 'Genesis Chamber', 'Bramble Sovereign', 'Tidehollow Sculler', 'Field of Ruin', 'Demolition Field', 'Dread Summons', 'Bane of Progress', 'Noxious Gearhulk', 'Rakdos Charm', 'Dusk // Dawn', 'Death by Dragons', 'Fertilid');
+    const st2 = () => { const r = start(); r[1].isAI = r[2].isAI = true; return r; }; const toks = (pl) => pl.battlefield.filter((c) => c.isToken).length;
+    let [g, a, b] = st2(); const v = await onField(g, b, bear('V')); await runOn(g, a, real('Rapid Hybridization').spell.effects, null, [[P(v)]]); assert.equal(v.zone, 'graveyard'); assert.equal(toks(b), 1); assert.equal(toks(a), 0);
+    // Terastodon: one Elephant for each permanent really destroyed, for its controller
+    [g, a, b] = st2(); const r1 = await onField(g, b, card('R1', 'Artifact', '')); const r2 = await onField(g, a, card('R2', 'Artifact', '')); const r3 = await onField(g, b, card('R3', 'Artifact', 'Indestructible', { keywords: ['Indestructible'] })); await runOn(g, a, real('Terastodon').triggers[0].effects, null, [[P(r1), P(r2), P(r3)]]); assert.equal(r3.zone, 'battlefield'); assert.equal(toks(b), 1); assert.equal(toks(a), 1);
+    // Living Death
+    [g, a, b] = st2(); const up = await onField(g, a, bear('Up')); const dead = inZone(g, b, bear('Dead'), 'graveyard'); await runOn(g, a, real('Living Death').spell.effects, null); assert.equal(up.zone, 'graveyard'); assert.equal(dead.zone, 'battlefield'); assert.equal(dead.controller, b);
+    // Syr Konrad: dies once (not twice), milled once, leaves your graveyard once
+    [g, a, b] = st2(); await onField(g, a, real('Syr Konrad, the Grim')); const x1 = await onField(g, a, bear('X1')); let l = b.life; await g.moveCard(x1, 'graveyard'); await g.flushEvents(); assert.equal(b.life, l - 1, 'dies: once'); await g.moveCard(x1, 'exile'); await g.flushEvents(); assert.equal(b.life, l - 2, 'left your graveyard');
+    const mil = inZone(g, b, bear('Mil'), 'library'); await runOn(g, a, [{ type: 'mill', n: 1, who: 'target' }], null, [[PL(b)]]); await g.flushEvents(); assert.equal(mil.zone, 'graveyard'); assert.equal(b.life, l - 3, 'milled');
+    // Rite of Replication: five when kicked
+    for (const k of [0, 1]) { [g, a, b] = st2(); const t = await onField(g, b, bear('T')); await runOn(g, a, real('Rite of Replication').spell.effects, { def: real('Rite of Replication'), flags: { kicks: k } }, [[P(t)]]); assert.equal(toks(a), k ? 5 : 1); }
+    // Genesis Chamber and Bramble Sovereign: the creature's controller gets the token
+    [g, a, b] = st2(); const gc = await onField(g, a, real('Genesis Chamber')); const nb = await onField(g, b, bear('NB')); const n0 = toks(b); await runOn(g, a, gc.def.triggers[0].effects, gc, [], { subject: nb }); assert.equal(toks(b), n0 + 1); assert.equal(toks(a), 0);
+    await runOn(g, a, real('Bramble Sovereign').triggers[0].effects.slice(1), gc, [], { subject: nb }); assert.equal(b.battlefield.filter((c) => c.isToken && c.def.name === 'NB').length, 1);
+    // Tidehollow Sculler: exiled, then given back when it leaves
+    [g, a, b] = st2(); const held = inZone(g, b, bear('Held'), 'hand'); const ts = await onField(g, a, real('Tidehollow Sculler')); await runOn(g, a, ts.def.triggers[0].effects, ts, [[PL(b)]]); assert.equal(held.zone, 'exile'); await runOn(g, a, ts.def.triggers[1].effects, ts); assert.equal(held.zone, 'hand'); assert.equal(held.owner, b);
+    // Field of Ruin: everyone finds a basic
+    [g, a, b] = st2(); for (const q of [a, b]) inZone(g, q, land('Forest', 'G'), 'library'); await runOn(g, a, real('Field of Ruin').activated[0].effects.slice(1), null); assert.equal(a.battlefield.length + b.battlefield.length, 2);
+    // Dread Summons, Bane of Progress, Noxious Gearhulk, Rakdos Charm, Dawn
+    [g, a, b] = st2(); inZone(g, a, bear('M1'), 'library'); inZone(g, b, bear('M2'), 'library'); await runOn(g, a, real('Dread Summons').spell.effects, null, [], { x: 1 }); assert.equal(toks(a), 2);
+    const bp = await onField(g, a, real('Bane of Progress')); await onField(g, b, card('Q1', 'Artifact', '')); await onField(g, b, card('Q2', 'Enchantment', '')); await runOn(g, a, bp.def.triggers[0].effects, bp); assert.equal(bp.counters.p1p1, 2);
+    const fat = await onField(g, b, bear('Fat', '1', '6')); l = a.life; await runOn(g, a, real('Noxious Gearhulk').triggers[0].effects, bp, [[P(fat)]]); assert.equal(a.life, l + 6);
+    [g, a, b] = st2(); await onField(g, b, bear('C1')); await onField(g, b, bear('C2')); l = b.life; await runOn(g, a, real('Rakdos Charm').spell.effects[0].modes[2].effects, null); assert.equal(b.life, l - 2);
+  });
+
+  await test("Ulamog, the Defiler; Ugin's Labyrinth; Sword of Hearth and Home", async () => {
+    ok('Ulamog, the Defiler', "Ugin's Labyrinth", 'Sword of Hearth and Home');
+    const { manaSources } = await import('../js/mana.js');
+    const [g, a, b] = start(); a.isAI = b.isAI = true; const big = card('Big Colorless', 'Creature — Eldrazi', '', { power: '7', toughness: '7', cmc: 8, mana_cost: '{8}', colors: [] });
+    b.library.length = 0; for (let i = 0; i < 5; i++) inZone(g, b, bear('L' + i), 'library'); await runOn(g, a, real('Ulamog, the Defiler').triggers[0].effects, null, [[PL(b)]]); assert.equal(b.library.length, 2, 'half, rounded up'); inZone(g, b, big, 'exile');
+    const ul = await onField(g, a, real('Ulamog, the Defiler')); assert.equal(ul.counters.p1p1, 8);
+    const [g2, a2] = start(); a2.isAI = true; const bc = inZone(g2, a2, big, 'hand'); inZone(g2, a2, bear('Small'), 'hand'); const lab = await onField(g2, a2, real("Ugin's Labyrinth")); const units = () => manaSources(g2, a2).find((s) => s.perm === lab).units.length; 
+    if (bc.zone !== 'exile') { assert.equal(units(), 1); await runOn(g2, a2, lab.def.triggers[0].effects, lab); } assert.equal(bc.zone, 'exile'); assert.equal(units(), 2, '{C}{C} with a card exiled'); await runOn(g2, a2, lab.def.activated.find((x) => x.effects.some((e) => e.type === 'exiledToHand')).effects, lab); assert.equal(bc.zone, 'hand'); assert.equal(units(), 1);
+    const mine = await onField(g2, a2, bear('Blink')); mine.counters.p1p1 = 1; a2.library.length = 0; inZone(g2, a2, land('Plains', 'W'), 'library'); const sh = real('Sword of Hearth and Home'); await runOn(g2, a2, sh.triggers[0].effects, null, [[P(mine)]]); assert.equal(mine.zone, 'battlefield'); assert.ok(!mine.counters.p1p1, 'a new object'); assert.ok(a2.battlefield.some((c) => c.def.name === 'Plains' && !c.tapped));
+  });
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -725,3 +725,11 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
   and Cyclonic Rift → Into the Roil. A Zordon deck already in My decks changes only after Dev → Decks → Reset to original list.
 - Fix: Thicket Basilisk crashed when it became blocked ("that" was the defending player); it now marks its blockers.
 - Tests: tests/custom.mjs "v1.153". realsim with the Zedd and Zordon lists (`--owner=TheBandAide --list=…`): no errors.
+
+## v1.154: Christmas Eve card fixes (Halvar, Ulalek, Thranduil, Frodo, O-Kagachi decks, starters, precon staples)
+- About 155 cards newly automated. Tests: tests/tokens.mjs "v1.154" (10 tests that play the cards).
+- Silent bugs fixed (cards that looked automated): "protection from X and from Y" on Equipment/Auras gave nothing (the Swords); "target creature with/without flying" ignored the keyword (spec.kwAny / kwNone in legalTargets); "destroy all creatures with flying" hit everything; "Equipped/Enchanted creatures you control …" was read as a creature type; "Do this only once each turn" was ignored (trigger.doOnce); "sacrifice another creature" could pick itself; Cyclonic Rift's overload; Fabled Passage's untap.
+- New statics: abilityHaste, yourManaFlare, grantEquip (extra equip ability via activatedOf), equipInstant, equipFreeFirst, colorlessTwice, equippedTwice, cantLose, gyAbilities (grantsFor), groupEvadeLess, annihilatorCounters; `attached.noAttackYou` (the Vows); `base: '@life'`.
+- "Kicker A and/or B": each kicker is its own choice; `flags.kickedWith` (carried by the stack item) and conditions kickedWith / kickedTwice.
+- `memo.died` records what a destroy effect really destroyed (indestructible permanents don't count).
+- Known, not fixed: Disciple of Bolas uses the wrong creature's power; Enigmatic Incarnation ignores the mana value.

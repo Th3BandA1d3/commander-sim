@@ -70,7 +70,7 @@ export function manaSources(game, player, opts = {}) {
       if (a.restrict === 'artifact' && !opts.artifact) continue;
       if (a.restrictSub && !(opts.subtypes || []).includes(a.restrictSub) && !(a.restrictSub === 'legendary' && (opts.supertypes || []).includes('legendary'))) continue;
       if (a.restrictSubs && !a.restrictSubs.some((k) => (opts.subtypes || []).includes(k))) continue; // v1.153: either type (Moon Palace, Command Center)
-      if (a.cost.tap && (p.tapped || (p.sick && game.isCreature(p) && !game.hasKw(p, 'haste')))) continue;
+      if (a.cost.tap && (p.tapped || (p.sick && game.isCreature(p) && !game.hasKw(p, 'haste') && !game.abilityHaste?.(p)))) continue;
       if (a.cost.life && player.life <= a.cost.life) continue;
       // Bloom Tender: one mana of each colour among permanents you control.
       const colOf = (q) => (game.colorsOf ? game.colorsOf(q) : q.def.colors || []);
@@ -80,6 +80,8 @@ export function manaSources(game, player, opts = {}) {
         : a.dynamic === '@amongLegendaryCP' || a.dynamic === '@amongLegendary' ? (legCols(a.dynamic === '@amongLegendaryCP').length ? [legCols(a.dynamic === '@amongLegendaryCP')] : [])
         : a.dynamic === '@greatestPower' ? Array.from({ length: Math.max(0, ...player.battlefield.filter((q) => game.isCreature(q)).map((q) => game.power(q))) }, () => COLORS)
         : String(a.dynamic || '').startsWith('count:') ? Array.from({ length: Math.max(0, game.countFor ? game.countFor(player, a.dynamic.slice(6), p) : 0) }, () => a.produce[0]) // v1.113
+        
+        : /^\{t\}: add \{c\}\. if a card is exiled with ~, add \{c\}\{c\} instead/i.test(a.text || '') && game.exiledWith?.(p).length ? [['C'], ['C']] // v1.154: Ugin's Labyrinth
         : a.dynamic ? Array.from({ length: (a.dynamic === '@power' ? Math.max(0, game.power(p)) : p.counters[a.dynamic] || 0) + (a.plus || 0) }, () => a.produce[0]) : a.produce;
       const net = produce.length - (a.cost.mana ? costTotal(a.cost.mana) : 0);
       if (net <= 0) continue;
@@ -117,6 +119,8 @@ export function manaSources(game, player, opts = {}) {
     if (player.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'whiteAsRed'))) best = { ...best, units: best.units.map((u) => (u.includes('W') && !u.includes('R') ? [...u, 'R'] : u)) };
     if (best.a.cost.tap && game.isLand(p)) { const all = game.allPerms().flatMap((q) => q.def.statics);
       if (all.some((st) => st.kind === 'manaFlare') && best.units.length) best = { ...best, units: [...best.units, ...all.filter((st) => st.kind === 'manaFlare').map(() => best.units[0])] };
+      // v1.154: Mirari's Wake, Zendikar Resurgent — your lands only, one more mana of any type the land made.
+      for (const q of player.battlefield) for (const st of q.def.statics) if (st.kind === 'yourManaFlare' && best.units.length) best = { ...best, units: [...best.units, [...new Set(best.units.flat())]] };
       for (const st of all) if (st.kind === 'extraLandManaAll' && game.hasSubtype(p, st.sub)) best = { ...best, units: [...best.units, [st.color]] }; }
     // Conversion / Evil Presence-style (v1.122): "All Mountains are Plains" — those lands tap for the new type's color instead.
     if (best.a.cost.tap && game.isLand(p)) for (const q of game.allPerms()) for (const st of q.def.statics) if (st.kind === 'landBecomes' && game.hasSubtype(p, st.from)) best = { ...best, units: best.units.map(() => [st.color]) };
