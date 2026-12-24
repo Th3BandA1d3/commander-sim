@@ -6708,5 +6708,62 @@ if (haveRD) {
   });
 }
 
+if (haveRD) {
+  // v1.157 (Dec 24): Disguise, Megamorph, Warp, Plot, Backup
+  const bear = (n = 'Test Bear', p = '2', t = '2', x = {}) => card(n, 'Creature — Bear', '', { power: p, toughness: t, cmc: 2, mana_cost: '{2}', ...x });
+  const ok = (...names) => { for (const n of names) assert.deepEqual(unhandledOf(real(n)), [], n); };
+  const start = () => { const g = game(); g.active = 0; g.phase = 'main1'; for (const q of g.players) q.isAI = true; return [g, ...g.players]; };
+  const inZone = (g, pl, def, zone) => { const c = g.makeCard(def, pl); g.put(c, pl, zone); return c; };
+  const lands = async (g, pl, n, name, col) => { for (let i = 0; i < n; i++) await onField(g, pl, land(name, col)); };
+  const acts = (g, pl, f) => g.legalActions(pl).filter(f);
+  const untap = (pl) => pl.battlefield.forEach((c) => { c.tapped = false; });
+
+  await test('Disguise: face down with ward {2}; "when it enters or is turned face up"; a cost that gets cheaper', async () => {
+    ok('Alley Assailant', 'Gadget Technician', 'Fugitive Codebreaker');
+    const [g, a, b] = start(); await lands(g, a, 3, 'Island', 'U'); const gt = inZone(g, a, real('Gadget Technician'), 'hand'); const down = acts(g, a, (x) => x.type === 'cast' && x.card === gt && x.flashback === 'morph'); assert.equal(down.length, 1); assert.match(down[0].label, /disguise/);
+    await g.perform(a, down[0]); assert.equal(gt.def.name, 'Face-down creature'); assert.equal(gt.def.kw.ward, '{2}'); const toks = () => a.battlefield.filter((c) => c.isToken).length; assert.equal(toks(), 0, 'nothing happens entering face down');
+    // Ward {2}: an opponent who can't pay loses the spell
+    const bolt = inZone(g, b, card('Zap', 'Instant', 'Destroy target creature.', { mana_cost: '{B}', cmc: 1 }), 'hand'); await lands(g, b, 1, 'Swamp', 'B'); b.ctrl = Object.assign(Object.create(b.ctrl), { chooseTargets: async () => [{ kind: 'perm', perm: gt }] }); await g.castSpell(b, bolt); assert.equal(gt.zone, 'battlefield', 'ward');
+    untap(a); await g.perform(a, acts(g, a, (x) => x.type === 'activate' && x.perm === gt)[0]); assert.equal(gt.def.name, 'Gadget Technician'); assert.equal(toks(), 1, 'turned face up: a Thopter'); assert.equal(gt.def.kw.ward, undefined, 'ward only while face down');
+    const [g2, a2] = start(); await lands(g2, a2, 3, 'Mountain', 'R'); const fc = inZone(g2, a2, real('Fugitive Codebreaker'), 'hand'); await g2.castSpell(a2, fc, { flashback: 'morph' }); untap(a2); const up = () => acts(g2, a2, (x) => x.type === 'activate' && x.perm === fc).length; assert.equal(up(), 0, '{5}{R} with three lands'); for (let i = 0; i < 3; i++) inZone(g2, a2, card('Old Spell', 'Instant', '', { mana_cost: '{R}', cmc: 1 }), 'graveyard'); assert.equal(up(), 1, 'three cheaper');
+  });
+
+  await test('Megamorph: a +1/+1 counter only when turned up for its cost; Salt Road Ambushers', async () => {
+    ok('Aerie Bowmasters', 'Acid-Spewer Dragon', 'Salt Road Ambushers');
+    const [g, a] = start(); await lands(g, a, 6, 'Forest', 'G'); const ab = inZone(g, a, real('Aerie Bowmasters'), 'hand'); await g.castSpell(a, ab, { flashback: 'morph' }); untap(a); await g.perform(a, acts(g, a, (x) => x.type === 'activate' && x.perm === ab)[0]); assert.equal(ab.def.name, 'Aerie Bowmasters'); assert.equal(ab.counters.p1p1, 1);
+    await onField(g, a, real('Salt Road Ambushers')); const a2 = inZone(g, a, real('Aerie Bowmasters'), 'hand'); untap(a); await g.castSpell(a, a2, { flashback: 'morph' }); await g.turnFaceUp(a2); await g.flushEvents(); assert.equal(a2.counters.p1p1, 2, 'two from Ambushers, none for megamorph');
+  });
+
+  await test('Warp: cheap now, exiled at the end step, castable from exile on a later turn and then it stays', async () => {
+    ok('All-Fates Stalker');
+    const [g, a] = start(); await lands(g, a, 2, 'Plains', 'W'); const st = inZone(g, a, real('All-Fates Stalker'), 'hand'); const w = acts(g, a, (x) => x.type === 'cast' && x.card === st); assert.deepEqual(w.map((x) => x.flashback), ['warp']); await g.perform(a, w[0]); assert.equal(st.zone, 'battlefield'); assert.equal(st.flags.atEnd, 'warp');
+    await g.runPhase(a, 'end'); assert.equal(st.zone, 'exile'); assert.equal(st.flags.warped, g.turn); await lands(g, a, 4, 'Plains', 'W'); untap(a); g.phase = 'main1'; const again = () => acts(g, a, (x) => x.type === 'cast' && x.card === st); assert.equal(again().length, 0, 'not this turn');
+    g.turn += 4; assert.equal(again().length, 1); assert.ok(!again()[0].flashback, 'for its normal cost'); await g.perform(a, again()[0]); assert.equal(st.zone, 'battlefield'); assert.equal(st.flags.atEnd, undefined); assert.equal(a.battlefield.filter((c) => c.tapped && g.isLand(c)).length, st.def.cmc);
+  });
+
+  await test('Plot: pay now, cast free on a later turn at sorcery speed; "when it becomes plotted"', async () => {
+    ok('Beastbond Outcaster', 'Longhorn Sharpshooter');
+    const [g, a, b] = start(); await lands(g, a, 2, 'Forest', 'G'); const bo = inZone(g, a, real('Beastbond Outcaster'), 'hand'); const p = acts(g, a, (x) => x.type === 'plot'); assert.equal(p.length, 1); await g.perform(a, p[0]); assert.equal(bo.zone, 'exile'); assert.ok(!bo.flags.faceDown, 'face up'); const cast = () => acts(g, a, (x) => x.type === 'cast' && x.card === bo); assert.equal(cast().length, 0, 'not this turn');
+    g.turn += 4; assert.equal(cast().length, 1, 'with every land tapped'); g.phase = 'combat'; assert.equal(cast().length, 0, 'sorcery timing'); g.phase = 'main1'; await g.perform(a, cast()[0]); assert.equal(bo.zone, 'battlefield'); assert.equal(bo.flags.plotted, undefined);
+    await lands(g, a, 5, 'Mountain', 'R'); const ls = inZone(g, a, real('Longhorn Sharpshooter'), 'hand'); const sum = () => g.players.reduce((s, q) => s + q.life, 0) - g.players.flatMap((q) => q.battlefield).reduce((s, c) => s + (c.damage || 0), 0); const s0 = sum(); await g.perform(a, acts(g, a, (x) => x.type === 'plot' && x.card === ls)[0]); assert.equal(ls.zone, 'exile'); assert.equal(sum(), s0 - 2, 'becomes plotted: 2 damage');
+  });
+
+  await test('Backup: the counter, and its abilities for another creature until end of turn', async () => {
+    ok('Boon-Bringer Valkyrie', 'Archpriest of Shadows', 'Scorn-Blade Berserker', 'Conclave Sledge-Captain', 'Chomping Kavu', 'Saiba Cryptomancer');
+    const pick = (pl, f) => { pl.ctrl = Object.assign(Object.create(pl.ctrl), { chooseTargets: async () => [{ kind: 'perm', perm: f() }] }); };
+    const [g, a, b] = start(); const m = await onField(g, a, bear('Mate')); pick(a, () => m); const put = async (n) => { const c = g.makeCard(real(n), a); await g.moveCard(c, 'battlefield', { controller: a }); await g.flushEvents(); return c; };
+    await put('Boon-Bringer Valkyrie'); assert.equal(m.counters.p1p1, 1); for (const k of ['flying', 'first strike', 'lifelink']) assert.ok(g.hasKw(m, k), k);
+    await put('Scorn-Blade Berserker'); assert.equal(g.activatedOf(m).length, 1, 'its ability too'); await put('Conclave Sledge-Captain'); assert.equal(m.counters.p1p1, 5, 'backup three times');
+    // Archpriest of Shadows' trigger works on the other creature
+    await put('Archpriest of Shadows'); const dead = inZone(g, a, bear('Dead'), 'graveyard'); await g.fireTriggers('combatDamage', { subject: m, player: a, that: b, victim: b, amount: 3 }).catch(() => {}); assert.ok(g.grantsFor(m).some((x) => x.triggers.some((t) => t.effects.some((e) => e.type === 'reanimate')))); assert.ok(dead);
+    await put('Chomping Kavu'); assert.ok(!g.canBlock(await onField(g, b, card('Bird', 'Creature — Bird', 'Flying', { power: '1', toughness: '9', keywords: ['Flying'] })), m), "power 2 or less can't block it");
+    m.temp = m.temp.filter((t) => t.until); assert.ok(!g.hasKw(m, 'flying')); assert.equal(g.grantsFor(m).length, 0); assert.equal(m.counters.p1p1 > 5, true, 'counters stay');
+    // On itself: just the counter
+    const [g2, a2] = start(); let self = null; pick(a2, () => self); self = g2.makeCard(real('Saiba Cryptomancer'), a2); await g2.moveCard(self, 'battlefield', { controller: a2 }); await g2.flushEvents(); assert.equal(self.counters.p1p1, 1); assert.ok(!self.temp.some((t) => t.backup));
+    // Flash is printed above Backup, so it isn't shared
+    const o = await onField(g2, a2, bear('Other')); self = o; const s2 = g2.makeCard(real('Saiba Cryptomancer'), a2); await g2.moveCard(s2, 'battlefield', { controller: a2 }); await g2.flushEvents(); assert.ok(g2.hasKw(o, 'hexproof')); assert.ok(!g2.hasKw(o, 'flash'));
+  });
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

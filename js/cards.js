@@ -2668,9 +2668,9 @@ export function parseAbilities(def) {
     if (lk === 'jump-start') { def.kw['jump-start'] = true; continue; }
     // Gift (702.174): as you cast it you may promise an opponent a gift; they get it when it resolves / enters.
     if ((km = /^gift (a card|a food|a treasure|a clue|a tapped fish|an extra turn|an octopus|a cards?)$/.exec(lk))) { def.kw.gift = km[1].replace(/^an? /, ''); continue; }
-    if ((km = /^(vanishing|backup|dredge|fading|devour) (\d+)$/.exec(lk))) {
+    if ((km = /^(vanishing|backup|dredge|fading|devour) (\d+)((?:, backup \d+)*)$/.exec(lk))) {
       def.kw[km[1]] = +km[2];
-      if (km[1] === 'backup') def.triggers.push({ on: [{ event: 'etb', self: true }], effects: [{ type: 'counters', n: +km[2], target: parseTarget('target creature') }], unhandled: [], text: raw });
+      if (km[1] === 'backup') for (let i = 0; i < (km[3] || '').split('backup').length; i++) def.triggers.push({ on: [{ event: 'etb', self: true }], effects: [{ type: 'counters', n: +km[2], target: parseTarget('target creature') }, { type: 'backupGrant' }], unhandled: [], text: raw }); // v1.157: the second part (another creature gets the abilities below)
       continue;
     }
     // Keyword lines: "Flying, vigilance" or "Flying" etc.
@@ -3286,6 +3286,10 @@ function trigger112(l) {
   if (/^when ~ attacks or blocks, return it to its owner's hand at end of combat\.(?: \(return it only if it's on the battlefield\.\))?$|^when ~ attacks or blocks, return it to its owner's hand at end of combat$/.test(l)) return trig([{ event: 'attacks', self: true }, { event: 'blocks', self: true }], 'return ~ to its owner\'s hand at end of combat'); // v1.135: Phantom Whelp
   if (/^when ~ attacks or blocks, sacrifice it at end of combat$/.test(l)) return trig([{ event: 'attacks', self: true }, { event: 'blocks', self: true }], 'sacrifice ~ at end of combat');
   // v1.133: Acid-Spewer Dragon & co. — "When ~ is turned face up, put a +1/+1 counter on each other Dragon creature you control."
+  // ---- v1.157 ----
+  if ((m = /^when ~ enters or is turned face up, (.+)$/.exec(l))) return trig([{ event: 'etb', self: true }, { event: 'turnedFaceUp', self: true }], m[1]); // Gadget Technician
+  if ((m = /^whenever (?:~ or )?(another )?(creature|permanent) you control is turned face up, (.+)$/.exec(l))) { const cr = /^if it's a creature, /.test(m[3]); const t = trig({ event: 'turnedFaceUp', scope: 'you', types: cr || m[2] === 'creature' ? ['creature'] : [], ...(m[1] && !/^whenever ~ or/.test(l) ? { other: true } : {}) }, m[3].replace(/^if it's a creature, /, '')); for (const e of t.effects) if (e.type === 'counters' && (e.onPrev || e.who === 'self') && /\bon it\b/.test(m[3])) { delete e.onPrev; e.who = 'subject'; } return t; } // Printlifter Ooze, Salt Road Ambushers
+  if ((m = /^when ~ becomes plotted, (.+)$/.exec(l))) return trig({ event: 'plotted', self: true }, m[1]); // Aloe Alchemist
   if ((m = /^when ~ is turned face up, (.+)$/.exec(l))) return trig({ event: 'turnedFaceUp', self: true }, m[1]);
   if ((m = new RegExp(`^whenever ${SELF} deals combat damage to an opponent, (.+)$`).exec(l))) return trig({ event: 'combatDamage', self: true, toOpp: true }, m[1]);
   // "Whenever a player draws a card, …" (Spiteful Visions)

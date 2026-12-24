@@ -368,7 +368,7 @@ export class AIController {
       return !v.sick && (parseInt(v.def.power, 10) || 0) >= 3 && (sickPower >= a.n || crewers.length >= 2) ? 2 + rnd : -1;
     }
     if (a.type === 'handPut') return pl.landsPlayed >= (g.landCap ? g.landCap(pl) : pl.landLimit) && g.activePlayer() === pl ? 0.6 + rnd : -1; // v1.122: Talon Gates — after the land drop
-    if (a.type === 'foretell') return !g.canAfford(pl, a.card.def.cost) ? 1 + rnd : -1; // v1.156: when it can't cast the card this turn anyway
+    if (a.type === 'foretell' || a.type === 'plot') return !g.canAfford(pl, a.card.def.cost) ? 1 + rnd : -1; // v1.156: when it can't cast the card this turn anyway
     if (a.type === 'suspend') {
       // Suspend when the card is too expensive to hard-cast soon (the free cast comes in a few turns).
       const d = a.card.def; const lands = pl.battlefield.filter((p) => g.isLand(p)).length; const su = d.kw.suspend;

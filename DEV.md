@@ -749,3 +749,11 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - Ninjutsu: `ninjutsuStep` in combatPhase, right after blocks (hand, or the command zone for Commander ninjutsu). The AI rarely keeps mana for it.
 - New activation costs: "Discard a <type> card", "Reveal a <colour> card in your hand", "Return two <type>s you control".
 - Tests: tests/tokens.mjs "v1.156".
+
+## v1.157: Disguise, Megamorph, Warp, Plot, Backup
+- Disguise / Megamorph reuse Morph (`faceKw`, `faceDownDef`; cast mode is 'morph' for all three): Disguise's face-down text is "Ward {2}", Megamorph passes `mega` to turnFaceUp for the counter.
+- Warp: cast mode 'warp'; `flags.atEnd = 'warp'` exiles it at the end step and sets `flags.warped` (castable from exile on a later turn). Not built: warping from the graveyard (Timeline Culler), "a spell was warped this turn" (Void).
+- Plot: action 'plot' (exile, `flags.plotted`), cast mode 'plot' is free at sorcery timing on a later turn; event 'plotted'. Other cards that plot things ("it becomes plotted") aren't built.
+- Backup: effect 'backupGrant' puts `{ backup: { name, text } }` on the creature's temp; `backupDef` parses the text below the Backup line and grantsFor shares its abilities until end of turn.
+- Triggers: "enters or is turned face up", "whenever ~ or another creature/permanent you control is turned face up".
+- Tests: tests/tokens.mjs "v1.157".

@@ -1,8 +1,8 @@
 > **DO THESE FIRST (found Dec 24, 2026, v1.155).** These keywords are recognised by name (COST_KW in js/cards.js), so their cards count as
 > "automated", but nothing in the engine carries them out. Number = cards affected. Build them before the list below, or make them a Manual step:
-> disguise 28, megamorph 26 (both can reuse Morph: `faceDownDef`, plus ward {2} / a +1/+1 counter), warp 25, plot 22 (like Foretell), backup 20, squad 14, dredge 13,
+> squad 14, dredge 13,
 > miracle 12, reconfigure 12, fading 11, casualty 10, emerge 9, amplify 9, outlast 9, blitz 9, impending 3, mutate 3.
-> Built in v1.156: Morph, Madness, Bestow, Foretell, Ninjutsu.
+> Built in v1.156: Morph, Madness, Bestow, Foretell, Ninjutsu. Built in v1.157: Disguise, Megamorph, Warp, Plot, Backup.
 > Evoke with a non-mana cost (Solitude and the other "Evoke—Exile a … card") is also missing.
 
 # Keyword specs (from Gemini, checked against the real card data)

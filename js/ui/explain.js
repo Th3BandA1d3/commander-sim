@@ -176,6 +176,7 @@ const E = {
   becomePerm: (e) => `${e.need ? `if this is a ${e.need}, it` : 'this'} becomes a ${e.types}${e.pt ? ` with base power and toughness ${e.pt.join('/')}` : ''}${e.keywords?.length ? ` and has ${e.keywords.join(', ')}` : ''}${e.gain ? ' with a new ability' : ''} for good`,
   ringLose: (e) => `that player loses the game if the Ring has tempted you ${e.n} or more times; otherwise the Ring tempts you`,
   losePerGyCreature: () => 'each opponent loses 1 life for each creature card in their graveyard', oddEvenNoBlock: () => "choose odd or even: creatures with such a mana value can't block this turn",
+  backupGrant: () => 'if that is another creature, it gains the abilities below until end of turn',
   unmorph: () => 'turn this card face up',
   baseXAll: (e) => `creatures you control have base power and toughness X/X${e.allTypes ? ' and every creature type' : ''} until end of turn`,
   eachCreatureHitsCtl: (e) => `each creature deals ${e.n} damage to its controller`,
@@ -454,7 +455,7 @@ export const EVENTS = {
   upkeep: 'upkeep', drawstep: 'draw step', endstep: 'end step', combat: 'beginning of combat', main1: 'first main phase', main2: 'second main phase', leaves: 'leaves the battlefield', toGy: 'goes to a graveyard',
   blocks: 'blocks', blocked: 'becomes blocked', blockedBy: 'becomes blocked by a creature (once for each blocker)', draw: 'a card is drawn', gainLife: 'life is gained', loseLife: 'life is lost', boast: 'you activate a boast ability', sacrificed: 'a permanent is sacrificed', youAttack: 'you attack', landfall: 'a land enters',
   crewed: 'becomes crewed', cycled: 'a card is cycled', ringTempts: 'the Ring tempts you', targetedByAbility: 'one or more of your creatures become the target of an activated ability', tapped: 'becomes tapped', dealtDamage: 'is dealt damage', countersPut: '+1/+1 counters are put on it', playerAttacked: 'the enchanted player is attacked',
-  becameTarget: "becomes the target of an opponent's spell or ability", becameTargetAny: 'becomes the target of a spell or ability', dealsDamagePlayer: 'deals damage to a player', landPlayed: 'plays a land', dealsDamage: 'deals damage', combatDamageCreature: 'deals combat damage to a creature', damageToCreature: 'deals damage to a creature', cardLeftGy: 'leaves your graveyard', becameTargetSpell: 'becomes the target of a spell',
+  becameTarget: "becomes the target of an opponent's spell or ability", becameTargetAny: 'becomes the target of a spell or ability', dealsDamagePlayer: 'deals damage to a player', landPlayed: 'plays a land', dealsDamage: 'deals damage', combatDamageCreature: 'deals combat damage to a creature', damageToCreature: 'deals damage to a creature', cardLeftGy: 'leaves your graveyard', plotted: 'becomes plotted', becameTargetSpell: 'becomes the target of a spell',
   sourceDamageOnce: 'deals damage (once for each batch of damage)',
 
 
