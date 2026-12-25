@@ -225,7 +225,7 @@ function planOnce(game, player, cost, x, extraGeneric, opts, sources) {
   const units = [];
   player.pool.forEach((c, i) => units.push({ opts: [c], src: null, poolIdx: i, pref: -1 }));
   // Restricted mana (Klauth: spells only; Sarkhan, Fireblood: Dragon spells only). opts.types is set only when casting a spell.
-  (player.poolR || []).forEach((m, i) => { if (opts.types && (m.only === null || m.only === 'spell' || (opts.subtypes || []).includes(m.only) || (opts.types || []).includes(m.only))) units.push({ opts: [m.c], src: null, poolRIdx: i, pref: -2 }); });
+  (player.poolR || []).forEach((m, i) => { if (opts.types && (m.only === null || (m.only === 'foretell' && (opts.types.includes('foretell') || typeof game._ccCard?.def?.kw?.foretell === 'string')) || m.only === 'spell' || (opts.subtypes || []).includes(m.only) || (opts.types || []).includes(m.only))) units.push({ opts: [m.c], src: null, poolRIdx: i, pref: -2 }); });
   sources.forEach((s, si) => s.units.forEach((u) => units.push({ opts: u, src: si, pref: s.pref })));
   units.sort((a, b) => a.pref - b.pref || a.opts.length - b.opts.length);
   // Chromatic Orrery ("as though it were mana of any color"), Vizier of the Menagerie ("… of any type to cast creature spells").

@@ -520,6 +520,13 @@ rule(/^(?:you may )?gain 1 life for each of that spell's colors$/, () => ({ type
 rule(/^station ~$/, () => ({ type: 'station' }));
 // A first paragraph read as a whole, then the rest of the spell (null when the rest isn't understood).
 const withRest = (rest, first) => { const t = (rest || '').trim(); if (!t) return first; const r = parseEffectText(t); return r.effects.length && !r.unhandled.length ? [...first, ...r.effects] : null; };
+// ---- v1.171 (ninth part) ----
+rule(/^you gain (\d+) life for each foretold card you own in exile$/, (m) => ({ type: 'gainLife', n: 'x', xCount: '@foretold', xTimes: +m[1] })); // Niko Defies Destiny
+rule(/^return target card with foretell from your graveyard to your hand$/, () => ({ type: 'nikoBack' }));
+rule(/^each player with fewer cards in hand than the player with the most cards in hand draws cards equal to the difference$/, () => ({ type: 'ancestors' })); // Tales of the Ancestors
+rule(/^create a colorless artifact token named ([a-z]+)$/, (m) => ({ type: 'namedArt', name: m[1][0].toUpperCase() + m[1].slice(1) })); // Farid
+rule(/^copy target activated or triggered ability you control$/, () => ({ type: 'copyAbility', artifact: true, anySource: true })); // Lithoform Engine
+rule(/^copy target permanent spell you control$/, () => ({ type: 'copyPermSpell' }));
 // ---- v1.171 (eighth part) ----
 rule(/^target permanent you control gains protection from each of your opponents until end of turn$/, () => ({ type: 'protOpps', target: { types: ['permanent'], controller: 'you', count: 1 } })); // Cliffside Rescuer
 rule(/^prevent all combat damage that would be dealt to you this turn$/, () => ({ type: 'fogMe' })); // Druid's Deliverance
@@ -1344,6 +1351,18 @@ const WHOLE = [
   [/^choose a player with the most life or tied for most life\. target creature can't be blocked by creatures that player controls this turn\.?$/i, () => [{ type: 'noBlockFrom', target: parseTarget('target creature') }]], // The Black Gate
   [/^each opponent draws a card\. you draw a card for each card drawn this way\.?$/i, () => [{ type: 'oppsDrawYou' }]], // Struggle for Project Purity
   [/^(?:you may )?return a nonland permanent you own to your hand\. if you do, draw a card\.?$/i, () => [{ type: 'returnOwnDraw' }]], // Phenomenon Investigators
+  // ---- v1.171 (ninth part: Phantom Premonition, Mishra's Burnished Banner) ----
+  [/^target player draws a card, then exiles a card from their hand\. if a creature card is exiled this way, that player creates a token that's a copy of that card\.?$/i, () => [{ type: 'artisan', target: { playersOnly: true, count: 1, types: [] } }]], // Arcane Artisan
+  [/^exile all tokens created with (?:it|~) at the beginning of the next end step\.?$/i, () => [{ type: 'artisanEnd' }]],
+  [/^if a permanent you control would be put into a graveyard from the battlefield this turn, exile it instead\. return it to the battlefield under its owner's control at the beginning of the next end step\.?$/i, () => [{ type: 'cosmic' }]], // Cosmic Intervention
+  [/^draw a card, then exile a card from your hand face down\. it becomes foretold\. its foretell cost is its mana cost reduced by \{(\d+)\}\.?$/i, (m) => [{ type: 'valkyrie', n: +m[1] }]], // Ethereal Valkyrie
+  [/^add \{w\}\{u\}\. spend this mana only to foretell cards or cast spells that have foretell\.?$/i, () => [{ type: 'foretellMana', symbols: ['W', 'U'] }]], // Niko Defies Destiny
+  [/^search your library for a basic plains card and reveal it\. if an opponent controls more lands than you, put it onto the battlefield tapped\. otherwise put it into your hand\. then shuffle\.?$/i, () => [{ type: 'scholar', basic: true, must: true }]], // Stoic Farmer
+  [/^you may reveal that many cards from the top of your library\. put an artifact card revealed this way into your hand and the rest into your graveyard\.?$/i, () => [{ type: 'glint' }]], // Glint Raker
+  [/^look at the top x cards of your library, where x is the highest mana value among artifacts you control\. you may put an artifact card from among them onto the battlefield\. put the rest on the bottom of your library in any order\.?$/i, () => [{ type: 'muzzio' }]], // Muzzio
+  [/^choose target creature\. put four \+1\/\+1 counters, a flying counter, a vigilance counter, a trample counter, and a lifelink counter on that creature\.?$/i, () => [{ type: 'brawler', target: { types: ['creature'], controller: null, count: 1 } }]], // Scavenged Brawler
+  [/^mill two cards, then exile a nonland card at random from your graveyard\. copy it\. you may cast the copy without paying its mana cost\.?$/i, () => [{ type: 'mill', n: 2, who: 'you' }, { type: 'crucible' }]], // Wondrous Crucible
+  [/^put target artifact or creature card with mana value x from an opponent's graveyard onto the battlefield under your control tapped\. then that player mills x cards\.?$/i, () => [{ type: 'geth' }]], // Geth, Lord of the Vault
   // ---- v1.171 (eighth part: Primal Genesis, Ruthless Regiment) ----
   [/^populate\. the token enters tapped and attacking\.?$/i, () => [{ type: 'popAttack' }]], // Ghired
   [/^create a colorless sculpture artifact creature token with "(?:~|this token)'s power and toughness are each equal to the number of sculptures you control\.?"\.?$/i, () => [{ type: 'sculpture' }]], // Doomed Artisan
@@ -3911,6 +3930,8 @@ export function parseAbilities(def) {
     if (/^as an additional cost to cast (?:~|this spell), discard a land card\.?$/.test(lower)) { def.addCost = 'discard a land card'; continue; } // v1.171: Magmatic Insight
     if (/^(?:~|this spell) costs \{x\} less to cast, where x is the amount of life you gained this turn\.?$/.test(lower)) { def.selfReduceLife = true; continue; } // v1.171: Sproutback Trudge
     if (/^at the beginning of your end step, if you gained life this turn, you may cast ~ from your graveyard\.?$/.test(lower)) { def.triggers.push({ on: [{ event: 'endstep', scope: 'you', fromGy: true }], optional: false, oncePerTurn: false, effects: [{ type: 'trudge' }], unhandled: [], text: raw }); continue; } // v1.171: Sproutback Trudge
+    if (/^artifact offering(?: \(.*\))?\.?$/.test(lower)) { def.kw.emerge = `from artifact ${def.sf?.mana_cost || def.manaCostStr || ''}`; def.flags.offering = true; continue; } // v1.171: Blast-Furnace Hellkite
+    if (/^you may have ~ enter as a copy of any creature on the battlefield, except it's an artifact and it has "\{t\}: add \{u\}\.?"\.?(?: \(.*\))?\.?$/.test(lower)) { def.statics.push({ kind: 'cloneEnter', what: 'creature', effigy: true, text: raw }); continue; } // v1.171: Machine God's Effigy
     // v1.170: Tiller Engine — "Whenever a land you control enters tapped, choose one — • Untap that land. • Tap target nonland permanent an opponent controls."
     if (/^whenever a land you control enters tapped, choose one —/.test(lower) && /untap that land/.test(lower) && /tap target nonland permanent an opponent controls/.test(lower)) { def.triggers.push({ on: [{ event: 'etb', scope: 'you', types: ['land'], enteredTapped: true }], optional: false, oncePerTurn: false, effects: [{ type: 'tiller' }], unhandled: [], text: raw }); continue; }
     // v1.170: the Traps — a cheaper cost when the condition holds (Cobra Trap, Nemesis Trap).
@@ -4240,6 +4261,10 @@ function parseTriggerWhole(p) {
   if ((m = /^whenever an opponent sacrifices (?:a|an) (nontoken )?(permanent|creature|artifact|land|enchantment), (.+)$/.exec(l))) return trig({ event: 'sacrificed', scope: 'opponent', nontoken: !!m[1], ...(m[2] === 'permanent' ? {} : { types: [m[2]] }) }, m[3]);
   // ---- v1.171 (seventh part) ----
   if (/^at the beginning of your end step, if you gained life this turn, you may cast ~ from your graveyard$/.test(l)) return { on: [{ event: 'endstep', scope: 'you', fromGy: true }], optional: false, oncePerTurn: false, effects: [{ type: 'trudge' }], unhandled: [], text: p }; // Sproutback Trudge
+  // ---- v1.171 (ninth part) ----
+  if ((m = /^whenever a creature is exiled from the battlefield, (.+)$/.exec(l))) return trig({ event: 'creExiled', scope: 'any' }, m[1]); // Soulherder
+  if ((m = /^whenever one or more cards are put into exile from your hand or a spell or ability you control exiles one or more permanents from the battlefield, put that many \+1\/\+1 counters on ~$/.exec(l))) return { on: [{ event: 'bretExile', scope: 'you' }], optional: false, oncePerTurn: false, effects: [{ type: 'counters', n: 'x', xCount: '@amount', who: 'self', kind: "p1p1" }], unhandled: [], text: p }; // Hero of Bretagard
+  if (/^whenever you activate an ability of an artifact or creature that isn't a mana ability, if one or more permanents were sacrificed to activate it, you may copy that ability\. you may choose new targets for the copy$/.test(l)) return { on: [{ event: 'ashnod', scope: 'you' }], optional: false, oncePerTurn: false, effects: [{ type: 'noop' }], unhandled: [], text: p }; // Ashnod the Uncaring (the engine copies it as it is activated)
   // ---- v1.171 (eighth part) ----
   if ((m = /^whenever an opponent attacks with one or more creatures, if ~ is tapped, (.+)$/.exec(l))) return trig({ event: 'youAttack', scope: 'opponent' }, m[1]); // Tahngarth (the effect checks that it's tapped)
   if ((m = /^whenever a creature of the chosen type dies, (.+)$/.exec(l))) return trig({ event: 'dies', scope: 'any', types: ['creature'], chosenOf: true }, m[1]); // Species Specialist
@@ -4874,6 +4899,10 @@ function parseStatic(l) {
   if ((m = /^(creatures with (?:flying|trample|haste)|creatures without (?:flying|defender)|creatures with power (?:\d+) or (?:greater|less)) can't attack you(?: or planeswalkers you control)?$/.exec(l))) { const f = parseGroup(m[1]); if (f) return { kind: 'groupNoAttackYou', filter: f }; } // v1.165: Sandwurm Convergence
   if ((m = /^creatures named ([a-z' ]+) can't attack you(?: or planeswalkers you control)?$/.exec(l))) return { kind: 'namedNoAttackYou', name: m[1] }; // v1.164: Rite of the Raging Storm
   if (/^if you would draw a card, you may instead choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind\. put that card into your hand and put all other cards revealed this way on the bottom of your library in any order$/.test(l)) return { kind: 'abundance' };
+  // ---- v1.171 (ninth part) ----
+  if ((m = /^as long as ~ has (five|ten) or more counters on it, it has (flying|indestructible) and is an? ([a-z]+) in addition to its other types$/.exec(l))) return { kind: 'bret', n: wordToNum(m[1], 5), kw: m[2], sub: m[3] }; // Hero of Bretagard
+  if ((m = /^spells you cast from anywhere other than your hand cost \{(\d+)\} less to cast$/.exec(l))) return { kind: 'awayLess', n: +m[1] }; // Sage of the Beyond
+  if (/^creatures attacking your opponents have double strike$/.test(l)) return { kind: 'atkFoesKw', kw: 'double strike' }; // Blast-Furnace Hellkite
   // ---- v1.171 (eighth part) ----
   if ((m = /^([a-z]+?)s you control can't attack or block$/.exec(l)) && isSubtype(m[1])) return { kind: 'ownSubLock', sub: m[1] }; // Doomed Artisan
   if (/^prevent all damage that would be dealt to creature tokens you control$/.test(l)) return { kind: 'tokenShield' }; // Emmara Tandris
