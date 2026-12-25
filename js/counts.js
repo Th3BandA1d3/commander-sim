@@ -302,6 +302,8 @@ export const COUNT_RULES = [
     re: /^(white|blue|black|red|green) mana symbols? in the mana costs of permanents you control$/, count: (g, pl, m) => g.devotion(pl, COLOR1[m[1]]) },
   { id: 'toGyTurn', label: 'creatures put into your graveyard from the battlefield this turn', example: 'nontoken creature put into your graveyard from the battlefield this turn',
     re: /^(nontoken )?creatures? put into your graveyard from the battlefield this turn$/, count: (g, pl, m) => g.th.left.filter((r) => r.to === 'graveyard' && r.owner === pl.index && r.c.isCreature && !(m[1] && r.c.token)).length },
+  { id: 'enteredMineTurn', label: 'nontoken creatures that entered under your control this turn', example: 'nontoken creature you had enter under your control this turn',
+    re: /^nontoken creatures? you had enter under your control this turn$/, count: (g, pl) => g.th.entered.filter((r) => r.ctl === pl.index && r.c.isCreature && !r.c.token).length }, // v1.167: Gyome
   { id: 'diedMineTurn', label: 'creatures you controlled (or of a type) that died this turn', example: 'nontoken creature you controlled that died this turn',
     re: /^(?:(nontoken )?creatures? you controlled|([a-z]+)) that died this turn$/, ok: (m) => !m[2] || (isSubtype(m[2]) && !TYPES.includes(m[2])), count: (g, pl, m) => g.histList('died', { ctl: m[2] ? null : pl, what: m[2] || null }).filter((r) => !(m[1] && r.c.token)).length },
   { id: 'anyCommanderCasts', label: "times you've cast a commander from the command zone this game", example: "time you've cast a commander from the command zone this game",

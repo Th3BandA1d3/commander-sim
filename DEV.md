@@ -750,6 +750,16 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - New activation costs: "Discard a <type> card", "Reveal a <colour> card in your hand", "Return two <type>s you control".
 - Tests: tests/tokens.mjs "v1.156".
 
+## v1.167: finishing whole precon decks (six of them), and Station
+- New tool `node tools/precondecks.mjs [--top N] [--new] [--cards]`: precon decks closest to fully automated, with the cards each still needs. The Mon/Wed/Fri run works through this list (closest first, newest on a tie).
+- Finished: Avengers Assemble, Witherbloom Pestilence, Dance of the Elements, Hatsune Miku (2026), World Shaper, Counter Intelligence (2025). 73 cards newly read, 0 lost.
+- Station (702.184) works: `stationDef(sf, charge)` in js/cards.js builds the card with only the levels its charge counters reach (cached); `makeDef` returns level 0 and merges the unread text of every level. `syncStation()` in checkSBA swaps `p.def` when a level is crossed; a Spacecraft becomes an artifact creature at the level the reminder text names (or its last level), only when the card has a printed power and toughness. Reads "STATION 8+" on its own line and "8+ | Flying". Before this, every level counted from the start. The AI charges in main 2 and keeps its best blocker untapped.
+- `watchTrig` / `asSource`: a creature gets a triggered ability this turn or combat; `mine: true` runs it as the card that set it up (Stensian Sanguinist).
+- `gravestorm`, `def.sacCopies` (Plumb the Forbidden), additional cost "sacrifice X creatures", `grantEvoke`, `playEachTypeGy` (Muldrotha, `pl.gyTypes`), `creatureSpellsHave` (demonstrate, convoke), `playExiledAfterSac`, `castFromGyOnce.sacLand`, `winAtCounters`, `proliferateTwice`, `temp.gives` (abilities until your next turn).
+- Extra combat phases made in the second main phase now happen (they were lost); `extraCombat.main` adds the extra main phase (Aggravated Assault, Relentless Assault).
+- Corrected: "sacrifice two other creatures" costs could never be paid; "whenever you sacrifice a nontoken …" never triggered; "whenever a permanent leaves the battlefield" only saw creatures; a trigger that just exiles the top card no longer lets you play it.
+- Known gap: lines starting "As ~ enters, …" are accepted without being read when nothing else on the card uses them (`/^as ~ enters/` in js/cards.js); about 225 cards have such a line and some of them really skip it (Dracoplasm, Alhammarret, Banner of Kinship).
+
 ## v1.166: 25 more precon cards; "any one color" mana; skipped text on precon cards
 - 34 cards newly read, 0 lost, 10 corrected (`tools/compare.mjs`).
 - js/mana.js: a source whose text says "any one color" / "choose a color. Add … of that color" gets `same: n` (its first n units share a color; Mana Flare units added to them follow, others don't). `planPayment1` first plans with every color free (cheap "no"), then tries a color per source, the cost's colors first (at most 4 sources branch), and `planOnce` does the old matching. Leftover mana floats in that color; for a generic-only cost it is the color your hand needs most.
