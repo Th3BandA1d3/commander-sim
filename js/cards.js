@@ -520,6 +520,8 @@ rule(/^(?:you may )?gain 1 life for each of that spell's colors$/, () => ({ type
 rule(/^station ~$/, () => ({ type: 'station' }));
 // A first paragraph read as a whole, then the rest of the spell (null when the rest isn't understood).
 const withRest = (rest, first) => { const t = (rest || '').trim(); if (!t) return first; const r = parseEffectText(t); return r.effects.length && !r.unhandled.length ? [...first, ...r.effects] : null; };
+// ---- v1.170 (eighth part) ----
+rule(/^if that spell was all colors, (create .+)$/, (m) => { const f = parseOne(m[1]); return f ? [f].flat().map((e) => ({ ...e, cond: { k: 'spellAllColors' } })) : null; }); // Jenson Carthalion
 // ---- v1.170 (seventh part) ----
 rule(/^it gains bloodthirst (\d+)$/, (m) => ({ type: 'giveBloodthirst', n: +m[1] })); // Bloodlord of Vaasgoth
 rule(/^~ deals (\d+) damage to that player unless they control a commander$/, (m) => ({ type: 'damage', n: m[1], who: 'that', cond: { k: 'thatNoCommander' } })); // Crimson Honor Guard
@@ -1283,6 +1285,12 @@ const WHOLE = [
   [/^choose a player with the most life or tied for most life\. target creature can't be blocked by creatures that player controls this turn\.?$/i, () => [{ type: 'noBlockFrom', target: parseTarget('target creature') }]], // The Black Gate
   [/^each opponent draws a card\. you draw a card for each card drawn this way\.?$/i, () => [{ type: 'oppsDrawYou' }]], // Struggle for Project Purity
   [/^(?:you may )?return a nonland permanent you own to your hand\. if you do, draw a card\.?$/i, () => [{ type: 'returnOwnDraw' }]], // Phenomenon Investigators
+  // ---- v1.170 (eighth part: Painbow) ----
+  [/^(create a \d+\/\d+) ([a-z]+ creature token(?: with [a-z, ]+)?) that's all colors\.?$/i, (m) => { const f = [parseOne(`${m[1]} green ${m[2]}`.toLowerCase())].flat(); return f.length === 1 && f[0]?.type === 'token' ? [{ ...f[0], colors: ['W', 'U', 'B', 'R', 'G'] }] : null; }], // Jared Carthalion
+  [/^choose up to two target creatures\. for each of them, put a number of \+1\/\+1 counters on it equal to the number of colors it is\.?$/i, () => [{ type: 'countersPerColor', target: { types: ['creature'], controller: null, count: 2, upTo: true } }]],
+  [/^return target multicolored card from your graveyard to your hand\. if that card was all colors, draw a card and create two treasure tokens\.?$/i, () => [{ type: 'jaredReturn' }]],
+  [/^remove all charge counters from ~\. add one mana of any color for each charge counter removed this way\.?$/i, () => [{ type: 'relicMana', kind: "charge" }]], // Coalition Relic
+  [/^exile the top ten cards of your library\. you may cast any number of spells with total mana value (\d+) or less from among them without paying their mana costs\.?$/i, (m) => [{ type: 'castUpToTotal', n: 10, total: +m[1] }]], // Primeval Spawn
   // ---- v1.170 (seventh part) ----
   [/^gain control of target creature\. it becomes a ([a-z]+) in addition to its other types\.?$/i, (m) => [...[parseOne('gain control of target creature')].flat(), { type: 'addSubtype', sub: m[1].toLowerCase(), onPrev: true }]], // Captivating Vampire
   [/^choose a creature type\. for each creature you control of the chosen type, create a token that's a copy of that creature\. those tokens gain haste\. exile them at the beginning of the next end step\.?$/i, () => [{ type: 'chooseType' }, { type: 'kindredCharge' }]],
@@ -3725,6 +3733,8 @@ export function parseAbilities(def) {
     // v1.168: Glimpse the Impossible — a second paragraph that belongs to the spell, not a trigger of a permanent.
     if (!def.isPermanentCard && /^at the beginning of the next end step, if any of those cards remain exiled, /.test(lower)) { def.spellText = (def.spellText ? def.spellText + '\n' : '') + raw; continue; }
     if (/^affinity for equipment(?: \(.*\))?\.?$/.test(lower)) { def.selfReduceSub = 'equipment'; continue; } // v1.170: Goldwardens' Gambit
+    // v1.170: Tiller Engine — "Whenever a land you control enters tapped, choose one — • Untap that land. • Tap target nonland permanent an opponent controls."
+    if (/^whenever a land you control enters tapped, choose one —/.test(lower) && /untap that land/.test(lower) && /tap target nonland permanent an opponent controls/.test(lower)) { def.triggers.push({ on: [{ event: 'etb', scope: 'you', types: ['land'], enteredTapped: true }], optional: false, oncePerTurn: false, effects: [{ type: 'tiller' }], unhandled: [], text: raw }); continue; }
     // v1.170: the Traps — a cheaper cost when the condition holds (Cobra Trap, Nemesis Trap).
     if ((m = /^if (.+?), you may pay ((?:\{[^}]+\})+) rather than pay ~'s mana cost\.?$/.exec(lower))) { const c = /^a noncreature permanent under your control was destroyed this turn by a spell or ability an opponent controlled$/.test(m[1]) ? { k: 'lostToOpp' } : (km = /^a (white|blue|black|red|green) creature is attacking$/.exec(m[1])) ? { k: 'colorAttacking', color: COLOR_WORDS[km[1]] } : null; if (c) { def.trapCost = { cond: c, mana: m[2] }; continue; } }
     if (/^cast ~ only before attackers are declared\.?$/.test(lower)) { def.castBeforeAttack = true; continue; }
@@ -3775,6 +3785,8 @@ export function parseAbilities(def) {
   for (const a of def.activated) if ((a.effects || []).some((e) => e.type === 'returnSelfGy' || e.type === 'gySelfTop' || e.type === 'unearth')) a.fromGy = true;
   for (const a of def.activated) if (a.cost?.fromGraveyard) a.fromGy = true;
   for (const a of def.activated) if (a.cost?.more?.some((x) => x.pay === 'discardSelf' || x.pay === 'revealSelf')) a.fromHand = true; // v1.170: Channel, Bloodrush, Forecast
+  // v1.170: "Whenever …, you may discard your hand. If you do, …": the step itself asks, and stops the rest when the answer is no.
+  for (const t of def.triggers) if (t.optional && t.effects[0]?.type === 'discardHandOpt') { t.optional = false; t.effects[0] = { type: 'discardHandOpt', asked: true }; }
   for (const a of def.activated) if ((a.effects || []).some((e) => e.type === 'cmdToBf')) a.fromCmd = true; // v1.170: Derevi
   // v1.156: a face-down card (Morph): a 2/2 with no text; its owner may turn it face up for the morph cost.
   if (def.sf?.morphCost && !def.activated.some((x) => x.effects?.[0]?.type === 'unmorph')) def.activated.push({ kind: 'ability', cost: parseActivatedCost(def.sf.morphCost), effects: [{ type: 'unmorph' }], unhandled: [], text: 'Turn face up' });
@@ -4045,6 +4057,8 @@ function parseTriggerWhole(p) {
   if ((m = /^whenever (?:a|an|another) ([a-z]+) deals damage, (.+)$/.exec(l)) && !TYPE_WORDS.includes(m[1])) return trig({ event: 'dealsDamage', subtype: m[1], scope: 'any' }, m[2]);
   if ((m = /^whenever ~ deals combat damage to a creature, (.+)$/.exec(l))) return trig({ event: 'combatDamageCreature', self: true }, m[1]);
   if ((m = /^whenever an opponent sacrifices (?:a|an) (nontoken )?(permanent|creature|artifact|land|enchantment), (.+)$/.exec(l))) return trig({ event: 'sacrificed', scope: 'opponent', nontoken: !!m[1], ...(m[2] === 'permanent' ? {} : { types: [m[2]] }) }, m[3]);
+  // ---- v1.170 (eighth part) ----
+  if ((m = /^whenever an opponent draws a card except the first one they draw in each of their draw steps, (.+)$/.exec(l))) return trig({ event: 'draw', scope: 'opponent', notDrawStepFirst: true }, m[1]); // Xyris
   // ---- v1.170 (seventh part) ----
   if (/^whenever one or more tokens you control attack a player, exile the top card of your library\. during any turn you attacked with a token, you may play that card$/.test(l)) return { ...trig({ event: 'youAttack', scope: 'you', atkWith: { scope: 'you', token: true }, atkMin: 1 }, 'draw a card'), effects: [{ type: 'neyali' }] };
   if ((m = /^whenever one or more creatures attack, (you may pay .+ creatures attacking your opponents .+)$/.exec(l))) return trig({ event: 'youAttack', scope: 'any' }, m[1]); // Roar of Resistance
@@ -4653,6 +4667,12 @@ function parseStatic(l) {
   if ((m = /^(creatures with (?:flying|trample|haste)|creatures without (?:flying|defender)|creatures with power (?:\d+) or (?:greater|less)) can't attack you(?: or planeswalkers you control)?$/.exec(l))) { const f = parseGroup(m[1]); if (f) return { kind: 'groupNoAttackYou', filter: f }; } // v1.165: Sandwurm Convergence
   if ((m = /^creatures named ([a-z' ]+) can't attack you(?: or planeswalkers you control)?$/.exec(l))) return { kind: 'namedNoAttackYou', name: m[1] }; // v1.164: Rite of the Raging Storm
   if (/^if you would draw a card, you may instead choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind\. put that card into your hand and put all other cards revealed this way on the bottom of your library in any order$/.test(l)) return { kind: 'abundance' };
+  // ---- v1.170 (eighth part) ----
+  if ((m = /^as long as ~ is (tapped|untapped), other permanents enter (tapped|untapped)$/.exec(l)) && m[1] === m[2]) return { kind: 'archelos', tapped: m[1] === 'tapped' };
+  if (/^~ is all colors\. this ability doesn't affect its color identity$/.test(l)) return { kind: 'selfAllColors' }; // Fallaji Wayfarer
+  if (/^multicolored spells you cast have convoke$/.test(l)) return { kind: 'multiConvoke' };
+  if (/^each other multicolored creature you control gets \+1\/\+1 for each of its colors$/.test(l)) return { kind: 'alaraKnight' }; // Knight of New Alara
+  if (/^if ~ would enter and it wasn't cast or no mana was spent to cast it, exile it instead$/.test(l)) return { kind: 'mustBePaid' }; // Primeval Spawn
   // ---- v1.170 (seventh part) ----
   if (/^~ has all activated abilities of all creature cards exiled with it$/.test(l)) return { kind: 'ownExiledAbilities' }; // Dark Impostor
   if (/^you may look at cards exiled with ~, and you may play lands and cast spells from among those cards$/.test(l)) return { kind: 'playMindEater' };
