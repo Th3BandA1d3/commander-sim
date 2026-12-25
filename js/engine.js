@@ -1345,6 +1345,7 @@ export class Game {
     // v1.115: turn record — what left the battlefield (last-known types, its controller, where it went); a token going to a
     // graveyard is put there for a moment (rule 111.7), so it counts as "put into a graveyard" too.
     if (onBf) { const lk = this.lookOf(card); this.th.left.push({ c: lk, ctl: controller.index, owner: card.owner?.index ?? controller.index, to: zone, sac: !!opts.sac, dmgBy: card.flags.dmgBy?.turn === this.turn ? [...card.flags.dmgBy.ids] : [] }); if (card.isToken && zone === 'graveyard') this.th.toGy.push({ c: lk, owner: card.owner?.index ?? controller.index, from: 'battlefield' }); }
+    if (onBf && !card.wasFaceDown && !card.temp?.some((t) => t.keywords?.includes('noabilities')) && card.def.triggers.some((t) => t.on?.some((o) => ['dies', 'leaves', 'toGy'].includes(o.event) && !o.self))) (this.leftNow = (this.leftNow || []).filter((z) => z.c !== card).slice(-60)).push({ c: card, ctl: controller, at: this.pairStamp() }); // v1.172 (fixer A): it sees what leaves at the same time (603.10a)
     if (onBf) this.leaveBattlefield(card);
     this.remove(card);
     if (card.isToken && zone !== 'battlefield') {
@@ -4344,8 +4345,9 @@ export class Game {
     if (on.ownerYou && subj?.owner !== (src.zone === 'battlefield' ? src.controller : src.owner)) return false; // v1.164: "put into your graveyard"
     if (on.ownerOther && (!subj || subj.owner === (src.zone === 'battlefield' ? src.controller : src.owner))) return false;
     if (on.attached) return !!subj && (ctx.attachments ? ctx.attachments.includes(src) : src.attachedTo === subj);
-    if (subj === src && src.zone !== 'battlefield' && !on.includeSelf) return false;
-    const ref = ctx.player; const ctl = src.zone === 'battlefield' ? src.controller : src.owner;
+    const ownExit = subj === src && src.zone !== 'battlefield' && ['dies', 'leaves', 'toGy'].includes(ev); // v1.172 (fixer A): "a creature you control dies" counts its own death too, "another" doesn't (603.10a)
+    if (subj === src && src.zone !== 'battlefield' && !on.includeSelf && !(ownExit && !on.other)) return false;
+    const ref = ctx.player; const ctl = src.zone === 'battlefield' ? src.controller : ctx.leftCtl || (ownExit ? ctx.player : src.owner);
     if (on.scope === 'you' && ref !== ctl) return false;
     if (on.scope === 'opponent' && (!ref || ref === ctl)) return false;
     if (on.attacksYou && ctx.defender !== src.controller) return false;
@@ -4438,12 +4440,13 @@ export class Game {
     if (ctx.subject && ctx.subject.zone !== 'battlefield' && ['dies', 'leaves', 'toGy', 'cast', 'cycled', 'plotted', 'sacrificed', 'discarded', 'exploited', 'emergeSac', 'destroyedByOpp'].includes(event)) srcs.push(ctx.subject);
     for (const q of this.alive) for (const c of q.command || []) if (c !== ctx.subject && c.def.triggers?.some((t) => t.on?.some((o) => o.eminence && o.event === event))) srcs.push(c); // v1.170: Eminence
     for (const q of this.alive) for (const c of q.graveyard) if (c !== ctx.subject && c.def.triggers.some((t) => t.on?.some((o) => o.fromGy && o.event === event))) srcs.push(c);
+    const leftCtl = new Map(); if (this.leftNow?.length && ['dies', 'leaves', 'toGy'].includes(event)) { const at = this.pairStamp(); for (const z of this.leftNow) if (z.at === at && z.c !== ctx.subject && z.c.zone !== 'battlefield') { leftCtl.set(z.c, z.ctl); if (!srcs.includes(z.c)) srcs.push(z.c); } } // v1.172 (fixer A)
     // Abilities granted by Auras and Equipment ("Enchanted creature has 'Whenever this creature attacks…'").
     const granted = new Map();
     for (const a of srcs) if (a.attachedTo) for (const s of a.def.statics) if (s.grant) { if (!granted.has(a.attachedTo)) granted.set(a.attachedTo, []); granted.get(a.attachedTo).push(s.grant); }
     for (const src of srcs) {
       if (src.temp?.some((t) => t.keywords?.includes('noabilities'))) continue;
-      const tdef = src === ctx.subject && src.zone !== 'battlefield' && src.lastLeftDef && ['dies', 'leaves', 'toGy', 'sacrificed'].includes(event) ? src.lastLeftDef : src.def; // v1.162
+      const tdef = leftCtl.has(src) ? src.lastLeftDef || src.def : src === ctx.subject && src.zone !== 'battlefield' && src.lastLeftDef && ['dies', 'leaves', 'toGy', 'sacrificed'].includes(event) ? src.lastLeftDef : src.def; // v1.162
       let trs = granted.has(src) ? tdef.triggers.concat(granted.get(src)) : tdef.triggers;
       if (src.zone === 'battlefield') { const gg = this.grantsFor(src); if (gg.length) trs = trs.concat(gg.flatMap((x) => x.triggers)); }
       // Triggered keywords GIVEN by another permanent ("Other creatures you control have evolve", Tyranid Prime;
@@ -4459,11 +4462,11 @@ export class Game {
       if (src.flags.eotTrigs?.length) { src.flags.eotTrigs = src.flags.eotTrigs.filter((x) => x.turn === this.turn && (!x.combat || this.combat)); trs = trs.concat(src.flags.eotTrigs.map((x) => x.t)); }
       for (const t of trs) {
         if (!t.on || (src.vs != null && ctx.that?.index !== src.vs)) continue;
-        const hit = t.on.find((on) => (src.zone !== 'command' || on.eminence) && this.trigMatches(on, src, event, ctx));
+        const hit = t.on.find((on) => (src.zone !== 'command' || on.eminence) && this.trigMatches(on, src, event, leftCtl.has(src) ? { ...ctx, leftCtl: leftCtl.get(src) } : ctx));
         if (hit) {
           // v1.158: "one or more …" — once for a whole group of events that happen together (one per player involved).
           if (hit.batch && ctx.batch != null) { const bk = `${src.id}|${t.text || src.def.triggers.indexOf(t)}|${hit.batchAll ? String(ctx.batch).split(':')[0] : `${ctx.batch}|${ctx.player?.index}`}`; if ((this.batchSeen ||= new Set()).has(bk)) continue; if (this.batchSeen.size > 500) this.batchSeen.clear(); this.batchSeen.add(bk); }
-          const who = src.zone === 'battlefield' || src.zone === 'emblem' ? src.controller : (src.zone === 'graveyard' || src.zone === 'command') && src !== ctx.subject ? src.owner : (ctx.player || src.owner);
+          const who = leftCtl.has(src) ? leftCtl.get(src) : src.zone === 'battlefield' || src.zone === 'emblem' ? src.controller : (src.zone === 'graveyard' || src.zone === 'command') && src !== ctx.subject ? src.owner : (ctx.player || src.owner);
           // v1.172: "one or more Dragons … that damage": all of it, not just the first one's.
           const total = event === 'combatDamageOnce' && ctx.batchHits ? ctx.batchHits.reduce((n2, [s2, k2]) => n2 + (this.trigMatches({ ...hit, event: 'x' }, src, 'x', { subject: s2, player: s2.controller }) ? k2 : 0), 0) : hit.batch && !hit.batchAll && ctx.batchHits ? ctx.batchHits.reduce((n2, [s2, k2]) => n2 + (s2 === ctx.subject || this.trigMatches(hit, src, event, { ...ctx, subject: s2, player: s2.controller, amount: k2 }) ? k2 : 0), 0) : null;
           list.push([src, t, who, total]);
@@ -7752,7 +7755,7 @@ export class Game {
         const plan = planPayment(this, pl, cost, 0, 0, { artifact: true });
         if (!plan || (e.life && pl.life <= e.life)) return 'stop';
         const en = (String(e.cost).match(/\{e\}/gi) || []).length; if (en > (pl.energy || 0)) return 'stop'; // v1.172 (fixer A): {E} in the cost was never charged
-        if (!(await pl.ctrl.yesNo(this, pl, `${source?.def?.name || 'Effect'}: pay ${e.cost}${e.life ? ` and ${e.life} life` : ''}?`, source))) return 'stop';
+        if (!(await pl.ctrl.yesNo(this, pl, `${source?.def?.name || 'Effect'}: pay ${/^(?:\{e\})+$/i.test(e.cost) ? `${e.cost.length / 3} energy (you have ${pl.energy || 0})` : e.cost.toUpperCase()}${e.life ? ` and ${e.life} life` : ''}?`, source))) return 'stop';
         if (e.life) this.loseLife(pl, e.life, source, true);
         if (en) { pl.energy -= en; this.log(`${pl.name} pays ${en} energy (${pl.energy} left).`); }
         await executePayment(this, pl, planPayment(this, pl, cost, 0, 0, { artifact: true }));
