@@ -895,7 +895,7 @@ export class GameView {
           <h3>${h(d.name)} ${manaCost(d.manaCostStr)}</h3>
           <p class="type">${h(d.typeLine)}${onBf && g.isCreature(c) ? ` · <b>${g.power(c)}/${g.toughness(c)}</b>${c.damage ? ` (${c.damage} damage)` : ''}` : ''}</p>
           ${kw.length ? `<p class="kw">${kw.map(h).join(' · ')}</p>` : ''}
-          <p class="oracle">${manaSymbols(h(d.oracle)).replace(/\n/g, '<br>')}</p>
+          <p class="oracle">${manaSymbols(h(d.oracle)).replace(/\n/g, '<br>')}</p>${secondHalf(d)}
           ${fromOthers.length ? `<p class="kw from-others"><b>From other cards:</b><br>${fromOthers.map((x) => `${h(x.src.def.name)}${x.src.controller !== c.controller ? ` <small>(${h(x.src.controller === me ? 'you' : x.src.controller.name)})</small>` : ''}: ${manaSymbols(h(x.text))}`).join('<br>')}</p>` : ''}
           ${c.zone === 'command' ? `<p class="kw">Commander tax: +${g.commanderTax(c)}</p>` : ''}
           ${d.artist ? `<p class="artist">Illustrated by ${h(d.artist)}</p>` : ''}
@@ -1837,6 +1837,8 @@ function watchProxy(ai, view) {
 // ---------- Human controller ----------
 // v1.162: the card a question is about, big enough to read (picture and rules text; tap it for the full-size preview). Shown with
 // "choose target", yes/no questions, modes and X, because the card may be somewhere you can't see (a cascade, a trigger).
+// v1.173: the Adventure or Omen half of a card: its name, cost, type and text, so it can be read before it is cast.
+function secondHalf(d) { const o = d?.omen; return o ? `<div class="half2"><b>${h(o.name)}</b> ${manaCost(o.manaCostStr)}<small>${h(o.typeLine)}</small><p class="oracle">${manaSymbols(h(o.oracle)).replace(/\n/g, '<br>')}</p></div>` : ''; }
 export function askCardHtml(card, showArt = true) {
   const d = card?.def; if (!d?.name) return '';
   const img = showArt === false ? null : d.image?.normal || d.image?.large || d.image?.small;
