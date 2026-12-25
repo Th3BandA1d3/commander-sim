@@ -750,6 +750,16 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - New activation costs: "Discard a <type> card", "Reveal a <colour> card in your hand", "Return two <type>s you control".
 - Tests: tests/tokens.mjs "v1.156".
 
+## v1.168: Goblin Storm and Federation Fleet; "As this enters" and "enters tapped unless"
+- 61 cards newly read. 16 of 184 precons fully automated. Two cards back to Manual that were silently skipped: Vesuvan Shapeshifter, Hollowmurk Siege.
+- Conditional tapped lands (137 cards, 80 in precons): `tapRule(line)` in js/cards.js gives `def.tapRule` (`unless` / `ifTrue` / `pay` / `reveal`), checked by `Game.entersUntapped` as the land enters. Before, "enters tapped unless …" and shock lands always came in untapped, and reveal lands always tapped.
+- Sieges and other "choose A or B": `anchorDef(sf, word)` builds the card with only the chosen side (`flags.anchor`), like `stationDef`. `syncStation()` also restores the side after loading a game.
+- "As ~ enters" choices are flags read in `enterBattlefield`: `choosesPlayer`, `sides`, `direction`, `twoColors`, `exileSpellIn`, `eatCounters`, `rollXd6`. `cloneEnter` also does graveyard copies (Ezri Dax, The Mimeoplasm) and copies until end of turn (Cursed Mirror).
+- `leaveBattlefield(card, stays)`: pass `true` when the card stays on the battlefield (control change, regeneration). Otherwise it goes back to its own definition: a Clone in your hand is a Clone again (it stayed a copy before).
+- Spree reads "+ {2} — …" with a space. Rad counters (`player.rad`) are counted in main 1.
+- New statics: `chosenTwice`, `attackTwice`, `topAbilities`, `drawDouble`, `attackDirection`, `dmgToChosen`, `sidePump`, `cheaperChosenColors`, `targetSpellTax.all`. Pool mana can carry `haste: true` (Arena of Glory).
+- Known gap: 36 cards outside the precons still skip their "As ~ enters" line (Dracoplasm, Banner of Kinship, Dragon's Disciple).
+
 ## v1.167: finishing whole precon decks (six of them), and Station
 - New tool `node tools/precondecks.mjs [--top N] [--new] [--cards]`: precon decks closest to fully automated, with the cards each still needs. The Mon/Wed/Fri run works through this list (closest first, newest on a tie).
 - Finished: Avengers Assemble, Witherbloom Pestilence, Dance of the Elements, Hatsune Miku (2026), World Shaper, Counter Intelligence (2025). 73 cards newly read, 0 lost.
@@ -758,7 +768,6 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - `gravestorm`, `def.sacCopies` (Plumb the Forbidden), additional cost "sacrifice X creatures", `grantEvoke`, `playEachTypeGy` (Muldrotha, `pl.gyTypes`), `creatureSpellsHave` (demonstrate, convoke), `playExiledAfterSac`, `castFromGyOnce.sacLand`, `winAtCounters`, `proliferateTwice`, `temp.gives` (abilities until your next turn).
 - Extra combat phases made in the second main phase now happen (they were lost); `extraCombat.main` adds the extra main phase (Aggravated Assault, Relentless Assault).
 - Corrected: "sacrifice two other creatures" costs could never be paid; "whenever you sacrifice a nontoken …" never triggered; "whenever a permanent leaves the battlefield" only saw creatures; a trigger that just exiles the top card no longer lets you play it.
-- Known gap: lines starting "As ~ enters, …" are accepted without being read when nothing else on the card uses them (`/^as ~ enters/` in js/cards.js); about 225 cards have such a line and some of them really skip it (Dracoplasm, Alhammarret, Banner of Kinship).
 
 ## v1.166: 25 more precon cards; "any one color" mana; skipped text on precon cards
 - 34 cards newly read, 0 lost, 10 corrected (`tools/compare.mjs`).
