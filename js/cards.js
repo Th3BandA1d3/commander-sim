@@ -520,6 +520,13 @@ rule(/^(?:you may )?gain 1 life for each of that spell's colors$/, () => ({ type
 rule(/^station ~$/, () => ({ type: 'station' }));
 // A first paragraph read as a whole, then the rest of the spell (null when the rest isn't understood).
 const withRest = (rest, first) => { const t = (rest || '').trim(); if (!t) return first; const r = parseEffectText(t); return r.effects.length && !r.unhandled.length ? [...first, ...r.effects] : null; };
+// ---- v1.173 (fixer A, part 1: Adventures) ----
+rule(/^tap one or two (target creatures)$/, (m) => ({ type: 'tap', target: { ...parseTarget(`up to two ${m[1]}`), min: 1 } })); // Gaze in Wonder
+rule(/^distribute x \+1\/\+1 counters among any number of target creatures( you control)?$/, (m) => ({ type: 'distribute', n: 'x', target: { types: ['creature'], controller: m[1] ? 'you' : null, count: 9, upTo: true } })); // Grove's Bounty
+rule(/^it can't be blocked by creatures with power (\d+) or greater this turn$/, (m) => ({ type: 'pump', p: '+0', t: '+0', keywords: [`evadeGE:${m[1]}`], onPrev: true })); // Squeak By
+rule(/^return up to two target artifact and\/or enchantment cards from your graveyard to your hand$/, () => parseOne('return up to two target artifact or enchantment cards from your graveyard to your hand')); // Faith & Grief
+rule(/^the owner of target attacking creature you don't control puts it on (?:their choice of )?the top or bottom of their library$/, () => { const r = [parseOne("the owner of target creature puts it on the top or bottom of their library")].flat()[0]; return r ? { ...r, target: parseTarget("target attacking creature you don't control") } : null; }); // Lagoon Breach
+
 // ---- v1.172 (fixer A, part 1: Soulbond) ----
 rule(/^each opponent mills cards equal to (?:its|~'s) (toughness|power)$/, (m) => ({ type: 'mill', n: 'x', xCount: m[1] === 'power' ? '@selfPower' : '@selfToughness', who: 'eachOpponent' })); // Imperious Mindbreaker
 rule(/^(?:you may )?return it to the battlefield under its owner's control at the beginning of your next upkeep$/, () => ({ type: 'upkeepBack' })); // Breathkeeper Seraph
@@ -1407,6 +1414,17 @@ const WHOLE = [
   [/^choose a player with the most life or tied for most life\. target creature can't be blocked by creatures that player controls this turn\.?$/i, () => [{ type: 'noBlockFrom', target: parseTarget('target creature') }]], // The Black Gate
   [/^each opponent draws a card\. you draw a card for each card drawn this way\.?$/i, () => [{ type: 'oppsDrawYou' }]], // Struggle for Project Purity
   [/^(?:you may )?return a nonland permanent you own to your hand\. if you do, draw a card\.?$/i, () => [{ type: 'returnOwnDraw' }]], // Phenomenon Investigators
+  // ---- v1.173 (fixer A, part 1: Adventures) ----
+  // "Mill four cards, then put up to two land cards from among them into your hand." — any number, any kinds, hand or battlefield
+  [/^mill (?:the top )?(\w+) cards?(?: of your library)?(?:, then|\. then|\.) (?:put|return) (all|an?|up to \w+) ([a-z, \/]*?)\s*cards?( that have an adventure)? (?:(?:from among (?:them|(?:the )?milled cards|(?:the )?cards milled this way)|milled this way) (into your hand|onto the battlefield)|milled this way (to your hand))\.?$/i, (m) => {
+    const parts = m[3].toLowerCase().split(/,? (?:and|or) |, |\//).map((z) => z.trim()).filter(Boolean);
+    if (parts.some((z) => !['creature', 'artifact', 'enchantment', 'land', 'planeswalker', 'instant', 'sorcery', 'permanent', 'nonland'].includes(z) && !isSubtype(z))) return null;
+    const to = /battlefield/i.test(m[5] || '') ? 'battlefield' : 'hand'; const all = /^all$/i.test(m[2]); const up = /^up to (\w+)$/i.exec(m[2]); const n = all ? 99 : up ? wordToNum(up[1], 0) : 1; if (!n) return null;
+    return [{ type: 'mill', n: m[1].toLowerCase(), who: 'you' }, { type: 'milledPick', n, all: all || undefined, upTo: !!up || undefined, filter: parts, adventure: !!m[4] || undefined, to }]; }],
+  [/^choose target creature\. mill (\w+) cards, then put a \+1\/\+1 counter on that creature for each creature card milled this way\.?$/i, (m) => [{ type: 'mill', n: m[1].toLowerCase(), who: 'you' }, { type: 'counters', n: 'x', xCount: '@milledCreatures', target: parseTarget('target creature') }]], // Dig Deep
+  [/^target noncreature artifact you control becomes a 0\/0 artifact creature\. put four \+1\/\+1 counters on it\.?$/i, () => [{ type: 'riseShine', target: { types: ['artifact'], controller: 'you', count: 1, noncreature: true } }]], // Bring to Life
+  [/^exile the top two cards of your library\. until your next end step, you may play those cards\.?$/i, () => [{ type: 'impulse', n: 2, nextEnd: true }]], // Seek the Beast
+  [/^exile the top two cards of target opponent's library face down\. you may look at and play those cards for as long as they remain exiled\.?$/i, () => [{ type: 'exileTopEachPlay', n: 2, target: { playersOnly: true, opponentOnly: true, count: 1, types: [] } }]], // Expensive Taste
   // ---- v1.172 (fixer A, part 3: Living Energy) ----
   [/^you may exile (?:~|obzedat)\. if you do, return it to the battlefield under its owner's control at the beginning of your next upkeep\. it gains haste\.?$/i, () => [{ type: 'exileUntilUpkeep' }]], // Obzedat, Ghost Council
   [/^look at the top (\w+) cards of your library\. you may cast a spell from among them without paying its mana cost\. put the rest on the bottom of your library in a random order\.?$/i, (m) => [{ type: 'castFromTop', n: wordToNum(m[1], 6), cap: 'any' }]], // Aetherworks Marvel
@@ -1711,7 +1729,7 @@ function energyWords(text) {
   return t;
 }
 export function parseEffectText(text, depth = 0) {
-  text = energyWords(text);
+  text = energyWords(text).replace(/\buntil the end of turn\b/i, 'until end of turn'); // Scale Deflection (v1.173)
   // v1.161: sentences that only make sense together (the owner's Eldrazi and Kaldra cards, and the emerge/blitz creatures).
   for (const [re, fn] of WHOLE) { const wm = re.exec(stripReminder(text).trim()); const we = wm && fn(wm); if (we) return { effects: we, unhandled: [] }; }
   // v1.160: Grisly Sigil, Saproling Burst — sentences that only make sense together.
@@ -3514,8 +3532,8 @@ export function makeDef(sf, opts = {}) {
       const sp = makeDef({ ...sf, layout: 'normal', card_faces: undefined, name: f1.name, oracle_id: (sf.oracle_id || sf.name) + ':prep', type_line: f1.type_line, mana_cost: f1.mana_cost || '', oracle_text: f1.oracle_text || '', cmc: costTotal(parseCost(f1.mana_cost || '')), power: undefined, toughness: undefined, image: f1.image || sf.image }, { noOverride: true });
       def.preparedSpell = sp; const u = unhandledOf(sp); if (u.length) def.unhandledOther = [...new Set([...(def.unhandledOther || []), ...u])];
     } }
-  // v1.172 (fixer A): Omen (720) — the second face is another way to cast the card.
-  { const f1 = sf.card_faces?.[1]; if (face0 && f1?.name && /\b(?:Instant|Sorcery)\b.*\bOmen\b/i.test(f1.type_line || '')) def.omen = makeDef({ ...sf, layout: 'normal', card_faces: undefined, name: f1.name, oracle_id: (sf.oracle_id || sf.name) + ':omen', type_line: f1.type_line, mana_cost: f1.mana_cost || '', oracle_text: f1.oracle_text || '', cmc: costTotal(parseCost(f1.mana_cost || '')), colors: f1.colors?.length ? f1.colors : [...new Set((f1.mana_cost || '').match(/[WUBRG]/g) || [])], keywords: [], power: undefined, toughness: undefined, image: f1.image || sf.image }, { noOverride: true }); }
+  // v1.172 (fixer A): Omen (720) — the second face is another way to cast the card. v1.173: Adventures (715) too; def.omen holds either one.
+  { const f1 = sf.card_faces?.[1]; if (face0 && f1?.name && /\b(?:Instant|Sorcery)\b.*\b(?:Omen|Adventure)\b/i.test(f1.type_line || '')) def.omen = makeDef({ ...sf, layout: 'normal', card_faces: undefined, name: f1.name, oracle_id: (sf.oracle_id || sf.name) + ':omen', type_line: f1.type_line, mana_cost: f1.mana_cost || '', oracle_text: f1.oracle_text || '', cmc: costTotal(parseCost(f1.mana_cost || '')), colors: f1.colors?.length ? f1.colors : [...new Set((f1.mana_cost || '').match(/[WUBRG]/g) || [])], keywords: [], power: undefined, toughness: undefined, image: f1.image || sf.image }, { noOverride: true }); }
   // v1.161: a Case's solve condition, and its Solved part, count as its text too.
   if (def.isCase) {
     def.solveCond = def.toSolve ? parseCond(def.toSolve.replace(/\s*\([^)]*\)\s*$/, '').replace(/\.$/, '').toLowerCase()) : null;
@@ -3980,6 +3998,7 @@ export function parseAbilities(def) {
     // v1.154: Serra Avenger — "You can't cast ~ during your first, second, or third turns of the game."
     if (/^you can't cast (?:~|this spell) during your first, second, or third turns of the game\.?$/.test(lower)) { def.notFirstTurns = 3; continue; }
     if ((m = /^~ enters (?:the battlefield )?with an? ([a-z]+) counter on it\.?$/.exec(lower)) && !/^(?:loyalty|lore|shield|stun|finality)$/.test(m[1])) { def.statics.push({ kind: 'etbCounters', n: '1', counter: m[1], text: raw }); continue; } // Tome of Legends
+    if ((m = /^(?:([a-z ,]+?) )?spells you cast that have an adventure cost \{(\d+)\} less to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costReduce', filter: (m[1] || '').trim(), hasAdventure: true, n: +m[2], text: raw }); continue; } // v1.173: Beluna
     if ((m = /^(?:([a-z ,]+?) )?spells you cast(?: that [^.]*)? cost \{(\d+)\} less to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costReduce', filter: (m[1] || '').trim().replace(/^([a-z]+) and ([a-z]+)$/, '$1 or $2'), n: +m[2], text: raw }); continue; }
     // v1.122: Thorn of Amethyst "Noncreature spells cost {1} more to cast." (everyone); Defense Grid "Each spell costs {3} more to cast except during its controller's turn."
     if ((m = /^(?:([a-z ,]+?) )?spells cost \{(\d+)\} more to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costTax', all: true, filter: (m[1] || '').trim(), n: +m[2], text: raw }); continue; }

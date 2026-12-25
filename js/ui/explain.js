@@ -581,6 +581,7 @@ const E = {
   clash: () => 'clash with an opponent (each reveals the top card of their library; the higher mana value wins)',
   p1p1OffEOC: () => 'remove a +1/+1 counter from it at end of combat',
   noPreventTurn: () => "damage can't be prevented this turn",
+  milledPick: (e) => `put ${e.all ? 'all' : e.upTo ? `up to ${e.n}` : 'one'} ${e.filter.join(' or ')}${e.filter.length ? ' ' : ''}card${e.n > 1 ? 's' : ''}${e.adventure ? ' with an Adventure' : ''} from among the milled cards ${e.to === 'hand' ? 'into your hand' : 'onto the battlefield'}`,
   milledToHand: (e) => `you may put a ${e.filter ? e.filter + ' ' : ''}card from among the milled cards into your hand`,
   excessMark: () => "excess damage is dealt to that creature's controller instead",
   forage: (e) => `${e.may ? 'you may ' : ''}forage (exile three cards from your graveyard or sacrifice a Food)`,

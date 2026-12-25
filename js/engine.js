@@ -1248,6 +1248,7 @@ export class Game {
     if (zone === 'graveyard' && card.def && this.hist) this.th.toGy.push({ c: this.lookOf({ ...card, zone: null }), owner: (card.owner || pl).index, from: card.zone || null }); // v1.115
     card.wasFaceDown = this.isFaceDown(card) && card.zone === 'battlefield'; // v1.156: it had no abilities, so its own "when ~ dies" doesn't happen (603.10)
     if (card.permDef && zone !== 'battlefield') { if (card.def.sf?.faceDown) this.log(`The face-down card was ${card.permDef.name}.`); card.def = card.permDef; delete card.permDef; } // v1.155: becomePerm ends when it leaves
+    if (card.flags?.onAdventure != null) delete card.flags.onAdventure; // v1.173
     if (zone === 'battlefield' ? card.def?.bfDef : card.def?.awayDef) card.def = zone === 'battlefield' ? card.def.bfDef : card.def.awayDef; // v1.172: Grist is a creature card only while she isn't on the battlefield
     const fromZone0 = card.zone; card.zone = zone; card.zoneOwner = pl;
     if (zone === 'library' && !top) pl.library.unshift(card); else pl[zone].push(card);
@@ -2537,9 +2538,13 @@ export class Game {
     return { cost, extra, delve, lifePips, lifePipColor: lifePips ? this._lifePip.color : null, lifePipLife: lifePips ? this._lifePip.life : 0, convoke: pl.nextConvoke === this.turn || (def.types.includes('artifact') && pl.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'artifactConvoke'))) || ((def.colors || []).length > 1 && pl.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'multiConvoke'))) || (card.zone === 'exile' && (card.flags?.playBy || card.owner)?.battlefield?.some((q) => q.def.statics.some((st) => st.kind === 'convokeFromExile'))) || (def.isCreature && this.creatureSpellsHave(card.controller || card.owner, 'convoke')) || def.kw?.convoke || def.keywords.has('convoke') ? true : def.keywords.has('improvise') || (!def.types.includes('artifact') && pl.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'nonArtImprovise'))) ? 'improvise' : false };
   }
 
+  // v1.173: "has an Adventure" — the card, whichever half it's being cast as (715.2)
+  hasAdventure(d) { return !!d && (!!d.subtypes?.includes('adventure') || !!d.omen?.subtypes.includes('adventure') || !!d.sf?.card_faces?.some((z) => /\badventure\b/i.test(z.type_line || ''))); }
+
   // Does a cost-reduction static apply to this spell? (v1.71: chosen card type, imprinted card's types)
   reduceMatches(st, src, card) {
     if ((st.minMv != null && (card.def.cmc || 0) < st.minMv) || (st.maxMv != null && (card.def.cmc || 0) > st.maxMv)) return false; // v1.154
+    if (st.hasAdventure && !this.hasAdventure(card.def)) return false;
     if (st.nth && this.histList('casts', { ctl: src.controller }).filter((r) => this.castFilterMatches(st.filter, { def: r.c })).length !== st.nth - 1) return false; // v1.115
     if (/^@power\d+$/.test(st.filter)) return card.def.isCreature && (parseInt(card.def.power, 10) || 0) >= +st.filter.slice(6);
     if (/^@kw:/.test(st.filter)) return card.def.isCreature && !!card.def.keywords?.has(st.filter.slice(4)); // v1.170
@@ -2672,7 +2677,8 @@ export class Game {
     }
     return out;
   }
-  legalActions(pl, { instantOnly = false } = {}) { this.limX = null;
+  // half (v1.173): the second look, with these cards' Omen or Adventure half as their definition; it returns after the casting part.
+  legalActions(pl, { instantOnly = false, half = null } = {}) { this.limX = null;
     const acts = [];
     if (pl.lost || this.over) return acts;
     const sorc = this.canSorcery(pl) && !instantOnly;
@@ -2686,7 +2692,7 @@ export class Game {
     // v1.167: Evendo Brushrazer — the cards it exiled can be played on your turn once you've sacrificed a nontoken permanent.
     if (this.activePlayer() === pl) for (const q of pl.battlefield) if (q.def.statics.some((st) => st.kind === 'playExiledAfterSac') && this.th.left.some((r) => r.sac && r.ctl === pl.index && !r.c.token)) for (const c of this.exiledWith(q)) Object.assign(c.flags, { playBy: pl, playUntil: pl.turnsTaken || 0, playOnlyTurn: this.turn });
     for (const c of this.theaterCards(pl)) Object.assign(c.flags, { playBy: pl, playUntil: 1e9, playOnlyTurn: this.turn }); // v1.171: Theater of Horrors
-    const impulse = this.players.flatMap((q) => q.exile).filter((c) => c.flags.playBy === pl && (pl.turnsTaken || 0) <= c.flags.playUntil && (!c.flags.playOnlyTurn || c.flags.playOnlyTurn === this.turn) && (!c.flags.freeWhile || this.allPerms().some((q) => q.id === c.flags.freeWhile)) && (!c.flags.playWhile || this.allPerms().some((q) => q.id === c.flags.playWhile)) && (!c.flags.playCmdTurn || pl.cmdAtk === this.turn) && (!c.flags.playTokenTurn || this.tokenAtk?.[`${this.turn}:${pl.index}`])); // v1.170
+    const impulse = this.players.flatMap((q) => q.exile).filter((c) => c.flags.playBy === pl && !(c.flags.playToEnd && this.activePlayer() === pl && ['end', 'cleanup'].includes(this.phase)) && (pl.turnsTaken || 0) <= c.flags.playUntil && (!c.flags.playOnlyTurn || c.flags.playOnlyTurn === this.turn) && (!c.flags.freeWhile || this.allPerms().some((q) => q.id === c.flags.freeWhile)) && (!c.flags.playWhile || this.allPerms().some((q) => q.id === c.flags.playWhile)) && (!c.flags.playCmdTurn || pl.cmdAtk === this.turn) && (!c.flags.playTokenTurn || this.tokenAtk?.[`${this.turn}:${pl.index}`])); // v1.170
     if (sorc && pl.landsPlayed < this.landCap(pl)) for (const c of impulse) if (c.def.isLand && !c.flags.castOnly) acts.push({ type: 'land', card: c, label: `Play ${c.def.name} (from exile)` });
     if (sorc && pl.landsPlayed < this.landCap(pl)) {
       const has = (k) => pl.battlefield.some((p) => p.def.statics.some((s) => s.kind === k));
@@ -2696,8 +2702,8 @@ export class Game {
     }
     const noHand = pl.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'noHandPlay'));
     const castable = [...(noHand ? [] : pl.hand), ...pl.command, ...impulse].filter((c) => !c.def.statics?.some((st) => st.kind === 'onlyFromGy')).map((c) => [c, false]);
-    { const lier = pl.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'lierFlashback')); // v1.170: Lier — the card is cast for its mana cost and exiled after
-      for (const c of pl.graveyard) if (c.def.types.includes('instant') || c.def.types.includes('sorcery')) { if (lier) { if (c.flags.castFromGyTurn !== this.turn) { c.flags.castFromGyTurn = c.flags.fbTurn = c.flags.lier = this.turn; } } else if (c.flags.lier === this.turn) { delete c.flags.castFromGyTurn; delete c.flags.fbTurn; delete c.flags.lier; } } }
+    { const lier = !half && pl.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'lierFlashback')); // v1.170: Lier — the card is cast for its mana cost and exiled after
+      for (const c of pl.graveyard) if (!half && (c.def.types.includes('instant') || c.def.types.includes('sorcery'))) { if (lier) { if (c.flags.castFromGyTurn !== this.turn) { c.flags.castFromGyTurn = c.flags.fbTurn = c.flags.lier = this.turn; } } else if (c.flags.lier === this.turn) { delete c.flags.castFromGyTurn; delete c.flags.fbTurn; delete c.flags.lier; } } }
     for (const c of pl.graveyard) if (!c.def.isLand) {
       if (c.def.kw?.flashback) castable.push([c, 'flashback']);
       else if (typeof c.def.kw?.harmonize === 'string') { if (this.harmPool(pl, c).length) castable.push([c, 'harmonize']); } // v1.172 (fixer A)
@@ -2723,6 +2729,8 @@ export class Game {
     for (const c of pl.graveyard) if (c.flags.castFromGyTurn === this.turn && !c.def.isLand && !castable.some(([k]) => k === c)) castable.push([c, false]);
     // v1.156: a foretold card, on a later turn than the one it was foretold.
     for (const c of pl.exile) if (c.flags.foretold != null && c.flags.foretold < this.turn && c.owner === pl) castable.push([c, 'foretell']);
+    // v1.173: a card on an adventure (715.3d): the caster may play it from exile, but not as an Adventure again.
+    if (!half) for (const q of this.players) for (const c of q.exile) if (c.flags.onAdventure === pl.index) { if (!c.def.isLand) { if (!castable.some(([k, m]) => k === c && !m)) castable.push([c, false]); } else if (sorc && pl.landsPlayed < this.landCap(pl) && !acts.some((z) => z.card === c)) acts.push({ type: 'land', card: c, label: `Play ${c.def.name} (from exile)` }); }
     // v1.157: a card exiled by Warp (for its normal cost) or plotted (free, sorcery timing), on a later turn.
     for (const c of pl.exile) if (c.owner === pl && !c.def.isLand) { if (c.flags.warped != null && c.flags.warped < this.turn) castable.push([c, false]); if (c.flags.plotted != null && c.flags.plotted < this.turn && sorc) castable.push([c, 'plot']); }
     // v1.155: Maralen, Fae Ascendant — once each turn, a small enough spell from among the cards exiled with her this turn, free.
@@ -2786,6 +2794,7 @@ export class Game {
     // Darksteel Monolith: once each turn, {0} instead of the mana cost for a colorless spell from your hand.
     if (pl.monolithTurn !== this.turn && pl.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'monolithAlt'))) for (const c of pl.hand) if (!c.def.isLand && !c.def.colors.length && costTotal(c.def.cost) > 0) castable.push([c, 'monolith']);
     for (const [c, fb] of castable) {
+      if (half && !half.has(c)) continue;
       if (c.def.castBeforeAttack && (['combat', 'main2', 'end', 'cleanup'].includes(this.phase) || this.combat)) continue; // v1.170: Master Warcraft
       if (c.def.isLand || silenced) continue;
       if (!fb && c.def.manaCostStr === '' && !c.def.halves && !c.def.freeIfCommander && !c.def.isTokenDef && ['hand', 'library', 'graveyard'].includes(c.zone)) continue; // v1.161: no mana cost = it can't be cast (Evermind, Ancestral Vision), only spliced, suspended or cast free
@@ -2805,14 +2814,20 @@ export class Game {
       acts.push({ type: 'cast', card: c, flashback: fb, label: `${verb2}${extra ? ` (+${extra} tax)` : ''}${c.zone === 'exile' ? ' (from exile)' : ''}` });
       if (!fb && c.def.kw?.overload && c.zone === 'hand' && c.def.overloadSpell && !c.def.overloadSpell.unhandled.length) { const oc = this.castCost(c, { alt: 'overload' }); if (planPayment(this, pl, oc.cost, 0, oc.extra)) acts.push({ type: 'cast', card: c, flashback: 'overload', label: `Overload ${c.def.name}` }); }
     }
-    if (!silenced && !noHand) for (const c of [...pl.hand, ...pl.command]) if (c.def.omen && !unhandledOf(c.def.omen).length) { // v1.172 (fixer A): the Omen half
-      const real = c.def; const o = c.def = real.omen;
-      try {
-        if (!(sorc || o.types.includes('instant') || this.flashGranted(pl, o)) || pl.spellsDone === this.turn) continue;
-        const { cost, extra, convoke } = this.castCost(c, {}); const opt = { convoke, artifact: false, subtypes: o.subtypes, supertypes: o.supertypes, colors: o.colors, creature: false, types: o.types };
-        if (!planPayment(this, pl, cost, cost.X ? 1 : 0, extra, opt) || !this.castHasTargets(pl, c)) continue;
-        acts.push({ type: 'cast', card: c, flashback: 'omen', label: `Cast ${o.name} (Omen of ${real.frontName || real.name})` });
-      } finally { c.def = real; }
+    if (half) return acts;
+    // ---- v1.173 (fixer A, part 1) ---- the Omen (720) or Adventure (715) half, from any place the card may be cast. What may be cast,
+    // when and for how much is judged by the half's own characteristics (715.3a), so the same rules above are asked again with its definition.
+    if (!silenced) {
+      const top = pl.library[pl.library.length - 1]; const sw = [];
+      for (const c of [...pl.hand, ...pl.command, ...pl.graveyard, ...this.players.flatMap((q) => q.exile), ...(top ? [top] : [])]) if (c.def.omen && (!pl.isAI || !unhandledOf(c.def.omen).length)) sw.push([c, c.def]);
+      if (sw.length) {
+        const flash = this._topFlash; let more = [];
+        for (const [c, d] of sw) c.def = d.omen;
+        try { more = this.legalActions(pl, { instantOnly, half: new Set(sw.map(([c]) => c)) }); } finally { for (const [c, d] of sw) c.def = d; this._topFlash = flash; }
+        for (const a of more) { const c = a.card; if (a.type !== 'cast' || !c.def.omen || (a.flashback && !['citadel', 'freeType', 'fist', 'monolith'].includes(a.flashback))) continue;
+          const o = c.def.omen; const tax = c.zone === 'command' ? this.commanderTax(c) : 0; const how = a.flashback === 'citadel' ? ` (pay ${o.cmc} life)` : a.flashback === 'freeType' || a.flashback === 'monolith' ? ' (free)' : a.flashback === 'fist' ? ' (other cost)' : '';
+          acts.push({ ...a, flashback: a.flashback ? `omen:${a.flashback}` : 'omen', label: `Cast ${o.name} (${o.subtypes.includes('adventure') ? 'Adventure' : 'Omen'} of ${c.def.frontName || c.def.name})${how}${tax ? ` (+${tax} tax)` : ''}${c.zone === 'hand' || c.zone === 'command' ? '' : ` (from ${c.zone})`}` }); }
+      }
     }
     // v1.156: Foretell (702.143) — during your turn, pay {2} and exile the card face down.
     if (this.activePlayer() === pl && !this.stack.length) for (const c of pl.hand) if (typeof c.def.kw?.foretell === 'string' && this.canAfford(pl, parseCost('{2}'))) acts.push({ type: 'foretell', card: c, label: `Foretell ${c.def.name} ({2}; cast it on a later turn for ${c.def.kw.foretell.toUpperCase()})` });
@@ -3426,9 +3441,10 @@ export class Game {
       try { const r = await this.castSpell(pl, card, { ...opts, harmDone: true }); if (q && !r) q.tapped = false; else if (q) { this.log(`${pl.name} taps ${q.def.name} for harmonize.`); } return r; } finally { this._harmTap = was; }
     }
     // v1.172 (fixer A): Omen (720) — the card is cast as its Omen half; it's shuffled into its owner's library as it resolves.
-    if (opts.flashback === 'omen' && !opts.omen) {
+    // v1.173: 'omen:<way>' = the half, cast another way (Bolas's Citadel, without paying …).
+    if (/^omen(:|$)/.test(opts.flashback || '') && !opts.omen) {
       const real = card.def; if (!real.omen) return false; card.permDef = real; card.def = real.omen;
-      const r = await this.castSpell(pl, card, { ...opts, flashback: undefined, omen: true });
+      const r = await this.castSpell(pl, card, { ...opts, flashback: opts.flashback.slice(5) || undefined, omen: true });
       if (!r && card.permDef === real) { card.def = real; delete card.permDef; }
       return r;
     }
@@ -3703,7 +3719,8 @@ export class Game {
     if (altMode === 'borderpost') { const bl = pl.battlefield.filter((q) => q.def.isLand && (q.def.supertypes || []).includes('basic')); const pick = pl.isAI ? [...bl].sort((x1, x2) => x2.tapped - x1.tapped)[0] : (bl.length === 1 ? bl[0] : (await pl.ctrl.chooseCards(this, pl, { title: 'Return a basic land you control to your hand', cards: bl, min: 1, max: 1 }))[0]); if (pick) { await this.moveCard(pick, 'hand'); this.log(`${pl.name} returns ${pick.def.name} to hand to cast ${def.name}.`); } }
     if (altMode === 'monolith') { pl.monolithTurn = this.turn; this.log(`${pl.name} pays {0} for ${def.name} (Darksteel Monolith).`); }
     if (altMode === 'harmonize') { item.flashback = true; if (this._harmTap) this.queueEvent('tapped', { subject: this._harmTap, player: pl }); } // v1.172 (fixer A): exiled as it leaves the stack
-    if (opts.omen) item.omen = true;
+    if (opts.omen) item[def.subtypes.includes('adventure') ? 'adventure' : 'omen'] = true;
+    delete card.flags.onAdventure;
     if (altMode === 'jumpstart') item.flashback = true; // exiled as it resolves or leaves the stack
     if (altMode === 'half2' && def.aftermath) item.flashback = true; // aftermath: exiled afterwards
     if (card.isCopy && (card.preparedFrom || card.cipherCopy || card.castCopy)) item.isCopy = true; // v1.150: a cast copy (Psionic Ritual) // v1.125: a prepared spell is a copy — it ceases to exist afterwards
@@ -3932,10 +3949,10 @@ export class Game {
     // Instant / sorcery: check targets are still legal.
     const anyTargeted = item.chosen.targets.some((t) => t && t.length);
     const stillLegal = item.chosen.targets.map((ts) => (ts || []).filter((t) => this.targetStillLegal(t)));
-    if (anyTargeted && stillLegal.every((t) => !t.length) && item.chosen.effects.every((e) => e.target || e.type === 'counter')) {
+    if (anyTargeted && stillLegal.every((t) => !t.length)) { // v1.173: every target gone = the whole spell does nothing, also its untargeted parts (608.2b)
       this.log(`${def.name} fizzles (no legal targets).`);
     } else {
-      this.log(`${def.name} resolves.`); if (item.omen) item.shuffleBack = true;
+      this.log(`${def.name} resolves.`); if (item.omen) item.shuffleBack = true; if (item.adventure) item.adventured = true;
       if (item.gift) await this.giveGift(item.gift, def.kw.gift, pl);
       await this.runEffects(item.chosen.effects, { source: card, controller: pl, targets: stillLegal, chosenAll: item.chosen.targets, x: item.x, item });
       if (spell.unhandled.length) await this.assist(pl, card, spell.unhandled);
@@ -3953,6 +3970,11 @@ export class Game {
     card.zone = null;
     if (item.shuffleBack) { this.put(card, card.owner, 'library'); this.shuffleLibrary(card.owner); this.io.update(); return; }
     if (item.rebound && item.fromHand && !item.flashback) { this.put(card, card.owner, 'exile'); card.flags.rebound = true; this.log(`${def.name} is exiled with rebound.`); this.io.update(); return; }
+    if (item.adventure && item.adventured && !card.isToken) { // v1.173 (fixer A): it goes on an adventure (715.3d); put() gives it back its normal characteristics
+      const aName = def.name; this.put(card, card.owner, 'exile');
+      if (card.isCommander && !(await card.owner.ctrl.yesNo(this, card.owner, `${aName} resolved. Leave ${card.def.frontName || card.def.name} in exile, so ${pl === card.owner ? 'you' : pl.name} can ${card.def.isLand ? 'play' : 'cast'} it from there? (No: put it into the command zone.)`, card))) { await this.moveCard(card, 'command'); this.io.update(); return; }
+      card.flags.onAdventure = pl.index; this.log(`${card.def.frontName || card.def.name} is on an adventure: ${pl.name} may ${card.def.isLand ? 'play' : 'cast'} it from exile.`); this.io.update(); return;
+    }
     if (item.buyback && !item.flashback && !item.toExile) { this.put(card, card.owner, 'hand'); this.log(`${def.name} returns to ${card.owner.name}'s hand (buyback).`); this.io.update(); return; }
     if (item.toBottom && !item.flashback && !item.toExile) { this.put(card, card.owner, 'library', false); this.log(`${def.name} is put on the bottom of ${card.owner.name}'s library.`); this.io.update(); return; } // v1.169
     this.put(card, card.owner, item.flashback || item.toExile ? 'exile' : 'graveyard');
@@ -4373,7 +4395,7 @@ export class Game {
     if (on.castFrom && ctx.castRec?.from !== on.castFrom) return false;
     if (on.castChosenColor && !(src.flags.chosenColor && this.colorsOf(subj).includes(src.flags.chosenColor))) return false;
     if (on.notFromHand && ctx.fromHand) return false;
-    if (on.castAdventure && !(subj?.def?.adventure || /adventure/i.test(`${subj?.def?.sf?.layout || ''} ${(subj?.def?.sf?.card_faces || []).map((z) => z.type_line).join(' ')}`))) return false;
+    if (on.castAdventure && !this.hasAdventure(subj?.def)) return false;
     if (on.castX && !/\{X\}/i.test(subj?.def?.sf?.mana_cost || subj?.def?.manaCostStr || '')) return false;
     if (on.door && ctx.door !== on.door) return false; // v1.172: Rooms
     if (on.twoTypes && new Set(subj?.def?.types || []).size < 2) return false; // v1.172: Rendmaw
@@ -5502,6 +5524,13 @@ export class Game {
       case 'moveAllCounters': { const [from, to] = perms; if (!from || !to || from === to) return; const kinds = Object.entries(from.counters).filter(([, v]) => v > 0); if (!kinds.length) return;
         for (const [k, v] of kinds) { const m = pl.isAI ? v : Math.max(0, Math.min(v, (await pl.ctrl.chooseX(this, pl, source, v)) ?? v)); if (!m) continue; from.counters[k] -= m; this.addCounters(to, k, m); } this.log(`Counters move from ${from.def.name} to ${to.def.name}.`); return; }
       case 'copyArtifactX': { const cs = pl.battlefield.filter((q) => q !== source && q.def.types.includes('artifact') && !q.isToken && q.def.sf && (q.def.cmc || 0) === x); if (!cs.length || source?.zone !== 'battlefield') return; const [q] = pl.isAI ? cs : await pl.ctrl.chooseCards(this, pl, { title: `${source.def.name}: become a copy of which artifact?`, cards: cs, min: 1, max: 1, purpose: 'copy', source }); if (!q) return; const was = source.def.name; source.def = makeDef({ ...q.def.sf }); this.log(`${was} becomes a copy of ${source.def.name}.`); return; }
+      // ---- v1.173 (fixer A, part 1: Adventures) ----
+      case 'milledPick': { const ok = (c) => c.zone === 'graveyard' && c.owner === pl && (!e.adventure || this.hasAdventure(c.def)) && (!e.filter.length || e.filter.some((f) => (f === 'permanent' ? c.def.isPermanentCard : f === 'nonland' ? !c.def.isLand : c.def.types.includes(f) || this.defHasSubtype(c.def, f, pl))));
+        const cs = (ctx.memo?.milled || []).filter(ok); if (!cs.length) { this.log(`${pl.name} finds no matching card among the milled cards.`); return; }
+        const k = Math.min(e.n, cs.length); const what = `${e.filter.join(' or ')}${e.filter.length ? ' ' : ''}card${e.n > 1 ? 's' : ''}`; const where = e.to === 'hand' ? 'into your hand' : 'onto the battlefield';
+        const got = e.all || (cs.length === 1 && !e.upTo) ? cs : pl.isAI ? [...cs].sort((q1, q2) => (e.filter.includes('land') && e.filter.length === 1 ? 0 : (q2.def.cmc || 0) - (q1.def.cmc || 0))).slice(0, k) : (await pl.ctrl.chooseCards(this, pl, { title: `Put ${e.upTo ? `up to ${k}` : k} ${what} ${where}`, cards: cs, min: e.upTo ? 0 : k, max: k, purpose: e.to === 'hand' ? 'regrow' : 'return', source })) || [];
+        for (const c of got) await this.moveCard(c, e.to, e.to === 'battlefield' ? { controller: pl } : {});
+        if (got.length) this.log(`${pl.name} puts ${got.map((c) => c.def.name).join(', ')} ${e.to === 'hand' ? 'into their hand' : 'onto the battlefield'}.`); return; }
       // ---- v1.172 (fixer A, part 3: Living Energy) ----
       case 'markTarget': ctx.memo.marked = perms[0] || null; return;
       case 'payEnergy': {
@@ -7079,7 +7108,7 @@ export class Game {
       case 'exileUntilPut': { const got = []; const rest = []; const want = Math.max(0, this.num(e.n, x)); while (got.length < want && pl.library.length) { const c = pl.library[pl.library.length - 1]; await this.moveCard(c, 'exile'); if (c.zone !== 'exile') continue; const perm = !c.def.types.some((ty) => ty === 'instant' || ty === 'sorcery'); (perm && (e.filter === 'permanent' || !c.def.isLand) ? got : rest).push(c); }
         this.log(`${pl.name} exiles ${got.length + rest.length} cards${got.length ? `, finding ${got.map((c) => c.def.name).join(', ')}` : ''}.`);
         for (const c of got) { const toBf = !e.orHand || pl.isAI || await pl.ctrl.yesNo(this, pl, `Put ${c.def.name} onto the battlefield? (No: into your hand)`, c); await this.moveCard(c, toBf ? 'battlefield' : 'hand', toBf ? { controller: pl } : {}); } return; }
-      case 'exileTopEachPlay': for (const o of this.opponents(pl)) { const c = o.library[o.library.length - 1]; if (!c) continue; await this.moveCard(c, 'exile'); if (c.zone === 'exile') { Object.assign(c.flags, { playBy: pl, playUntil: 1e9, faceDown: true }); this.log(`${pl.name} exiles the top card of ${o.name}'s library face down and may play it.`); } } return; // Mindleecher
+      case 'exileTopEachPlay': for (const o of (e.target ? players : this.opponents(pl)).flatMap((q) => Array(e.n || 1).fill(q))) { const c = o.library[o.library.length - 1]; if (!c) continue; await this.moveCard(c, 'exile'); if (c.zone === 'exile') { Object.assign(c.flags, { playBy: pl, playUntil: 1e9, faceDown: true }); this.log(`${pl.name} exiles the top card of ${o.name}'s library face down and may play it.`); } } return; // Mindleecher
       case 'reanimateTotalPower': { const pw = (c) => Math.max(0, parseInt(c.def.power, 10) || 0); const cs = pl.graveyard.filter((c) => c.def.isCreature); if (!cs.length) return; let left = e.max; // Nethroi
         const picks = pl.isAI ? [...cs].sort((a2, b2) => (b2.def.cmc || 0) - (a2.def.cmc || 0)).filter((c) => pw(c) <= left && ((left -= pw(c)), true)) : (await pl.ctrl.chooseCards(this, pl, { title: `Return creature cards with total power ${e.max} or less`, cards: cs, min: 0, max: cs.length, purpose: 'reanimate' }) || []).filter((c) => pw(c) <= left && ((left -= pw(c)), true));
         for (const c of picks) await this.moveCard(c, 'battlefield', { controller: pl }); if (picks.length) this.log(`${pl.name} returns ${picks.map((c) => c.def.name).join(', ')} to the battlefield.`); return; }
@@ -8360,7 +8389,7 @@ export class Game {
       case 'impulse': {
         const k = this.num(e.n, x); const got = [];
         if (e.noPlay) { for (let i = 0; i < k && pl.library.length; i++) { const c = pl.library[pl.library.length - 1]; await this.moveCard(c, 'exile'); if (source?.id && c.zone === 'exile') c.flags.exiledWith = source.id; got.push(c.def.name); } if (got.length) this.log(`${pl.name} exiles ${got.join(', ')} from the top of their library.`); return; }
-        for (let i = 0; i < k && pl.library.length; i++) { const c = pl.library[pl.library.length - 1]; await this.moveCard(c, 'exile'); (ctx.memo?.exiled || []).push(c); this.lastAffected = c; c.flags.playBy = pl; c.flags.playUntil = (pl.turnsTaken || 0) + 1; if (e.eot) c.flags.playOnlyTurn = this.turn; if (e.castOnly) c.flags.castOnly = true; got.push(c.def.name); }
+        for (let i = 0; i < k && pl.library.length; i++) { const c = pl.library[pl.library.length - 1]; await this.moveCard(c, 'exile'); (ctx.memo?.exiled || []).push(c); this.lastAffected = c; c.flags.playBy = pl; c.flags.playUntil = (pl.turnsTaken || 0) + 1; if (e.eot) c.flags.playOnlyTurn = this.turn; if (e.castOnly) c.flags.castOnly = true; if (e.nextEnd) { c.flags.playToEnd = true; if (this.activePlayer() === pl && !['end', 'cleanup'].includes(this.phase)) c.flags.playOnlyTurn = this.turn; } /* v1.173 */ got.push(c.def.name); }
         if (e.onlyIf) { const c = this.lastAffected; if (c?.zone === 'exile' && !this.cardMatchesText(c.def, e.onlyIf)) { delete c.flags.playBy; delete c.flags.playUntil; delete c.flags.castOnly; this.log(`${pl.name} exiles ${got.join(', ')}.`); return; } } // v1.168: Rundvelt Hordemaster
         this.log(`${pl.name} exiles ${got.join(', ')} and may play ${got.length > 1 ? 'them' : 'it'}.`);
         // v1.150: "Choose one of them. … you may play that card." (Fireglass Mentor, Riverwheel Sweep) — only the chosen card stays playable.

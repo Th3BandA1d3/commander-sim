@@ -21,6 +21,8 @@ export const PERSONALITIES = {
 export const PERSONALITY_KEYS = Object.keys(PERSONALITIES);
 export const randomPersonality = () => PERSONALITY_KEYS[Math.floor(Math.random() * PERSONALITY_KEYS.length)];
 
+const castDef = (a) => (/^omen(:|$)/.test(a.flashback || '') ? a.card.def.omen : a.card.def); // the Omen or Adventure half being cast (v1.173)
+
 export class AIController {
   constructor(difficulty = 'normal', personality = 'balanced') {
     const base = PROFILES[difficulty] || PROFILES.normal;
@@ -310,13 +312,14 @@ export class AIController {
     const rnd = (Math.random() - 0.5) * 2 * this.profile.randomness * 3;
     if (a.type === 'land') return 100;
     if (a.type === 'cast') {
-      const d = a.flashback === 'omen' ? a.card.def.omen : a.card.def; // v1.172 (fixer A)
+      const d = castDef(a); // v1.172 (fixer A)
       const sp = d.halves ? g.spellFor(d, a.flashback) : d.spell; // split cards: the half (or both halves) being cast
       let v;
       if (sp) {
         if (sp.effects.some((e) => e.type === 'counter')) return -1; // only in response
         v = this.effectsValue(g, pl, sp.effects, a.card, { combat }) + (sp.unhandled.length ? d.cmc * 0.5 : 0);
         if (a.flashback === 'fuse') v += 0.5;
+        if (d !== a.card.def && d.subtypes.includes('adventure') && v > 0.5) v += 1.5; // v1.173: the card isn't used up, its other half can be cast later
         const removal = sp.effects.some((e) => ['destroy', 'exile', 'damage', 'bounce'].includes(e.type) && e.target);
         const fast = d.types.includes('instant') || d.keywords.has('flash');
         if (removal && v < (fast && !instant && this.profile.holdInstants ? 4.5 : 2.5)) return -1;
@@ -441,8 +444,8 @@ export class AIController {
     for (const a of acts) {
       let s = this.scoreAction(g, pl, a);
       if (s <= bestS) continue;
-      if (reserve && a.type === 'cast' && !a.card.def.isLand) {
-        const after = totalAvailable(g, pl) - a.card.def.cmc;
+      if (reserve && a.type === 'cast' && !castDef(a).isLand) {
+        const after = totalAvailable(g, pl) - castDef(a).cmc;
         if (after < reserve && s < 6) s -= 2;
       }
       if (s > bestS) { best = a; bestS = s; }
@@ -474,8 +477,8 @@ export class AIController {
     let best = null; let bestS = combat ? 2.5 : (when === 'end' && (nextIsMe || g.activePlayer() === pl) ? 1 : 3);
     for (const a of acts) {
       if (a.type !== 'cast' && a.type !== 'activate') continue;
-      if (a.type === 'cast' && a.card.def.spell?.effects.some((e) => e.type === 'counter')) continue;
-      if (combat && a.type === 'cast' && a.card.def.isCreature) continue;
+      if (a.type === 'cast' && castDef(a).spell?.effects.some((e) => e.type === 'counter')) continue;
+      if (combat && a.type === 'cast' && castDef(a).isCreature) continue;
       if (combat && g.combat) {
         const myCreatureIn = g.combat.attackers.some((x) => x.attacker.controller === pl || x.blockers.some((b) => b.controller === pl)) || g.combat.attackers.some((x) => x.defender === pl);
         if (!myCreatureIn) continue;
@@ -489,7 +492,7 @@ export class AIController {
 
   async respond(g, pl, acts, top) {
     if (top.controller === pl) return { type: 'pass' };
-    const counters = acts.filter((a) => (a.type === 'cast' && a.card.def.spell?.effects.some((e) => e.type === 'counter' && g.counterMatches(e, top, pl)))
+    const counters = acts.filter((a) => (a.type === 'cast' && castDef(a).spell?.effects.some((e) => e.type === 'counter' && g.counterMatches(e, top, pl)))
       || (a.type === 'activate' && (a.perm.def.activated[a.index]?.effects || []).some((e) => e.type === 'counter' && g.counterMatches(e, top, pl))));
     if (!counters.length) return { type: 'pass' };
     const d = top.card.def;
@@ -500,7 +503,7 @@ export class AIController {
     if (d.spell?.effects.some((e) => e.type === 'destroyAll' || e.type === 'exileAll')) danger += this.boardValue(g, pl) * 0.5;
     if (top.card.isCommander) danger += 2;
     danger += this.threat(g, pl, top.controller) * 0.05;
-    if (danger >= this.profile.counterThreshold + Math.random() * 2) return minBy(counters, (a) => (a.type === 'activate' ? -1 : a.card.def.cmc));
+    if (danger >= this.profile.counterThreshold + Math.random() * 2) return minBy(counters, (a) => (a.type === 'activate' ? -1 : castDef(a).cmc));
     return { type: 'pass' };
   }
 
