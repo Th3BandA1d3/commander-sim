@@ -2009,6 +2009,18 @@ export class HumanController {
     });
   }
 
+  // v1.172: divided damage — how much this target gets (at least 1).
+  async divideUp(g, pl, card, max, title) {
+    if (this.view.dead) return new Promise(() => {});
+    return new Promise((resolve) => {
+      const s = sheet(`<h3>${h(title)}</h3>${card ? this.askCard(card) : ''}<div class="xrow"><input type="range" min="1" max="${max}" value="1"><b>1</b></div><div class="acts"><button class="btn go">Deal <span>1</span></button></div>`, { dismissable: false });
+      s.el.querySelector('.askcard')?.addEventListener('click', () => this.view.showPeek(card));
+      const r = s.el.querySelector('input');
+      r.addEventListener('input', () => { s.el.querySelector('.xrow b').textContent = r.value; s.el.querySelector('.btn span').textContent = r.value; });
+      s.el.querySelector('.btn').addEventListener('click', () => { s.close(); resolve(+r.value); });
+    });
+  }
+
   // Infinite combo: how many more times should it repeat? A number, ∞, or stop now.
   async chooseLoop(g, pl, info) {
     if (this.view.dead) return new Promise(() => {});

@@ -546,6 +546,18 @@ rule(/^(create an x\/x [a-z]+ [a-z]+ creature token), where x is the amount of \
 rule(/^(?:you )?get an amount of \{e\} +equal to the amount of mana spent to cast that spell$/, () => ({ type: 'energy', n: 'x', xCount: '@spentOnThat' })); // Aetherflux Conduit
 rule(/^(?:you may )?cast any number of spells from your hand without paying their mana costs$/, () => ({ type: 'castHandFree' }));
 rule(/^double the number of each kind of counter you have$/, () => ({ type: 'doubleMine' })); // Aetheric Amplifier
+// ---- v1.172 (fixer B, part 1) ----
+rule(/^if that spell's power is (\d+) or (greater|less), (.+)$/, (m) => { const r = parseEffectText(m[3] + '.'); return r.effects.length && !r.unhandled.length ? r.effects.map((e) => ({ ...e, cond: { k: 'spellPower', n: +m[1], less: m[2] === 'less' } })) : null; }); // Eshki
+rule(/^(?:you may )?put a permanent card with mana value less than or equal to that damage from your hand onto the battlefield$/, () => ({ type: 'putFromHand', filter: 'permanent', land: true, maxAmt: true })); // Broodcaller Scourge
+rule(/^(?:~|it) deals damage to each opponent equal to the number of cards in that player's hand$/, () => ({ type: 'handBurn' })); // Stormbreath Dragon
+rule(/^create a token that's a copy of target permanent, except it's an? (\d+)\/(\d+) ([a-z]+) creature with ([a-z ,]+?) in addition to its other types$/, (m) => { const k = kwList(m[4]); return k.length && isSubtype(m[3]) ? { type: 'copyToken', target: parseTarget('target permanent'), except: { types: ['Creature'], subs: [m[3][0].toUpperCase() + m[3].slice(1)], pt: [+m[1], +m[2]], kws: k } } : null; }); // Will of the Temur
+rule(/^(?:you may )?play them until the end of your next turn$/, () => ({ type: 'playItNextTurnMark' })); // Zenith Festival
+rule(/^put any number of land cards from your hand onto the battlefield( tapped)?$/, (m) => ({ type: 'handLands', tapped: !!m[1] })); // Wrenn and Seven
+rule(/^create an? (white|blue|black|red|green) ([a-z]+) creature token with ([a-z ,]+?) and "(?:~|this token|this creature)'s power and toughness are each equal to the number of ([a-z ]+?) you control\.?"$/, (m) => { const k = kwList(m[3]); return k.length ? { type: 'cdaToken', color: COLOR_WORDS[m[1]], sub: m[2], kws: k, of: m[4] } : null; });
+rule(/^return all permanent cards from your graveyard to your hand$/, () => ({ type: 'gyAllToHand', filter: 'permanent' }));
+rule(/^you get an emblem with "you have no maximum hand size\.?"$/, () => ({ type: 'emblem', emblem: 'noMaxHand', text: 'You have no maximum hand size.' }));
+rule(/^(?:delirium — )?then if there are four or more card types among cards in your graveyard, create an x\/x ([a-z]+) ([a-z]+) (?:creature )?token, where x is the total mana value of permanents destroyed this way$/, (m) => { const f = [parseOne(`create an x/x ${m[1]} ${m[2]} creature token`)].flat(); return f.length === 1 && f[0]?.type === 'token' ? { ...f[0], xCount: '@destroyedMv', cond: { k: 'gy', what: 'card types among cards', min: 4 } } : null; }); // Convert to Slime
+rule(/^if two cards that share all their card types were milled this way, sacrifice ~$/, () => ({ type: 'covenant' })); // Demonic Covenant
 // ---- v1.171 (eleventh part) ----
 rule(/^discard all the cards in your hand$/, () => ({ type: 'discardHandOpt', must: true })); // Path of the Pyromancer
 rule(/^add \{r\} for each card discarded this way, then draw that many cards plus one$/, () => ({ type: 'pyromancer' }));
@@ -1200,9 +1212,10 @@ function parseDig(t) {
   const fm = /(?:reveal|put) (?:up to \w+ |an? |any number of )?([a-z ,/]*?)(?:cards? )?(?:with (?:total )?mana value [^,]+ )?(?:from among them|of them)/.exec(rest);
   let filter = fm ? fm[1].replace(/^(one|two|three)\s*/, '').trim() : '';
   if (/^(of|them)$/.test(filter)) filter = '';
+  const am = !fm && /put all (?:the )?([a-z ,/]+?) cards? revealed this way/.exec(rest); if (am) filter = am[1].trim().replace(/ and(?:\/or)? /g, ' or '); // v1.172: "put all land cards revealed this way" took every card
   // Ao, the Dawn Sky: "…nonland permanent cards with total mana value 4 or less from among them onto the battlefield."
   const tm = /with total mana value (\d+) or less/.exec(rest);
-  return { type: 'dig', n: m[1], take, filter, ...(tm ? { maxTotalMv: +tm[1] } : {}), dest: /onto the battlefield/.test(rest) && !/into your hand/.test(rest) ? 'battlefield' : 'hand', rest: /into your graveyard/.test(rest.split('rest')[1] || '') ? 'graveyard' : 'bottom' };
+  return { type: 'dig', n: m[1], take, filter, ...(tm ? { maxTotalMv: +tm[1] } : {}), ...(am ? { all: true } : {}), dest: /onto the battlefield/.test(rest) && !/into your hand/.test(rest) ? 'battlefield' : 'hand', rest: /into your graveyard/.test(rest.split('rest')[1] || '') ? 'graveyard' : 'bottom' };
 }
 
 function splitSentences(text) {
@@ -1397,6 +1410,16 @@ const WHOLE = [
   [/^create a colorless equipment artifact token named ([a-z' ]+)\. it has ([a-z ]+), "([^"]+?),?" and equip (\{\d+\})\.?$/i, (m) => { const kws = m[2].split(/, /); if (!kws.every((k) => KEYWORDS.includes(k.toLowerCase()))) return null; const line = m[3].replace(/^./, (z) => z.toUpperCase()).replace(/\.?$/, '.'); const text = `${kws.map((k) => k[0].toUpperCase() + k.slice(1)).join(', ')}\n${line}\nEquip ${m[4]}`; const name = m[1].replace(/\b[a-z]/g, (z) => z.toUpperCase());
     const d = makeDef({ name, type_line: 'Token Artifact — Equipment', oracle_text: text, mana_cost: '', cmc: 0, colors: [], color_identity: [], keywords: [], oracle_id: `token:${name}` }); return unhandledOf(d).length ? null : [{ type: 'gearToken', name, text, typeLine: 'Token Artifact — Equipment' }]; }], // Nahiri, the Lithomancer
   [/^prevent all damage that would be dealt to you and planeswalkers you control this turn by sources you don't control\. if damage from a creature source is prevented this way, ~ deals that much damage to that creature\. if damage from a noncreature source is prevented this way, ~ deals that much damage to the source's controller\.?$/i, () => [{ type: 'comeuppance' }]], // Comeuppance
+  // ---- v1.172 (fixer B, part 1: Temur Roar, Death Toll) ----
+  [/^choose target ([a-z]+ or [a-z]+) an opponent controls\. for as long as ~ remains on the battlefield, gain control of that permanent, it loses all abilities, and it can't attack or block\.?$/i, (m) => { const [s2, ty] = m[1].toLowerCase().split(' or '); return isSubtype(s2) && ['artifact', 'creature', 'enchantment', 'land'].includes(ty) ? [{ type: 'oppDragon', target: { ...parseTarget(`target ${ty} an opponent controls`), orSub: s2 } }] : null; }], // Opportunistic Dragon
+  [/^(?:council's dilemma — )?starting with you, each player votes for wild or free\. reveal cards from the top of your library until you reveal a creature card for each wild vote\. put those creature cards onto the battlefield, then shuffle the rest into your library\. you may put a permanent card from your hand onto the battlefield for each free vote\.?$/i, () => [{ type: 'vote', options: ['wild', 'free'] }, { type: 'stampede' }]], // Selvala's Stampede
+  [/^(?:you may )?exile any number of cards from your graveyard with four or more card types among them\. if you do, put a permanent card from among them onto the battlefield with a finality counter on it\.?$/i, () => [{ type: 'winter' }]], // Winter, Cynical Opportunist
+  [/^create an? (.+? creature token), then mill a card\. if an? ([a-z]+) card was milled this way, put a loyalty counter on ~ and repeat this process\.?$/i, (m) => { const f = [parseOne(`create a ${m[1].toLowerCase()}`)].flat(); return f.length === 1 && f[0]?.type === 'token' ? [{ type: 'grist', token: f[0], sub: m[2].toLowerCase() }] : null; }], // Grist
+  [/^each opponent may discard a card\. if they don't, they lose (\d+) life\. repeat this process (\w+) more times\.?$/i, (m) => [{ type: 'onyx', n: +m[1], times: 1 + wordToNum(m[2].toLowerCase(), 1) }]], // Professor Onyx
+  [/^([^.]+)\. (look at the top \w+ cards of your library\. put one of them into your hand and the (?:rest|other) (?:into your graveyard|on the bottom of your library in (?:any|a random) order))\.?$/i, (m) => { const a = parseEffectText(m[1] + '.'); const d = a.effects.length && !a.unhandled.length && parseDig(m[2] + '.'); return d ? [...a.effects, d] : null; }], // Professor Onyx (+1)
+  [/^reveal cards from the top of your library until you reveal x creature cards\. put all (?:the )?creature cards revealed this way into your graveyard and the rest on the bottom of your library in a random order\.?$/i, () => [{ type: 'stickfingers' }]], // Old Stickfingers
+  [/^each player creates (an? .+? creature token(?: with [a-z ,]+)?)\. the tokens are goaded for the rest of the game\.?$/i, (m) => { const f = [parseOne(`create ${m[1].toLowerCase()}`)].flat(); return f.length === 1 && f[0]?.type === 'token' ? [{ type: 'goadGame', token: f[0] }] : null; }], // Rendmaw
+  [/^choose a card at random in your graveyard\. if it's a creature card, put it onto the battlefield\. otherwise, put it into your hand\.?$/i, () => [{ type: 'deadChant' }]], // Deadbridge Chant
   // ---- v1.171 (eleventh part: Call for Backup) ----
   [/^look at the top x cards of your library, where x is its power\. you may put a permanent card with mana value x or less from among them onto the battlefield\. put the rest on the bottom of your library in a random order\.?$/i, () => [{ type: 'woodwurm' }]], // Emergent Woodwurm
   [/^for each attacking modified creature you control, create a tapped and attacking token that's a copy of that creature\. exile those tokens at end of combat\.?$/i, () => [{ type: 'mirrorStyle' }]], // Mirror-Style Master
@@ -2180,7 +2203,7 @@ rule(/^add that much mana of any one colou?r$/, () => ({ type: 'addMana', n: 'x'
 // Foot Chopper: "…you may sacrifice it. If you do, draw cards equal to its power."
 rule(/^draw cards equal to (?:its|that creature's|the sacrificed creature's) power$/, () => ({ type: 'draw', n: 'x', xCount: '@sacPower', cond: { k: 'didIt' } }));
 // ---- The Ur-Dragon (Draconic Domination) review (v36) ----
-rule(/^(?:then )?(?:you may )?put a permanent card from your hand onto the battlefield$/, () => ({ type: 'putFromHand', filter: 'permanent' }));
+rule(/^(?:then )?(?:you may )?put a permanent card from your hand onto the battlefield$/, () => ({ type: 'putFromHand', filter: 'permanent', land: true })); // v1.172: a land card is a permanent card too
 rule(/^draw that many cards$/, () => ({ type: 'draw', n: 'x', xCount: '@attackingSubtype' }));
 rule(/^choose a colou?r, then that player reveals their hand and discards all cards of that colou?r$/, () => ({ type: 'discardColor', who: 'that' }));
 rule(/^untap all nonland permanents you control$/, () => ({ type: 'untapAll', who: 'you', nonland: true }));
@@ -2242,11 +2265,12 @@ rule(/^target creature you control deals damage equal to its power to each other
 // Divided damage (rule 601.2d): "~ deals 4 damage divided as you choose among any number of targets" (Pyrotechnics),
 // "among one or two targets" (Forked Bolt), "among one, two, or three targets" (Arc Lightning), "among any number of
 // target creatures" (Fire Covenant). Each target gets at least 1; the split kills what it can first (see engine).
-rule(/^(?:~|it) deals (\d+|x) damage divided (?:as you choose |evenly )?among (any number of|one or two|one, two, or three|one, two, three, or four) (targets|target creatures|target creatures and\/or planeswalkers|target creatures and\/or players)$/, (m) => {
+rule(/^(?:~|it) deals (\d+|x) damage divided (?:as you choose |evenly )?among (any number of|one or two|one, two, or three|one, two, three, or four) (targets|target creatures|target creatures and\/or planeswalkers|target creatures and\/or players)( your opponents control)?$/, (m) => {
   const n = m[1] === 'x' ? 'x' : +m[1];
   const k = /four/.test(m[2]) ? 4 : /three/.test(m[2]) ? 3 : /two/.test(m[2]) ? 2 : n;
   const base = m[3] === 'targets' || /players/.test(m[3]) ? parseTarget('any target') : /planeswalkers/.test(m[3]) ? { ...parseTarget('target creature'), types: ['creature', 'planeswalker'] } : parseTarget('target creature');
   if (/players/.test(m[3])) base.types = ['creature'];
+  if (m[4]) { if (!/^target creatures(?! and\/or players)/.test(m[3])) return null; base.controller = parseTarget('target creature an opponent controls').controller; } // v1.172: Dragonlord Atarka
   return { type: 'damage', n, divided: true, target: { ...base, count: k, upTo: true, min: 1 } };
 });
 // "Regenerate it." (Boon of Erebos, Necrobite) — the creature an earlier sentence chose.
@@ -3976,6 +4000,10 @@ export function parseAbilities(def) {
     if (/^as ~ enters, choose a basic land type\.?$/.test(lower)) { def.flags.chooseLandType = true; continue; }
     if (/^as long as enchanted artifact isn't a creature, it's an artifact creature with power and toughness each equal to its mana value\.?$/.test(lower)) { def.statics.push({ kind: 'animateAttached', text: raw }); continue; }
     if ((m = /^you may have ~ enter as a copy of any (creature|artifact|equipment|artifact or creature) on the battlefield(, except it's an? ([a-z]+) in addition to its other types)?\.?$/.exec(lower))) { def.statics.push({ kind: 'cloneEnter', what: m[1], addType: m[3] || null, text: raw }); continue; }
+    // ---- v1.172 (fixer B, part 1) ----
+    if ((m = /^~ can't attack unless (you control .+?)\.?$/.exec(lower))) { const o = /^you control (\w+) or more other (.+)$/.exec(m[1]); const c = o ? { k: 'countPhrase', phrase: `other ${o[2]} you control`, min: wordToNum(o[1], 1) } : parseCond(m[1]); if (c?.k === 'count' || o) { def.statics.push({ kind: 'attackUnless', cond: c, text: raw }); continue; } } // Gadrak
+    if ((m = /^you may have ~ enter as a copy of a creature you control with power (\d+) or greater, except it's an? ([a-z]+) in addition to its other types and it has ([a-z ,]+?)\.?$/.exec(lower)) && isSubtype(m[2]) && kwList(m[3]).length) { def.statics.push({ kind: 'cloneEnter', what: 'creature', own: true, minPower: +m[1], except: { subs: [m[2][0].toUpperCase() + m[2].slice(1)], kws: kwList(m[3]) }, text: raw }); continue; } // Deceptive Frostkite
+    if ((m = /^as long as ~ isn't on the battlefield, it's an? (\d+)\/(\d+) ([a-z]+) creature in addition to its other types\.?$/.exec(lower))) { def.offBf = { p: m[1], t: m[2], sub: m[3] }; continue; } // Grist
     if ((m = /^~ can't attack unless defending player controls an? ([a-z]+)\.?$/.exec(lower))) { def.statics.push({ kind: 'attackIfDefLand', sub: m[1], text: raw }); continue; }
     if ((m = /^when you control no ([a-z]+?)s, sacrifice ~\.?$/.exec(lower))) { def.statics.push({ kind: 'sacIfNoLand', sub: m[1], text: raw }); continue; }
     // v1.122 (Alpha): Manabarbs, Mana Flare, Gauntlet of Might — handled by the mana payer, not as triggers.
@@ -4068,7 +4096,7 @@ export function parseAbilities(def) {
   for (const a of def.activated) if (a.cost?.more?.some((x) => x.pay === 'discardSelf' || x.pay === 'revealSelf')) a.fromHand = true; // v1.170: Channel, Bloodrush, Forecast
   // v1.170: "Whenever …, you may discard your hand. If you do, …": the step itself asks, and stops the rest when the answer is no.
   for (const t of def.triggers) if (t.optional && t.effects[0]?.type === 'discardHandOpt') { t.optional = false; t.effects[0] = { type: 'discardHandOpt', asked: true }; }
-  for (const t of def.triggers) for (const o of t.on || []) if (/^(?:desert|gate|cave|locus|lair|sphere)$/.test(o.subtype || '') && o.types?.length === 1 && o.types[0] === 'creature') o.types = ['land']; // v1.171: Hazezon — a Desert is a land
+  for (const t of def.triggers) for (const o of t.on || []) if (/^(?:desert|gate|cave|locus|lair|sphere|plains|island|swamp|mountain|forest)$/.test(o.subtype || '') && o.types?.length === 1 && o.types[0] === 'creature') o.types = ['land']; // v1.171: Hazezon — a Desert is a land
   if (def.triggers.some((t) => t.effects.some((e) => e.entersRevealed))) def.statics.push({ kind: 'etbCounters', n: '@revealed', counter: 'p1p1', text: 'Enters with X +1/+1 counters.' }); // v1.171: Naya Soulbeast
   if (def.statics.some((st) => st.kind === 'theater')) for (const t of def.triggers) for (const e of t.effects) if (e.type === 'impulse') e.noPlay = true; // v1.171: the static says when
   for (const a of def.activated) if ((a.effects || []).some((e) => e.type === 'cmdToBf')) a.fromCmd = true; // v1.170: Derevi
@@ -4080,6 +4108,13 @@ export function parseAbilities(def) {
   // v1.160: "permanents named ~" in an ability this card gives to others means this card's name, not theirs (Food Fight).
   for (const st of def.statics) if (st.kind === 'groupGrant' && !st.selfOnly && / named ~/.test(JSON.stringify(st.grant))) st.grant = JSON.parse(JSON.stringify(st.grant).split(' named ~').join(` named ${JSON.stringify(def.name.toLowerCase()).slice(1, -1)}`));
   def.unhandledStatic = def.unhandledStatic.map(dec); [...def.triggers, ...def.activated, ...def.loyaltyAbilities, def.spell].forEach(fix);
+  // v1.172: Grist — a creature card everywhere except on the battlefield. The card's usual definition is the creature; the engine
+  // (put) swaps it for bfDef, the plain planeswalker, on the battlefield and back again when it leaves.
+  if (def.offBf) {
+    const o = def.offBf; const bf = { ...def }; const [l2, r2 = ''] = String(def.typeLine || sf.type_line || '').split(' — ');
+    Object.assign(def, { types: [...def.types, 'creature'], subtypes: [...def.subtypes, o.sub], isCreature: true, power: o.p, toughness: o.t, typeLine: `${l2} Creature — ${[r2, o.sub[0].toUpperCase() + o.sub.slice(1)].filter(Boolean).join(' ')}` });
+    Object.defineProperty(def, 'bfDef', { value: bf }); Object.defineProperty(bf, 'awayDef', { value: def });
+  }
   return def;
 }
 
@@ -4346,6 +4381,10 @@ function parseTriggerWhole(p) {
   // ---- v1.172 (fixer A, part 1: Soulbond) ----
   if ((m = /^whenever (an? [a-z ]+?) you control is put into a graveyard, (.+)$/.exec(l))) return parseTriggerWhole(`whenever ${m[1]} you control is put into a graveyard from the battlefield, ${m[2]}`); // Aetherworks Marvel
   if ((m = /^whenever (~|donna) or a creature it's paired with is dealt damage, (?:~|donna) (deals .+)$/.exec(l))) return trig({ event: 'dealtDamage', self: true, orPaired: true }, `~ ${m[2]}`); // Donna Noble
+  // ---- v1.172 (fixer B, part 1) ----
+  if ((m = /^when ~ enters and whenever you play a card with two or more card types, (.+)$/.exec(l))) return trig([{ event: 'etb', self: true }, { event: 'cast', scope: 'you', twoTypes: true }, { event: 'landPlayed', scope: 'you', twoTypes: true }], m[1]); // Rendmaw
+  if ((m = /^whenever one or more ([a-z]+)s you control attack a player, (.+)$/.exec(l)) && isSubtype(m[1])) return trig({ event: 'subAttack', scope: 'you', groupSub: m[1] }, m[2]); // Demonic Covenant
+  if ((m = /^whenever one or more cards are put into your graveyard from your library, each opponent loses 1 life for each card type among those cards$/.exec(l))) return { on: [{ event: 'libToGy', scope: 'you' }], optional: false, oncePerTurn: false, effects: [{ type: 'loseLife', n: 'x', who: 'eachOpponent', xCount: '@amount' }], unhandled: [], text: p }; // Polluted Cistern
   // ---- v1.171 (eleventh part) ----
   if ((m = /^whenever ~ or another creature you control dies, if it had a \+1\/\+1 counter on it, (.+)$/.exec(l))) return trig({ event: 'dies', scope: 'you', types: ['creature'], hadP1: true }, m[1]); // Slurrk
   // ---- v1.171 (tenth part) ----
@@ -5006,6 +5045,10 @@ function parseStatic(l) {
   if (/^during your turn, your opponents can't cast spells or activate abilities of artifacts, creatures, or enchantments$/.test(l)) return [{ kind: 'noOppCastMyTurn' }, { kind: 'abolisher' }]; // Grand Abolisher
   if ((m = /^equipped creature gets \+(\d+)\/\+(\d+) for each land on the battlefield with the same name as the exiled card$/.exec(l))) return { kind: 'attached', p: 0, t: 0, keywords: [], perEach: { p: +m[1], t: +m[2], count: '@exiledTwins' } }; // Strata Scythe
   if ((m = /^as long as ~ is paired with another creature, (?:each of those creatures|both creatures) (gets?|has|have) (.+?)\.?$/.exec(l))) return pairGive(/^get/.test(m[1]) ? m[2] : `have ${m[2]}`);
+  // ---- v1.172 (fixer B, part 1) ----
+  if (/^~ can't attack or block$/.test(l)) return { kind: 'selfKeyword', keywords: ['pacified'] };
+  if ((m = /^you may cast (\w+) spells and (\w+) spells as though they had flash$/.exec(l))) return { kind: 'flashFor', subtype: m[1], subtypes: [m[1], m[2]] }; // Whirlwing Stormbrood
+  if ((m = /^you may play (plains|islands|swamps|mountains|forests) from your graveyard$/.exec(l))) return { kind: 'landsFromGy', sub: m[1] === 'plains' ? 'plains' : m[1].slice(0, -1) }; // Titania
   // ---- v1.171 (eleventh part) ----
   if (/^creature spells you cast cost \{1\} less to cast for each creature you control with a \+1\/\+1 counter on it$/.test(l)) return { kind: 'costReduce', filter: 'creature', n: 1, perP1: true }; // Hamza
   if (/^if a creature you control with a \+1\/\+1 counter on it would deal damage to a permanent or player, it deals double that damage instead$/.test(l)) return { kind: 'dmgSwing', mine: true, p1: true }; // Uncivil Unrest
@@ -5376,7 +5419,7 @@ export const BASIC_COLOR = { plains: 'W', island: 'U', swamp: 'B', mountain: 'R'
 export function commanderKind(typeLine, oracle = '', hasPT = false) {
   const t = String(typeLine || '').split(' // ')[0];
   if (!/\blegendary\b/i.test(t)) return '';
-  if (/\bcreature\b/i.test(t) || /can be your commander/i.test(oracle || '')) return 'legal';
+  if (/\bcreature\b/i.test(t) || /can be your commander|isn't on the battlefield, it's an? \d+\/\d+ [a-z]+ creature/i.test(oracle || '')) return 'legal';
   if (/\b(vehicle|spacecraft)\b/i.test(t) && hasPT) return 'legal';
   return '';
 }
