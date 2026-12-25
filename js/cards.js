@@ -521,11 +521,17 @@ rule(/^station ~$/, () => ({ type: 'station' }));
 // A first paragraph read as a whole, then the rest of the spell (null when the rest isn't understood).
 const withRest = (rest, first) => { const t = (rest || '').trim(); if (!t) return first; const r = parseEffectText(t); return r.effects.length && !r.unhandled.length ? [...first, ...r.effects] : null; };
 // ---- v1.173 (fixer A, part 1: Adventures) ----
+rule(/^(?:you may )?reveal a noncreature card you own from outside the game and put it into your hand$/, () => ({ type: 'outsideGame' })); // Granted
+rule(/^each creature that blocked this turn gets ([+-]\d+)\/([+-]\d+) until end of turn$/, (m) => ({ type: 'pumpAll', p: m[1], t: m[2], blocked: true })); // Demonic Stench
 rule(/^tap one or two (target creatures)$/, (m) => ({ type: 'tap', target: { ...parseTarget(`up to two ${m[1]}`), min: 1 } })); // Gaze in Wonder
 rule(/^distribute x \+1\/\+1 counters among any number of target creatures( you control)?$/, (m) => ({ type: 'distribute', n: 'x', target: { types: ['creature'], controller: m[1] ? 'you' : null, count: 9, upTo: true } })); // Grove's Bounty
 rule(/^it can't be blocked by creatures with power (\d+) or greater this turn$/, (m) => ({ type: 'pump', p: '+0', t: '+0', keywords: [`evadeGE:${m[1]}`], onPrev: true })); // Squeak By
 rule(/^return up to two target artifact and\/or enchantment cards from your graveyard to your hand$/, () => parseOne('return up to two target artifact or enchantment cards from your graveyard to your hand')); // Faith & Grief
 rule(/^the owner of target attacking creature you don't control puts it on (?:their choice of )?the top or bottom of their library$/, () => { const r = [parseOne("the owner of target creature puts it on the top or bottom of their library")].flat()[0]; return r ? { ...r, target: parseTarget("target attacking creature you don't control") } : null; }); // Lagoon Breach
+
+// ---- v1.173 (fixer A, part 2: Graveyard Overdrive) ----
+rule(/^create a tarmogoyf token$/, () => ({ type: 'goyfToken' })); // Disa, Tarmogoyf Nest
+rule(/^target opponent sacrifices a creature or planeswalker(?: they control)? with the highest mana value among creatures and planeswalkers they control$/, () => ({ type: 'edict', who: 'target', topMv: true, filter: { types: ['creature', 'planeswalker'] }, target: { playersOnly: true, opponentOnly: true, count: 1 } })); // Riveteers Charm
 
 // ---- v1.172 (fixer A, part 1: Soulbond) ----
 rule(/^each opponent mills cards equal to (?:its|~'s) (toughness|power)$/, (m) => ({ type: 'mill', n: 'x', xCount: m[1] === 'power' ? '@selfPower' : '@selfToughness', who: 'eachOpponent' })); // Imperious Mindbreaker
@@ -1423,8 +1429,14 @@ const WHOLE = [
     return [{ type: 'mill', n: m[1].toLowerCase(), who: 'you' }, { type: 'milledPick', n, all: all || undefined, upTo: !!up || undefined, filter: parts, adventure: !!m[4] || undefined, to }]; }],
   [/^choose target creature\. mill (\w+) cards, then put a \+1\/\+1 counter on that creature for each creature card milled this way\.?$/i, (m) => [{ type: 'mill', n: m[1].toLowerCase(), who: 'you' }, { type: 'counters', n: 'x', xCount: '@milledCreatures', target: parseTarget('target creature') }]], // Dig Deep
   [/^target noncreature artifact you control becomes a 0\/0 artifact creature\. put four \+1\/\+1 counters on it\.?$/i, () => [{ type: 'riseShine', target: { types: ['artifact'], controller: 'you', count: 1, noncreature: true } }]], // Bring to Life
-  [/^exile the top two cards of your library\. until your next end step, you may play those cards\.?$/i, () => [{ type: 'impulse', n: 2, nextEnd: true }]], // Seek the Beast
+  [/^exile the top (two|three|four|five) cards of your library\. until your next end step, you may play those cards\.?$/i, (m) => [{ type: 'impulse', n: wordToNum(m[1], 2), nextEnd: true }]], // Seek the Beast, Riveteers Charm
+  [/^look at the top two cards of your library and exile them face down\. for as long as they remain exiled, you may play them if you control a wizard\.?$/i, () => [{ type: 'impulse', n: 2, whileSub: "wizard" }]], // Flameshape
   [/^exile the top two cards of target opponent's library face down\. you may look at and play those cards for as long as they remain exiled\.?$/i, () => [{ type: 'exileTopEachPlay', n: 2, target: { playersOnly: true, opponentOnly: true, count: 1, types: [] } }]], // Expensive Taste
+  // ---- v1.173 (fixer A, part 2: Graveyard Overdrive) ----
+  [/^target opponent sacrifices a creature or planeswalker, discards a card, and loses 3 life\. you draw a card and gain 3 life\.?$/i, () => [{ type: 'edict', who: 'target', filter: { types: ['creature', 'planeswalker'] }, target: { playersOnly: true, opponentOnly: true, count: 1 } }, { type: 'discard', n: 1, who: 'prevPlayer' }, { type: 'loseLife', n: 3, who: 'prevPlayer' }, { type: 'draw', n: 1, who: 'you' }, { type: 'gainLife', n: 3 }]], // Archon of Cruelty
+  [/^you may mill that many cards\. if you do, you may put a creature card from among them into your hand\.?$/i, () => [{ type: 'mayMillPick', filter: ['creature'] }]], // Barrowgoyf
+  [/^each player sacrifices x creatures\. ~ enters with two \+1\/\+1 counters on it for each creature sacrificed this way\.?$/i, () => [{ type: 'edict', who: 'player', n: 'x', filter: { types: ['creature'] } }, { type: 'sacToEnter', per: 2 }]], // Gluttonous Hellkite
+  [/^tempting offer — choose target instant or sorcery spell\. each opponent may copy that spell and may choose new targets for the copy they control\. you copy that spell once plus an additional time for each opponent who copied the spell this way\. you may choose new targets for the copies you control\.?$/i, () => [{ type: 'copySpell', filter: 'instant or sorcery', mine: false, tempt: true }]], // Tempt with Mayhem
   // ---- v1.172 (fixer A, part 3: Living Energy) ----
   [/^you may exile (?:~|obzedat)\. if you do, return it to the battlefield under its owner's control at the beginning of your next upkeep\. it gains haste\.?$/i, () => [{ type: 'exileUntilUpkeep' }]], // Obzedat, Ghost Council
   [/^look at the top (\w+) cards of your library\. you may cast a spell from among them without paying its mana cost\. put the rest on the bottom of your library in a random order\.?$/i, (m) => [{ type: 'castFromTop', n: wordToNum(m[1], 6), cap: 'any' }]], // Aetherworks Marvel
@@ -3481,6 +3493,7 @@ export function makeDef(sf, opts = {}) {
     sf._edited = true;
   }
   if (sf && /(^|\n)\d\{[WUBRG]\}/.test(sf.oracle_text || '')) sf = { ...sf, oracle_text: sf.oracle_text.replace(/(^|\n)(\d)(\{[WUBRG]\})/g, '$1{$2}$3') }; // v1.171: a typo in the card data ("1{W}{U}{B}", Tawnos)
+  if (sf && /\(It's a \{1\}\{G\} Lhurgoyf creature with "/.test(sf.oracle_text || '')) sf = { ...sf, oracle_text: sf.oracle_text.replace(/ ?\(It's a \{1\}\{G\} Lhurgoyf creature with "[^"]*"\)/g, '') }; // v1.173: reminder text with quotes in it (Tarmogoyf Nest, Disa)
   if (sf && /if your control your commander/i.test(sf.oracle_text || '')) sf = { ...sf, oracle_text: sf.oracle_text.replace(/if your control your commander/i, 'if you control your commander') }; // v1.171: a typo in the card data (Ironwill Forger)
   if (sf && !sf._st && !sf.card_faces?.length && / enters, choose /.test(sf.oracle_text || '') && anchorWords(sf.oracle_text)) return anchorDef(sf, null);
   if (sf && !sf._st && !sf.card_faces?.length && /^station\b/im.test(sf.oracle_text || '') && String(sf.oracle_text).split('\n').some((l) => STATION_LEVEL.test(l.trim()))) return stationDef(sf, 0);
@@ -4424,6 +4437,10 @@ function parseTriggerWhole(p) {
   if ((m = /^whenever an opponent sacrifices (?:a|an) (nontoken )?(permanent|creature|artifact|land|enchantment), (.+)$/.exec(l))) return trig({ event: 'sacrificed', scope: 'opponent', nontoken: !!m[1], ...(m[2] === 'permanent' ? {} : { types: [m[2]] }) }, m[3]);
   // ---- v1.171 (seventh part) ----
   if (/^at the beginning of your end step, if you gained life this turn, you may cast ~ from your graveyard$/.test(l)) return { on: [{ event: 'endstep', scope: 'you', fromGy: true }], optional: false, oncePerTurn: false, effects: [{ type: 'trudge' }], unhandled: [], text: p }; // Sproutback Trudge
+  // ---- v1.173 (fixer A, part 2: Graveyard Overdrive) ----
+  if ((m = /^whenever an? ([a-z]+) permanent card is put into your graveyard from anywhere other than the battlefield, put it onto the battlefield\.?$/.exec(l)) && isSubtype(m[1])) return { ...trig({ event: 'cardToGy', scope: 'you', subtype: m[1], notFromBf: true, permCard: true }, 'draw a card'), effects: [{ type: 'subjectGyToBf' }] }; // Disa
+  if ((m = /^whenever ~ or another ([a-z]+) creature you control enters, that creature deals damage equal to its power to any target\.?$/.exec(l)) && isSubtype(m[1])) { const tr = trig({ event: 'etb', scope: 'you', types: ['creature'], includeSelf: true, other: true, subtype: m[1] }, 'draw a card'); return { ...tr, effects: [{ type: 'subjectDealsPower', target: parseTarget('any target') }] }; } // Pyrogoyf
+  if (/^whenever you cast an instant or sorcery spell that targets only a single nonland permanent an opponent controls, if another opponent controls one or more nonland permanents that spell could target, choose one of those permanents\. copy that spell\. the copy targets the chosen permanent\.?$/.test(l)) return { ...trig({ event: 'cast', scope: 'you', castFilter: 'instant or sorcery', castAtOnly: true, castAtTheirs: true }, 'draw a card'), effects: [{ type: 'magmarch' }] }; // Exterminator Magmarch
   // ---- v1.172 (fixer A, part 1: Soulbond) ----
   if ((m = /^whenever (an? [a-z ]+?) you control is put into a graveyard, (.+)$/.exec(l))) return parseTriggerWhole(`whenever ${m[1]} you control is put into a graveyard from the battlefield, ${m[2]}`); // Aetherworks Marvel
   if ((m = /^whenever (~|donna) or a creature it's paired with is dealt damage, (?:~|donna) (deals .+)$/.exec(l))) return trig({ event: 'dealtDamage', self: true, orPaired: true }, `~ ${m[2]}`); // Donna Noble
@@ -5087,6 +5104,7 @@ function parseStatic(l) {
   if ((m = /^(creatures with (?:flying|trample|haste)|creatures without (?:flying|defender)|creatures with power (?:\d+) or (?:greater|less)) can't attack you(?: or planeswalkers you control)?$/.exec(l))) { const f = parseGroup(m[1]); if (f) return { kind: 'groupNoAttackYou', filter: f }; } // v1.165: Sandwurm Convergence
   if ((m = /^creatures named ([a-z' ]+) can't attack you(?: or planeswalkers you control)?$/.exec(l))) return { kind: 'namedNoAttackYou', name: m[1] }; // v1.164: Rite of the Raging Storm
   if (/^if you would draw a card, you may instead choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind\. put that card into your hand and put all other cards revealed this way on the bottom of your library in any order$/.test(l)) return { kind: 'abundance' };
+  if (/^during each of your turns, you may play a land and cast a spell from among cards in graveyards that were put there from libraries this turn$/.test(l)) return { kind: 'playMilled' }; // v1.173 (fixer A, part 2): Coram
   // ---- v1.172 (fixer A, part 1: Soulbond) ---- what both creatures of a pair get while they're paired (702.95)
   if ((m = /^you may pay (\w+) \{e\} rather than pay the mana cost for permanent spells you cast$/.exec(l))) return { kind: 'energyAlt', n: wordToNum(m[1], 8) }; // Nissa, Worldsoul Speaker
   if (/^if you would get one or more \{e\}, you get twice that many \{e\} instead$/.test(l)) return { kind: 'energyTwice' }; // Aether Refinery

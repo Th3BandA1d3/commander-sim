@@ -581,6 +581,8 @@ const E = {
   clash: () => 'clash with an opponent (each reveals the top card of their library; the higher mana value wins)',
   p1p1OffEOC: () => 'remove a +1/+1 counter from it at end of combat',
   noPreventTurn: () => "damage can't be prevented this turn",
+  goyfToken: () => 'create a Tarmogoyf token (its size is the number of card types in all graveyards)', subjectGyToBf: () => 'put that card onto the battlefield', subjectDealsPower: (e) => `that creature deals damage equal to its power to ${whoText(e) || 'any target'}`,
+  mayMillPick: () => 'you may mill that many cards, then take a creature card from among them', sacToEnter: (e) => `it enters with ${e.per} +1/+1 counters for each creature sacrificed this way`, magmarch: () => "copy that spell for another opponent's permanent", // v1.173
   milledPick: (e) => `put ${e.all ? 'all' : e.upTo ? `up to ${e.n}` : 'one'} ${e.filter.join(' or ')}${e.filter.length ? ' ' : ''}card${e.n > 1 ? 's' : ''}${e.adventure ? ' with an Adventure' : ''} from among the milled cards ${e.to === 'hand' ? 'into your hand' : 'onto the battlefield'}`,
   milledToHand: (e) => `you may put a ${e.filter ? e.filter + ' ' : ''}card from among the milled cards into your hand`,
   excessMark: () => "excess damage is dealt to that creature's controller instead",
@@ -702,7 +704,7 @@ export function explainStatic(st) {
     gySacCast: (s = {}) => `you may cast this card from your graveyard for ${s.cost || 'another cost'}`,
     attackTwice: () => 'when a creature attacks, your permanents\' triggers for it happen one more time',
     chosenTwice: () => 'triggered abilities of your other creatures of the chosen type trigger one more time', topAbilities: (s = {}) => `while the top card of your library is a ${s.sub || 'matching'} card, this has its activated abilities`, drawDouble: () => 'you draw two cards instead of one, except for the first card of your draw step',
-    grantEvoke: (s = {}) => `${s.sub || 'some'} permanent spells you cast from your hand have evoke ${String(s.cost || '').toUpperCase()}`, playEachTypeGy: () => 'on each of your turns, you may play a land and cast one permanent spell of each permanent type from your graveyard', // v1.167
+    grantEvoke: (s = {}) => `${s.sub || 'some'} permanent spells you cast from your hand have evoke ${String(s.cost || '').toUpperCase()}`, playMilled: () => 'on each of your turns, you may play a land and cast a spell from among the cards put into any graveyard from a library this turn', playEachTypeGy: () => 'on each of your turns, you may play a land and cast one permanent spell of each permanent type from your graveyard', // v1.167
     spellTriggersTwice: () => 'when you cast or copy an instant or sorcery, your triggers for it happen one more time', // v1.166
     planarDice: () => 'planar dice: roll one more and ignore one (nothing happens outside Planechase)', // v1.163
     lifeLocked: () => "your life total can't change", // v1.151
