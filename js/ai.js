@@ -111,6 +111,7 @@ export class AIController {
         case 'loseLife': v += e.who === 'eachOpponent' ? n * 0.6 * opps.length : e.who === 'you' ? -n * 0.15 : n * 0.6; break;
         case 'ramp': v += (me.battlefield.filter((p) => g.isLand(p)).length < 9 ? 3 : 1) * n * (e.dest === 'battlefield' ? 1 : 0.6); break;
         case 'tutor': v += 3; break;
+        case 'goyfToken': v += 3; break; // v1.173
         case 'token': v += e.kind ? (e.kind === 'treasure' ? 1.2 : 0.8) * n : n * Math.max(1, ((parseInt(e.p, 10) || 1) + (parseInt(e.t, 10) || 1)) / 2 + (e.keywords?.length || 0) * 0.5); break;
         case 'counters': v += n * (e.who === 'allYours' ? me.battlefield.filter((p) => g.isCreature(p)).length : 1) * 1.1; break;
         case 'pump': v += combat ? 2 : 0; break;

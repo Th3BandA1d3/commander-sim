@@ -3851,6 +3851,7 @@ export function parseAbilities(def) {
     if ((km = /^(?:each )?(nonland|land|instant and sorcery|creature|artifact|enchantment|instant|sorcery) cards? in your hand ha(?:s|ve) miracle(?: ((?:\{[^}]+\})+)|\. its miracle cost is equal to its mana cost reduced by \{(\d+)\})$/.exec(lk))) { def.statics.push({ kind: 'grantMiracle', filter: km[1], cost: km[2] || null, reduce: +(km[3] || 0), text: raw }); continue; }
     // v1.162: Impending (702.176), Mutate from the graveyard (Brokkos), Sephara's other cost.
     if ((km = /^impending (\d+)—((?:\{[^}]+\})+)$/.exec(lk))) { def.kw.impending = km[2]; def.impending = +km[1]; continue; }
+    if (/^equip abilities you activate that target enchanted creature cost \{\d+\} less to activate\.?$/.test(lk)) { def.unhandledStatic.push(lk); continue; } // v1.173: Strong Back, a Manual step
     if (/^you may cast ~ from your graveyard using its mutate ability$/.test(lk)) { def.mutateGy = true; continue; }
     if ((km = /^you may pay ((?:\{[^}]+\})+) and tap (\w+) untapped creatures you control with ([a-z ]+) rather than pay (?:~'s|this spell's) mana cost$/.exec(lk))) { def.altTap = { cost: km[1], n: wordToNum(km[2], 4), kw: km[3] }; continue; }
     // v1.161: Blitz and Emerge given to your spells (Henzie, Herigast); Blitz with more than mana (Tenacious Underdog, Sabin); Splice.
@@ -4059,7 +4060,9 @@ export function parseAbilities(def) {
     if (/^you can't cast (?:~|this spell) during your first, second, or third turns of the game\.?$/.test(lower)) { def.notFirstTurns = 3; continue; }
     if ((m = /^~ enters (?:the battlefield )?with an? ([a-z]+) counter on it\.?$/.exec(lower)) && !/^(?:loyalty|lore|shield|stun|finality)$/.test(m[1])) { def.statics.push({ kind: 'etbCounters', n: '1', counter: m[1], text: raw }); continue; } // Tome of Legends
     if ((m = /^(?:([a-z ,]+?) )?spells you cast that have an adventure cost \{(\d+)\} less to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costReduce', filter: (m[1] || '').trim(), hasAdventure: true, n: +m[2], text: raw }); continue; } // v1.173: Beluna
-    if ((m = /^(?:([a-z ,]+?) )?spells you cast(?: that [^.]*)? cost \{(\d+)\} less to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costReduce', filter: (m[1] || '').trim().replace(/^([a-z]+) and ([a-z]+)$/, '$1 or $2'), n: +m[2], text: raw }); continue; }
+    // v1.173: "Spells you cast that target a creature / ~ / enchanted creature cost {2} less", "… that share a creature type with ~" (the limit used to be ignored).
+    if ((m = /^(?:([a-z ,]+?) )?spells you cast that (target (?:a creature|~|enchanted (?:creature|player))|share a creature type with ~) cost \{(\d+)\} less to cast\.?$/.exec(lower))) { const w = m[2].replace(/^target /, ''); def.statics.push({ kind: 'costReduce', filter: (m[1] || '').trim(), ...(/^share/.test(w) ? { shareSelf: true } : { tgt: w === '~' ? 'self' : w }), n: +m[3], text: raw }); continue; }
+    if ((m = /^(?:([a-z ,]+?) )?spells you cast cost \{(\d+)\} less to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costReduce', filter: (m[1] || '').trim().replace(/^([a-z]+) and ([a-z]+)$/, '$1 or $2'), n: +m[2], text: raw }); continue; }
     // v1.122: Thorn of Amethyst "Noncreature spells cost {1} more to cast." (everyone); Defense Grid "Each spell costs {3} more to cast except during its controller's turn."
     if ((m = /^(?:([a-z ,]+?) )?spells cost \{(\d+)\} more to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costTax', all: true, filter: (m[1] || '').trim(), n: +m[2], text: raw }); continue; }
     if ((m = /^each spell costs \{(\d+)\} more to cast except during its controller's turn\.?$/.exec(lower))) { def.statics.push({ kind: 'costTax', all: true, offTurn: true, filter: '', n: +m[1], text: raw }); continue; }
@@ -4203,6 +4206,7 @@ export function parseAbilities(def) {
   // v1.170: "Whenever …, you may discard your hand. If you do, …": the step itself asks, and stops the rest when the answer is no.
   for (const t of def.triggers) if (t.optional && t.effects[0]?.type === 'sacOwn' && t.effects[0].may) { // v1.173: "sacrifice which one, or none?" is the only question
     if (t.effects.slice(1).every((e) => ['didIt', 'notDid'].includes(e.cond?.k) || e.type === 'noop')) t.optional = false; else delete t.effects[0].may; }
+  for (const t of def.triggers) if (t.optional && t.effects[0]?.type === 'mayMillPick') t.optional = false; // it asks by itself
   for (const t of def.triggers) if (t.optional && t.effects[0]?.type === 'untapNoCast') t.optional = false; // v1.173: the effect itself asks
   for (const t of def.triggers) if (t.optional && t.effects[0]?.type === 'payEnergy') t.optional = false; // v1.172 (fixer A): "how much energy?" is the only question
   for (const t of def.triggers) if (t.optional && t.effects[0]?.type === 'discardHandOpt') { t.optional = false; t.effects[0] = { type: 'discardHandOpt', asked: true }; }
