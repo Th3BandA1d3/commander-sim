@@ -750,6 +750,17 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - New activation costs: "Discard a <type> card", "Reveal a <colour> card in your hand", "Return two <type>s you control".
 - Tests: tests/tokens.mjs "v1.156".
 
+## v1.170: 31 more precon decks, ability costs, Eminence
+- 54 of 184 precons fully automated (23 before). Finished: Land's Wrath, Evasive Maneuvers (both), Eldrazi Incursion, Cavalry Charge, First Flight, Grave Danger, Wade into Battle (both), Guided by Nature (both), Growing Threat, Lorehold Legacies, Squirreled Away, Breed Lethality (both), Elven Empire, Reap the Tides, Heavenly Inferno (both), Counterpunch, Animated Army, Swell the Host, Quantum Quandrix, Draconic Destruction, Jeskai Striker, Blood Rites, Vampiric Bloodlust, Rebellion Rising, Painbow, Nature's Vengeance.
+- `tools/compare.mjs` against v1.169: 269 newly read, 128 "lost", 37 changed. All 128 lost ones are abilities whose cost nobody could pay: they used to count as automated and now show as unread ("Cost: ...").
+- Ability costs: `cost.more` (list of `{pay: ...}`), handled by `canMore` / `payMore` / `maxMore`: energy, remove counters from other permanents, exile from a graveyard, untap creatures, sacrifice N or X, mill, discard N, return to hand. 277 cards could never pay before. `ab.fromHand` (Channel, Bloodrush, Forecast), `ab.fromGy`, `ab.fromCmd` (Derevi).
+- `on.eminence`: triggers and statics that also work from the command zone. Also: Traps, join forces, "any player may activate", Master Warcraft, Stranglehold, `flags.permTrigs` (abilities given for good).
+- Wheel of Fortune, Dragon Mage, Reforge the Soul and others with "discards their hand, then draws N" drew the cards but never discarded (`draw.discardFirst`).
+- "You may discard your hand. If you do, ..." asks inside the effect (`discardHandOpt.asked`) and stops the rest on "no". The AI only does it when it gains cards.
+- New statics: `archelos`, `multiConvoke`, `alaraKnight`, `mustBePaid`, `enterOpp`, `xantchaAttack`.
+- In the source, everything new is under `// ---- v1.170 (Nth part) ----` in the four places: WHOLE, rules, triggers, statics (js/cards.js) and `runEffect` (js/engine.js).
+- Known gaps: Emissary of Grudges can redirect spells with one target, not abilities. Stranglehold stops only the main search effects. Short effects such as Master Warcraft and Synthetic Destiny are not saved in the middle of a turn. Rain of Riches doesn't see Treasure mana you tapped by hand beforehand. Reyhan doesn't trigger from the command zone. Planechase text does nothing.
+
 ## v1.169: six precon decks (Sliver Swarm, Token Triumph, Veloci-Ramp-Tor, Plunder the Graves, Call the Spirits, Lorehold Spirit)
 - 31 cards newly read, 1 back to Manual (Battle at the Helvault: it was read as one target instead of one per player). 23 of 184 precons fully automated.
 - "For each opponent, exile up to one target … until ~ leaves the battlefield" (Grasp of Fate, Bronzebeak Foragers) found no target before. It is now `perOppAct` with `untilLeaves`; "for each player" sets `everyone`. The generic "for each opponent" count refuses effects that say "that player controls".
