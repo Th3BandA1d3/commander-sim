@@ -135,7 +135,7 @@ export class AIController {
     return v;
   }
 
-  isNegative(e) { return ['commit', 'damage', 'destroy', 'exile', 'bounce', 'tap', 'loseLife', 'discard', 'mill', 'edict', 'fight', 'bite', 'counter', 'exileWholeGy', 'subjectDealsAmount', 'setColor', 'lookHand', 'manaShort', 'loseKw', 'skipNextUntap', 'lookTopOf', 'forceAttack', 'millHalf', 'buryFromLib', 'drawOrMillDamage'].includes(e.type) || (e.type === 'aura' && e.negative) || (e.type === 'pump' && (String(e.p).startsWith('-'))) || (e.type === 'counters' && e.kind === 'm1m1'); }
+  isNegative(e) { return ['commit', 'oppDragon', 'damage', 'destroy', 'exile', 'bounce', 'tap', 'loseLife', 'discard', 'mill', 'edict', 'fight', 'bite', 'counter', 'exileWholeGy', 'subjectDealsAmount', 'setColor', 'lookHand', 'manaShort', 'loseKw', 'skipNextUntap', 'lookTopOf', 'forceAttack', 'millHalf', 'buryFromLib', 'drawOrMillDamage'].includes(e.type) || (e.type === 'aura' && e.negative) || (e.type === 'pump' && (String(e.p).startsWith('-'))) || (e.type === 'counters' && e.kind === 'm1m1'); }
 
   bestTargetScore(g, me, e, source) {
     const cands = g.legalTargets(e.target, me, source);
