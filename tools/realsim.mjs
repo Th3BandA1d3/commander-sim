@@ -86,3 +86,4 @@ if (JSON_OUT) {
   }, null, 1));
   console.log('wrote', JSON_OUT);
 }
+setTimeout(() => process.exit(process.exitCode || 0), 100); // v1.172: a leftover 60-second timer kept this tool waiting after the last game

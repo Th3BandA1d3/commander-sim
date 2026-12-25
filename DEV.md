@@ -750,6 +750,17 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - New activation costs: "Discard a <type> card", "Reveal a <colour> card in your hand", "Return two <type>s you control".
 - Tests: tests/tokens.mjs "v1.156".
 
+## v1.172: zone glow, Soulbond, Rooms, Omens, Harmonize, four precon decks (first agent-team round)
+- Decks done: Forged in Stone, Living Energy, Temur Roar, Death Toll. 83 of 184. compare vs v1.171: NEW 119, LOST 3, CHANGED 61.
+- LOST 3 are Rooms whose second door was never read before (Charred Foyer, Solitary Study, Walk-In Closet): honest Manual now. 12 of 30 Rooms still have an unread half.
+- Glow: `playZones(me, acts)` in the engine lists the graveyards, exiles and visible library tops that hold a legal play; `zoneGlow` / `otherZoneBtns` / `zoneSheet` in board.js draw it.
+- Soulbond (702.95): `flags.pairedWith`, `pairOf`, `pairUp`, `unpair`, static `pairGive`. Rooms (709.5): `flags.doors` ('', 'L', 'R', 'LR') + `roomDef`. Omens: `def.omen`, shuffled in on resolution. Harmonize: one creature may tap for its power.
+- Leaving together (603.10a): permanents that leave at the same moment see each other, and "a creature you control dies" counts the card's own death.
+- "One or more ... deal combat damage to a player" triggers once per player hit; "that damage" is the total. Divided damage is chosen by the person (`divideUp`), and a target that is gone keeps its share.
+- 39 cards with "you may pay {E}" never charged the energy. "At end of combat" happened at the end step. Protection from a creature type did nothing.
+- Known gaps: a Room's right half is offered only from hand; the mana value of a Room comes from the card data (Forge data gives the first half only); divided damage is chosen on resolution; **Adventure cards (151) never offer their Adventure half, yet about 126 count as automated: extend the Omen code (`def.omen`) to them next.** Rooms and Omens were not tried in an online game.
+- `tools/realsim.mjs` closes right after the last game now (it used to wait 60 seconds).
+
 ## v1.171: 25 more precon decks, Curses stay, goad works for people
 - 79 of 184 precons fully automated (54 before). Finished: Sworn to Darkness, Explorers of the Deep, Vampiric Bloodline, Enhanced Evolution, Built from Scratch (both), Exquisite Invention, Invent Superiority, Chaos Incarnate, Urza's Iron Alliance, Nature of the Beast, Mardu Surge, Sultai Arisen, Desert Bloom, Family Matters, Divine Convocation, Witherbloom Witchcraft, Tinker Time, Phantom Premonition, Mishra's Burnished Banner, Ruthless Regiment, Primal Genesis, Eternal Bargain, Eternal Might, Call for Backup.
 - `tools/compare.mjs` against v1.170: 251 newly read, 0 lost, 21 changed (all corrections).
