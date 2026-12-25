@@ -1,7 +1,7 @@
 // Game snapshots: used for autosave/resume and for undo.
 // A snapshot is plain JSON: every distinct card definition once (as its Scryfall data), then every
 // card with its zone and state, every player, and the turn/phase/RNG position.
-import { makeDef } from './cards.js';
+import { makeDef, roomDef } from './cards.js';
 import { bumpIds } from './util.js';
 import { Game } from './engine.js';
 
@@ -109,6 +109,8 @@ export function restoreInto(game, snap, makeCtrl, defCache) {
       temp: clone(r.tmp) || [], ts: r.ts || 0, flags: clone(r.f) || {},
     });
     if (r.pd != null) c.permDef = defs[r.pd];
+    if (r.z === 'battlefield' && c.def.bfDef) c.def = c.def.bfDef; // v1.172: Grist is only a planeswalker here
+    if (r.z === 'battlefield' && c.def.room) c.def = roomDef(c.def.sf, c.flags.doors || ''); // v1.172: which doors are open
     c._at = r.at;
     pl[r.z].push(c);
     byId.set(r.id, c);
