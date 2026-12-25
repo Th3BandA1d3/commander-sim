@@ -4297,7 +4297,8 @@ function trig(on, body, extra = {}) {
   // v1.115: an intervening "if" (603.4) covers the whole ability, not just its first sentence ("if an opponent was dealt 3 or more damage
   // this turn, you may pay {R}. If you do, return ~ …"). Effects with their own condition keep it ("Otherwise, …" stays as written).
   { const im = /^if ([^,]+), /.exec(body); const ic = im && parseCond(im[1]);
-    if (ic && eff.effects.length > 1 && !JSON.stringify(eff.effects).includes('"k":"not","c":' + JSON.stringify(ic))) for (const e of eff.effects) if (!e.cond) e.cond = ic; }
+    if (ic && eff.effects.length > 1 && !JSON.stringify(eff.effects).includes('"k":"not","c":' + JSON.stringify(ic))) for (const e of eff.effects) if (!e.cond) e.cond = ic;
+    if (ic?.k === 'hand' && !/\botherwise\b/.test(body)) on = (Array.isArray(on) ? on : [on]).map((o) => (o.while ? o : { ...o, while: ic })); } // v1.173: true as it triggers too (Triskaidekaphile)
   if (/^(?:you may )?draw cards equal to its power\b/.test(body)) for (const e of eff.effects) if (e.type === 'draw' && e.xCount === '@sacPower') { e.xCount = '@selfPower'; delete e.cond; } // v1.155: Champion of Wits
   if (!/\b(?:play|cast)\b/i.test(body)) for (const e of eff.effects) if (e.type === 'impulse') e.noPlay = true; // v1.167: just "exile the top card of your library" (Evendo Brushrazer) doesn't let you play it
   return { on: Array.isArray(on) ? on : [on], optional: /^you may /.test(body) && !/^you may pay \{/.test(body), oncePerTurn: /triggers only once each turn/.test(body), ...(/\bdo this only once each turn\b/.test(body) ? { doOnce: true } : {}), ...extra, ...eff, ...(extra.effects0 ? { effects0: undefined, effects: [{ type: 'exileVictim' }], unhandled: [] } : {}) };
