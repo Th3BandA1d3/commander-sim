@@ -520,6 +520,11 @@ rule(/^(?:you may )?gain 1 life for each of that spell's colors$/, () => ({ type
 rule(/^station ~$/, () => ({ type: 'station' }));
 // A first paragraph read as a whole, then the rest of the spell (null when the rest isn't understood).
 const withRest = (rest, first) => { const t = (rest || '').trim(); if (!t) return first; const r = parseEffectText(t); return r.effects.length && !r.unhandled.length ? [...first, ...r.effects] : null; };
+// ---- v1.171 (first part) ----
+rule(/^(?:you may )?copy ~( twice)?(?: and (?:you )?may choose (?:a new target|new targets) for the cop(?:y|ies))?$/, (m) => ({ type: 'copySpell', who: 'subject', n: m[1] ? 2 : 1 })); // Malicious Affliction, Bygone Marvels
+rule(/^sacrifice those creatures at the beginning of the next end step$/, () => ({ type: 'atEnd', act: 'sacrifice', onCreated: true })); // Wake the Dead
+rule(/^if that artifact is an equipment, attach it to ~$/, () => ({ type: 'equipPrevToSelf' })); // Thieving Skydiver
+rule(/^you get an emblem with "((?:\{[^}]+\})+(?:, [^":]+)?: .+)"$/, (m) => { const text = m[1].replace(/\{[^}]+\}/g, (z) => z.toUpperCase()).replace(/(^|[:,] )([a-z])/g, (z, a, b, i) => (a === ', ' && i > m[1].indexOf(':') ? z : a + b.toUpperCase())); return emblemActDef(text) ? { type: 'emblem', emblem: 'act', text } : null; }); // Ob Nixilis of the Black Oath
 // ---- v1.170 (ninth part) ----
 rule(/^if ~ was kicked, untap all forests put onto the battlefield this way$/, () => ({ type: 'huntingWilds', cond: { k: 'kicked' } })); // Hunting Wilds
 rule(/^they become 3\/3 green creatures with haste that are still lands$/, () => ({ type: 'noop' }));
@@ -1032,7 +1037,7 @@ rule(/^(target creature you control|~) fights ((?:another )?target creature(?: y
 rule(/^(target creature you control|~) deals damage equal to its power to (target creature(?: you don't control| an opponent controls)?|any target|any other target|up to one target creature you don't control|target creature or planeswalker(?: you don't control| an opponent controls)?)$/, (m) => ({ type: 'bite', self: m[1] === '~', mine: m[1] === '~' ? null : parseTarget(m[1]), target: parseTarget(m[2]) }));
 rule(new RegExp(`^add ${NUM} mana of any (one )?colou?r$`), (m) => ({ type: 'addMana', n: m[1], any: true, ...(m[2] ? { oneColor: true } : {}) }));
 rule(/^add ((?:\{[wubrgc]\})+)$/, (m) => ({ type: 'addMana', symbols: m[1].toUpperCase().match(/[WUBRGC]/g) }));
-rule(/^(?:you may )?put a land card from your hand onto the battlefield( tapped)?$/, () => ({ type: 'putLand' }));
+rule(/^(?:you may )?put a land card from your hand onto the battlefield( tapped)?$/, (m) => ({ type: 'putLand', ...(m[1] ? { tapped: true } : {}) }));
 rule(/^(?:you may )?play an additional land (this turn|on each of your turns)$/, () => ({ type: 'extraLand' }));
 rule(/^put target (.*?)card from a graveyard onto the battlefield under your control( tapped)?$/, (m) => ({ type: 'reanimate', filter: m[1].trim(), dest: 'battlefield', from: 'any', tapped: !!m[2] }));
 rule(/^draw a card for each (.+?) you control$/, (m) => ({ type: 'draw', n: 'x', who: 'you', xCount: m[1] }));
@@ -1289,6 +1294,14 @@ const WHOLE = [
   [/^choose a player with the most life or tied for most life\. target creature can't be blocked by creatures that player controls this turn\.?$/i, () => [{ type: 'noBlockFrom', target: parseTarget('target creature') }]], // The Black Gate
   [/^each opponent draws a card\. you draw a card for each card drawn this way\.?$/i, () => [{ type: 'oppsDrawYou' }]], // Struggle for Project Purity
   [/^(?:you may )?return a nonland permanent you own to your hand\. if you do, draw a card\.?$/i, () => [{ type: 'returnOwnDraw' }]], // Phenomenon Investigators
+  // ---- v1.171 (first part) ----
+  [/^remove all counters from all permanents and exile all tokens\.?$/i, () => [{ type: 'aetherSnap' }]], // Aether Snap
+  [/^choose an opponent\. you and that player each sacrifice a creature\. each player who sacrificed a creature this way draws two cards\.?$/i, () => [{ type: 'infernalOffer', part: 1 }]], // Infernal Offering
+  [/^choose an opponent\. return a creature card from your graveyard to the battlefield, then that player returns a creature card from their graveyard to the battlefield\.?$/i, () => [{ type: 'infernalOffer', part: 2 }]],
+  [/^choose an opponent\. you and that player each sacrifice a creature\. each player who sacrificed a creature this way draws two cards\.\s+choose an opponent\. return a creature card from your graveyard to the battlefield, then that player returns a creature card from their graveyard to the battlefield\.?$/i, () => [{ type: 'infernalOffer', part: 1 }, { type: 'infernalOffer', part: 2 }]],
+  [/^sacrifice a creature other than ~, then each opponent loses life equal to the sacrificed creature's power\. if you can't sacrifice a creature, tap ~ and you lose (\d+) life\.?$/i, (m) => [{ type: 'xathrid', n: +m[1] }]], // Xathrid Demon
+  [/^put target spell or nonland permanent into its owner's library second from the top\.?$/i, () => [{ type: 'commit', target: { types: ['permanent'], controller: null, count: 1, nonland: true, orSpell: true } }]], // Commit
+  [/^put a flood counter on target land\. that land is an island in addition to its other types for as long as it has a flood counter on it\.?$/i, () => [{ type: 'floodLand', target: { types: ['land'], controller: null, count: 1 } }]], // Xolatoyac
   // ---- v1.170 (ninth part: Nature's Vengeance) ----
   [/^discard a card, then draw a card\. if a land card is discarded this way, draw an additional card\.?$/i, () => [{ type: 'loot', draw: 0, discard: 'a', discardFirst: true }, { type: 'windgraceDraw' }]], // Lord Windgrace
   [/^each player may discard a card\. each player who discarded a card this way may search their library for a basic land card, reveal it, put it into their hand, then shuffle\.?$/i, () => [{ type: 'borderland' }]], // Borderland Explorer
@@ -1662,6 +1675,7 @@ export function parseEffectText(text, depth = 0) {
     else if ((mx = /,? where x is that (?:creature|enchantment|artifact|permanent|card|land)'s mana value$/.exec(s))) { xCount = '@prevMv'; s = s.slice(0, mx.index); } // v1.112: Aura Mutation, Hoard-Smelter Dragon
     else if ((mx = /,? where x is the number of opponents you attacked this turn$/.exec(s))) { xCount = '@oppsAttacked'; s = s.slice(0, mx.index); }
     else if ((mx = /,? where x is the discarded card's mana value$/.exec(s))) { xCount = '@discardedMv'; s = s.slice(0, mx.index); }
+    else if ((mx = /,? where x is the mana value of the permanent exiled this way$/.exec(s))) { xCount = '@exiledPermMv'; s = s.slice(0, mx.index); } // v1.171: Ruinous Intrusion
     else if ((mx = /,? where x is the exiled card's (power|toughness|mana value)$/.exec(s))) { xCount = { power: '@exiledPower', toughness: '@exiledToughness', 'mana value': '@exiledMv' }[mx[1]]; s = s.slice(0, mx.index); } // v1.115: Lobelia, Morbid Bloom
     else if ((mx = /,? where x is the total power of creatures goaded this way$/.exec(s))) { xCount = '@chosenPower'; s = s.slice(0, mx.index); }
     let xTc = null;
@@ -2787,7 +2801,7 @@ export function parseCond(c) {
   if ((m = /^you have (\w+) or more cards in (?:your )?hand$/.exec(c))) return { k: 'hand', min: wordToNum(m[1], 7) }; // v1.144 (nightly): Jushi Apprentice
   if ((m = /^there are (\w+) or more ([a-z]+) counters on ~$/.exec(c))) return { k: 'selfCounters', kind: m[2], min: wordToNum(m[1], 1) }; // v1.144 (nightly): Budoka Pupil
   { const cc = countCond(c); if (cc) return cc; } // v1.160
-  if ((m = /^there are (one|two|three|four|five|six|seven|\d+) or more (.+) in your graveyard$/.exec(c.replace(/^there are (?:ten|eleven|twelve|thirteen|fifteen|twenty)\b/, (z) => `there are ${{ ten: 10, eleven: 11, twelve: 12, thirteen: 13, fifteen: 15, twenty: 20 }[z.slice(10)]}`).replace(/^there are (\d+)/, 'there are $1'))) && countable(`${m[2]} in your graveyard`)) return { k: 'gy', what: m[2], min: wordToNum(m[1], 1) };
+  if ((m = /^there are (one|two|three|four|five|six|seven|eight|nine|\d+) or more (.+) in your graveyard$/.exec(c.replace(/^there are (?:ten|eleven|twelve|thirteen|fifteen|twenty)\b/, (z) => `there are ${{ ten: 10, eleven: 11, twelve: 12, thirteen: 13, fifteen: 15, twenty: 20 }[z.slice(10)]}`).replace(/^there are (\d+)/, 'there are $1'))) && countable(`${m[2]} in your graveyard`)) return { k: 'gy', what: m[2], min: wordToNum(m[1], 1) };
   // Padeem: "you control the artifact with the highest mana value or tied for the highest mana value"
   if (/^you control the artifact with the highest mana value or tied for the highest mana value$/.test(c)) return { k: 'highestArtifact' };
   // Y'shtola: "a player lost 4 or more life this turn"; Surrak: "creatures you control have total power 8 or greater".
@@ -3458,7 +3472,7 @@ export function parseAbilities(def) {
     // v1.131: Borderposts — "You may pay {1} and return a basic land you control to its owner's hand rather than pay this spell's mana cost."
     if ((km = /^you may pay ((?:\{[^}]+\})+) and return a basic land you control to its owner's hand rather than pay (?:~'s|this spell's) mana cost$/.exec(lk))) { def.kw.borderpost = km[1]; continue; }
     // v1.131 (nightly): "Cast this spell only during the declare attackers step and only if you've been attacked this step." and other timing limits.
-    if ((km = /^cast ~ only (.+)$/.exec(lk))) { const map = { 'during the declare attackers step': 'attackersStep', "if you've been attacked this step": 'attackedMe', 'if a creature is attacking you': 'attackedMe', 'during combat': 'combat', 'during combat before blockers are declared': 'beforeBlocks', 'during the declare blockers step': 'afterBlocks', 'during combat after blockers are declared': 'afterBlocks', "if you've cast another spell this turn": 'castOther', "during an opponent's turn": 'oppTurn', 'after combat': 'afterCombat', 'before the combat damage step': 'beforeDamage', 'before combat or during combat before blockers are declared': 'beforeBlocks2' };
+    if ((km = /^cast ~ only (.+)$/.exec(lk))) { const map = { 'during the declare attackers step': 'attackersStep', "if you've been attacked this step": 'attackedMe', 'if a creature is attacking you': 'attackedMe', 'during combat': 'combat', "during combat on an opponent's turn": 'combatOpp', 'during combat before blockers are declared': 'beforeBlocks', 'during the declare blockers step': 'afterBlocks', 'during combat after blockers are declared': 'afterBlocks', "if you've cast another spell this turn": 'castOther', "during an opponent's turn": 'oppTurn', 'after combat': 'afterCombat', 'before the combat damage step': 'beforeDamage', 'before combat or during combat before blockers are declared': 'beforeBlocks2' };
       const parts = km[1].split(/ and only /).map((z) => map[z.trim()]); if (parts.every(Boolean)) { def.castOnly = parts; continue; } }
     // v1.131: Fireblast, Crash — "You may sacrifice two Mountains rather than pay this spell's mana cost."
     if ((km = new RegExp(`^you may sacrifice ${NUM} (plains|island|swamp|mountain|forest)s? rather than pay (?:~'s|this spell's) mana cost$`).exec(lk))) { def.kw.sacAlt = { n: wordToNum(km[1], 1), sub: km[2] }; continue; }
@@ -4070,6 +4084,8 @@ function parseTriggerWhole(p) {
   if ((m = /^whenever (?:a|an|another) ([a-z]+) deals damage, (.+)$/.exec(l)) && !TYPE_WORDS.includes(m[1])) return trig({ event: 'dealsDamage', subtype: m[1], scope: 'any' }, m[2]);
   if ((m = /^whenever ~ deals combat damage to a creature, (.+)$/.exec(l))) return trig({ event: 'combatDamageCreature', self: true }, m[1]);
   if ((m = /^whenever an opponent sacrifices (?:a|an) (nontoken )?(permanent|creature|artifact|land|enchantment), (.+)$/.exec(l))) return trig({ event: 'sacrificed', scope: 'opponent', nontoken: !!m[1], ...(m[2] === 'permanent' ? {} : { types: [m[2]] }) }, m[3]);
+  // ---- v1.171 (first part) ----
+  if ((m = /^whenever a creature you control explores an? (land|nonland) card, (.+)$/.exec(l))) return trig({ event: 'explored', scope: 'you', exploreLand: m[1] === 'land' }, m[2]); // Nicanzil
   // ---- v1.170 (eighth part) ----
   if ((m = /^whenever an opponent draws a card except the first one they draw in each of their draw steps, (.+)$/.exec(l))) return trig({ event: 'draw', scope: 'opponent', notDrawStepFirst: true }, m[1]); // Xyris
   // ---- v1.170 (seventh part) ----
@@ -4680,6 +4696,12 @@ function parseStatic(l) {
   if ((m = /^(creatures with (?:flying|trample|haste)|creatures without (?:flying|defender)|creatures with power (?:\d+) or (?:greater|less)) can't attack you(?: or planeswalkers you control)?$/.exec(l))) { const f = parseGroup(m[1]); if (f) return { kind: 'groupNoAttackYou', filter: f }; } // v1.165: Sandwurm Convergence
   if ((m = /^creatures named ([a-z' ]+) can't attack you(?: or planeswalkers you control)?$/.exec(l))) return { kind: 'namedNoAttackYou', name: m[1] }; // v1.164: Rite of the Raging Storm
   if (/^if you would draw a card, you may instead choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind\. put that card into your hand and put all other cards revealed this way on the bottom of your library in any order$/.test(l)) return { kind: 'abundance' };
+  // ---- v1.171 (first part) ----
+  if (/^you can't win the game and your opponents can't lose the game$/.test(l)) return { kind: 'oppsCantLose' }; // Abyssal Persecutor
+  if ((m = /^([a-z]+) and ([a-z]+) cards in your graveyard have retrace$/.exec(l))) return { kind: 'gyRetrace', subs: [m[1], m[2]].map((w) => PLURALS[w] || w.replace(/s$/, '')) }; // Deeproot Historian
+  if ((m = /^spells your opponents cast that target an? ([a-z]+) you control cost \{(\d+)\} more to cast$/.exec(l))) return { kind: 'targetSpellTax', n: +m[2], all: true, sub: m[1] }; // Kopala
+  if ((m = /^abilities your opponents activate that target an? ([a-z]+) you control cost \{(\d+)\} more to activate$/.exec(l))) return { kind: 'targetAbilityTax', n: +m[2], sub: m[1] };
+  if (/^if a creature you control would explore, instead it explores, then it explores again$/.test(l)) return { kind: 'exploreTwice' }; // Topography Tracker
   // ---- v1.170 (ninth part) ----
   if (/^~ enters under the control of an opponent of your choice$/.test(l)) return { kind: 'enterOpp' }; // Xantcha
   if (/^~ attacks each combat if able and can't attack its owner or planeswalkers its owner controls$/.test(l)) return { kind: 'xantchaAttack' };
@@ -5377,6 +5399,13 @@ rule(/^x can't be greater than the amount of (life you (?:gained|lost) this turn
 // v1.164: emblems with triggered abilities. The emblem's text is read like a card's; it only counts as read when every
 // ability is a trigger the game understands (the engine lets the emblem listen like a permanent: Game.emblemCards).
 const emblemCache = new Map();
+// v1.171: emblems with an activated ability (Ob Nixilis of the Black Oath).
+export function emblemActDef(text, name = 'Emblem') {
+  const key = `act|${name}|${text}`; if (emblemCache.has(key)) return emblemCache.get(key);
+  let d = null;
+  try { d = makeDef({ name, oracle_text: text, type_line: 'Emblem', mana_cost: '', cmc: 0, colors: [], color_identity: [], keywords: [], legalities: {} }, { noOverride: true }); if ((d.unhandledStatic || []).length || d.triggers.length || d.statics.length || d.activated.length !== 1 || d.activated[0].unhandled.length || !d.activated[0].effects.length || d.activated[0].cost.unhandled || d.activated[0].cost.tap) d = null; } catch { d = null; }
+  emblemCache.set(key, d); return d;
+}
 export function emblemDef(text, name = 'Emblem') {
   const key = `${name}|${text}`; if (emblemCache.has(key)) return emblemCache.get(key);
   let d = null;

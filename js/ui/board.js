@@ -1904,10 +1904,11 @@ export class HumanController {
     });
   }
 
-  async pickPlayer(title, players) {
+  async pickPlayer(title, players, card = null) {
     if (this.view.dead) return new Promise(() => {});
     return new Promise((resolve) => {
-      const s = sheet(`<h3>${h(title)}</h3><div class="acts col">${players.map((p) => `<button class="btn ghost" data-p="${p.id}">${h(p.name)}</button>`).join('')}</div>`, { onClose: () => resolve(null) });
+      const s = sheet(`${card?.def ? this.askCard(card) : ''}<h3>${h(title)}</h3><div class="acts col">${players.map((p) => `<button class="btn ghost" data-p="${p.id}">${h(p.name)}</button>`).join('')}</div>`, { onClose: () => resolve(null) });
+      if (card?.def) s.el.querySelector('.askcard')?.addEventListener('click', () => this.view.showPeek(card));
       s.el.addEventListener('click', (e) => { const b = e.target.closest('[data-p]'); if (!b) return; resolve(players.find((p) => p.id === b.dataset.p)); s.close(); });
     });
   }
