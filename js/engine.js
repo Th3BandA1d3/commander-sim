@@ -2538,8 +2538,9 @@ export class Game {
     if (def.kw?.undaunted || def.keywords.has('undaunted')) reduce += this.opponents(pl).length;
     for (const src of pl.battlefield) for (const st of src.def.statics) if (st.kind === 'costTaxYou' && this.castFilterMatches(st.filter, card)) cost[st.sym] = (cost[st.sym] || 0) + 1; // v1.150: Derelor
     if (def.flashTax && !mode && !this.canSorcery(pl)) reduce -= def.flashTax; // v1.130: Ghitu Fire — "as though it had flash if you pay {2} more"
+    if (cost.X && reduce > cost.generic) cost.xLess = (cost.xLess || 0) + reduce - Math.max(0, cost.generic); // v1.173: what's left of a discount comes off the mana for X (601.2f)
     cost.generic = Math.max(0, cost.generic - reduce);
-    if (mode === 'harmonize' && this._harmTap) { const k = Math.max(0, this.power(this._harmTap)); const g = Math.min(k, cost.generic); cost.generic -= g; if (cost.X) cost.xLess = k - g; } // the rest comes off the mana for X
+    if (mode === 'harmonize' && this._harmTap) { const k = Math.max(0, this.power(this._harmTap)); const g = Math.min(k, cost.generic); cost.generic -= g; if (cost.X) cost.xLess = (cost.xLess || 0) + k - g; } // the rest comes off the mana for X
     // v1.164: "you may spend mana as though it were mana of any color to cast that spell" (Grenzo, Hostage Taker).
     if (card.zone === 'exile' && card.flags?.playBy && card.flags.anyMana) { for (const k of ['W', 'U', 'B', 'R', 'G', ...(card.flags.anyMana === 'type' ? ['C'] : [])]) { cost.generic += cost[k] || 0; cost[k] = 0; } cost.generic += (cost.hybrid || []).length; cost.hybrid = []; }
     let delve = 0;
@@ -2911,6 +2912,7 @@ export class Game {
             return;
           }
           if (!pl.battlefield.some((c) => this.isCreature(c) && c !== p && c !== p.attachedTo && this.equipFits(ab, c))) return;
+          if (this.hasKw(p, 'noactivate') || this.hasKw(p, 'nonmanalock')) return; // v1.173: Koma, Deadlock Trap
           if (this.isCreature(p) && !ab.reconfigure) return; /* v1.173: an Equipment that's a creature can't be attached (301.5c) */ if (!this.canAfford(pl, this.equipMana(pl, ab, p))) return;
           acts.push({ type: 'equip', perm: p, index: idx, label: `Equip ${ab.subtype ? ab.subtype[0].toUpperCase() + ab.subtype.slice(1) + ' ' : ''}${p.def.name}` });
           return;
@@ -2937,7 +2939,7 @@ export class Game {
       if (crewN && !this.abolished(p) && !this.hasKw(p, 'noactivate') && !this.hasKw(p, 'nonmanalock') /* v1.172 (fixer A): crew is an activated ability */ && (!this.isCreature(p) || this.crewPowersUp(p)) && pl.battlefield.filter((c) => c !== p && this.isCreature(c) && !c.tapped).reduce((s2, c) => s2 + this.crewPower(c, p), 0) >= crewN) {
         acts.push({ type: 'crew', perm: p, n: crewN, label: `Crew ${p.def.name} (${crewN})` });
       }
-      if (sorc && p.def.loyaltyAbilities.length && !p.flags.loyaltyUsed) {
+      if (sorc && p.def.loyaltyAbilities.length && !p.flags.loyaltyUsed && !this.hasKw(p, 'noactivate') && !this.hasKw(p, 'nonmanalock')) {
         p.def.loyaltyAbilities.forEach((ab, idx) => {
           if (typeof ab.cost === 'number' && ab.cost < 0 && (p.counters.loyalty || 0) < -ab.cost) return;
           acts.push({ type: 'loyalty', perm: p, index: idx, label: `${p.def.name} [${ab.cost > 0 ? '+' : ''}${ab.cost}]` });
@@ -4170,7 +4172,7 @@ export class Game {
     if (c.tapOthers) {
       const cands = pl.battlefield.filter((x) => (x !== perm || !(c.tap || c.tapOthers.another)) && !x.tapped && this.sacMatches(x, c.tapOthers.filter)); // v1.170: it can tap itself too (Captivating Vampire)
       const picked = await pl.ctrl.chooseCards(this, pl, { title: `Tap ${c.tapOthers.n} untapped ${c.tapOthers.filter}`, cards: cands, min: c.tapOthers.n, max: c.tapOthers.n, purpose: 'tapCost' });
-      for (const x of picked) x.tapped = true;
+      for (const x of picked) { x.tapped = true; this.queueEvent('tapped', { subject: x, player: pl }); } // v1.173
     }
     if (c.bounce) {
       const cands = pl.battlefield.filter((x) => this.sacMatches(x, c.bounce.filter));
@@ -4322,7 +4324,7 @@ export class Game {
     const picked = await pl.ctrl.chooseCards(this, pl, { title: `Crew ${vehicle.def.name}: tap creatures with total power ${n}+`, cards: cands, min: 1, max: cands.length, purpose: 'crew', need: n, vehicle });
     const power = picked.reduce((s2, c) => s2 + this.crewPower(c, vehicle), 0);
     if (power < n) { this.log(`Not enough power to crew ${vehicle.def.name}.`); return false; }
-    for (const c of picked) c.tapped = true;
+    for (const c of picked) { c.tapped = true; this.queueEvent('tapped', { subject: c, player: pl }); } // v1.173
     this.th.crews.push({ v: vehicle.id, ids: picked.map((c) => c.id), names: picked.map((c) => c.def.name.toLowerCase()) }); // v1.115: "each creature that crewed it this turn"
     if (!this.isCreature(vehicle)) { vehicle.flags.animated = true; vehicle.flags.animatedEOT = true; }
     this.log(`${pl.name} crews ${vehicle.def.name}.`);
@@ -8098,7 +8100,7 @@ export class Game {
         const flip = pl.isAI ? (p.tapped ? p.controller === pl : p.controller !== pl) : await pl.ctrl.yesNo(this, pl, `${p.tapped ? 'Untap' : 'Tap'} ${p.def.name}?`, source);
         if (flip) { p.tapped = !p.tapped; this.log(`${p.def.name} is ${p.tapped ? 'tapped' : 'untapped'}.`); }
       } return;
-      case 'tap': for (const p of (e.who === 'attached' ? [source?.attachedTo].filter((q) => q?.zone === 'battlefield') : perms)) p.tapped = true; return;
+      case 'tap': for (const p of (e.who === 'attached' ? [source?.attachedTo].filter((q) => q?.zone === 'battlefield') : perms)) if (!p.tapped) { p.tapped = true; this.queueEvent('tapped', { subject: p, player: p.controller }); } return; // v1.173: an effect that taps it counts too
       case 'untap': { const list = e.who === 'self' ? [source] : e.who === 'each' ? pl.battlefield.filter((p) => (!e.filter || this.cardMatchesText(p.def, e.filter)) && (!e.withCounter || Object.values(p.counters || {}).some((n) => n > 0)) && (!e.enchanted || this.allPerms().some((a) => a.attachedTo === p && (a.def.subtypes || []).includes('aura')))) : perms; for (const p of list) { if (p?.tapped) this.noteUntap(p); p.tapped = false; } return; }
       case 'fight': case 'bite': {
         if (e.eachOpp) { if (source?.zone === 'battlefield') for (const o of this.opponents(pl)) this.dealDamage(source, { kind: 'player', player: o }, this.power(source)); return; }
@@ -8634,9 +8636,9 @@ export class Game {
       case 'discardUnless': {
         if (e.who === 'prevPlayer') { for (const q of this.whoList(e, ctx, pl, players, source)) await this.runEffect({ ...e, who: null }, { ...ctx, controller: q }); return; }
         const art = pl.hand.filter((c) => this.cardMatchesText(c.def, e.filter));
-        if (art.length && (pl.isAI || await pl.ctrl.yesNo(this, pl, `Discard one ${e.filter} card instead of ${e.n} cards?`))) { const [c] = await pl.ctrl.chooseCards(this, pl, { title: `Discard a ${e.filter} card`, cards: art, min: 1, max: 1, purpose: 'discard' }); if (c) { await this.moveCard(c, 'graveyard'); this.log(`${pl.name} discards ${c.def.name}.`); return; } }
+        if (art.length && (pl.isAI || await pl.ctrl.yesNo(this, pl, `Discard one ${e.filter} card instead of ${e.n} cards?`, source))) { const [c] = await pl.ctrl.chooseCards(this, pl, { title: `Discard ${/^[aeiou]/.test(e.filter) ? 'an' : 'a'} ${e.filter} card`, cards: art, min: 1, max: 1, purpose: 'discard', source }); if (c) { await this.moveCard(c, 'graveyard'); this.log(`${pl.name} discards ${c.def.name}.`); return; } }
         const k = Math.min(e.n, pl.hand.length); if (!k) return;
-        const cs = await pl.ctrl.chooseCards(this, pl, { title: `Discard ${k} cards`, cards: pl.hand, min: k, max: k, purpose: 'discard' });
+        const cs = await pl.ctrl.chooseCards(this, pl, { title: `Discard ${k} card${k === 1 ? '' : 's'}`, cards: pl.hand, min: k, max: k, purpose: 'discard', source });
         for (const c of cs) await this.moveCard(c, 'graveyard');
         this.log(`${pl.name} discards ${k}.`); return;
       }

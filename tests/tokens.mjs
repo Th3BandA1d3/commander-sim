@@ -8702,6 +8702,15 @@ if (haveRD) {
     const bg = inZone(g, a, R('Banquet Guests'), 'hand'); for (let i = 0; i < 3; i++) await g.createToken(a, { kind: 'food', name: 'Food' }); assert.ok(g.castCost(bg).reduce >= 3 || costTotal(g.castCost(bg).cost) <= 2 || g.castCost(bg).extra < 0, JSON.stringify(g.castCost(bg)));
     const la = await onField(g, a, R('Library of Alexandria')); const can = () => g.legalActions(a).some((x) => x.type === 'activate' && x.perm === la); a.hand.splice(0); for (let i = 0; i < 8; i++) inZone(g, a, landT(), 'hand'); assert.ok(!can()); a.hand.pop(); assert.ok(can()); a.hand.pop(); assert.ok(!can());
   });
+  // ---- v1.173 (fixer B, part 5: second pass) ----
+  await test('v1.173 a discount also comes off the mana for X: Banquet Guests, "costs {2} less"', async () => {
+    for (const [l, f, want] of [[2, 0, 0], [2, 3, 3], [4, 2, 4], [4, 5, 7]]) { const [g, a] = start(); g.turn = 2; a.isAI = false; await lands(g, a, l - 1); await onField(g, a, reads(real('Plains'))); for (let i = 0; i < f; i++) await g.createToken(a, { kind: 'food', name: 'Food' }); const k = inZone(g, a, R('Banquet Guests'), 'hand'); let mx; over(a, { chooseX: async (q, p, c, m) => { mx = m; return m; } }); await g.perform(a, g.legalActions(a).find((z) => z.card === k)); await run2(g); assert.equal(mx, want); assert.equal(k.counters.p1p1 || 0, 2 * want); }
+    const [g, a] = start(); g.turn = 2; a.isAI = false; await onField(g, a, card('Red', 'Artifact', 'Creature spells you cast cost {2} less to cast.')); await lands(g, a, 3); const k = inZone(g, a, bear('Xc', '0', '0', 'Creature — Bear', '~ enters with X +1/+1 counters on it.', { mana_cost: '{X}{G}', cmc: 1 }), 'hand'); over(a, { chooseX: async () => 1 }); await g.perform(a, g.legalActions(a).find((z) => z.card === k)); await run2(g); assert.equal(k.counters.p1p1, 1); assert.equal(a.battlefield.filter((c) => c.def.isLand && c.tapped).length, 1, 'X = 1 is free, only {G} is paid');
+  });
+  await test('v1.173 locked Equipment and planeswalkers (Koma) do nothing', async () => {
+    const [g, a, b] = start(); g.turn = 2; const km = await onField(g, a, R('Koma, Cosmos Serpent')); await onField(g, b, bear('Be')); const eq = await onField(g, b, card('Eq', 'Artifact — Equipment', 'Equipped creature gets +1/+1.\nEquip {0}')); const pw = await onField(g, b, card('Pw', 'Legendary Planeswalker — X', '[+1]: Draw a card.', { loyalty: '3' })); pw.counters.loyalty = 3; g.active = 1;
+    const n = (c, t) => g.legalActions(b).filter((x) => x.perm === c && x.type === t).length; assert.deepEqual([n(eq, 'equip'), n(pw, 'loyalty')], [1, 1]); for (const c of [eq, pw]) await g.runEffects(km.def.activated[0].effects[0].modes[0].effects, { source: km, controller: a, targets: [[P(c)], []] }); assert.deepEqual([n(eq, 'equip'), n(pw, 'loyalty')], [0, 0]); await g.runPhase(b, 'cleanup'); g.phase = 'main1'; assert.deepEqual([n(eq, 'equip'), n(pw, 'loyalty')], [1, 1]);
+  });
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
