@@ -20,7 +20,7 @@ function isInfiniteEngine(p, best) {
   if (!best?.a.cost.tap || best.a.cost.mana || best.a.cost.sacSelf || best.a.cost.life) return false;
   if (!best.units.length || !best.units.every((u) => u.length === 1 && u[0] === 'C')) return false;
   for (const ab of p.def.activated || []) {
-    if (ab.cost?.unhandled || ab.cost?.tap || ab.cost?.sacSelf || ab.cost?.life || ab.cost?.discard || !ab.cost?.mana) continue;
+    if (ab.cost?.unhandled || ab.cost?.more || ab.cost?.tap || ab.cost?.sacSelf || ab.cost?.life || ab.cost?.discard || !ab.cost?.mana) continue;
     const m = ab.cost.mana; if (m.X || m.hybrid?.length || m.phyrexian?.length || ['W', 'U', 'B', 'R', 'G'].some((k) => m[k])) continue;
     if (!(ab.effects || []).length || !ab.effects.every((e) => e.type === 'untap' && e.who === 'self')) continue;
     if (best.units.length > (m.generic || 0) + (m.C || 0)) return true;
@@ -53,7 +53,7 @@ export function manaSources(game, player, opts = {}) {
     // A counter-cost mana ability is a mana source like any other, so the planner (and the AI) can pay with it.
     (p.def.activated || []).forEach((ab, idx) => {
       const c = ab.cost || {}; const ef = ab.effects || [];
-      if (!c.removeCounter || c.tap || c.mana || c.sacSelf || c.life || c.discard || c.unhandled) return;
+      if (!c.removeCounter || c.tap || c.mana || c.sacSelf || c.life || c.discard || c.unhandled || c.more) return;
       if (ef.length !== 1 || ef[0].type !== 'addMana' || !ef[0].symbols?.length) return;
       if (ab.oncePerTurn && p.flags?.usedTurn?.[idx] === game.turn) return;
       if ((p.counters?.[c.removeCounter.kind] || 0) < Math.max(1, c.removeCounter.n)) return;

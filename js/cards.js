@@ -2943,7 +2943,31 @@ function actRestrictions(body) {
 function parseActivatedCost(costStr) {
   const c = { tap: false, mana: null, sacSelf: false, life: 0, discard: 0, untapSymbol: false, raw: costStr, unhandled: false };
   let m2;
-  for (let part of costStr.split(/,\s*/)) {
+  // v1.170: costs paid with something other than mana, life or a sacrifice (Game.canMore / payMore). Before, an ability with such a
+  // cost counted as read but was never offered.
+  const more = (x) => { (c.more ||= []).push(x); return true; }; const NW = '(x|an?|one|two|three|four|five|six|seven|eight|nine|ten|thirteen|fifteen|\\d+)'; const num = (w) => (/^x$/i.test(w) ? 'x' : /^thirteen$/i.test(w) ? 13 : /^fifteen$/i.test(w) ? 15 : wordToNum(w.toLowerCase(), 1));
+  const CK = { '+1/+1': 'p1p1', '-1/-1': 'm1m1' }; const thing = (w) => w.toLowerCase().replace(/ and\/or | and | or /g, ' or ').replace(/s\b/g, '').trim();
+  const extra = (p) => { let q;
+    if ((q = /^pay ((?:\{e\})+)$/i.exec(p))) return more({ pay: 'energy', n: q[1].length / 3 });
+    if ((q = new RegExp(`^pay ${NW} \\{e\\}$`, 'i').exec(p))) return more({ pay: 'energy', n: num(q[1]) });
+    if (/^discard ~$/i.test(p)) return more({ pay: 'discardSelf' });
+    if (/^reveal ~ from your hand$/i.test(p)) return more({ pay: 'revealSelf' });
+    if (/^discard your hand$/i.test(p)) return more({ pay: 'discardHand' });
+    if ((q = /^discard (two|three|four) cards$/i.exec(p))) return more({ pay: 'discardN', n: num(q[1]) });
+    if (/^return ~ to its owner's hand$/i.test(p)) return more({ pay: 'bounceSelf' });
+    if (/^put ~ on the bottom of its owner's library$/i.test(p)) return more({ pay: 'bottomSelf' });
+    if ((q = /^mill (a|two|three|four) cards?$/i.exec(p))) return more({ pay: 'mill', n: num(q[1]) });
+    if ((q = new RegExp(`^exile ${NW} (?:other )?(?:([a-z]+(?: or [a-z]+)?) )?cards? from (your|a single) graveyard$`, 'i').exec(p))) return more({ pay: 'exileGy', n: num(q[1]), filter: (q[2] || '').toLowerCase(), single: q[3].toLowerCase() !== 'your' });
+    if ((q = new RegExp(`^untap ${NW} tapped creatures? you control$`, 'i').exec(p))) return more({ pay: 'untap', n: num(q[1]) });
+    if (/^put a card an opponent owns from exile into that player's graveyard$/i.test(p)) return more({ pay: 'process', n: 1 });
+    if (/^remove a counter from ~$/i.test(p)) return more({ pay: 'rmFrom', n: 1, self: true });
+    if ((q = new RegExp(`^remove ${NW} ([a-z]+|\\+1/\\+1|-1/-1) counters? from ~ and sacrifice it$`, 'i').exec(p)) && !/^x$/i.test(q[1])) { c.removeCounter = { n: num(q[1]), kind: CK[q[2]] || q[2].toLowerCase() }; c.sacSelf = true; return true; }
+    if ((q = new RegExp(`^remove ${NW} (?:(\\+1/\\+1|-1/-1|[a-z]+) )?counters? from (among )?(?:an?|another|other)? ?((?:nonland |tapped )?(?:permanent|creature|artifact|artifact or creature|artifact/creature/planeswalker)s?) you control$`, 'i').exec(p))) return more({ pay: 'rmFrom', n: num(q[1]), kind: q[2] ? CK[q[2]] || q[2].toLowerCase() : null, what: q[4].toLowerCase().replace(/s$/, ''), another: /\b(?:another|other) /i.test(p), among: !!q[3] });
+    if (/^remove a \+1\/\+1 counter or a charge counter from a permanent you control$/i.test(p)) return more({ pay: 'rmFrom', n: 1, kinds: ['p1p1', 'charge'], what: 'permanent' });
+    if ((q = new RegExp(`^sacrifice ~ and ${NW} ([a-z]+) tokens$`, 'i').exec(p))) { c.sacSelf = true; c.sac = { n: num(q[1]), another: true, filter: q[2].toLowerCase() }; return true; }
+    if ((q = new RegExp(`^sacrifice ${NW} (other )?([a-z]+(?:(?: and/or | or | and )[a-z]+)?)$`, 'i').exec(p)) && !/^(?:an?|one)$/i.test(q[1])) { c.sac = { n: num(q[1]), another: !!q[2], filter: thing(q[3]) }; return true; }
+    return false; };
+  for (let part of costStr.replace(/among other artifacts, creatures, and planeswalkers/i, 'among other artifact/creature/planeswalkers').split(/,\s*/)) {
     part = part.trim();
     if (/^\{T\}$/i.test(part)) c.tap = true;
     else if (/^\{Q\}$/i.test(part)) c.untapSymbol = true;
@@ -2959,7 +2983,7 @@ function parseActivatedCost(costStr) {
     else if (/^discard a card with mana value x$/i.test(part)) c.discardMvX = true;
     else if ((m2 = /^remove all (\+1\/\+1|-1\/-1|[a-z]+) counters from ~$/i.exec(part))) c.removeCounter = { n: 0, kind: { '+1/+1': 'p1p1', '-1/-1': 'm1m1' }[m2[1]] || m2[1].toLowerCase(), x: true, all: true }; // v1.159: X = how many were removed
     else if ((m2 = /^remove (a|an|one|two|three|four|five|six|seven|eight|nine|ten|x|\d+|any number of) ([a-z+\/1-]+) counters? from ~$/i.exec(part))) c.removeCounter = { n: /any number/i.test(m2[1]) ? 0 : wordToNum(m2[1].toLowerCase(), 1), kind: m2[2].toLowerCase() === '+1/+1' ? 'p1p1' : m2[2].toLowerCase(), ...(/^x$/i.test(m2[1]) ? { x: true } : {}) };
-    else if (/^remove .* counters? from ~$/i.test(part)) c.unhandled = true;
+    else if (/^remove .* counters? from ~$/i.test(part) && !extra(part)) c.unhandled = true;
     else if ((m2 = /^put (?:a|an) ([a-z]+|-1\/-1) counter on ~$/i.exec(part))) c.addCounter = m2[1] === '-1/-1' ? 'm1m1' : m2[1].toLowerCase(); // Devoted Druid (v1.112)
     else if ((m2 = /^sacrifice (a|an|another|two|three) ([a-z ]+?)$/i.exec(part))) c.sac = { n: wordToNum(m2[1] === 'another' ? 'a' : m2[1]), another: m2[1] === 'another' || /^other /i.test(m2[2]), filter: m2[2].toLowerCase().replace(/^other /, '').replace(/s$/, '') }; // v1.167: "two other creatures" could never be paid
     else if ((m2 = /^tap (an|two|three|\w+) untapped ([a-z ]+?) you control$/i.exec(part))) c.tapOthers = { n: wordToNum(m2[1]), filter: m2[2].toLowerCase().replace(/s$/, '') };
@@ -2970,7 +2994,7 @@ function parseActivatedCost(costStr) {
     // The Book of Vile Darkness: "Exile ~ and artifacts you control named Eye of Vecna and Hand of Vecna" (v1.71).
     else if ((m2 = /^exile ~ and artifacts you control named (.+)$/i.exec(part))) { c.exileSelf = true; c.exileNamed = m2[1].split(/ and /i).map((x) => x.trim().toLowerCase()); }
     else if (/^pay life equal to the number of colors in your commanders' color identity$/i.test(part)) c.lifeCI = true;
-    else c.unhandled = true;
+    else if (!c.more?.some((x) => x.src === part) && !(/^remove .* counters? from ~$/i.test(part)) && !extra(part)) c.unhandled = true;
   }
   return c;
 }
@@ -3106,7 +3130,7 @@ export function unhandledOf(d) {
   const grants = (d.statics || []).flatMap((s) => (s.grant ? [...(s.grant.triggers || []), ...(s.grant.activated || [])].flatMap(un).concat(s.grant.unhandled || []) : []));
   const spells = d.halves ? d.halves.flatMap((x) => un(x.spell)) : un(d.spell);
   return [...new Set([...spells, ...(d.unhandledStatic || []), ...(d.triggers || []).flatMap(un),
-    ...(d.activated || []).flatMap(un), ...(d.loyaltyAbilities || []).flatMap(un), ...(d.unhandledOther || []), ...grants])];
+    ...(d.activated || []).flatMap(un), ...(d.activated || []).filter((a) => a.cost?.unhandled && a.text).map((a) => `Cost: ${a.cost.raw}`) /* v1.170: an ability nobody can pay for isn't automated */, ...(d.loyaltyAbilities || []).flatMap(un), ...(d.unhandledOther || []), ...grants])];
 }
 
 function makeSplitDef(sf, opts) {
@@ -3377,7 +3401,7 @@ export function parseAbilities(def) {
     if ((m = manaRe.exec(raw)) && !/^\[/.test(raw) && raw.slice(0, m.index).split('"').length % 2 === 1) {
       const produce = parseManaProduce(m[2], def.ci);
       const cost = parseActivatedCost(m[1]);
-      if (produce && !cost.unhandled && !cost.exertSelf) { const rs = /spend this mana only to cast (?:an? )?([a-z]+)(?: creature)? spells?/i.exec(raw); const rs2 = /spend this mana only to cast an? ([a-z]+) or ([a-z]+) spell/i.exec(raw); /* v1.153: "a Monster or Zord spell" (Moon Palace), "a Ranger or Zord spell" (Command Center) */ def.mana.push({ cost, produce, dynamic: produce.dynamic, removeAll: produce.removeAll, plus: produce.plus, text: raw, afterCounter: (/\. put an? ([a-z]+) counter on (?:~|this [a-z]+)\.?$/i.exec(raw) || [])[1]?.toLowerCase(), restrict: /can't be spent to cast (?:a )?nonartifact/i.test(raw) ? 'artifact' : null, restrictSub: rs && !rs2 && !['creature', 'artifact', 'instant', 'sorcery'].includes(rs[1].toLowerCase()) ? rs[1].toLowerCase() : null, ...(rs2 ? { restrictSubs: [rs2[1].toLowerCase(), rs2[2].toLowerCase()] } : {}) }); continue; }
+      if (produce && !cost.unhandled && !cost.exertSelf && !cost.more && cost.sac?.n !== 'x') { const rs = /spend this mana only to cast (?:an? )?([a-z]+)(?: creature)? spells?/i.exec(raw); const rs2 = /spend this mana only to cast an? ([a-z]+) or ([a-z]+) spell/i.exec(raw); /* v1.153: "a Monster or Zord spell" (Moon Palace), "a Ranger or Zord spell" (Command Center) */ def.mana.push({ cost, produce, dynamic: produce.dynamic, removeAll: produce.removeAll, plus: produce.plus, text: raw, afterCounter: (/\. put an? ([a-z]+) counter on (?:~|this [a-z]+)\.?$/i.exec(raw) || [])[1]?.toLowerCase(), restrict: /can't be spent to cast (?:a )?nonartifact/i.test(raw) ? 'artifact' : null, restrictSub: rs && !rs2 && !['creature', 'artifact', 'instant', 'sorcery'].includes(rs[1].toLowerCase()) ? rs[1].toLowerCase() : null, ...(rs2 ? { restrictSubs: [rs2[1].toLowerCase(), rs2[2].toLowerCase()] } : {}) }); continue; }
     }
     if (!lower.replace(/[.\s]/g, '')) continue; // reminder text only
     if (/enters (the battlefield )?tapped/.test(lower) && !/unless|if you control|if it's not your turn|you may pay|creatures? (your opponents|you don't|an opponent)|tokens?/.test(lower)) {
@@ -3632,6 +3656,7 @@ export function parseAbilities(def) {
   }
   for (const a of def.activated) if ((a.effects || []).some((e) => e.type === 'returnSelfGy' || e.type === 'gySelfTop' || e.type === 'unearth')) a.fromGy = true;
   for (const a of def.activated) if (a.cost?.fromGraveyard) a.fromGy = true;
+  for (const a of def.activated) if (a.cost?.more?.some((x) => x.pay === 'discardSelf' || x.pay === 'revealSelf')) a.fromHand = true; // v1.170: Channel, Bloodrush, Forecast
   for (const a of def.activated) if ((a.effects || []).some((e) => e.type === 'cmdToBf')) a.fromCmd = true; // v1.170: Derevi
   // v1.156: a face-down card (Morph): a 2/2 with no text; its owner may turn it face up for the morph cost.
   if (def.sf?.morphCost && !def.activated.some((x) => x.effects?.[0]?.type === 'unmorph')) def.activated.push({ kind: 'ability', cost: parseActivatedCost(def.sf.morphCost), effects: [{ type: 'unmorph' }], unhandled: [], text: 'Turn face up' });
