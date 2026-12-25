@@ -175,7 +175,7 @@ export function applyNetSnapshot(game, snap, defCache) {
 }
 
 // ---------- the guest's hand-made changes ----------
-const ZONES = ['library', 'hand', 'graveyard', 'exile', 'command', 'battlefield'];
+const ZONES = ['library', 'hand', 'graveyard', 'exile', 'command', 'battlefield', 'merged']; // v1.162: cards merged by Mutate
 const PFIELDS = ['life', 'poison', 'commanderDamage', 'landsPlayed', 'pool', 'energy', 'lost'];
 export function boardRows(g) {
   const cards = {}; const zones = {}; const players = {};

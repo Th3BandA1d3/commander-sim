@@ -315,10 +315,11 @@ export class AIController {
         if (d.mana.length && !d.isLand) v += pl.battlefield.filter((p) => g.isLand(p)).length < 7 ? 3 : 0.5;
         if (a.card.zone === 'command') v += 3;
         if (d.statics.some((s) => s.kind === 'anthem')) v += pl.battlefield.filter((p) => g.isCreature(p)).length * 0.7;
-        if (d.enchant && d.statics.some((s) => s.kind === 'pacifism' || s.kind === 'attachedNoUntap')) { const b = this.bestTargetScore(g, pl, { type: 'destroy', target: { types: ['creature'], count: 1 } }, a.card); if (b.score < 2.5) return -1; v = b.score; }
+        if (d.enchant && d.statics.some((s) => s.kind === 'transmute' || s.kind === 'pacifism' || s.kind === 'attachedNoUntap')) { const b = this.bestTargetScore(g, pl, { type: 'destroy', target: { types: ['creature'], count: 1 } }, a.card); if (b.score < 2.5) return -1; v = b.score; }
         if (d.isLegendary && pl.battlefield.some((p) => p.def.name === d.name)) return -1;
         if (d.keywords.has('flash') && !instant && this.profile.holdInstants && d.isCreature) v -= 0.5;
       }
+      if (a.flashback === 'mutate') v += d.triggers.some((t) => t.on?.some((o) => o.event === 'mutated')) ? 1.2 : -0.5; // v1.162
       if (d.isCreature) v += this.style.creature;
       if (sp && sp.effects.some((e) => ['destroy', 'exile', 'damage', 'bounce', 'destroyAll', 'exileAll'].includes(e.type))) v += this.style.removal;
       return v + d.cmc * 0.6 + rnd;

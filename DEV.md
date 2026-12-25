@@ -750,6 +750,16 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - New activation costs: "Discard a <type> card", "Reveal a <colour> card in your hand", "Return two <type>s you control".
 - Tests: tests/tokens.mjs "v1.156".
 
+## v1.162: starter decks fully read; Impending, Mutate, "loses all abilities"
+- Mutate (702.140): cast mode 'mutate' (hosts from `mutateHosts`). `mutateOnto` merges: the permanent stays the same object, `flags.mstack` lists the card ids from top to bottom, the other cards wait in the owner's `merged` zone (saved and synced), and `mergeDefs` builds a definition from the top card plus every card's text. `moveCard` is now a wrapper: the whole pile leaves together. `flags.cmdId` / `baseCmd` keep commander damage and the command zone right. Event 'mutated', count "times ~ has mutated".
+- Impending (702.176): cast mode 'impending', `flags.impending` + time counters; `waiting(p)` = not a creature yet. A counter goes at the controller's end step.
+- `syncChanged()` (from checkSBA) swaps a permanent's definition while something changes it: static 'transmute' ("Enchanted creature loses all abilities and …", about 20 Auras) and 'becomeWhile' (Goddric). `sf.changedBy`, `sf.was` and `permDef` let it (and a saved game) go back. `card.lastLeftDef` = what it was when it left, used for its dies/leaves triggers.
+- Statics: blockTax (Archangel of Tithes), keepMana (Leyline Tyrant). "can't attack or block unless <any condition we can read>". Cast mode 'tapAlt' (Sephara). Target field `notChosen` = not something this ability already targets.
+- "You may pay {X}": payOrStop now asks for X (`memo.paidX`; 22 cards always paid 0); `xMax` caps it (Shanna, Mortarion).
+- Fixed: "choose one that hasn't been chosen this turn" never reset between turns; "another creature with power 4 or greater" counted the card itself; Discover put the card on the bottom of the library if you didn't cast it (now into your hand).
+- UI: `askCardHtml(card)` (board.js) shows the card a question is about, readable, in the target prompt and in the yes/no, mode and X sheets. Pass the card as the last argument of `ctrl.yesNo` so it appears.
+- Known gaps: a merged permanent that is exiled and returned comes back as the original card only; copies of a mutating spell enter as a separate creature. Tests: tests/tokens.mjs "v1.162".
+
 ## v1.161: Emerge, Amplify, Outlast, Blitz; Splice, Cases, Storied; the owner's decks are fully read
 - Blitz (702.152): cast mode 'blitz' (hand, command zone; graveyard with `def.blitzGy`). `blitzCost` = its own cost or one from static 'grantBlitz' (Henzie); 'blitzLess' cuts it. `flags.blitzed` = haste + BLITZ_DIES (read from `card.lastBlitzed` once it has left).
 - Emerge (702.119): cast mode 'emerge'. `emergePool` = creatures (or artifacts) that make it affordable; the pick is `_emergeSac` while castSpell runs, so castCost knows the price. `flags.emergeTough`, event 'emergeSac'.

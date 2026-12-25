@@ -179,6 +179,17 @@ input.title { margin-bottom: 8px; }
 .mid { flex: none; padding: 4px 6px; display: grid; gap: 4px; }
 .prompt { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 8px 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .prompt p { margin: 0; flex: 1 1 200px; font-size: 14px; }
+/* v1.162: the card a question is about */
+.askcard { display: flex; gap: 10px; align-items: flex-start; flex: 1 1 100%; min-width: 0; text-align: left; cursor: pointer; }
+.askcard img { width: 112px; flex: none; border-radius: 6px; }
+.asktext { flex: 1; min-width: 0; max-height: 160px; overflow-y: auto; font-size: 14px; line-height: 1.35; }
+.asktext b { font-size: 15px; }
+.asktext small { display: block; color: var(--muted); font-size: 12px; }
+.prompt .asktext p, .asktext p { margin: 4px 0 0; font-size: 14px; }
+.sheet .askcard { margin-bottom: 10px; }
+.sheet .askcard img { width: 150px; }
+.sheet .asktext { max-height: 210px; }
+@media (max-height: 520px) { .prompt .askcard img { width: 74px; } .prompt .asktext { max-height: 104px; } }
 .prompt.quiet { opacity: .8; }
 .prompt.warn { border-color: #a5532c; background: var(--warn-bg); }
 .prompt.assist { border-color: var(--gold); flex-direction: column; align-items: stretch; max-height: 40dvh; overflow-y: auto; }

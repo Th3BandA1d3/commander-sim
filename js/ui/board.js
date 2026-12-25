@@ -512,7 +512,7 @@ export class GameView {
         const dmg = m.attackers.reduce((s, a) => s + (m.assignTo(a.attacker).length ? 0 : g.power(a.attacker)), 0);
         return `<div class="prompt warn"><p>${m.picked ? `Now tap the attacker for <b>${h(m.picked.def.name)}</b> to block` : 'You are attacked. Tap your creature, then the attacker it blocks.'} · Unblocked damage: <b>${dmg}</b></p><div class="btns">${this.coachOn() ? btn('hint', '💡 Hint', 'ghost') : ''}${btn('clearblocks', 'Clear', 'ghost')}${btn('block', 'Done blocking', 'go')}</div></div>`;
       }
-      case 'target': return `<div class="prompt"><p>${h(m.msg)} <small>(${m.picked.length}/${m.count})</small></p><div class="btns">${btn('cancel', m.upTo ? 'Skip' : 'Cancel', 'ghost')}${m.count > 1 || m.upTo ? btn('confirm', 'Confirm', 'go') : ''}</div></div>`;
+      case 'target': return `<div class="prompt">${askCardHtml(m.source, this.settings.showArt)}<p>${h(m.msg)} <small>(${m.picked.length}/${m.count})</small></p><div class="btns">${btn('cancel', m.upTo ? 'Skip' : 'Cancel', 'ghost')}${m.count > 1 || m.upTo ? btn('confirm', 'Confirm', 'go') : ''}</div></div>`;
       case 'assist': return `<div class="prompt assist"><p><b>Manual step — ${h(m.source.def.name)}</b>${m.player !== me ? ` <small>(${h(m.player.name)}'s card)</small>` : ''}</p><p class="ot">${manaSymbols(h(m.texts.join(' ')))}</p>${(() => { const qa = m.player === me && !m.player.isAI ? (m.qa ||= quickActions(m.texts)) : []; return qa.length ? `<div class="qa"><small>Quick actions — tap what applies:</small><div class="qabtns">${qa.map((q, i) => `<button class="btn small ${m.qaUsed?.[i] ? 'used' : 'ghost'}" data-qa="${i}">${h(q.label)}${m.qaUsed?.[i] ? ` ✓${m.qaUsed[i] > 1 ? '×' + m.qaUsed[i] : ''}` : ''}</button>`).join('')}${m.qaUsed ? '<button class="btn small ghost" data-ui="qaclear">Clear</button>' : ''}</div><small>${m.qaUsed ? 'These happen when you tap Done.' : ''}</small></div>` : ''; })()}<p><small>The game can't do this part automatically. ${m.qa?.length ? 'Use the quick actions above, or' : 'To apply it, use'} the card menus or Tools, then tap Done. <b>Not sure? Just tap Done</b> — the game continues without it.</small></p><div class="btns">${devUnlocked() ? btn('devfix', '🛠 Fix rule', 'ghost') : ''}${btn('flag', '🚩 Flag', 'ghost')}${btn('skipcard', 'Skip for this card', 'ghost')}${btn('tools', 'Tools', 'ghost')}${btn('done', 'Done', 'go')}</div></div>`;
       default: return '';
     }
@@ -740,6 +740,7 @@ export class GameView {
     }
     const m = this.mode;
     if (t.dataset.qa != null && m?.kind === 'assist' && m.qa) return this.runQuick(m, +t.dataset.qa);
+    if (t.dataset.ui === 'askcard') { if (m?.source?.def) this.showPeek(m.source); return; } // v1.162
     if (t.dataset.ui === 'table') { this.zoom = null; return this.render(); }
     if (t.dataset.zoomto) { this.zoom = t.dataset.zoomto; return this.render(); }
     if (t.dataset.pzone) { const [pid, zone] = t.dataset.pzone.split(':'); const p = this.game.players.find((x) => x.id === pid); if (p) this.zoneSheet(p, zone); return; }
@@ -1825,6 +1826,14 @@ function watchProxy(ai, view) {
 }
 
 // ---------- Human controller ----------
+// v1.162: the card a question is about, big enough to read (picture and rules text; tap it for the full-size preview). Shown with
+// "choose target", yes/no questions, modes and X, because the card may be somewhere you can't see (a cascade, a trigger).
+export function askCardHtml(card, showArt = true) {
+  const d = card?.def; if (!d?.name) return '';
+  const img = showArt === false ? null : d.image?.normal || d.image?.large || d.image?.small;
+  const text = String(d.oracle || '').trim();
+  return `<div class="askcard" data-ui="askcard" role="button" tabindex="0" aria-label="Read ${h(d.name)}">${img ? `<img src="${h(img)}" alt="">` : ''}<div class="asktext"><b>${h(d.name)}</b> <span class="askcost">${manaSymbols(h(d.manaCostStr || ''))}</span><small>${h(d.typeLine || '')}${d.power != null && d.isCreature ? ` · ${h(String(d.power))}/${h(String(d.toughness))}` : ''}</small>${text ? `<p>${manaSymbols(h(text)).replace(/\n/g, '<br>')}</p>` : ''}</div></div>`;
+}
 export class HumanController {
   constructor(view) { this.view = view; this.skipToEnd = -1; this.difficulty = 'human'; }
   get g() { return this.view.game; }
@@ -1956,18 +1965,21 @@ export class HumanController {
     return this.ask({ kind: 'block', attackers, assign, picked: null, assignTo: (att) => [...assign].filter(([, a]) => a === att).map(([b]) => b) });
   }
 
+  askCard(c) { return askCardHtml(c, this.view.settings?.showArt); }
+
   async chooseTargets(g, pl, spec, cands, effect, source) {
     if (this.view.dead) return new Promise(() => {});
     const count = Math.min(spec.count || 1, cands.length);
     const what = effect?.type === 'equip' ? 'creature to equip' : effect?.type === 'aura' ? 'what to enchant' : effect?.type === 'counter' ? 'spell to counter' : effect?.type === 'fightMine' ? 'your creature' : effect?.type === 'reselectAttack' ? 'the player or planeswalker it attacks now' : 'target';
-    return this.ask({ kind: 'target', cands, count, upTo: !!spec.upTo, picked: [], effect, msg: `${source.def.name}: choose ${what}${count > 1 ? `s` : ''}` });
+    return this.ask({ kind: 'target', source, cands, count, upTo: !!spec.upTo, picked: [], effect, msg: `${source.def.name}: choose ${what}${count > 1 ? `s` : ''}` });
   }
 
   async chooseModes(g, pl, modes, pick, source) {
     if (this.view.dead) return new Promise(() => {});
     return new Promise((resolve) => {
       const max = pick === -1 ? modes.length : pick; const sel = new Set();
-      const s = sheet(`<h3>${h(source.def.name)}</h3><p class="hint">Choose ${pick === -1 ? 'one or more' : pick}</p><div class="acts col">${modes.map((m, i) => `<button class="btn ghost mode" data-m="${i}">${h(m.text)}</button>`).join('')}</div><div class="acts"><button class="btn go" data-k="ok">Confirm</button></div>`, { dismissable: false });
+      const s = sheet(`${this.askCard(source)}<p class="hint">Choose ${pick === -1 ? 'one or more' : pick}</p><div class="acts col">${modes.map((m, i) => `<button class="btn ghost mode" data-m="${i}">${h(m.text)}</button>`).join('')}</div><div class="acts"><button class="btn go" data-k="ok">Confirm</button></div>`, { dismissable: false });
+      s.el.querySelector('.askcard')?.addEventListener('click', () => this.view.showPeek(source));
       s.el.addEventListener('click', (e) => {
         const b = e.target.closest('[data-m]');
         if (b) { const i = +b.dataset.m; if (sel.has(i)) sel.delete(i); else if (sel.size < max) sel.add(i); else if (max === 1) { sel.clear(); sel.add(i); } s.el.querySelectorAll('[data-m]').forEach((x) => x.classList.toggle('on', sel.has(+x.dataset.m))); if (max === 1) { s.close(); resolve([modes[i]]); } return; }
@@ -1979,7 +1991,8 @@ export class HumanController {
   async chooseX(g, pl, card, max) {
     if (this.view.dead) return new Promise(() => {});
     return new Promise((resolve) => {
-      const s = sheet(`<h3>${h(card.def.name)}: choose X</h3><div class="xrow"><input type="range" min="0" max="${max}" value="${max}"><b>${max}</b></div><div class="acts"><button class="btn go">Cast with X = <span>${max}</span></button></div>`, { dismissable: false });
+      const s = sheet(`<h3>${h(card.def.name)}: choose X</h3>${this.askCard(card)}<div class="xrow"><input type="range" min="0" max="${max}" value="${max}"><b>${max}</b></div><div class="acts"><button class="btn go">Cast with X = <span>${max}</span></button></div>`, { dismissable: false });
+      s.el.querySelector('.askcard')?.addEventListener('click', () => this.view.showPeek(card));
       const r = s.el.querySelector('input');
       r.addEventListener('input', () => { s.el.querySelector('.xrow b').textContent = r.value; s.el.querySelector('.btn span').textContent = r.value; });
       s.el.querySelector('.btn').addEventListener('click', () => { s.close(); resolve(+r.value); });
@@ -2004,10 +2017,11 @@ export class HumanController {
     });
   }
 
-  async yesNo(g, pl, msg) {
+  async yesNo(g, pl, msg, source = null) {
     if (this.view.dead) return new Promise(() => {});
     return new Promise((resolve) => {
-      const s = sheet(`<p>${h(msg)}</p><div class="acts"><button class="btn ghost" data-v="0">No</button><button class="btn go" data-v="1">Yes</button></div>`, { dismissable: false });
+      const s = sheet(`${this.askCard(source)}<p>${h(msg)}</p><div class="acts"><button class="btn ghost" data-v="0">No</button><button class="btn go" data-v="1">Yes</button></div>`, { dismissable: false });
+      s.el.querySelector('.askcard')?.addEventListener('click', () => this.view.showPeek(source));
       s.el.addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (!b) return; s.close(); resolve(b.dataset.v === '1'); });
     });
   }

@@ -225,8 +225,8 @@ export const COUNT_RULES = [
   { id: 'namedLands', label: 'differently named lands you control', example: 'differently named land you control', // v1.144 (nightly): Astute Terraformer
     re: /^differently named lands?(?: you control)?$/, count: (g, pl) => new Set(pl.battlefield.filter(isLand).map((c) => c.def.name)).size },
   { id: 'powerAtLeast', label: 'creatures with power N or greater', example: 'creature you control with power 4 or greater',
-    re: /^(?:other )?creatures? (?:you control )?with power (\d+) or greater(?: you control| on the battlefield)?$/,
-    count: (g, pl, m, self, t) => (/on the battlefield/.test(t) ? g.allPerms() : pl.battlefield).filter((p) => g.isCreature(p) && g.power(p) >= +m[1]).length },
+    re: /^(other )?creatures? (?:you control )?with power (\d+) or greater(?: you control| on the battlefield)?$/,
+    count: (g, pl, m, self, t) => (/on the battlefield/.test(t) ? g.allPerms() : pl.battlefield).filter((p) => g.isCreature(p) && (!m[1] || p !== self) && g.power(p) >= +m[2]).length },
   { id: 'attacking', label: 'attacking creatures', example: 'attacking creature you control',
     re: /^(other )?attacking creatures?(?: you control)?$/, count: (g, pl, m, self) => (g.combat?.attackers || []).filter((a) => a.attacker.controller === pl && (!m[1] || a.attacker !== self)).length },
   { id: 'hand', label: 'cards in your hand', example: 'card in your hand', re: /^cards? in (your|their controller's) hand$/, count: (g, pl) => pl.hand.length },
@@ -289,6 +289,7 @@ export const COUNT_RULES = [
     re: /^(?:(nontoken )?creatures? you controlled|([a-z]+)) that died this turn$/, ok: (m) => !m[2] || (isSubtype(m[2]) && !TYPES.includes(m[2])), count: (g, pl, m) => g.histList('died', { ctl: m[2] ? null : pl, what: m[2] || null }).filter((r) => !(m[1] && r.c.token)).length },
   { id: 'anyCommanderCasts', label: "times you've cast a commander from the command zone this game", example: "time you've cast a commander from the command zone this game",
     re: /^times? you've cast a commander from the command zone this game$/, count: (g, pl) => Object.values(pl.commanderCasts || {}).reduce((a, b) => a + b, 0) },
+  { id: 'mutated', label: 'times this creature has mutated', example: 'times ~ has mutated', re: /^times? (?:~|it) has mutated$/, count: (g, pl, m, self) => self?.flags?.mutatedN || 0 }, // v1.162
   { id: 'spellsBefore', label: "other instant and sorcery spells you've cast before this one this turn", example: "other instant and sorcery spell you've cast before it this turn",
     re: /^other instant and sorcery spells? you've cast before it this turn$/, count: (g, pl) => Math.max(0, g.histList('casts', { ctl: pl, what: 'instant or sorcery' }).length - 1) },
 ];

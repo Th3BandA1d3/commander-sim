@@ -62,6 +62,7 @@ const DOES = [
   ['exploits a creature', [{ event: 'exploited' }]],
   ['explores?', [{ event: 'explored' }]],
   ['connives?', [{ event: 'connived' }]],
+  ['mutates?', [{ event: 'mutated' }]], // v1.162
 ].map(([re, on]) => [new RegExp(`^(.+?) ${re}$`), on]);
 
 // What a player can do. Each returns the event(s), or null if a word isn't understood.
