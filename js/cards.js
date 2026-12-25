@@ -36,7 +36,7 @@ function stripReminder(t) { return t.replace(/\([^)]*\)/g, '').replace(/\s+\./g,
 
 export function selfRefText(text, name) {
   let t = text;
-  const short = /^([A-ZÀ-Ý][A-Za-zÀ-ÿ'-]{3,}(?: [A-ZÀ-Ý][A-Za-zÀ-ÿ'-]{3,}(?= of ))?) (?:of|the|and) /.exec(name || '')?.[1]; // "Ureni of the Unwritten" → "Ureni", "Shang-Chi and the Ten Rings" → "Shang-Chi"
+  let short = /^([A-ZÀ-Ý][A-Za-zÀ-ÿ'-]{3,}(?: [A-ZÀ-Ý][A-Za-zÀ-ÿ'-]{3,}(?= of ))?) (?:of|the|and) /.exec(name || '')?.[1]; if (short && isSubtype(short.toLowerCase())) short = null; /* v1.173: "Detective of the Month" — Detectives are creatures, not this card */ // "Ureni of the Unwritten" → "Ureni", "Shang-Chi and the Ten Rings" → "Shang-Chi"
   const w3 = (name || '').split(',')[0].split(' '); // "Captain Kathryn Janeway" → "Captain Janeway"; "Gríma" → "Grima"
   const names = [name, name.split(',')[0], name.replace(/^A-/, ''), name.split(',')[0].normalize('NFD').replace(/[\u0300-\u036f]/g, ''), w3.length === 3 && /^[A-Z][a-z]+$/.test(w3[2]) && !/^(?:Of|The|And)$/i.test(w3[1]) ? `${w3[0]} ${w3[2]}` : null, name.split(' // ')[0], short].filter((n) => n && n.length > 2);
   for (const n of [...new Set(names)].sort((a, b) => b.length - a.length)) t = t.split(n).join('~');
@@ -520,6 +520,11 @@ rule(/^(?:you may )?gain 1 life for each of that spell's colors$/, () => ({ type
 rule(/^station ~$/, () => ({ type: 'station' }));
 // A first paragraph read as a whole, then the rest of the spell (null when the rest isn't understood).
 const withRest = (rest, first) => { const t = (rest || '').trim(); if (!t) return first; const r = parseEffectText(t); return r.effects.length && !r.unhandled.length ? [...first, ...r.effects] : null; };
+// ---- v1.173 (fixer B, part 1: Deep Clue Sea) ----
+rule(/^for as long as that card remains exiled, its owner may cast it$/, () => ({ type: 'ownerMayCast' })); // Aerial Extortionist
+rule(/^investigate an additional time$/, () => ({ type: 'token', n: 1, kind: 'clue', name: 'Clue', inv: true })); // Erdwal Illuminator
+rule(/^(?:its|that permanent's) activated abilities can't be activated this turn$/, () => ({ type: 'lockPrev' })); // Koma
+rule(/^other ([a-z]+) you control become (\d+)\/(\d+) ([a-z]+) creatures in addition to their other types until end of turn$/, (m) => { const s = singularSub(m[1]); return isSubtype(s) && isSubtype(m[4]) ? { type: 'subAnimate', of: s, p: +m[2], t: +m[3], sub: m[4] } : null; }); // Tangletrove Kelp
 // ---- v1.172 (fixer A, part 1: Soulbond) ----
 rule(/^each opponent mills cards equal to (?:its|~'s) (toughness|power)$/, (m) => ({ type: 'mill', n: 'x', xCount: m[1] === 'power' ? '@selfPower' : '@selfToughness', who: 'eachOpponent' })); // Imperious Mindbreaker
 rule(/^(?:you may )?return it to the battlefield under its owner's control at the beginning of your next upkeep$/, () => ({ type: 'upkeepBack' })); // Breathkeeper Seraph
@@ -1155,7 +1160,7 @@ rule(/^put target (.*?)card from a graveyard onto the battlefield under your con
 rule(/^draw a card for each (.+?) you control$/, (m) => ({ type: 'draw', n: 'x', who: 'you', xCount: m[1] }));
 rule(/^(all|other) creatures get ([+-]\d+)\/([+-]\d+) until end of turn$/, (m) => ({ type: 'pumpAll', p: m[2], t: m[3] }));
 rule(/^return ~ to its owner's hand$/, () => ({ type: 'returnSelf', dest: 'hand' }));
-rule(/^investigate$/, () => ({ type: 'token', n: 1, kind: 'clue', name: 'Clue' }));
+rule(/^investigate$/, () => ({ type: 'token', n: 1, kind: 'clue', name: 'Clue', inv: true }));
 rule(/^proliferate$/, () => ({ type: 'proliferate' }));
 // v1.159: "You may play that card this turn." after a card was exiled from a graveyard or the battlefield (Rooting Moloch): it used to do
 // nothing there. After "exile the top card of your library" the permission is already part of that effect (impulse).
@@ -1407,6 +1412,12 @@ const WHOLE = [
   [/^choose a player with the most life or tied for most life\. target creature can't be blocked by creatures that player controls this turn\.?$/i, () => [{ type: 'noBlockFrom', target: parseTarget('target creature') }]], // The Black Gate
   [/^each opponent draws a card\. you draw a card for each card drawn this way\.?$/i, () => [{ type: 'oppsDrawYou' }]], // Struggle for Project Purity
   [/^(?:you may )?return a nonland permanent you own to your hand\. if you do, draw a card\.?$/i, () => [{ type: 'returnOwnDraw' }]], // Phenomenon Investigators
+  // ---- v1.173 (fixer B, part 1: Deep Clue Sea) ----
+  [/^target artifact becomes an artifact creature\. if it isn't a vehicle, it has base power and toughness (\d+)\/(\d+)\.?$/i, (m) => [{ type: 'artCreature', p: +m[1], t: +m[2], target: { types: ['artifact'], controller: null, count: 1, upTo: false } }]], // Tezzeret, Betrayer of Flesh
+  [/^(?:you may )?untap all lands you control\. if you do, you can't cast spells until your next turn\.?$/i, () => [{ type: 'untapNoCast' }]], // Innocuous Researcher
+  [/^target opponent reveals the top x cards of their library\. you may put a nonland permanent card with mana value x or less from among them onto the battlefield under your control\. that player puts the rest on the bottom of their library in a random order\.?$/i, () => [{ type: 'lonis', target: { playersOnly: true, opponentOnly: true, count: 1 } }]], // Lonis
+  [/^~ and ([a-z]+) you control get \+x\/\+x until end of turn, where x is the number of cards in your hand\.?$/i, (m) => { const s = singularSub(m[1].toLowerCase()); return isSubtype(s) ? [{ type: 'selfSubPump', sub: s }] : null; }], // Alandra
+  [/^investigate for each goaded creature you control\. then each creature you control is no longer goaded\.?$/i, () => [{ type: 'sleuth' }]], // Serene Sleuth
   // ---- v1.172 (fixer A, part 3: Living Energy) ----
   [/^you may exile (?:~|obzedat)\. if you do, return it to the battlefield under its owner's control at the beginning of your next upkeep\. it gains haste\.?$/i, () => [{ type: 'exileUntilUpkeep' }]], // Obzedat, Ghost Council
   [/^look at the top (\w+) cards of your library\. you may cast a spell from among them without paying its mana cost\. put the rest on the bottom of your library in a random order\.?$/i, (m) => [{ type: 'castFromTop', n: wordToNum(m[1], 6), cap: 'any' }]], // Aetherworks Marvel
@@ -2711,10 +2722,10 @@ rule(/^(?:you may )?behold an? ([a-z]+)$/, (m) => ({ type: 'behold', sub: PLURAL
 rule(/^untap that land$/, () => ({ type: 'untapFound' }));
 rule(/^exile ~ and each artifact and creature your opponents control$/, () => [{ type: 'exileAll', filter: { types: ['creature', 'artifact'], controller: 'opponent' } }, { type: 'exileSelfNow' }]);
 rule(/^create a (\d+\/\d+ [a-z ]+?) creature token named ([^"]+?) with ("[^"]+")$/, (m) => parseOne(`create a ${m[1]} creature token with ${m[3]} named ${m[2]}`));
-rule(/^its controller investigates$/, () => ({ type: 'token', n: 1, kind: 'clue', name: 'Clue', forPrev: true }));
+rule(/^its controller investigates$/, () => ({ type: 'token', n: 1, kind: 'clue', name: 'Clue', inv: true, forPrev: true }));
 // v1.165: Voice of Many — "Draw a card for each opponent who controls fewer creatures than you."
 rule(/^draw a card for each opponent who controls (fewer|more) (creatures|lands|artifacts|enchantments|permanents) than you$/, (m) => ({ type: 'draw', n: 'x', who: 'you', xCount: `@opps:${m[1]}:${m[2].replace(/s$/, '')}` }));
-rule(/^investigate once for each opponent who has more cards in hand than you$/, () => ({ type: 'token', n: 'x', xCount: '@oppsMoreCards', kind: 'clue', name: 'Clue' }));
+rule(/^investigate once for each opponent who has more cards in hand than you$/, () => ({ type: 'token', n: 'x', xCount: '@oppsMoreCards', kind: 'clue', name: 'Clue', inv: true }));
 rule(/^put a \+1\/\+1 counter on ~ for each creature destroyed this way$/, () => ({ type: 'counters', n: 'x', who: 'self', xCount: '@destroyed' }));
 rule(/^(?:until end of turn, )?creatures you control have base power and toughness x\/x(?: until end of turn)?( and gain all creature types)?$/, (m) => ({ type: 'baseXAll', allTypes: !!m[1] })); // Mirror Entity, Biomass Mutation
 rule(/^each creature deals (\d+) damage to its controller$/, (m) => ({ type: 'eachCreatureHitsCtl', n: +m[1] })); // Rakdos Charm
@@ -4121,6 +4132,7 @@ export function parseAbilities(def) {
   for (const a of def.activated) if (a.cost?.fromGraveyard) a.fromGy = true;
   for (const a of def.activated) if (a.cost?.more?.some((x) => x.pay === 'discardSelf' || x.pay === 'revealSelf')) a.fromHand = true; // v1.170: Channel, Bloodrush, Forecast
   // v1.170: "Whenever …, you may discard your hand. If you do, …": the step itself asks, and stops the rest when the answer is no.
+  for (const t of def.triggers) if (t.optional && t.effects[0]?.type === 'untapNoCast') t.optional = false; // v1.173: the effect itself asks
   for (const t of def.triggers) if (t.optional && t.effects[0]?.type === 'payEnergy') t.optional = false; // v1.172 (fixer A): "how much energy?" is the only question
   for (const t of def.triggers) if (t.optional && t.effects[0]?.type === 'discardHandOpt') { t.optional = false; t.effects[0] = { type: 'discardHandOpt', asked: true }; }
   for (const t of def.triggers) for (const o of t.on || []) if (/^(?:desert|gate|cave|locus|lair|sphere|plains|island|swamp|mountain|forest)$/.test(o.subtype || '') && o.types?.length === 1 && o.types[0] === 'creature') o.types = ['land']; // v1.171: Hazezon — a Desert is a land
@@ -4405,6 +4417,9 @@ function parseTriggerWhole(p) {
   if ((m = /^whenever an opponent sacrifices (?:a|an) (nontoken )?(permanent|creature|artifact|land|enchantment), (.+)$/.exec(l))) return trig({ event: 'sacrificed', scope: 'opponent', nontoken: !!m[1], ...(m[2] === 'permanent' ? {} : { types: [m[2]] }) }, m[3]);
   // ---- v1.171 (seventh part) ----
   if (/^at the beginning of your end step, if you gained life this turn, you may cast ~ from your graveyard$/.test(l)) return { on: [{ event: 'endstep', scope: 'you', fromGy: true }], optional: false, oncePerTurn: false, effects: [{ type: 'trudge' }], unhandled: [], text: p }; // Sproutback Trudge
+  // ---- v1.173 (fixer B, part 1: Deep Clue Sea) ----
+  if ((m = /^whenever another player casts a spell from anywhere other than their hand, (.+)$/.exec(l))) return trig({ event: 'cast', scope: 'opponent', notFromHand: true }, m[1]); // Aerial Extortionist
+  if ((m = /^whenever you investigate( for the first time each turn)?, (.+)$/.exec(l))) return trig({ event: 'investigated', scope: 'you', ...(m[1] ? { firstTime: true } : {}) }, m[2]); // Erdwal Illuminator
   // ---- v1.172 (fixer A, part 1: Soulbond) ----
   if ((m = /^whenever (an? [a-z ]+?) you control is put into a graveyard, (.+)$/.exec(l))) return parseTriggerWhole(`whenever ${m[1]} you control is put into a graveyard from the battlefield, ${m[2]}`); // Aetherworks Marvel
   if ((m = /^whenever (~|donna) or a creature it's paired with is dealt damage, (?:~|donna) (deals .+)$/.exec(l))) return trig({ event: 'dealtDamage', self: true, orPaired: true }, `~ ${m[2]}`); // Donna Noble
@@ -5068,6 +5083,10 @@ function parseStatic(l) {
   if ((m = /^(creatures with (?:flying|trample|haste)|creatures without (?:flying|defender)|creatures with power (?:\d+) or (?:greater|less)) can't attack you(?: or planeswalkers you control)?$/.exec(l))) { const f = parseGroup(m[1]); if (f) return { kind: 'groupNoAttackYou', filter: f }; } // v1.165: Sandwurm Convergence
   if ((m = /^creatures named ([a-z' ]+) can't attack you(?: or planeswalkers you control)?$/.exec(l))) return { kind: 'namedNoAttackYou', name: m[1] }; // v1.164: Rite of the Raging Storm
   if (/^if you would draw a card, you may instead choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind\. put that card into your hand and put all other cards revealed this way on the bottom of your library in any order$/.test(l)) return { kind: 'abundance' };
+  // ---- v1.173 (fixer B, part 1: Deep Clue Sea) ----
+  if ((m = /^the first activated ability of an artifact you activate each turn costs \{(\d+)\} less to activate$/.exec(l))) return { kind: 'firstArtActLess', n: +m[1] }; // Tezzeret, Betrayer of Flesh
+  if ((m = /^as long as ([^,]+), ([a-z]+) you control can't be blocked$/.exec(l)) && isSubtype(singularSub(m[2]))) { const c = parseCond(m[1]); const f = parseGroup(`${m[2]} you control`); if (c && f) return { kind: 'anthem', filter: f, p: 0, t: 0, keywords: ['unblockable'], cond: c }; } // Detective of the Month
+  if (/^clues you control are equipment in addition to their other types and have "equipped creature gets \+2\/\+0" and equip \{2\}$/.test(l)) return { kind: 'bloodEquip', sub: 'clue' }; // Armed with Proof
   // ---- v1.172 (fixer A, part 1: Soulbond) ---- what both creatures of a pair get while they're paired (702.95)
   if ((m = /^you may pay (\w+) \{e\} rather than pay the mana cost for permanent spells you cast$/.exec(l))) return { kind: 'energyAlt', n: wordToNum(m[1], 8) }; // Nissa, Worldsoul Speaker
   if (/^if you would get one or more \{e\}, you get twice that many \{e\} instead$/.test(l)) return { kind: 'energyTwice' }; // Aether Refinery
