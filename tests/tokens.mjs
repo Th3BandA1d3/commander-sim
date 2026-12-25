@@ -8042,6 +8042,11 @@ if (haveRD) {
     const [g4, a4, b4] = start(); g4.turn = 2; const gy = inZone(g4, a4, R('Gyrus, Waker of Corpses'), 'hand'); await g4.moveCard(gy, 'battlefield', { controller: a4, flags: { spent: ['B', 'R', 'G', 'C', 'C'] } }); assert.equal(gy.counters.p1p1, 5); inZone(g4, a4, bear('Big', '5', '5'), 'graveyard'); const sm = inZone(g4, a4, bear('Small', '3', '3'), 'graveyard'); g4.combat = { attackers: [{ attacker: gy, defender: b4, blockers: [] }] }; await g4.runEffects(gy.def.triggers[0].effects, { source: gy, controller: a4, targets: [] }); assert.equal(sm.zone, 'exile'); assert.equal(g4.combat.attackers.length, 2); assert.ok(g4.combat.attackers[1].attacker.tapped); assert.equal(g4.eocExile.length, 1); g4.combat = null;
     const [g5, a5, b5] = start(); g5.turn = 2; const em = await onField(g5, a5, R('Emissary of Grudges')); em.flags.secretOpp = b5.id; const mine = await onField(g5, a5, bear('Mine')); const his = await onField(g5, b5, bear('His')); const bolt = inZone(g5, b5, reads(card('Bz', 'Instant', 'Destroy target creature.')), 'hand'); const it = { kind: 'spell', card: bolt, controller: b5, effects: bolt.def.spell.effects, chosen: { effects: bolt.def.spell.effects, targets: [[P(mine)]] } }; g5.stack.push(it); over(a5, { chooseTargets: async (_g, _p, _s, cs) => [cs.find((z) => z.perm === his)] }); await g5.runEffects(em.def.activated[0].effects, { source: em, controller: a5, targets: [] }); await run2(g5);assert.equal(it.chosen.targets[0][0].perm, his);
   });
+
+  await test("v1.170: Bolas's Citadel can sacrifice ten nonland permanents", async () => {
+    const [g, a, b] = start(); g.turn = 2; const c = await onField(g, a, R("Bolas's Citadel")); c.sick = false; const ab = c.def.activated[0]; assert.deepEqual([ab.cost.sac.n, ab.cost.sac.filter], [10, 'nonland permanent']); for (let i = 0; i < 8; i++) await onField(g, a, bear('S' + i)); await onField(g, a, reads(real('Forest')));
+    assert.ok(!g.canPayAbility(a, c, ab), 'nine nonland permanents'); await onField(g, a, bear('S9')); assert.ok(g.canPayAbility(a, c, ab)); const l = b.life; await g.activate(a, c, 0); await run2(g); assert.equal(b.life, l - 10); assert.equal(a.battlefield.length, 1);
+  });
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

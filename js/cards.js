@@ -3093,6 +3093,7 @@ function parseActivatedCost(costStr) {
     if ((q = new RegExp(`^remove ${NW} ([a-z]+|\\+1/\\+1|-1/-1) counters? from ~ and sacrifice it$`, 'i').exec(p)) && !/^x$/i.test(q[1])) { c.removeCounter = { n: num(q[1]), kind: CK[q[2]] || q[2].toLowerCase() }; c.sacSelf = true; return true; }
     if ((q = new RegExp(`^remove ${NW} (?:(\\+1/\\+1|-1/-1|[a-z]+) )?counters? from (among )?(?:an?|another|other)? ?((?:nonland |tapped )?(?:permanent|creature|artifact|artifact or creature|artifact/creature/planeswalker)s?) you control$`, 'i').exec(p))) return more({ pay: 'rmFrom', n: num(q[1]), kind: q[2] ? CK[q[2]] || q[2].toLowerCase() : null, what: q[4].toLowerCase().replace(/s$/, ''), another: /\b(?:another|other) /i.test(p), among: !!q[3] });
     if (/^remove a \+1\/\+1 counter or a charge counter from a permanent you control$/i.test(p)) return more({ pay: 'rmFrom', n: 1, kinds: ['p1p1', 'charge'], what: 'permanent' });
+    if ((q = new RegExp(`^sacrifice ${NW} nonland permanents$`, 'i').exec(p))) { c.sac = { n: num(q[1]), another: false, filter: 'nonland permanent' }; return true; } // Bolas's Citadel
     if ((q = new RegExp(`^sacrifice ~ and ${NW} ([a-z]+) tokens$`, 'i').exec(p))) { c.sacSelf = true; c.sac = { n: num(q[1]), another: true, filter: q[2].toLowerCase() }; return true; }
     if ((q = new RegExp(`^sacrifice ${NW} (other )?([a-z]+(?:(?: and/or | or | and )[a-z]+)?)$`, 'i').exec(p)) && !/^(?:an?|one)$/i.test(q[1])) { c.sac = { n: num(q[1]), another: !!q[2], filter: thing(q[3]) }; return true; }
     return false; };
