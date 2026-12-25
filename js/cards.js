@@ -4,6 +4,7 @@
 import { fixFor, cardOverride } from './devfixes.js';
 import { wordToNum } from './util.js';
 import { countable, filterOk, singular, isSubtype } from './counts.js';
+import { CREATURE_TYPES } from './data/creature-types.js';
 import { whenPart, whenFits, ifPart, amountPart } from './parts.js'; // v1.158: the sentence-parts reader
 const singularW = (t) => t.split(/\s+/).map(singular).join(' ');
 import { trim } from './scryfall.js';
@@ -36,7 +37,7 @@ function stripReminder(t) { return t.replace(/\([^)]*\)/g, '').replace(/\s+\./g,
 
 export function selfRefText(text, name) {
   let t = text;
-  let short = /^([A-ZÀ-Ý][A-Za-zÀ-ÿ'-]{3,}(?: [A-ZÀ-Ý][A-Za-zÀ-ÿ'-]{3,}(?= of ))?) (?:of|the|and) /.exec(name || '')?.[1]; if (short && isSubtype(short.toLowerCase())) short = null; /* v1.173: "Detective of the Month" — Detectives are creatures, not this card */ // "Ureni of the Unwritten" → "Ureni", "Shang-Chi and the Ten Rings" → "Shang-Chi"
+  let short = /^([A-ZÀ-Ý][A-Za-zÀ-ÿ'-]{3,}(?: [A-ZÀ-Ý][A-Za-zÀ-ÿ'-]{3,}(?= of ))?) (?:of|the|and) /.exec(name || '')?.[1]; if (short && CREATURE_TYPES.includes(short.toLowerCase())) short = null; /* v1.173: "Detective of the Month" — Detectives are creatures, not this card */ // "Ureni of the Unwritten" → "Ureni", "Shang-Chi and the Ten Rings" → "Shang-Chi"
   const w3 = (name || '').split(',')[0].split(' '); // "Captain Kathryn Janeway" → "Captain Janeway"; "Gríma" → "Grima"
   const names = [name, name.split(',')[0], name.replace(/^A-/, ''), name.split(',')[0].normalize('NFD').replace(/[\u0300-\u036f]/g, ''), w3.length === 3 && /^[A-Z][a-z]+$/.test(w3[2]) && !/^(?:Of|The|And)$/i.test(w3[1]) ? `${w3[0]} ${w3[2]}` : null, name.split(' // ')[0], short].filter((n) => n && n.length > 2);
   for (const n of [...new Set(names)].sort((a, b) => b.length - a.length)) t = t.split(n).join('~');
