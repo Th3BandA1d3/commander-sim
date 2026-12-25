@@ -241,9 +241,14 @@ export const COUNT_RULES = [
   { id: 'tokensTurn', label: 'tokens you created this turn', example: 'token you created this turn', re: /^(?:the number of )?tokens? you(?:'ve)? created this turn$/, count: (g, pl) => pl.tokensCreatedTurn || 0 },
   { id: 'spellColors', label: 'colors of the spell that triggered this', example: 'color that spell is', re: /^(?:the number of )?colou?rs? that spell is$/, count: (g) => g.colorsOf(g.trigSubject || {}).length },
   { id: 'convoked', label: 'creatures that were tapped to help cast this (convoke)', example: 'creature that convoked it', re: /^creatures? that convoked (?:it|~)$/, count: (g, pl, m, self) => (self?.flags?.convokedBy || []).length },
+  { id: 'lifeTotal', label: 'your life total', example: 'your life total', re: /^your life total$/, count: (g, pl) => Math.max(0, pl.life) }, // v1.165: Serra Avatar
+  { id: 'aurasOnCreatures', label: 'Auras you control attached to creatures', example: "aura you control that's attached to a creature", re: /^auras? you control that's attached to a creature$/, count: (g, pl) => pl.battlefield.filter((c) => (c.def.subtypes || []).includes('aura') && c.attachedTo && g.isCreature(c.attachedTo)).length }, // v1.165: Sage's Reverie
   { id: 'hand', label: 'cards in your hand', example: 'card in your hand', re: /^cards? in (your|their controller's) hand$/, count: (g, pl) => pl.hand.length },
   { id: 'graveyard', label: 'cards (of a type) in your graveyard', example: 'creature card in your graveyard',
     re: /^(.*?)cards? in your graveyard$/, ok: (m) => filterOk(m[1]), count: (g, pl, m) => pl.graveyard.filter((c) => g.cardMatchesText(c.def, m[1].trim())).length },
+  // v1.165: Crackling Drake "the total number of instant and sorcery cards you own in exile and in your graveyard"
+  { id: 'exileAndGy', label: 'cards (of a type) you own in exile and in your graveyard', example: 'instant and sorcery cards you own in exile and in your graveyard',
+    re: /^(?:the )?(?:total number of )?(.*?)cards? you own in exile and in your graveyard$/, ok: (m) => filterOk(m[1].replace(/ and /g, ' or ')), count: (g, pl, m) => [...pl.exile.filter((c) => !c.isToken && (!c.owner || c.owner === pl)), ...pl.graveyard].filter((c) => g.cardMatchesText(c.def, m[1].trim().replace(/ and /g, ' or '))).length },
   // v1.143: Ultrazord "for each Zord card you own in exile" (tokens don't count: they cease to exist there).
   { id: 'exile', label: 'cards (of a type) you own in exile', example: 'creature card you own in exile',
     re: /^(.*?)cards? (?:you own in exile|in exile you own|in your exile)$/, ok: (m) => filterOk(m[1]), count: (g, pl, m) => pl.exile.filter((c) => !c.isToken && (!c.owner || c.owner === pl) && g.cardMatchesText(c.def, m[1].trim())).length },

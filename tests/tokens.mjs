@@ -7320,5 +7320,91 @@ if (haveRD) {
   });
 }
 
+
+// ---------- v1.165: precon cards — shuffle-in, life totals, untap on others' turns, groups that can't attack you, and more ----------
+if (haveRD) {
+  const bear = (name, p = '2', t = '2', type = 'Creature — Bear', text = '', x = {}) => card(name, type, text, { power: p, toughness: t, mana_cost: '{2}', cmc: 2, ...x });
+  const start = () => { const g = game(); g.active = 0; g.phase = 'main1'; for (const p of g.players) p.battlefield.splice(0); return [g, g.players[0], g.players[1]]; };
+  const inZone = (g, pl, def, zone) => { const c = g.makeCard(def, pl); g.put(c, pl, zone); return c; };
+  const over = (pl, o) => { pl.ctrl = Object.assign(Object.create(pl.ctrl || {}), o); };
+  const lands = async (g, pl, n, name = 'Forest', col = 'G') => { for (let i = 0; i < n; i++) await onField(g, pl, land(name, col)); };
+  const P = (perm) => ({ kind: 'perm', perm }); const reads = (d) => { assert.deepEqual(unhandledOf(d), [], d.name); return d; };
+  const R = (n) => reads(real(n));
+  const run2 = async (g) => { await g.flushEvents(); while (g.stack.length) { await g.resolveStack(); await g.flushEvents(); } await g.checkSBA(); await g.flushEvents(); };
+  const spell = async (g, pl, text, targets) => { const d = reads(card('Test Spell', 'Sorcery', text, { mana_cost: '{0}', cmc: 0 })); if (targets) { const q = [...targets]; over(pl, { chooseTargets: async () => [q.length > 1 ? q.shift() : q[0]] }); } await g.castSpell(pl, inZone(g, pl, d, 'hand'), { free: true }); await run2(g); };
+  const three = () => { const g = new Game({ players: ['A', 'B', 'C'].map((n) => mkP(n, monoDeck('Isamaru, Hound of Konda', 'W', ['Grizzly Bears']))), seed: 3, io: { assist: async () => {}, update: () => {}, pace: async () => {} } }); g.active = 0; g.phase = 'main1'; for (const p of g.players) p.battlefield.splice(0); return [g, ...g.players]; };
+  const fight = async (g, pl, atts) => { over(pl, { declareAttackers: async () => atts.map(([attacker, defender]) => ({ attacker, defender })) }); for (const [q] of atts) q.sick = false; await g.runPhase(pl, 'combat'); await run2(g); };
+
+  await test('v1.165: Oblation, Ominous Cemetery, Treacherous Terrain, Voice of Many, Arbiter of Knollridge, Leadership Vacuum, Open the Vaults', async () => {
+    for (const n of ['Oblation', 'Ominous Cemetery', 'Treacherous Terrain', 'Voice of Many', 'Arbiter of Knollridge', 'Leadership Vacuum', 'Open the Vaults']) R(n);
+    const [g, a, b] = start(); const t = await onField(g, b, bear('Tucky')); const hb = b.hand.length; const lb = b.library.length;
+    await spell(g, a, 'The owner of target nonland permanent shuffles it into their library, then draws two cards.', [P(t)]); assert.equal(t.zone, 'library'); assert.equal(b.hand.length, hb + 2); assert.equal(b.library.length, lb - 1);
+    const t2 = await onField(g, b, bear('Tuck2')); await spell(g, a, "Target creature's owner shuffles it into their library.", [P(t2)]); assert.equal(t2.zone, 'library');
+    const [g2, a2, b2, c2] = three(); await lands(g2, a2, 5); await lands(g2, b2, 3); await lands(g2, c2, 1); const [la, lb2, lc] = [a2.life, b2.life, c2.life];
+    await spell(g2, a2, '~ deals damage to each opponent equal to the number of lands that player controls.'); assert.deepEqual([a2.life, b2.life, c2.life], [la, lb2 - 3, lc - 1]);
+    await onField(g2, a2, bear('A1')); await onField(g2, a2, bear('A2')); await onField(g2, b2, bear('B1')); for (let i = 0; i < 3; i++) await onField(g2, c2, bear('C' + i)); const ha = a2.hand.length;
+    await spell(g2, a2, 'Draw a card for each opponent who controls fewer creatures than you.'); assert.equal(a2.hand.length, ha + 1);
+    a2.life = 12; b2.life = 31; c2.life = 7; await spell(g2, a2, "Each player's life total becomes the highest life total among all players."); assert.deepEqual([a2.life, b2.life, c2.life], [31, 31, 31]);
+    const cm = await onField(g2, b2, bear('Commy', '3', '3', 'Legendary Creature — Bear')); cm.isCommander = true; await spell(g2, a2, 'Target player returns each commander they control from the battlefield to the command zone.', [{ kind: 'player', player: b2 }]); assert.equal(cm.zone, 'command');
+    const ga = inZone(g2, a2, card('Rocky', 'Artifact', ''), 'graveyard'); const gb = inZone(g2, b2, card('Glowy', 'Enchantment', ''), 'graveyard'); const gc = inZone(g2, c2, bear('Stays'), 'graveyard');
+    await spell(g2, a2, "Return all artifact and enchantment cards from all graveyards to the battlefield under their owners' control."); assert.deepEqual([ga.zone, gb.zone, gc.zone], ['battlefield', 'battlefield', 'graveyard']); assert.equal(gb.controller, b2);
+  });
+
+  await test('v1.165: Seedborn Muse, Murkfiend Liege, Rites of Flourishing, Serra Avatar, Crackling Drake, Sage\'s Reverie', async () => {
+    const [g, a, b] = start(); await onField(g, b, R('Seedborn Muse')); const bb = await onField(g, b, bear('Bb')); const bl = await onField(g, b, land('Forest', 'G')); bb.tapped = bl.tapped = true;
+    await g.runPhase(a, 'untap'); assert.ok(!bb.tapped && !bl.tapped, 'Seedborn untaps on my untap step');
+    const [g2, a2, b2] = start(); const ml = await onField(g2, b2, R('Murkfiend Liege')); const gr = await onField(g2, b2, bear('Greeny', '2', '2', 'Creature — Bear', '', { colors: ['G'] })); const wh = await onField(g2, b2, bear('Whitey', '2', '2', 'Creature — Bear', '', { colors: ['W'] })); ml.tapped = gr.tapped = wh.tapped = true;
+    await g2.runPhase(a2, 'untap'); assert.deepEqual([ml.tapped, gr.tapped, wh.tapped], [false, false, true]);
+    const [g3, a3, b3] = start(); await onField(g3, b3, R('Rites of Flourishing')); await g3.runPhase(a3, 'untap'); assert.equal(a3.landLimit, 2); await g3.runPhase(b3, 'untap'); assert.equal(b3.landLimit, 2);
+    const [g4, a4] = start(); const sa = await onField(g4, a4, R('Serra Avatar')); a4.life = 37; assert.equal(g4.power(sa), 37); assert.equal(g4.toughness(sa), 37);
+    const cd = await onField(g4, a4, R('Crackling Drake')); inZone(g4, a4, card('Insty', 'Instant', ''), 'graveyard'); inZone(g4, a4, card('Sorcy', 'Sorcery', ''), 'exile'); inZone(g4, a4, bear('NotMe'), 'graveyard'); assert.equal(g4.power(cd), 2);
+    R("Sage's Reverie"); const host = await onField(g4, a4, bear('Host')); const au = await onField(g4, a4, card('Au', 'Enchantment — Aura', 'Enchant creature')); au.attachedTo = host; await onField(g4, a4, card('Loose', 'Enchantment — Aura', 'Enchant creature')); const h4 = a4.hand.length;
+    await spell(g4, a4, "Draw a card for each aura you control that's attached to a creature."); assert.equal(a4.hand.length, h4 + 1);
+  });
+
+  await test('v1.165: Shalai, Avatar of Slaughter, Sandwurm Convergence, Grumgully, Dearly Departed, Edric', async () => {
+    const [g, a, b] = start(); const sh = await onField(g, a, R('Shalai, Voice of Plenty')); const mine = await onField(g, a, bear('Mine'));
+    assert.ok(!g.legalTargets({ playersOnly: true, count: 1, types: [] }, b, null).some((z) => z.player === a), 'you have hexproof'); assert.ok(g.hasKw(mine, 'hexproof')); assert.ok(!g.hasKw(sh, 'hexproof'), 'not Shalai herself');
+    const [g2, a2, b2] = start(); await onField(g2, b2, R('Avatar of Slaughter')); const x = await onField(g2, a2, bear('X')); assert.ok(g2.hasKw(x, 'double strike'));
+    const [g3, a3, b3] = start(); await onField(g3, b3, R('Sandwurm Convergence')); const fl = await onField(g3, a3, bear('Fly', '2', '2', 'Creature — Bird', 'Flying', { keywords: ['Flying'] })); const gnd = await onField(g3, a3, bear('Ground'));
+    assert.ok(g3.cantAttackPlayers(fl).has(b3)); assert.ok(!g3.cantAttackPlayers(gnd).has(b3));
+    const [g4, a4] = start(); await onField(g4, a4, R('Grumgully, the Generous')); const elf = await onField(g4, a4, bear('Elfy', '1', '1', 'Creature — Elf')); const hu = await onField(g4, a4, bear('Hu', '1', '1', 'Creature — Human Soldier'));
+    assert.equal(elf.counters.p1p1 || 0, 1); assert.equal(hu.counters.p1p1 || 0, 0);
+    inZone(g4, a4, R('Dearly Departed'), 'graveyard'); const hu2 = await onField(g4, a4, bear('Hu2', '1', '1', 'Creature — Human Soldier')); assert.equal(hu2.counters.p1p1 || 0, 1);
+    const [g5, a5, b5] = start(); await onField(g5, a5, R('Edric, Spymaster of Trest')); const att = await onField(g5, a5, bear('Att')); const h5 = a5.hand.length; await fight(g5, a5, [[att, b5]]); assert.equal(a5.hand.length, h5 + 1);
+  });
+
+  await test('v1.165: Reveillark, Volcanic Torrent, Vorel, Windgrace\'s Judgment, Kirtar\'s Wrath, Unexpectedly Absent, Clever Concealment', async () => {
+    for (const n of ['Reveillark', 'Volcanic Torrent', 'Vorel of the Hull Clade', "Windgrace's Judgment", "Kirtar's Wrath", 'Unexpectedly Absent', 'Clever Concealment']) R(n);
+    const [g, a, b] = start(); const s1 = inZone(g, a, bear('Small1', '2', '2'), 'graveyard'); const s2 = inZone(g, a, bear('Small2', '1', '3'), 'graveyard'); const big = inZone(g, a, bear('Big', '5', '5'), 'graveyard');
+    await spell(g, a, 'Return up to two target creature cards with power 2 or less from your graveyard to the battlefield.'); assert.deepEqual([s1.zone, s2.zone, big.zone], ['battlefield', 'battlefield', 'graveyard']);
+    const [g2, a2, b2] = start(); const tough = await onField(g2, b2, bear('Tough', '2', '2')); const tiny = await onField(g2, b2, bear('Tiny', '1', '1')); const own = await onField(g2, a2, bear('Own', '1', '1'));
+    await spell(g2, a2, "~ deals X damage to each creature and planeswalker your opponents control, where X is the number of spells you've cast this turn."); assert.deepEqual([tough.zone, tiny.zone, own.zone], ['battlefield', 'graveyard', 'battlefield']);
+    const ln = await onField(g2, a2, land('Forest', 'G')); ln.counters = { charge: 2, p1p1: 1 }; await spell(g2, a2, 'Double the number of each kind of counter on target artifact, creature, or land.', [P(ln)]); assert.deepEqual(ln.counters, { charge: 4, p1p1: 2 });
+    const [g3, a3, b3, c3] = three(); const pb = await onField(g3, b3, card('ArtB', 'Artifact', '')); const pc = await onField(g3, c3, card('EnchC', 'Enchantment', '')); const lb3 = await onField(g3, b3, land('Forest', 'G'));
+    await spell(g3, a3, 'For any number of opponents, destroy target nonland permanent that player controls.'); assert.deepEqual([pb.zone, pc.zone, lb3.zone], ['graveyard', 'graveyard', 'battlefield']);
+    const [g4, a4, b4] = start(); const t = await onField(g4, b4, bear('Gone')); const ef = parseEffectText("Put target nonland permanent into its owner's library just beneath the top X cards of that library.").effects;
+    await g4.runEffects(ef, { source: { def: { name: 'Test' } }, controller: a4, targets: [[P(t)]], x: 3 }); assert.equal(t.zone, 'library'); assert.equal(b4.library.length - 1 - b4.library.indexOf(t), 3);
+    const m1 = await onField(g4, a4, bear('M1')); const m2 = await onField(g4, a4, card('M2', 'Artifact', '')); over(a4, { chooseTargets: async () => [P(m1), P(m2)] });
+    await g4.castSpell(a4, inZone(g4, a4, reads(card('Hide', 'Instant', 'Any number of target nonland permanents you control phase out.')), 'hand'), { free: true }); await run2(g4); assert.deepEqual([m1.zone, m2.zone], ['phased', 'phased']);
+  });
+
+  await test('v1.165: voting — Will of the council, Council\'s dilemma, ties, extra votes (Tyrant\'s Choice, Capital Punishment, Lieutenants of the Guard, Brago\'s Representative, Plea for Power)', async () => {
+    const voteAs = (pl, o) => { pl.isAI = false; over(pl, { chooseModes: async (g, q, modes) => [modes.find((md) => md.o === o)] }); };
+    const cast = async (g, pl, name) => { await g.castSpell(pl, inZone(g, pl, R(name), 'hand'), { free: true }); await run2(g); };
+    { const [g, a, b, c] = three(); const vb = await onField(g, b, bear('Vb')); const vc = await onField(g, c, bear('Vc')); voteAs(a, 'death'); voteAs(b, 'torture'); voteAs(c, 'death'); const lb = b.life;
+      await cast(g, a, "Tyrant's Choice"); assert.deepEqual([vb.zone, vc.zone], ['graveyard', 'graveyard'], 'death got more votes'); assert.equal(b.life, lb); }
+    { const [g, a, b] = start(); const vb = await onField(g, b, bear('Vb')); voteAs(a, 'death'); voteAs(b, 'torture'); const lb = b.life;
+      await cast(g, a, "Tyrant's Choice"); assert.equal(vb.zone, 'battlefield'); assert.equal(b.life, lb - 4, 'a tie goes to torture'); }
+    { const [g, a, b] = start(); await onField(g, a, R("Brago's Representative")); voteAs(a, 'death'); voteAs(b, 'torture'); const vb = await onField(g, b, bear('Vb'));
+      await cast(g, a, "Tyrant's Choice"); assert.equal(vb.zone, 'graveyard', 'two votes for death beat one'); }
+    { const [g, a, b, c] = three(); const bs = [await onField(g, b, bear('B1')), await onField(g, b, bear('B2'))]; voteAs(a, 'death'); voteAs(b, 'taxes'); voteAs(c, 'death'); const hb = b.hand.length;
+      await cast(g, a, 'Capital Punishment'); assert.deepEqual(bs.map((q) => q.zone), ['graveyard', 'graveyard']); assert.equal(b.hand.length, Math.max(0, hb - 1)); }
+    { const [g, a, b, c] = three(); voteAs(a, 'strength'); voteAs(b, 'numbers'); voteAs(c, 'strength'); const lt = await onField(g, a, R('Lieutenants of the Guard')); await run2(g);
+      assert.equal(lt.counters.p1p1 || 0, 2); assert.equal(a.battlefield.filter((q) => /Soldier/.test(q.def.name)).length, 1); }
+    { const [g, a] = three(); const h = a.hand.length; await cast(g, a, 'Plea for Power'); assert.ok(a.hand.length === h + 3 || a.extraTurns === 1, 'time or knowledge happened'); }
+  });
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

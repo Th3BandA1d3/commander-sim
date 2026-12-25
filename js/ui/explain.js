@@ -129,7 +129,7 @@ export function explainCond(c) {
     increment: 'the mana you spent on the spell is more than this creature\'s power or toughness (increment)', // v1.150 (nightly)
     evolve: 'the entering creature has more power or more toughness than this card (evolve)', training: 'it attacks with another creature with greater power (training)',
     dethrone: 'it attacks the player with the most life or tied for most (dethrone)',
-    not: `not (${explainCond(c.c)})`, all: (c.of || []).map(explainCond).join(' and ') || 'all of these hold', cityBlessing: "you have the city's blessing (ascend)",
+    vote: `${c.opt} gets more votes${c.orTie ? ' (or the vote is tied)' : ''}`, not: `not (${explainCond(c.c)})`, all: (c.of || []).map(explainCond).join(' and ') || 'all of these hold', cityBlessing: "you have the city's blessing (ascend)",
     leftGy: `a ${c.what ? c.what + ' ' : ''}card left your graveyard this turn`, crewedByName: `${c.name || 'a named creature'} crewed this Vehicle this turn`, controlNames: `you control ${(c.names || []).join(' and ')}`, exiledThisWay: `${c.min} or more permanents were exiled this way`, namedSelf: `you control ${c.min} or more ${c.what}s with this card's name`,
     countPhrase: c.max === 0 ? `there are no ${String(c.phrase).replace(/ on the battlefield$/, ' on the battlefield')}` : `there are ${c.min} or more ${c.phrase}`,
     oppMoreLife: 'an opponent has more life than you', subjectPT: `that creature is ${c.p}/${c.t}`, thatHand: c.min ? `that player has ${c.min} or more cards in hand` : c.max ? `that player has ${c.max} or fewer cards in hand` : 'that player has no cards in hand',
@@ -238,7 +238,7 @@ const E = {
   emblem: (e) => `you get an emblem: ${e.text}`,
   mergeToken: (e) => `create ${e.name}, a legendary ${e.p}/${e.t} token${(e.keywords || []).length ? ` with ${e.keywords.join(', ')}` : ''} that has all triggered abilities of the cards exiled to pay the cost`,
   draw: (e) => { const n = many(e); const c = n === '1' ? 'a card' : `${n} cards`; return `${e.who === 'you' || !e.who ? 'you draw' : whoText(e) + ' draws'} ${c}`; },
-  damage: (e) => `${many(e)} damage ${e.divided ? `divided as you choose among ${whoText(e)} (the game splits it to destroy what it can, the rest to a player)` : `to ${whoText(e) || 'the target'}`}${e.fromSubject ? ' (dealt by that creature)' : ''}`,
+  damage: (e) => e.perOppType ? `damage to each opponent equal to the number of ${e.perOppType}s that player controls` : `${many(e)} damage ${e.divided ? `divided as you choose among ${whoText(e)} (the game splits it to destroy what it can, the rest to a player)` : `to ${whoText(e) || 'the target'}`}${e.fromSubject ? ' (dealt by that creature)' : ''}`,
   destroy: (e) => `destroy ${whoText(e)}`, exile: (e) => `exile ${whoText(e)}`, bounce: (e) => `return ${whoText(e)} to its owner's hand`,
   counters: (e) => `put ${many(e)} ${e.kind === 'm1m1' ? '-1/-1' : '+1/+1'} counter(s) on ${e.who === 'targetPlayerGroup' ? `each of ${describeFilter(e.filter)} the target player controls` : e.who === 'group' ? `each of ${describeFilter(e.filter)}` : whoText(e)}`,
   sacUnlessBounce: (e) => `sacrifice this unless you return ${e.what} you control to its owner's hand`,
@@ -308,7 +308,7 @@ const E = {
   exileSameName: () => "exile every other card with that name from its owner's graveyard, hand and library, then they shuffle",
   levelCounter: () => 'put a level counter on this creature (its LEVEL bands give it new power/toughness and abilities)',
   exileUntilCast: (e) => `${e.who === 'you' ? 'exile cards from the top of your library' : "the target opponent exiles cards from the top of their library"} until a ${e.filter} card${e.maxMv != null ? ` with mana value ${e.maxMv === '@lesser' ? 'less than this card\'s' : '≤' + e.maxMv}` : ''}; you may cast it free${e.bottom ? ', the rest go to the bottom in a random order' : ''}`,
-  tuck: (e) => `put the target on ${e.top ? 'top' : 'the bottom'} of its owner's library`,
+  tuck: (e) => e.nthX ? "put the target into its owner's library just beneath the top X cards" : e.shuffle ? `its owner shuffles the target into their library${e.ownerDraws ? `, then draws ${e.ownerDraws}` : ''}` : `put the target on ${e.top ? 'top' : 'the bottom'} of its owner's library`,
   gyToLibrary: (e) => `put ${e.upTo ? 'up to ' : ''}${num(e.n)} ${e.filter || ''} card(s) from ${e.opp ? "an opponent's" : e.own ? 'your' : 'a'} graveyard on ${e.top ? 'top' : 'the bottom'} of its owner's library`,
   exileDamagedThisWay: () => 'a creature dealt damage this way that would die this turn is exiled instead',
   prepare: () => 'this permanent becomes prepared (you may cast a copy of its spell; doing so unprepares it)',
@@ -337,7 +337,7 @@ const E = {
   gifted2: () => 'find two different cards; an opponent picks which goes to your hand, the other goes to your graveyard', hailfire: () => 'X times: each opponent loses 3 life unless they sacrifice a nonland permanent or discard a card',
   impulse: (e) => (e.noPlay ? `exile the top ${num(e.n)} card(s) of your library` : `exile the top ${num(e.n)} card(s); you may play them this turn`), intetExile: () => 'exile your top card face down; you may play it free while this card stays',
   freeCast: (e) => `you may cast a ${e.filter || ''}spell with mana value ${e.max === 'x' ? 'X' : e.max} or less from your hand for free`.replace('a spell', 'a spell'),
-  reanimate: (e) => `return target ${e.filter || 'creature'} card${e.maxCmc != null ? ` (mana value ≤${e.maxCmc})` : ''} from ${e.from === 'any' ? 'a' : 'your'} graveyard to ${e.dest === 'battlefield' ? 'the battlefield' : 'your hand'}`,
+  reanimate: (e) => `return target ${e.filter || 'creature'} card${e.maxCmc != null ? ` (mana value ≤${e.maxCmc})` : ''}${e.maxPow != null ? ` (power ${e.maxPow} or less)` : ''} from ${e.from === 'any' ? 'a' : 'your'} graveyard to ${e.dest === 'battlefield' ? 'the battlefield' : 'your hand'}`,
   returnSelf: (e) => `return this card to ${e.dest === 'battlefield' ? 'the battlefield' : "its owner's hand"}`, returnSelfGy: (e) => `return this card from your graveyard to ${e.dest === 'battlefield' ? `the battlefield${e.tapped ? ' tapped' : ''}` : 'your hand'}`,
   returnPrev: () => 'return that card to the battlefield under your control', returnExiled: () => 'return the exiled card to the battlefield', returnLand: () => 'return a land you control to its owner\'s hand',
   returnOnDeath: (e) => `choose ${whoText(e)}; if it dies this turn, return it to its owner's hand`, reviveDiedThisTurn: (e) => `return up to ${e.n} creature cards that died this turn to the battlefield`,
@@ -406,7 +406,7 @@ const E = {
   selfToLibraryNth: (e) => `you may put this card into its owner's library ${e.n === 3 ? 'third' : e.n === 2 ? 'second' : e.n + 'th'} from the top`,
   attachEquip: (e) => `attach ${e.which === 'self' ? 'this Equipment' : e.auras ? 'an Aura or Equipment you control' : 'an Equipment you control'} to ${e.to === 'target' ? whoText(e) : 'it'}`, exploreEach: (e) => `each ${cap(e.filter)} you control explores`,
   mentor: () => 'put a +1/+1 counter on an attacking creature with less power than this one (mentor)',
-  returnAllGy: (e) => `return all ${e.filter} cards from your graveyard to the battlefield${e.tapped ? ' tapped' : ''}`, drawUpTo: (e) => `draw until you have ${e.n} cards in hand`,
+  returnAllGy: (e) => `return all ${e.filter} cards from ${e.allGy ? "all graveyards to the battlefield under their owners' control" : 'your graveyard to the battlefield'}${e.tapped ? ' tapped' : ''}`, drawUpTo: (e) => `draw until you have ${e.n} cards in hand`,
   unlessPays: (e) => `that player may pay {${e.n}}; if they don't: ${(e.effects || []).map((x) => explainEffect(x)).join(', then ')}`,
   drawUnlessPays: (e) => `you may draw a card unless that player pays {${e.n}}`, extraTurn: (e) => `${e.target ? 'target player takes' : 'take'} an extra turn after this one`,
   randomOpp: () => 'choose an opponent at random ("that player" afterwards)', addCounter: (e) => `put ${num(e.n)} ${e.kind} counter(s) on ${whoText(e)}`,
@@ -449,7 +449,9 @@ const E = {
   endure: (e) => `it endures ${num(e.n)}: put ${num(e.n)} +1/+1 counter(s) on it, or create a ${num(e.n)}/${num(e.n)} white Spirit creature token`,
   vehicleAnimate: () => 'this Vehicle becomes an artifact creature until end of turn',
   tapAllWhat: (e) => e.mine ? `tap all ${e.what}s you control` : `tap all ${e.other ? 'other ' : ''}${e.what}s${e.noKw ? ` without ${e.noKw}` : ''}`,
-  setLife: (e) => `${e.who === 'you' ? 'your' : e.who === 'each' ? "each player's" : "the target player's"} life total becomes ${num(e.n)}`,
+  vote: (e) => `starting with you, each player votes for ${e.options.join(' or ')}`, repeatVotes: (e) => `for each ${e.opt} vote: ${(e.effects || []).map(explainEffect).join(', ')}`,
+  commandersHome: () => 'the target player returns each commander they control to the command zone',
+  setLife: (e) => `${e.who === 'you' ? 'your' : e.who === 'each' ? "each player's" : "the target player's"} life total becomes ${e.amongAll ? `the ${e.amongAll} life total among all players` : num(e.n)}`,
   noLandsTurn: (e) => `${e.who === 'eachOpponent' ? 'each opponent' : 'the target player'} can't play lands this turn`,
   handToTop: (e) => `${e.who === 'eachOpponent' ? 'each opponent puts' : 'the target player puts'} a card from their hand on top of their library`,
   // v1.132 (nightly)
@@ -539,7 +541,7 @@ export function explainStatic(st) {
   const bits = [pt, (st.keywords || []).map((k) => (k === 'goadedAura' ? 'goaded' : kwWords(k))).join(', ')].filter(Boolean).join(' and ');
   const cond = st.cond ? ` (only while ${explainCond(st.cond)})` : '';
   const S = {
-    abundance: () => 'instead of drawing, you may take the next land or the next nonland card from your library', namedNoAttackYou: () => `creatures named ${cap(st.name)} can't attack you`, // v1.164
+    abundance: () => 'instead of drawing, you may take the next land or the next nonland card from your library', extraVote: () => 'while voting, you get an additional vote', groupNoAttackYou: () => `${(st.text || 'those creatures').replace(/ can't attack.*$/i, '').toLowerCase()} can't attack you or your planeswalkers`, namedNoAttackYou: () => `creatures named ${cap(st.name)} can't attack you`, // v1.164
     planarDice: () => 'planar dice: roll one more and ignore one (nothing happens outside Planechase)', // v1.163
     lifeLocked: () => "your life total can't change", // v1.151
     costTaxYou: () => `your ${st.filter || ''} spells cost {${st.sym || '1'}} more to cast`, // v1.150 (nightly)
@@ -571,7 +573,7 @@ export function explainStatic(st) {
     costReduce: () => `${typeof st.filter === 'string' ? (st.filter === '@chosen' ? 'creature spells of the chosen type' : st.filter === '@chosenCardType' ? 'spells of the chosen card type' : st.filter === '@imprintShare' ? 'spells that share a card type with the exiled card' : `${st.filter ? st.filter + ' ' : ''}spells`) : 'spells'}${st.all ? ' (everyone\'s)' : ''}${st.other ? ' (other than this)' : ''} cost {${st.n}} less${st.eminence ? ' (works from the command zone too)' : ''}`,
     costTax: () => `${st.filter} spells your opponents cast cost {${st.n}} more`, costLessPerOppAttacked: () => 'costs {1} less for each opponent you attacked this turn', altCostAll: () => `you may pay ${st.cost} instead of a spell's mana cost`,
     attackTax: () => `opponents pay {${st.n}} for each creature attacking you`, attachedMana: () => 'the enchanted land makes extra mana', grantMana: () => 'your creatures can tap for mana',
-    landsAnyColor: () => 'your lands tap for any colour', landsFromTop: () => 'you may play lands from the top of your library', landsFromGy: () => 'you may play lands from your graveyard', extraLand: () => 'you may play an extra land each turn',
+    landsAnyColor: () => 'your lands tap for any colour', landsFromTop: () => 'you may play lands from the top of your library', landsFromGy: () => 'you may play lands from your graveyard', extraLand: () => (st.each ? 'each player may play an extra land each turn' : 'you may play an extra land each turn'),
     noUntap: () => "this card doesn't untap during your untap step",
     attachedNoUntap: () => `the creature it's attached to doesn't untap during its controller's untap step${st.unlessMonarch ? ' unless that player is the monarch' : ''}`,
     groupMustAttack: () => `${describeFilter(st.filter)} attack each combat if able`,
@@ -607,11 +609,11 @@ transmute: () => `it loses all abilities${st.sub ? ` and is a ${st.sub}` : ''}${
     lifeForPip: () => `${st.filter} spells you cast can cost {${st.color}} less if you pay ${st.life} life as you cast them`,
     etbTriggersTwice: () => `if ${st.types?.length ? `an ${st.types.join(' or ')}` : 'a permanent'} entering makes an ability of a permanent you control trigger, it triggers an additional time`,
     devotionNotCreature: () => `this card isn't a creature while your devotion to ${(st.colors || []).map((k) => COLOR[k]).join(' and ')} is less than ${st.n}`,
-    untapOthers: () => "this card untaps during each other player's untap step", castFromTop: () => (st.filter ? `you may cast ${st.filter.join(' and ')} spells from the top of your library` : st.chosen ? 'you may cast creature spells of the chosen type from the top of your library' : `${st.once ? 'once each turn, ' : ''}you may ${st.lands === true ? 'play lands' : st.lands ? `play ${st.lands} lands` : ''}${st.lands && st.what ? ' and ' : ''}${st.what ? `cast ${st.what}` : ''} from the top of your library${st.citadel ? ', paying life instead of mana' : ''}${st.flash ? ' (as though they had flash)' : ''}${st.cond || st.condK ? ' (only while its condition holds)' : ''}${st.extraCost ? (st.extraCost.cost === 'sacNonland' ? ' by also sacrificing a nonland permanent' : st.extraCost.cost === 'removeCounter' ? ' by also removing a counter from one of your creatures' : ` by also paying ${st.extraCost.n} life`) : ''}${st.equipAttach ? ' (an Equipment cast this way attaches to one of your creatures as it enters)' : ''}${st.onCast ? ' (and you get a bonus when you do)' : ''}`),
+    untapOthers: () => (st.group ? "these permanents untap during each other player's untap step" : "this card untaps during each other player's untap step"), castFromTop: () => (st.filter ? `you may cast ${st.filter.join(' and ')} spells from the top of your library` : st.chosen ? 'you may cast creature spells of the chosen type from the top of your library' : `${st.once ? 'once each turn, ' : ''}you may ${st.lands === true ? 'play lands' : st.lands ? `play ${st.lands} lands` : ''}${st.lands && st.what ? ' and ' : ''}${st.what ? `cast ${st.what}` : ''} from the top of your library${st.citadel ? ', paying life instead of mana' : ''}${st.flash ? ' (as though they had flash)' : ''}${st.cond || st.condK ? ' (only while its condition holds)' : ''}${st.extraCost ? (st.extraCost.cost === 'sacNonland' ? ' by also sacrificing a nonland permanent' : st.extraCost.cost === 'removeCounter' ? ' by also removing a counter from one of your creatures' : ` by also paying ${st.extraCost.n} life`) : ''}${st.equipAttach ? ' (an Equipment cast this way attaches to one of your creatures as it enters)' : ''}${st.onCast ? ' (and you get a bonus when you do)' : ''}`),
     namedKw: () => `${st.sub === 'equipment' ? 'Equipment' : st.sub + 's'} named ${(st.names || []).map((n) => (n === '~' ? 'this card' : n)).join(', ')} have ${(st.keywords || []).join(', ')}`, freeCastType: () => `you may cast ${st.subtype} spells without paying their mana costs`, oppEnterTapped: () => `${st.what ? st.what.map((w) => w + 's').join(' and ') : 'creatures and nonbasic lands'} your opponents control enter tapped`, targetLifeTax: () => `spells your opponents cast that target this cost ${st.n} more life`,
     valgavoth: () => "a card you didn't control that would go to an opponent's graveyard is exiled instead", valgaPlay: () => 'during your turn you may play cards exiled with this, paying life equal to their mana value instead of mana',
     sowerLink: () => 'whenever one of the two chosen players is dealt damage, the other loses that much life',
-    etbExtra: () => (st.subtype === '@chosen' ? 'each other creature you control of the chosen type enters with an extra +1/+1 counter' : `each ${st.subtype} you control enters with an extra +1/+1 counter`), shuffleInsteadOfGy: () => 'if this card would go to a graveyard, it is shuffled into its owner\'s library instead',
+    etbExtra: () => (st.subtype === '@chosen' ? 'each other creature you control of the chosen type enters with an extra +1/+1 counter' : `${st.fromGy ? 'while this card is in your graveyard, ' : ''}each ${st.notSub ? `non-${st.notSub} creature` : st.subtype} you control enters with an extra +1/+1 counter`), shuffleInsteadOfGy: () => 'if this card would go to a graveyard, it is shuffled into its owner\'s library instead',
     spendAny: () => `you may spend mana as though it were mana of any ${st.anyType ? 'type' : 'color'}${st.spells ? ` to cast ${st.spells} spells` : ''}`,
     plusTokens: () => `whenever you create tokens, also create ${st.thatMany ? 'that many' : 'one'} ${st.token?.name || ''} token(s)`, noOppCastMyTurn: () => "your opponents can't cast spells during your turn",
     castSelfFromGy: () => (st.cond ? `you may cast this card from your graveyard while ${explainCond(st.cond)}` : "you may cast this card from your graveyard"),

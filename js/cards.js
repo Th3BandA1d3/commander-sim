@@ -357,6 +357,7 @@ export function parseGroup(phrase) {
   take(/ with (flying|trample|deathtouch|lifelink|haste|vigilance|reach|menace|first strike|defender|indestructible)\b/, (m) => { f.hasKw = m[1]; });
   take(/ without (flying|defender)\b/, (m) => { f.noKw = m[1]; });
   take(/ that (?:are|is|'s) (attacking|blocking|tapped|untapped)\b/, (m) => { f[m[1]] = true; });
+  take(/ (white|blue|black|red|green) (?:and\/or|or) (white|blue|black|red|green)\b/, (m) => { f.colorsAny = [COLOR_WORDS[m[1]], COLOR_WORDS[m[2]]]; }); // v1.165: Murkfiend Liege "green and/or blue creatures you control"
   take(/ that entered (?:the battlefield )?this turn\b/, () => { f.enteredThisTurn = true; }); // v1.115: Deathleaper "creatures you control that entered this turn"
   let sub = null;
   for (const w of p.trim().replace(/\bnon-([a-z])/g, 'non$1').split(/\s+/).filter(Boolean)) { // v1.128: "non-Dinosaur" (hyphen) like "nonhuman"
@@ -464,6 +465,7 @@ rule(new RegExp(`^(?:~ |it )?deals? ${NUM} damage to (.+?)(?: and ${NUM} damage 
     if (/^each opponent$/.test(who)) return { type: 'damage', n, who: 'eachOpponent' };
     if (/^each (other )?creature( and each player)?$/.test(who) || /^each creature (you don't control|your opponents control)/.test(who)) return { type: 'damage', n, who: 'all', filter: { ...filterAll(who), types: ['creature'] }, players: /each player/.test(who) };
     if (/^each player$/.test(who)) return { type: 'damage', n, who: 'eachPlayer' };
+    if (/^each creature and (?:each )?planeswalker (your opponents control|you don't control|an opponent controls)$/.test(who)) return { type: 'damage', n, who: 'all', filter: { types: ['creature', 'planeswalker'], controller: 'opponent' } }; // v1.165: Volcanic Torrent
     if (/^each creature without flying and each planeswalker$/.test(who)) return { type: 'damage', n, who: 'all', filter: { types: ['creature', 'planeswalker'], noFlying: true } };
     if (/^each creature without flying( and each player)?$/.test(who)) return { type: 'damage', n, who: 'all', filter: { types: ['creature'], noFlying: true }, players: /each player/.test(who) };
     // v1.110: any group — "each creature with flying" (Silklash Spider), "each player and each other creature" (Exocrine).
@@ -515,7 +517,7 @@ rule(/^each player chooses (?:from among the (nonland )?permanents they control 
 rule(/^(each opponent|target player|target opponent|that player|each player) reveals cards from the top of their library until they reveal an? (land|nonland) card, then puts (?:those cards|all cards revealed this way|all revealed cards) into their graveyard$/, (m) => ({ type: 'millUntil', land: m[2] === 'land', who: { 'each opponent': 'eachOpponent', 'each player': 'each', 'that player': 'that' }[m[1]] || 'target', ...(/^target/.test(m[1]) ? { target: { playersOnly: true, count: 1, ...(/opponent/.test(m[1]) ? { opponentOnly: true } : {}) } } : {}) })); // Consuming Aberration
 rule(/^put a card exiled with ~ into (?:your|its owner's) graveyard$/, () => ({ type: 'exiledOneToGy' })); // Currency Converter
 rule(/^each player loses life equal to the number of creatures they controlled that were destroyed this way$/, () => ({ type: 'loseDiedOwn' })); // Deadly Tempest
-rule(/^double the number of each kind of counter on (any number of target (?:permanents|creatures)|target permanent)$/, (m) => ({ type: 'multCounters', mult: 2, kind: 'all', target: parseTarget(m[1]) })); // Deepglow Skate
+rule(/^double the number of each kind of counter on (any number of target (?:permanents|creatures)|target permanent|target artifact, creature, or land|target artifact or creature|target creature or planeswalker)$/, (m) => ({ type: 'multCounters', mult: 2, kind: 'all', target: parseTarget(m[1]) })); // Deepglow Skate; v1.165: Vorel of the Hull Clade
 rule(/^you and that player each draw that many cards$/, () => [{ type: 'draw', n: 'x', xCount: '@amount', who: 'you' }, { type: 'draw', n: 'x', xCount: '@amount', who: 'that' }]); // Diviner Spirit
 rule(/^return that card to the battlefield( tapped)?(?: under your control)? at the beginning of the next end step$/, (m) => ({ type: 'delayedEnd', act: 'battlefield', tapped: !!m[1], yours: /your control/.test(m[0]) })); // Daretti's emblem
 // Manlands and friends: "Until end of turn, ~ becomes a 3/3 red and green Elemental creature with "…"" / "… until end of turn".
@@ -742,6 +744,8 @@ rule(/^(?:you )?gain life equal to (?:its|that permanent's|that card's) mana val
 rule(/^(?:you )?gain life equal to that spell's mana value$/, () => ({ type: 'gainLife', n: 'x', xCount: '@spellMv' }));
 rule(/^(?:you )?gain life equal to the life lost this way$/, () => ({ type: 'gainLife', n: 'x', xCount: '@lifeLost' }));
 // v1.126: Creeping Bloodsucker — "~ deals 1 damage to each opponent. You gain life equal to the damage dealt this way."
+// v1.165: Treacherous Terrain — "~ deals damage to each opponent equal to the number of lands that player controls."
+rule(/^~ deals damage to each opponent equal to the number of (lands|creatures|artifacts|enchantments|permanents) that player controls$/, (m) => ({ type: 'damage', n: 0, who: 'eachOpponent', perOppType: m[1].replace(/s$/, '') }));
 rule(/^(?:you )?gain life equal to the (?:total )?damage dealt this way$/, () => ({ type: 'gainLife', n: 'x', xCount: '@dmgDealt' }));
 rule(/^if it's an? ([a-z ]+?) card, (?:you may )?put it onto the battlefield( tapped)?$/, (m) => ({ type: 'topToHandIf', filter: m[1], toBattlefield: true, tapped: !!m[2] }));
 // Winter Soldier (v1.110): "…with mana value less than or equal to ~'s power from your graveyard to the battlefield".
@@ -749,7 +753,7 @@ rule(/^return target (.*?)card with mana value less than or equal to ~'s power f
 // Winter Soldier / Heroic Return: "If a Hero enters this way, it enters with an additional +1/+1 counter on it" (merged into the return before it).
 rule(new RegExp(`^if (?:a|an) ([a-z]+) enters this way, it enters with ${NUM} additional \\+1/\\+1 counters? on it$`), (m) => ({ type: 'enterBonus', subtype: m[1], n: wordToNum(m[2], 1) }));
 // Dismantling Wave (v1.110): "For each opponent, destroy up to one target artifact or enchantment that player controls."
-rule(/^for each opponent, destroy up to one target ([a-z ]+?) that player controls$/, (m) => { const ty = m[1].split(/,? or |, /).map((w) => w.trim()); return ty.every((w) => ['artifact', 'enchantment', 'creature', 'planeswalker', 'land', 'nonland permanent', 'permanent'].includes(w)) ? [{ type: 'perOppCreature', types: ty }, { type: 'destroyChosen' }] : null; });
+rule(/^(?:for each opponent, destroy up to one target|for any number of opponents, destroy target) ([a-z ]+?) that player controls$/, (m) => { const ty = m[1].split(/,? or |, /).map((w) => w.trim()); return ty.every((w) => ['artifact', 'enchantment', 'creature', 'planeswalker', 'land', 'nonland permanent', 'permanent'].includes(w)) ? [{ type: 'perOppCreature', types: ty }, { type: 'destroyChosen' }] : null; }); // v1.165: "for any number of opponents" (Windgrace's Judgment) is the same choice
 rule(/^(?:you may )?return target (.*?)card with mana value (\d+) or less from your graveyard to (your hand|the battlefield)(?: tapped)?$/, (m) => ({ type: 'reanimate', filter: m[1].trim(), maxCmc: +m[2], dest: m[3].includes('hand') ? 'hand' : 'battlefield', from: 'you' }));
 rule(/^return ~ from your graveyard to (your hand|the battlefield)( tapped)?$/, (m) => ({ type: 'returnSelfGy', dest: m[1].includes('hand') ? 'hand' : 'battlefield', tapped: !!m[2] }));
 rule(/^(?:you may )?cast (?:a|an) (.*?)spell with mana value (\d+|x) or less from your hand without paying its mana cost$/, (m) => ({ type: 'freeCast', filter: m[1].trim(), max: m[2] }));
@@ -1757,11 +1761,12 @@ rule(/^return (that creature|it) to its owner's hand at end of combat$/, () => (
 // Gravebind, Furnace Brood: "Target creature can't be regenerated this turn." Damn, Soul Rend: "A creature destroyed this way can't
 // be regenerated." (the destroy before it ignores regeneration shields)
 rule(/^(target creature) can't be regenerated this turn$/, (m) => ({ type: 'noRegenTurn', target: parseTarget(m[1]) }));
-rule(/^a creature destroyed this way can't be regenerated$|^(?:they|it|those creatures) can't be regenerated(?: this turn)?$|^that creature can't be regenerated$/, () => ({ type: 'noRegenMark' }));
+rule(/^(?:a creature|creatures|permanents) destroyed this way can't be regenerated$|^(?:they|it|those creatures) can't be regenerated(?: this turn)?$|^that creature can't be regenerated$/, () => ({ type: 'noRegenMark' }));
 // Gustcloak Runner: "Whenever ~ becomes blocked, you may untap it and remove it from combat."
 rule(/^untap (it|~) and remove it from combat$/, () => ({ type: 'untapRemoveCombat' }));
 // Oust: "Put target creature into its owner's library second from the top." Run Behind: "Target creature's owner puts it on their
 // choice of the top or bottom of their library." Civic Guildmage: "Put target creature you control on top of its owner's library."
+rule(/^put (target (?:creature|nonland permanent|permanent|artifact|enchantment)) into its owner's library just beneath the top x cards of that library$/, (m) => ({ type: 'tuck', top: true, nthX: true, target: parseTarget(m[1]) })); // v1.165: Unexpectedly Absent
 rule(/^put (target (?:creature|nonland permanent|attacking creature)(?: you control)?) into its owner's library (second|third) from the top$/, (m) => ({ type: 'tuck', top: true, nth: m[2] === 'third' ? 3 : 2, target: parseTarget(m[1]) }));
 // v1.131: Run Ashore, Moonsnare Prototype — "The owner of target nonland permanent puts it on the top or bottom of their library."
 rule(/^the owner of (target (?:creature|nonland permanent|artifact|creature or planeswalker|permanent)) puts it on (?:their choice of )?the top or bottom of their library$/, (m) => ({ type: 'tuck', top: true, ownerChoice: true, target: parseTarget(m[1]) }));
@@ -1821,6 +1826,8 @@ rule(/^tap all (lands|creatures|artifacts) you control$/, (m) => ({ type: 'tapAl
 rule(/^tap all other creatures$/, () => ({ type: 'tapAllWhat', what: 'creature', other: true }));
 rule(/^tap all creatures without (flying|horsemanship|reach)$/, (m) => ({ type: 'tapAllWhat', what: 'creature', noKw: m[1] })); // v1.135: Deluge, Aboshan
 // Blessed Wind, Magister Sphinx: "Target player's life total becomes 20."
+// v1.165: Arbiter of Knollridge — "Each player's life total becomes the highest life total among all players."
+rule(/^each player's life total becomes the (highest|lowest) life total among all players$/, (m) => ({ type: 'setLife', n: 0, who: 'each', amongAll: m[1] }));
 rule(new RegExp(`^(target player|target opponent|your|each player)(?:'s)? life total becomes ${NUM}$`), (m) => ({ type: 'setLife', n: m[2], who: m[1] === 'your' ? 'you' : m[1] === 'each player' ? 'each' : 'target', ...(m[1].startsWith('target') ? { target: { playersOnly: true, opponentOnly: m[1] === 'target opponent', count: 1, types: [] } } : {}) }));
 // Ionize: "Counter target spell. ~ deals 2 damage to that spell's controller."
 rule(new RegExp(`^~ deals ${NUM} damage to that spell's controller$`), (m) => ({ type: 'damage', n: m[1], who: 'counteredCtl' }));
@@ -1843,6 +1850,8 @@ rule(/^put (target (?:attacking or blocking|attacking|blocking|tapped) creature)
 // Change of Heart, Netter en-Dal: "Target creature can't attack this turn." / "can't block this turn".
 rule(/^(target creature(?: an opponent controls| you don't control)?) can't (attack|block) this turn$/, (m) => { const t = parseTarget(m[1]); return t && { type: 'pump', p: '+0', t: '+0', keywords: [m[2] === 'attack' ? 'noattack' : 'cantblock'], target: t }; });
 // Blitz Hellion, Lightning Shrieker: "At the beginning of the end step, ~'s owner shuffles it into their library."
+// v1.165: Oblation, Ominous Cemetery — "The owner of target nonland permanent shuffles it into their library, then draws two cards." / "Target creature's owner shuffles it into their library."
+rule(new RegExp(`^(?:the owner of (target [^,]+?)|(target [^,]+?)'s owner) shuffles it into their library(?:, then draws ${NUM} cards?)?$`), (m) => ({ type: 'tuck', shuffle: true, ownerDraws: m[3] ? wordToNum(m[3], 1) : 0, target: parseTarget(m[1] || m[2]) }));
 rule(/^~'s owner shuffles it into their library$/, () => ({ type: 'shuffleSelfIntoLibrary', fromBf: true }));
 // Avarice Amulet, Humble Defector: "Target opponent gains control of ~."
 rule(/^target opponent gains control of ~$/, () => ({ type: 'giveSelfToOpponent', target: { playersOnly: true, opponentOnly: true, count: 1 } }));
@@ -2135,6 +2144,8 @@ rule(/^untap that land$/, () => ({ type: 'untapFound' }));
 rule(/^exile ~ and each artifact and creature your opponents control$/, () => [{ type: 'exileAll', filter: { types: ['creature', 'artifact'], controller: 'opponent' } }, { type: 'exileSelfNow' }]);
 rule(/^create a (\d+\/\d+ [a-z ]+?) creature token named ([^"]+?) with ("[^"]+")$/, (m) => parseOne(`create a ${m[1]} creature token with ${m[3]} named ${m[2]}`));
 rule(/^its controller investigates$/, () => ({ type: 'token', n: 1, kind: 'clue', name: 'Clue', forPrev: true }));
+// v1.165: Voice of Many — "Draw a card for each opponent who controls fewer creatures than you."
+rule(/^draw a card for each opponent who controls (fewer|more) (creatures|lands|artifacts|enchantments|permanents) than you$/, (m) => ({ type: 'draw', n: 'x', who: 'you', xCount: `@opps:${m[1]}:${m[2].replace(/s$/, '')}` }));
 rule(/^investigate once for each opponent who has more cards in hand than you$/, () => ({ type: 'token', n: 'x', xCount: '@oppsMoreCards', kind: 'clue', name: 'Clue' }));
 rule(/^put a \+1\/\+1 counter on ~ for each creature destroyed this way$/, () => ({ type: 'counters', n: 'x', who: 'self', xCount: '@destroyed' }));
 rule(/^(?:until end of turn, )?creatures you control have base power and toughness x\/x(?: until end of turn)?( and gain all creature types)?$/, (m) => ({ type: 'baseXAll', allTypes: !!m[1] })); // Mirror Entity, Biomass Mutation
@@ -2219,6 +2230,7 @@ rule(/^exile target ([a-z ]*?)card with mana value x from a graveyard$/, (m) => 
 rule(/^exile target creature if its power is less than or equal to the revealed card's power$/, () => ({ type: 'exile', target: parseTarget('target creature'), cond: { k: 'powLeRevealed' } })); // Titan's Presence
 rule(/^put all (creatures|artifacts|enchantments|nonland permanents) on the bottom of their owners' libraries$/, (m) => ({ type: 'tuckAll', what: m[1] })); // Terminus
 rule(/^put target artifact, creature, or enchantment on the bottom of its owner's library$/, () => ({ type: 'tuck', top: false, target: { types: ['artifact', 'creature', 'enchantment'], controller: null, count: 1, upTo: false } })); // Banishing Stroke
+rule(/^return all (land|creature|artifact|enchantment|permanent|artifact and enchantment|artifact and creature|enchantment and creature) cards from all graveyards to the battlefield under their owners' control$/, (m) => ({ type: 'returnAllGy', filter: m[1].replace(' and ', ' or '), allGy: true })); // v1.165: Open the Vaults
 rule(/^return all artifact and enchantment cards from your graveyard to the battlefield$/, () => ({ type: 'returnAllGy', filter: 'artifact or enchantment' })); // Redress Fate
 // ---- v1.158: two targets in one sentence, and "target X and each other X …" ----
 // "Destroy target artifact and target enchantment", "Return target creature you control and target creature you don't control to their owners' hands".
@@ -2292,6 +2304,16 @@ rule(/^target player skips their next untap step$/, () => ({ type: 'skipUntapPla
 // Unite the Coalition: "Target permanent phases out." (it's treated as though it doesn't exist until its controller's next untap step)
 rule(/^((?:up to one )?target (?:creature|nonland permanent|artifact|creature you control))(?: of your choice)? phases out$/, (m) => ({ type: 'phaseOut', target: parseTarget(m[1]) })); // v1.122: Talon Gates
 // v1.151: Teferi's Protection — "Until your next turn, your life total can't change and you gain protection from everything. All permanents you control phase out."
+rule(/^((?:any number of|up to (?:two|three|four)) target (?:creatures|nonland permanents|permanents|artifacts)(?: you control)?) phase out$/, (m) => ({ type: 'phaseOut', target: parseTarget(m[1]) })); // v1.165: Clever Concealment
+rule(/^(target player|target opponent) returns each commander they control from the battlefield to the command zone$/, (m) => ({ type: 'commandersHome', who: 'target', target: { playersOnly: true, opponentOnly: m[1] === 'target opponent', count: 1, types: [] } })); // v1.165: Leadership Vacuum
+// v1.165: Voting (701.38) — Will of the council / Council's dilemma with two named choices. "Starting with you, each player votes for death or torture."
+rule(/^(?:starting with you, )?each player (?:secretly )?votes for ([a-z' ]+?) or ([a-z' ]+?)(?:, then those votes are revealed)?$/, (m) => (/^(?:a|an|another|up to|target)\b/.test(m[1]) ? null : { type: 'vote', options: [m[1].trim(), m[2].trim()] }));
+// Council's dilemma: "Put a +1/+1 counter on ~ for each strength vote and create a 1/1 white Soldier creature token for each numbers vote." / "For each evidence vote, investigate."
+rule(/^(.+?) for each ([a-z' ]+?) vote(?:,? and (.+?) for each ([a-z' ]+?) vote)?$/, (m) => { const out = []; const subj = /^(each opponent|each player|target opponent|target player) /.exec(m[1])?.[1]; for (let [txt, opt] of [[m[1], m[2]], [m[3], m[4]]]) { if (!txt) continue; if (subj && txt === m[3] && !/^(each|you|target|put|create|draw|~)\b/.test(txt)) txt = `${subj} ${txt}`; const r = parseEffectText(txt.replace(/^(?:then )?you /, '') + '.'); if (!r.effects.length || r.unhandled.length) return null; out.push({ type: 'repeatVotes', opt: opt.trim(), effects: r.effects }); } return out; });
+rule(/^(?:you )?draw cards equal to the number of ([a-z' ]+?) votes$/, (m) => ({ type: 'repeatVotes', opt: m[1].trim(), effects: [{ type: 'draw', n: 'a', who: 'you' }] })); // Truth or Consequences
+// v1.165: Magister of Worth — "each player returns each creature card from their graveyard to the battlefield"
+rule(/^each player returns each (creature|artifact|enchantment|land|permanent) card from their graveyard to the battlefield$/, (m) => ({ type: 'returnAllGy', filter: m[1], allGy: true }));
+rule(/^for each ([a-z' ]+?) vote, (.+)$/, (m) => { const r = parseEffectText(m[2] + '.'); return r.effects.length && !r.unhandled.length ? { type: 'repeatVotes', opt: m[1].trim(), effects: r.effects } : null; });
 rule(/^all permanents you control phase out$/, () => ({ type: 'phaseOut', allYours: true }));
 rule(/^until your next turn, your life total can't change and you gain protection from everything$/, () => [{ type: 'lifeLockNext' }, { type: 'protEverything' }]);
 rule(/^until your next turn, your life total can't change$/, () => ({ type: 'lifeLockNext' }));
@@ -2441,6 +2463,7 @@ function countCond(c) {
 export function parseCond(c) {
   { const am = /^you don't control another (.+)$/.exec(c.trim()); if (am && countable(`other ${am[1]} you control`)) return { k: 'count', what: am[1], max: 0, other: true }; } // v1.162
   c = c.trim(); let m;
+  if ((m = /^([a-z' ]+?) gets more votes( or the vote is tied)?$/.exec(c))) return { k: 'vote', opt: m[1], orTie: !!m[2] }; // v1.165: voting
   if ((m = /^you control an? (?:creature|permanent|artifact) named (.+)$/.exec(c))) return { k: 'controlNames', names: [m[1].trim()] }; // v1.153: one card's name may hold a comma (Rita's Wand: "a creature named Rita Repulsa, Space Witch")
   if ((m = /^you control (?:creatures |permanents |artifacts |a creature |a permanent )?named (.+)$/.exec(c))) return { k: 'controlNames', names: m[1].split(/,\s*(?:and\s+)?|\s+and\s+/).map((x) => x.trim()).filter(Boolean) }; // v1.136: Titanus
   if ((m = /^you control (one|two|three|four|five|six|seven|eight|nine|ten|twenty|\d+) or more ([a-z]+?)s? named ~$/.exec(c))) return { k: 'namedSelf', min: wordToNum(m[1], 1), what: m[2] };
@@ -3226,6 +3249,7 @@ export function parseAbilities(def) {
     if (/^(?:~|this spell) can't be countered\.?$/.test(lower)) { def.flags.uncounterable = true; continue; }
     if (/^(?:~ can be your commander|partner with .*|you have no maximum hand size)\.?$/.test(lower)) { if (/no maximum/.test(lower)) def.flags.noMaxHand = true; continue; }
     if (/^~ attacks each (combat|turn) if able\.?$/.test(lower)) { def.flags.mustAttack = true; continue; }
+    if (/^each player may play an additional land on each of their turns\.?$/.test(lower)) { def.statics.push({ kind: 'extraLand', each: true, text: raw }); continue; } // v1.165: Rites of Flourishing, Dictate of the Twin Gods style
     if (/^you may play an additional land on each of your turns\.?$/.test(lower)) { def.statics.push({ kind: 'extraLand', text: raw }); continue; }
     // v1.126: Thranduil's Company — "As long as you control another Elf, you may play an additional land on each of your turns."
     if ((m = /^as long as (.+?), you may play an additional land on each of your turns\.?$/.exec(lower)) && parseCond(m[1])) { def.statics.push({ kind: 'extraLand', cond: parseCond(m[1]), text: raw }); continue; }
@@ -3577,7 +3601,7 @@ function parseTriggerWhole(p) {
   if ((m = new RegExp(`^whenever one or more \\+1/\\+1 counters are put on ${SELF}, (.+)$`).exec(l))) return trig({ event: 'countersPut', self: true }, m[1]);
   if ((m = /^whenever you attack a player, (.+)$/.exec(l))) return trig({ event: 'youAttack', scope: 'you' }, m[1]);
   if ((m = /^whenever (a [^,]+?|one or more [^,]+?) leaves the battlefield, (.+)$/.exec(l)) && !/\b~\b/.test(m[1])) { const subj = parseSubject(m[1]); if (subj) return trig({ event: 'leaves', ...subj, types: subj.types.length ? subj.types : ['creature'] }, m[2]); }
-  if ((m = /^whenever (a [^,]+?) deals combat damage to an opponent, (.+)$/.exec(l))) { const subj = parseSubject(m[1]); if (subj) return trig({ event: 'combatDamage', ...subj, types: subj.types.length ? subj.types : ['creature'], toOpponent: true }, m[2]); }
+  if ((m = /^whenever (a [^,]+?) deals combat damage to (?:an opponent|one of your opponents), (.+)$/.exec(l))) { const subj = parseSubject(m[1]); if (subj) return trig({ event: 'combatDamage', ...subj, types: subj.types.length ? subj.types : ['creature'], toOpponent: true }, m[2]); }
   if ((m = /^whenever one or more creatures you control become the target of an activated ability, (.+)$/.exec(l))) return trig({ event: 'targetedByAbility', scope: 'you', types: ['creature'] }, m[1]);
   // ---- v36 (The Ur-Dragon) ----
   if ((m = /^whenever one or more ([a-z]+?)s? you control attack, (.+)$/.exec(l)) && !TYPE_WORDS.includes(m[1])) { const t = trig({ event: 'youAttack', scope: 'you', countSubtype: m[1] }, m[2]); for (const e of t.effects) if (e.maxCmc === '@theirPower') e.powSub = m[1]; return t; }
@@ -3937,7 +3961,12 @@ function parseStatic(l) {
   if (/^if you would flip a coin, instead flip two coins and ignore one$/.test(l)) return { kind: 'krarkThumb' };
   if (/^if you would roll one or more dice, instead roll that many dice plus one and ignore the lowest roll$/.test(l)) return { kind: 'extraDie' };
   // v1.113: "You have hexproof." (Leyline of Sanctity, Metropolis Reformer); "You have shroud." (Ivory Mask).
+  // v1.165: Avatar of Slaughter — "All creatures have double strike and attack each combat if able." (two always-on abilities in one sentence)
+  if ((m = /^(.+?) (have|has) ([a-z ]+?) and (attacks?) each combat if able$/.exec(l))) { const a = parseStatic(`${m[1]} ${m[2]} ${m[3]}`); const b = parseStatic(`${m[1]} ${m[4]} each combat if able`); if (a && b && ![].concat(a, b).some((z) => z.unhandled)) return [...[].concat(a), ...[].concat(b)]; }
+  if (/^while voting, you (?:get an additional vote|may vote an additional time)$/.test(l)) return { kind: 'extraVote' }; // v1.165: Brago's Representative, Ballot Broker
   if (/^you have hexproof$/.test(l)) return { kind: 'playerHexproof', youHexproof: true };
+  // v1.165: Shalai, Voice of Plenty — "You, planeswalkers you control, and other creatures you control have hexproof." (also "You and other creatures you control …", "You and permanents you control …")
+  if ((m = /^you(?:,| and) (.+?) have (hexproof|shroud|indestructible)$/.exec(l)) && m[2] === 'hexproof') { const parts = m[1].replace(/,? and /g, ', ').split(/, /); const out = [{ kind: 'playerHexproof', youHexproof: true }]; for (const q of parts) { const r = parseStatic(`${q} have ${m[2]}`); if (!r || [].concat(r).some((z) => z.unhandled || z.kind !== 'anthem')) return null; out.push(...[].concat(r)); } return out; }
   if (/^you have shroud$/.test(l)) return { kind: 'playerShroud', youShroud: true };
   // ---- Sliver Swarm / Turtle Power! review (v35) ----
   if (/^each nonland permanent you control is all colors$/.test(l)) return { kind: 'allColors' };
@@ -4020,6 +4049,8 @@ function parseStatic(l) {
   // Valgavoth, Terror Eater (v1.43).
   if (/^if a card you didn't control would be put into an opponent's graveyard from anywhere, exile it instead$/.test(l)) return { kind: 'valgavoth' };
   if (/^during your turn, you may play cards exiled with ~\. if you cast a spell this way, pay life equal to its mana value rather than pay its mana cost$/.test(l)) return { kind: 'valgaPlay' };
+  // v1.165: Grumgully — "Each other non-Human creature you control enters with an additional +1/+1 counter on it."; Dearly Departed — "As long as ~ is in your graveyard, each Human creature you control enters …"
+  if ((m = /^(as long as ~ is in your graveyard, )?each (?:other )?(non-?)?([a-z]+) creature you control enters(?: the battlefield)? with an additional \+1\/\+1 counter on it$/.exec(l))) return { kind: 'etbExtra', subtype: m[2] ? 'creature' : m[3], ...(m[2] ? { notSub: m[3] } : {}), ...(m[1] ? { fromGy: true } : {}) };
   // Dragonstorm Globe (v1.43): "Each Dragon you control enters with an additional +1/+1 counter on it."
   if ((m = /^each (?:other )?([a-z]+?) you control enters(?: the battlefield)? with an additional \+1\/\+1 counter on it$/.exec(l))) return { kind: 'etbExtra', subtype: m[1] };
   // Maelstrom Nexus: "The first spell you cast each turn has cascade."
@@ -4118,6 +4149,7 @@ function parseStatic(l) {
   if ((m = /^as long as your devotion to (white|blue|black|red|green)(?: and (white|blue|black|red|green))? is less than (\w+), ~ isn't a creature$/.exec(l))) return { kind: 'devotionNotCreature', colors: [COLOR_WORDS[m[1]], ...(m[2] ? [COLOR_WORDS[m[2]]] : [])], n: wordToNum(m[3], 5) };
   if (/^(?:rulebreaker — )?a deck with this commander has no maximum deck size$/.test(l)) return { kind: 'noteOnly' };
   if (/^untap ~ during each other player's untap step$/.test(l)) return { kind: 'untapOthers' };
+  { const um = /^untap all (.+?) during each other player's untap step$/.exec(l); const g = um && parseGroup(um[1]); if (g && g.controller === 'you') return { kind: 'untapOthers', group: g }; } // v1.165: Seedborn Muse, Murkfiend Liege
   if (/^each creature gets \+1\/\+1 for each other creature on the battlefield that shares at least one creature type with it$/.test(l)) return { kind: 'coatOfArms' };
   if ((m = /^all ([a-z]+) creatures get \+1\/\+1 for each other \1 on the battlefield$/.exec(l))) return { kind: 'legion', subtype: m[1] };
   if ((m = /^(?:[a-z' ]+ — )?as long as you control your commander, activated abilities of cards in your graveyard cost \{(\d+)\} less to activate\. this effect can't reduce the mana in that ability's activation cost to less than one mana$/.exec(l))) return { kind: 'gyAbilityDiscount', n: +m[1], cond: { k: 'commander' } };
@@ -4177,6 +4209,7 @@ function parseStatic(l) {
     if (f && gr) return { kind: 'groupGrant', filter: f, grant: gr };
   }
   if ((m = /^(?:enchanted|equipped) creature gets ([+-]\d+)\/([+-]\d+) and is goaded$/.exec(l))) return { kind: 'attachedIf', p: +m[1], t: +m[2], keywords: ['goadedAura'] };
+  if ((m = /^(creatures with (?:flying|trample|haste)|creatures without (?:flying|defender)|creatures with power (?:\d+) or (?:greater|less)) can't attack you(?: or planeswalkers you control)?$/.exec(l))) { const f = parseGroup(m[1]); if (f) return { kind: 'groupNoAttackYou', filter: f }; } // v1.165: Sandwurm Convergence
   if ((m = /^creatures named ([a-z' ]+) can't attack you(?: or planeswalkers you control)?$/.exec(l))) return { kind: 'namedNoAttackYou', name: m[1] }; // v1.164: Rite of the Raging Storm
   if (/^if you would draw a card, you may instead choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind\. put that card into your hand and put all other cards revealed this way on the bottom of your library in any order$/.test(l)) return { kind: 'abundance' };
   if (/^if you would roll one or more planar dice, instead roll that many planar dice plus one and ignore one$/.test(l)) return { kind: 'planarDice' }; // v1.163: Ichor Elixir (this app has no planar dice)
@@ -4514,6 +4547,8 @@ rule(/^untap up to (two|three|four|five) (land|artifact|creature)s$/, (m) => ({ 
 rule(new RegExp(`^mill ${NUM} cards, then (you may )?(?:return|put) (?:a|an|up to one) ((?:[a-z]+ )*?(?:[a-z]+ or )?[a-z]+) card from your graveyard (to your hand|into your hand|onto the battlefield|to the battlefield)( tapped)?$`), (m) => [
   { type: 'mill', n: m[1] }, { type: 'reanimate', filter: m[3], dest: /hand/.test(m[4]) ? 'hand' : 'battlefield', from: 'you', ...(m[5] ? { tapped: true } : {}), ...(m[2] || /up to one/.test(m[0]) ? { may: true } : {}) }]);
 // "Return up to three target land cards from your graveyard to your hand" (Life from the Loam, Soul of Innistrad).
+// v1.165: Reveillark — "Return up to two target creature cards with power 2 or less from your graveyard to the battlefield."
+rule(/^return (up to (?:two|three) target|target) creature cards? with power (\d+) or less from your graveyard to (your hand|the battlefield)( tapped)?$/, (m) => ({ type: 'reanimate', ...(/up to/.test(m[1]) ? { count: /two/.test(m[1]) ? 'two' : 'three' } : {}), filter: 'creature', maxPow: +m[2], dest: /hand/.test(m[3]) ? 'hand' : 'battlefield', from: 'you', ...(m[4] ? { tapped: true } : {}) }));
 rule(new RegExp(`^return up to (two|three|four|five) target ((?:[a-z]+ )*?)cards from your graveyard to (your hand|the battlefield)( tapped)?$`), (m) => ({ type: 'reanimate', count: m[1], filter: m[2].trim().replace(/s$/, ''), dest: /hand/.test(m[3]) ? 'hand' : 'battlefield', from: 'you', ...(m[4] ? { tapped: true } : {}) }));
 
 // ---------- v1.112: simple precon wordings ----------
