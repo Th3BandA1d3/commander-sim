@@ -520,6 +520,13 @@ rule(/^(?:you may )?gain 1 life for each of that spell's colors$/, () => ({ type
 rule(/^station ~$/, () => ({ type: 'station' }));
 // A first paragraph read as a whole, then the rest of the spell (null when the rest isn't understood).
 const withRest = (rest, first) => { const t = (rest || '').trim(); if (!t) return first; const r = parseEffectText(t); return r.effects.length && !r.unhandled.length ? [...first, ...r.effects] : null; };
+// ---- v1.171 (fourth part) ----
+rule(/^target nonland permanent becomes an artifact in addition to its other types until end of turn$/, () => ({ type: 'liquimetal', target: { types: ['permanent'], controller: null, count: 1, nonland: true } })); // Liquimetal Torque
+rule(/^(?:you )?create a token that's a copy of up to one target artifact token you control$/, () => ({ type: 'copyToken', target: { types: ['artifact'], controller: 'you', count: 1, upTo: true, token: true } })); // Tawnos, Solemn Survivor
+rule(/^x can't be 0$/, () => ({ type: 'noop', xNot0: true })); // Marath
+rule(/^choose left or right$/, () => ({ type: 'chooseDirection' })); // Mystic Barrier
+rule(/^this turn, creatures can't block unless their controller pays \{x\} for each blocking creature they control$/, () => ({ type: 'warCadence' })); // War Cadence
+rule(/^target opponent chosen at random gains control of ~$/, () => ({ type: 'witchHunt' })); // Witch Hunt
 // ---- v1.171 (third part) ----
 rule(/^exile it with (\w+) time counters on it and it gains suspend$/, (m) => ({ type: 'dieSuspend', n: wordToNum(m[1], 3) })); // Epochrasite
 rule(/^target permanent becomes an artifact in addition to its other types until end of turn$/, () => ({ type: 'liquimetal', target: { types: ['permanent'], controller: null, count: 1 } })); // Liquimetal Coating
@@ -1312,6 +1319,24 @@ const WHOLE = [
   [/^choose a player with the most life or tied for most life\. target creature can't be blocked by creatures that player controls this turn\.?$/i, () => [{ type: 'noBlockFrom', target: parseTarget('target creature') }]], // The Black Gate
   [/^each opponent draws a card\. you draw a card for each card drawn this way\.?$/i, () => [{ type: 'oppsDrawYou' }]], // Struggle for Project Purity
   [/^(?:you may )?return a nonland permanent you own to your hand\. if you do, draw a card\.?$/i, () => [{ type: 'returnOwnDraw' }]], // Phenomenon Investigators
+  // ---- v1.171 (fourth part: Chaos Incarnate, Urza's Iron Alliance, Nature of the Beast) ----
+  [/^each player reveals the top card of their library\. ~ enters with x \+1\/\+1 counters on it, where x is the total mana value of all cards revealed this way\.?$/i, () => [{ type: 'parley' }, { type: 'noop', entersRevealed: true }]], // Naya Soulbeast
+  [/^until your next turn, creatures your opponents control attack each combat if able and attack a player other than you if able\.?$/i, () => [{ type: 'kardur' }]], // Kardur, Doomscourge
+  [/^draw a card, then each other player may draw a card\. whenever a card is drawn this way, ~ deals (\d+) damage to target opponent chosen at random from among your opponents\.?$/i, (m) => [{ type: 'riches', n: +m[1] }]], // Explosion of Riches
+  [/^draw a card unless target opponent sacrifices a creature or pays (\d+) life\.?$/i, (m) => [{ type: 'tormentor', n: +m[1], target: { playersOnly: true, opponentOnly: true, count: 1, types: [] } }]], // Indulgent Tormentor
+  [/^put target creature card from defending player's graveyard onto the battlefield under your control\.?$/i, () => [{ type: 'debase' }]], // Rakshasa Debaser
+  [/^each opponent discards a card\. each player who discarded a card with the highest mana value among cards discarded this way loses life equal to that mana value\.?$/i, () => [{ type: 'scythe' }]], // Scythe Specter
+  [/^each opponent sacrifices a creature or planeswalker with the highest mana value among creatures and planeswalkers they control\.?$/i, () => [{ type: 'soulShatter' }]], // Soul Shatter
+  [/^choose a player at random\. that player exiles an instant or sorcery card from their graveyard\. copy that card\. you may cast the copy without paying its mana cost\.?$/i, () => [{ type: 'wildfire' }]], // Wildfire Devils
+  [/^look at the top card of your library, then exile it face down\.?$/i, () => [{ type: 'boxIn' }]], // Kayla's Music Box
+  [/^until end of turn, you may play cards you own exiled with ~\.?$/i, () => [{ type: 'boxOut' }]],
+  [/^choose (target|each) artifact creature you control\. for each creature chosen this way, create a token that's a copy of it\.?$/i, (m) => (/target/i.test(m[1]) ? [{ type: 'copyToken', target: { types: ['artifact'], controller: 'you', count: 1, alsoCreature: true } }] : [{ type: 'marchAll' }])], // March of Progress
+  [/^exile the top six cards of your library\. you may cast a vehicle or artifact creature spell from among them\. then put the rest on the bottom of your library in a random order\.?$/i, () => [{ type: 'sanwell' }]], // Sanwell, Avenger Ace
+  [/^search your library for a plains card and reveal it\. if an opponent controls more lands than you, you may put that card onto the battlefield tapped\. if you don't put the card onto the battlefield, put it into your hand\. then shuffle\.?$/i, () => [{ type: 'scholar' }]], // Scholar of New Horizons
+  [/^create a token that's a copy of the exiled card, except it's an artifact in addition to its other types\.?$/i, () => [{ type: 'copyPaidExile' }]], // Tawnos, Solemn Survivor
+  [/^choose target player\. you create a tapped powerstone token for each nonland card in that player's graveyard that was put there from the battlefield this turn\.?$/i, () => [{ type: 'wreck', target: { playersOnly: true, count: 1, types: [] } }]], // Wreck Hunter
+  [/^reveal the top card of your library\. if it's a creature card, create a 1\/1 green saproling creature token\. if it's a land card, put that card onto the battlefield under your control\. if it's a noncreature, nonland card, you gain 2 life\.?$/i, () => [{ type: 'satchel' }]], // Druidic Satchel
+  [/^destroy all nonbasic lands\. for each land destroyed this way, its controller may search their library for a basic land card and put it onto the battlefield\. then each player who searched their library this way shuffles\.?$/i, () => [{ type: 'fromAshes' }]], // From the Ashes
   // ---- v1.171 (third part: Built from Scratch, Exquisite Invention, Invent Superiority) ----
   [/^choose target artifact a player controls and target artifact card in that player's graveyard\. if both targets are still legal as this ability resolves, that player simultaneously sacrifices the artifact and returns the artifact card to the battlefield\.?$/i, () => [{ type: 'welder', target: { types: ['artifact'], controller: null, count: 1, gyArtifact: true } }]], // Goblin Welder
   [/^~ deals x damage divided as you choose among any number of target creatures, where x is the greatest amount of damage dealt by a source to a permanent or player this turn\.?$/i, () => { const f = [parseOne('~ deals x damage divided as you choose among any number of target creatures')].flat(); return f.length === 1 && f[0]?.divided ? [{ ...f[0], xCount: '@maxHit', target: { ...f[0].target, count: '@maxHit' } }] : null; }], // Impact Resonance
@@ -3243,6 +3268,7 @@ export function makeDef(sf, opts = {}) {
     sf = sf.card_faces?.length ? { ...sf, ...(pick.type_line ? { type_line: pick.type_line } : {}), card_faces: [{ ...sf.card_faces[0], ...pick }, ...sf.card_faces.slice(1)] } : { ...sf, ...pick };
     sf._edited = true;
   }
+  if (sf && /(^|\n)\d\{[WUBRG]\}/.test(sf.oracle_text || '')) sf = { ...sf, oracle_text: sf.oracle_text.replace(/(^|\n)(\d)(\{[WUBRG]\})/g, '$1{$2}$3') }; // v1.171: a typo in the card data ("1{W}{U}{B}", Tawnos)
   if (sf && !sf._st && !sf.card_faces?.length && / enters, choose /.test(sf.oracle_text || '') && anchorWords(sf.oracle_text)) return anchorDef(sf, null);
   if (sf && !sf._st && !sf.card_faces?.length && /^station\b/im.test(sf.oracle_text || '') && String(sf.oracle_text).split('\n').some((l) => STATION_LEVEL.test(l.trim()))) return stationDef(sf, 0);
   // Split cards (Double Jump // Flying Kick): each half is its own spell; fuse casts both from hand.
@@ -3803,6 +3829,8 @@ export function parseAbilities(def) {
     if (/^reveal the player you chose: choose new targets for target spell or ability if it's controlled by the chosen player and if it targets you or a permanent you control\. activate only once\.?$/.test(lower)) { def.activated.push({ cost: parseActivatedCost('{0}'), effects: [{ type: 'grudges' }], unhandled: [], oncePerGame: true, text: raw }); continue; } // v1.170: Emissary of Grudges
     if ((m = /^((?:\{[^}]+\})+): put a \+1\/\+1 counter on ~, then you may reselect which player ~ is attacking\. only the player ~ is attacking may activate this ability and only during the declare attackers step\.?$/.exec(lower.replace(/\s*\([^)]*\)\s*$/, '')))) { def.activated.push({ cost: parseActivatedCost(m[1].toUpperCase()), effects: [{ type: 'counters', n: 1, who: 'self', kind: "p1p1" }, { type: 'capriMove' }, { type: 'anyPlayerMay' }], unhandled: [], onlyAttacked: true, text: raw }); continue; } // v1.171: Capricopian
     if ((m = /^~ enters (?:the battlefield )?with (\w+) \+1\/\+1 counters on it if you didn't cast it from your hand\.?$/.exec(lower))) { def.statics.push({ kind: 'etbCounters', n: String(wordToNum(m[1], 1)), counter: 'p1p1', cond: { k: 'not', c: { k: 'castFromHand' } }, text: raw }); continue; } // v1.171: Epochrasite
+    if (/^affinity for artifact creatures(?: \(.*\))?\.?$/.test(lower)) { def.selfReduceArtCre = true; continue; } // v1.171: Urza, Chief Artificer
+    if (/^~ enters with x \+1\/\+1 counters on it, where x is the total mana value of all cards revealed this way\.?$/.test(lower)) { def.statics.push({ kind: 'etbCounters', n: '@revealed', counter: 'p1p1', text: raw }); continue; }
     // v1.170: Tiller Engine — "Whenever a land you control enters tapped, choose one — • Untap that land. • Tap target nonland permanent an opponent controls."
     if (/^whenever a land you control enters tapped, choose one —/.test(lower) && /untap that land/.test(lower) && /tap target nonland permanent an opponent controls/.test(lower)) { def.triggers.push({ on: [{ event: 'etb', scope: 'you', types: ['land'], enteredTapped: true }], optional: false, oncePerTurn: false, effects: [{ type: 'tiller' }], unhandled: [], text: raw }); continue; }
     // v1.170: the Traps — a cheaper cost when the condition holds (Cobra Trap, Nemesis Trap).
@@ -3857,6 +3885,8 @@ export function parseAbilities(def) {
   for (const a of def.activated) if (a.cost?.more?.some((x) => x.pay === 'discardSelf' || x.pay === 'revealSelf')) a.fromHand = true; // v1.170: Channel, Bloodrush, Forecast
   // v1.170: "Whenever …, you may discard your hand. If you do, …": the step itself asks, and stops the rest when the answer is no.
   for (const t of def.triggers) if (t.optional && t.effects[0]?.type === 'discardHandOpt') { t.optional = false; t.effects[0] = { type: 'discardHandOpt', asked: true }; }
+  if (def.triggers.some((t) => t.effects.some((e) => e.entersRevealed))) def.statics.push({ kind: 'etbCounters', n: '@revealed', counter: 'p1p1', text: 'Enters with X +1/+1 counters.' }); // v1.171: Naya Soulbeast
+  if (def.statics.some((st) => st.kind === 'theater')) for (const t of def.triggers) for (const e of t.effects) if (e.type === 'impulse') e.noPlay = true; // v1.171: the static says when
   for (const a of def.activated) if ((a.effects || []).some((e) => e.type === 'cmdToBf')) a.fromCmd = true; // v1.170: Derevi
   // v1.156: a face-down card (Morph): a 2/2 with no text; its owner may turn it face up for the morph cost.
   if (def.sf?.morphCost && !def.activated.some((x) => x.effects?.[0]?.type === 'unmorph')) def.activated.push({ kind: 'ability', cost: parseActivatedCost(def.sf.morphCost), effects: [{ type: 'unmorph' }], unhandled: [], text: 'Turn face up' });
@@ -4127,6 +4157,9 @@ function parseTriggerWhole(p) {
   if ((m = /^whenever (?:a|an|another) ([a-z]+) deals damage, (.+)$/.exec(l)) && !TYPE_WORDS.includes(m[1])) return trig({ event: 'dealsDamage', subtype: m[1], scope: 'any' }, m[2]);
   if ((m = /^whenever ~ deals combat damage to a creature, (.+)$/.exec(l))) return trig({ event: 'combatDamageCreature', self: true }, m[1]);
   if ((m = /^whenever an opponent sacrifices (?:a|an) (nontoken )?(permanent|creature|artifact|land|enchantment), (.+)$/.exec(l))) return trig({ event: 'sacrificed', scope: 'opponent', nontoken: !!m[1], ...(m[2] === 'permanent' ? {} : { types: [m[2]] }) }, m[3]);
+  // ---- v1.171 (fourth part) ----
+  if ((m = /^when(?:ever)? ~ enters (?:and|or) at the beginning of your upkeep, (.+)$/.exec(l))) return trig([{ event: 'etb', self: true }, { event: 'upkeep', scope: 'you' }], m[1]); // Wildfire Devils, Mystic Barrier
+  if ((m = /^whenever a creature attacks one of your opponents or a planeswalker an opponent controls, (.+)$/.exec(l))) return trig({ event: 'attacks', scope: 'any', types: ['creature'], defOpp: true }, m[1]); // Gahiji
   // ---- v1.171 (third part) ----
   if ((m = /^whenever an opponent taps an artifact for mana, (.+)$/.exec(l))) return trig({ event: 'artifactMana', scope: 'opponent' }, m[1]); // Treasure Nabber
   if ((m = /^whenever enchanted player casts a spell, (.+)$/.exec(l))) return trig({ event: 'cast', enchantedP: true }, m[1]); // Curse of Vengeance
@@ -4743,6 +4776,14 @@ function parseStatic(l) {
   if ((m = /^(creatures with (?:flying|trample|haste)|creatures without (?:flying|defender)|creatures with power (?:\d+) or (?:greater|less)) can't attack you(?: or planeswalkers you control)?$/.exec(l))) { const f = parseGroup(m[1]); if (f) return { kind: 'groupNoAttackYou', filter: f }; } // v1.165: Sandwurm Convergence
   if ((m = /^creatures named ([a-z' ]+) can't attack you(?: or planeswalkers you control)?$/.exec(l))) return { kind: 'namedNoAttackYou', name: m[1] }; // v1.164: Rite of the Raging Storm
   if (/^if you would draw a card, you may instead choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind\. put that card into your hand and put all other cards revealed this way on the bottom of your library in any order$/.test(l)) return { kind: 'abundance' };
+  // ---- v1.171 (fourth part) ----
+  if (/^if a source would deal damage to a permanent or player, it deals double that damage to that permanent or player instead$/.test(l)) return { kind: 'dmgSwing', all: true }; // Dictate of the Twin Gods
+  if (/^during your turn, if an opponent lost life this turn, you may play lands and cast spells from among cards exiled with ~$/.test(l)) return { kind: 'theater' }; // Theater of Horrors
+  if (/^as long as an artifact creature you control is attacking, prevent all damage that would be dealt to ~$/.test(l)) return { kind: 'sanwellShield' };
+  if (/^each artifact creature card in your graveyard has encore\. its encore cost is equal to its mana cost$/.test(l)) return { kind: 'artEncore' }; // Wire Surgeons
+  if (/^each player may attack only the nearest opponent in the last chosen direction and planeswalkers controlled by that opponent$/.test(l)) return { kind: 'attackDirection' }; // Mystic Barrier
+  if (/^~ enters with x \+1\/\+1 counters on it, where x is the total mana value of all cards revealed this way$/.test(l)) return { kind: 'etbCounters', n: '@revealed', counter: 'p1p1' }; // Naya Soulbeast
+  if ((m = /^creature spells you control with power (\d+) or greater can't be countered$/.exec(l))) return { kind: 'bigUncounter', n: +m[1] }; // Spellbreaker Behemoth
   // ---- v1.171 (third part) ----
   if (/^if a source controlled by one of the chosen players would deal damage to the other chosen player or a permanent that player controls, that source deals double that damage to that player or permanent instead$/.test(l)) return { kind: 'dmgSwing', feud: true }; // Bitter Feud
   if (/^whenever a land's ability causes you to add one or more mana of the chosen color, add an additional one mana of that color$/.test(l)) return { kind: 'cagedSun' }; // Caged Sun
