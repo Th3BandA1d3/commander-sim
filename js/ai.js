@@ -333,7 +333,11 @@ export class AIController {
         if (d.mana.length && !d.isLand) v += pl.battlefield.filter((p) => g.isLand(p)).length < 7 ? 3 : 0.5;
         if (a.card.zone === 'command') v += 3;
         if (d.statics.some((s) => s.kind === 'anthem')) v += pl.battlefield.filter((p) => g.isCreature(p)).length * 0.7;
-        if (d.enchant && d.statics.some((s) => s.kind === 'transmute' || s.kind === 'pacifism' || s.kind === 'attachedNoUntap')) { const b = this.bestTargetScore(g, pl, { type: 'destroy', target: { types: ['creature'], count: 1 } }, a.card); if (b.score < 2.5) return -1; v = b.score; }
+        if (d.enchant && d.subtypes.includes('aura') && !a.flashback && !/player|^opponent|graveyard/.test(d.enchant)) { // v1.174: bad Auras are removal; good ones need something of its own to go on
+          const spec = g.auraSpec(d);
+          if (g.auraBad(d)) { const b = this.bestTargetScore(g, pl, { type: 'destroy', target: spec }, a.card); if (b.score < (spec.types.includes('creature') || spec.types.includes('permanent') ? 2.5 : 0.5)) return -1; v = b.score; }
+          else if (!g.legalTargets(spec, pl, a.card).some((z) => z.perm?.controller === pl)) return -1;
+        }
         if (d.isLegendary && pl.battlefield.some((p) => p.def.name === d.name)) return -1;
         if (d.keywords.has('flash') && !instant && this.profile.holdInstants && d.isCreature) v -= 0.5;
       }

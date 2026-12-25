@@ -8771,6 +8771,14 @@ if (haveRD) {
     const dead = inZone(g, a, bear('Dead', '5', '5'), 'graveyard'); const ad = inZone(g, a, R('Animate Dead'), 'hand'); await g.castSpell(a, ad, { free: true }); await run2(g); await g.checkSBA(); assert.ok(ad.zone === 'battlefield' && ad.attachedTo === dead && dead.zone === 'battlefield'); assert.equal(g.power(dead), 4); assert.ok(!g.isCreature(ad));
     await g.moveCard(ad, 'graveyard'); await run2(g); assert.equal(dead.zone, 'graveyard');
   });
+
+  await test('v1.174 the computer puts harmful and stealing Auras on other players\' permanents, helpful ones on its own, and keeps them when there is no good place', async () => {
+    const put = async (n, mine, theirs) => { const [g, a, b] = start(); g.turn = 2; for (const q of g.players) for (const c of [...q.battlefield]) await g.moveCard(c, 'exile'); a.isAI = true; for (const [i, d] of mine.entries()) await onField(g, a, bear(`M${i}`, d[0], d[1], d[2] || 'Creature — Bear')); for (const [i, d] of theirs.entries()) await onField(g, b, bear(`T${i}`, d[0], d[1], d[2] || 'Creature — Bear')); const c = inZone(g, a, real(n), 'hand'); await g.castSpell(a, c, { free: true }); await run2(g); return c.attachedTo?.def.name; };
+    for (const n of ['Confiscate', 'Threads of Disloyalty', 'Mind Control', 'Feedback', 'Pacifism', 'Mortal Wound', 'Inevitable End']) { const mine = n === 'Feedback' ? [['5', '5', 'Enchantment Creature — Bear']] : [['5', '5', 'Creature — Bear']]; const theirs = n === 'Feedback' ? [['2', '2', 'Enchantment Creature — Bear']] : [['2', '2']]; assert.equal(await put(n, mine, theirs), 'T0', n); }
+    for (const n of ['Rancor', 'Curiosity', 'Undying Rage', 'Instill Energy']) assert.equal(await put(n, [['2', '2']], [['5', '5']]), 'M0', n);
+    const [g, a, b] = start(); g.turn = 2; for (const q of g.players) for (const c of [...q.battlefield]) await g.moveCard(c, 'exile'); a.isAI = true; const own = await onField(g, a, bear('Own', '5', '5')); const ai = new AIController('normal'); const pc = inZone(g, a, R('Pacifism'), 'hand'); const rc = inZone(g, a, R('Rancor'), 'hand');
+    assert.ok(ai.scoreAction(g, a, { type: 'cast', card: pc }) < 0, 'no opponent creature: Pacifism stays in hand'); assert.ok(ai.scoreAction(g, a, { type: 'cast', card: rc }) > 0); await g.moveCard(own, 'exile'); await onField(g, b, bear('Th')); assert.ok(ai.scoreAction(g, a, { type: 'cast', card: rc }) < 0, 'Rancor does not go on an opponent\'s creature');
+  });
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

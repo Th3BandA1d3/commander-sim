@@ -2587,6 +2587,18 @@ export class Game {
   }
   // v1.173 (join): a discount comes off the generic mana first, what's left of it off the mana for X (601.2f).
   takeLess(cost, k) { const g = Math.min(k, Math.max(0, cost.generic || 0)); if (g) cost.generic -= g; if (cost.X && k > g) cost.xLess = (cost.xLess || 0) + k - g; }
+  // v1.174: does this Aura hurt (or steal) what it enchants? The computer puts those on other players' things and the rest on its own.
+  auraBad(def) {
+    if (def.auraBad != null) return def.auraBad;
+    const kinds = ['transmute', 'pacifism', 'attachedNoUntap', 'auraControl', 'attachedLandType', 'curseMustAttack'];
+    const t = def.oracle.toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/"[^"]*"/g, ' '); const E = 'enchanted (?:creature|permanent|land|artifact|enchantment|planeswalker|equipment|forest|wall)';
+    const helps = def.statics.some((s) => s.kind === 'attached' && s.p > 0 && s.t > 0) && !def.statics.some((s) => kinds.includes(s.kind)) && !/goaded/.test(t); // a real bonus outweighs a small drawback
+    const bad = !helps && (def.statics.some((s) => kinds.includes(s.kind) || (['attached', 'attachedIf'].includes(s.kind) && (s.p < 0 || s.t < 0 || (s.p <= 0 && s.t <= 0 && (s.keywords || []).some((k) => ['cantblock', 'pacified', 'noabilities', 'noactivate', 'defender', 'mustattack'].includes(k))))))
+      || new RegExp(`you control ${E}|${E}(?: gets [+-]\\S+ and)? (?:can't (?:attack|block|be untapped|be activated)|doesn't untap|loses|attacks each)|destroy ${E}|exile ${E}\\b(?!, then)|\\btap ${E}|${E} (?:becomes tapped|is dealt damage|is turned face up), destroy it|${E} is untapped, tap it|by ${E}(?!.*to )|${E}'s activated abilities can't`).test(t)
+      || new RegExp(`(?:${E}'s controller|its controller|that creature's controller|that land's controller|that player)(?: may pay[^.]*\\. if (?:they|that player) (?:don't|doesn't)[^.]*| (?:loses|sacrifices|discards|mills|pays|exiles))`).test(t)
+      || new RegExp(`deals? (?:\\w+|that much) damage to (?:that player|that land's controller|its controller|${E}|that creature|${E}'s controller|equal to)`).test(t) || /put a -1\/-1 counter on enchanted/.test(t) || /enchanted creature has "at the beginning of your (?:upkeep|end step), sacrifice (?:this|a) (?:creature|permanent)|loses all other|at the beginning of your end step, sacrifice this permanent|to the creature's controller/.test(def.oracle.toLowerCase()));
+    return (def.auraBad = bad);
+  }
   auraSpec(def) {
     if (/player|^opponent$/.test(def.enchant)) return { playersOnly: true, opponentOnly: true, count: 1, types: [] };
     // v1.173: the normal target reader knows "Forest", "tapped creature", "creature with power 3 or less" and so on.
@@ -2600,7 +2612,7 @@ export class Game {
   // v1.173 (303.4f): an Aura put onto the battlefield without being cast — its controller chooses what it enchants (not a target, so
   // hexproof doesn't matter). false: there's nothing it could enchant, so it stays where it is.
   async auraHost(card, pl) {
-    const def = card.def; const bad = def.statics.some((s) => ['transmute', 'pacifism', 'attachedNoUntap'].includes(s.kind) || (s.kind === 'attached' && s.p < 0)); const spec = this.auraSpec(def);
+    const def = card.def; const bad = this.auraBad(def); const spec = this.auraSpec(def);
     if (spec.playersOnly) { const os = /opponent/.test(def.enchant) ? this.opponents(pl) : [...this.opponents(pl), pl].filter((q) => !q.lost); if (!os.length) return false; return { player: (pl.isAI || os.length === 1 ? os[0] : await pl.ctrl.pickPlayer?.(`${def.name}: enchant which player?`, os, card)) || os[0] }; }
     const cs = this.legalTargets({ ...spec, host: true }, pl, card).map((z) => z.perm).filter((q) => q && q !== card && !this.protFrom(q, card));
     if (!cs.length) return false;
@@ -3716,7 +3728,7 @@ export class Game {
       const spec = this.auraSpec(def); // v1.173: exactly what its text says ("Enchant Forest", "tapped creature", ...)
       const cands = this.legalTargets(spec, pl, card);
       if (cands.length) {
-        const t = await pl.ctrl.chooseTargets(this, pl, spec, cands, { type: 'aura', negative: def.statics.some((s) => s.kind === 'transmute' || s.kind === 'pacifism' || s.kind === 'attachedNoUntap' || (s.kind === 'attached' && s.p < 0)) }, card);
+        const t = await pl.ctrl.chooseTargets(this, pl, spec, cands, { type: 'aura', negative: this.auraBad(def) }, card);
         attachTo = t?.[0]?.perm || null;
       }
       if (!attachTo && spec.types[0] !== 'none') { this.log(`${def.name}: nothing to enchant.`); return false; }
