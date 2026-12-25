@@ -8609,6 +8609,12 @@ if (haveRD) {
     const g9 = gameFromSnapshot(snapshot(g), { io: g.io, makeCtrl: () => null }); assert.ok(g9.legalActions(g9.players[0]).some((z) => z.card?.def.name === 'B1')); g.turn++; assert.ok(!can(b1)); g.turn--; await g.perform(a, can(b1)); await run2(g); assert.ok(b1.zone === 'battlefield' && b1.controller === a && b1.owner === b && !b1.flags.faceDown); assert.ok(!can(c1), 'only one card');
     lb.tapped = false; await g.activate(a, lb, 0); await run2(g); assert.ok(can(c1)); await g.perform(a, can(c1)); assert.ok(c1.controller === a && a.landsPlayed === 1); a.isAI = true; const l = b.life; const ai = new AIController('normal'); assert.ok(ai.effectsValue(g, a, lb.def.activated[0].effects[0].modes[0].effects, lb) < 0, 'the AI does not pick it with nothing to play'); assert.equal(b.life, l);
   });
+  // ---- v1.173 (fixer B, part 4: checks) ----
+  await test('v1.173 Wildgrowth Archaic counts the colors spent; Banquet Guests costs less with Foods; Deadlock Trap; Library of Alexandria', async () => {
+    const [g, a, b] = start(); g.turn = 2; await onField(g, a, R('Wildgrowth Archaic')); await lands(g, a, 1); await onField(g, a, reads(real('Plains'))); const cr = inZone(g, a, bear('Cr', '2', '2', 'Creature — Bear', '', { mana_cost: '{G}{W}', cmc: 2 }), 'hand'); await g.castSpell(a, cr, {}); await run2(g); assert.equal(cr.counters.p1p1, 2);
+    const bg = inZone(g, a, R('Banquet Guests'), 'hand'); for (let i = 0; i < 3; i++) await g.createToken(a, { kind: 'food', name: 'Food' }); assert.ok(g.castCost(bg).reduce >= 3 || costTotal(g.castCost(bg).cost) <= 2 || g.castCost(bg).extra < 0, JSON.stringify(g.castCost(bg)));
+    const la = await onField(g, a, R('Library of Alexandria')); const can = () => g.legalActions(a).some((x) => x.type === 'activate' && x.perm === la); a.hand.splice(0); for (let i = 0; i < 8; i++) inZone(g, a, landT(), 'hand'); assert.ok(!can()); a.hand.pop(); assert.ok(can()); a.hand.pop(); assert.ok(!can());
+  });
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

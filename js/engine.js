@@ -2874,7 +2874,7 @@ export class Game {
         if (ab.kind === 'equip') {
           if (!sorc && (ab.reconfigure || !(this.activePlayer() === pl && this.hasStatic(pl, 'equipInstant')))) return; // v1.154: Forge Anew
           if (ab.reconfigure) { // v1.160: attach to another creature you control, or unattach
-            if (this.abolished(p) || this.hasKw(p, 'noactivate') || this.hasKw(p, 'nonmanalock') || !(this.canAfford(pl, ab.cost.mana) || (ab.orEnergy && (pl.energy || 0) >= ab.orEnergy))) return;
+            if (this.abolished(p) || this.hasKw(p, 'noactivate') || this.hasKw(p, 'nonmanalock') || !(this.canAfford(pl, this.equipMana(pl, ab, p)) || (ab.orEnergy && (pl.energy || 0) >= ab.orEnergy))) return;
             if (this.reconfigured(p)) acts.push({ type: 'equip', perm: p, index: idx, unattach: true, label: `Unattach ${p.def.name} (reconfigure)` });
             if (this.legalTargets({ count: 1, types: ['creature'], controller: 'you' }, pl, p).some((z) => z.perm && z.perm !== p && z.perm !== p.attachedTo)) acts.push({ type: 'equip', perm: p, index: idx, label: `Reconfigure ${p.def.name} (attach it to a creature)` });
             return;
@@ -4170,9 +4170,9 @@ export class Game {
 
   // v1.160: pays a reconfigure cost (Razorfield Ripper: {2} or three energy).
   async payReconfigure(pl, perm, ab) {
-    const mana = planPayment(this, pl, ab.cost.mana); const en = ab.orEnergy && (pl.energy || 0) >= ab.orEnergy; if (!mana && !en) return false;
-    if (en && (!mana || (!pl.isAI && (await pl.ctrl.yesNo(this, pl, `Pay ${ab.orEnergy} energy instead of mana to reconfigure ${perm.def.name}?`, perm))))) { pl.energy -= ab.orEnergy; this.log(`${pl.name} pays ${ab.orEnergy} energy (${pl.energy} left).`); return true; }
-    await executePayment(this, pl, mana); return true;
+    const mana = planPayment(this, pl, this.equipMana(pl, ab, perm)); const en = ab.orEnergy && (pl.energy || 0) >= ab.orEnergy; if (!mana && !en) return false;
+    if (en && (!mana || (!pl.isAI && (await pl.ctrl.yesNo(this, pl, `Pay ${ab.orEnergy} energy instead of mana to reconfigure ${perm.def.name}?`, perm))))) { pl.energy -= ab.orEnergy; this.log(`${pl.name} pays ${ab.orEnergy} energy (${pl.energy} left).`); this.abilityActivated(pl, perm, false); return true; }
+    await executePayment(this, pl, mana); this.abilityActivated(pl, perm, false); return true; // v1.173
   }
   async equip(pl, perm, index, unattach = false) {
     const ab = this.activatedOf(perm)[index]; if (!ab) return false;
