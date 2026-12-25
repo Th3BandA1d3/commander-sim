@@ -228,7 +228,7 @@ export function applyBoardDiff(g, d) {
 // ---------- the guest's seat on the host: forwards every decision to the guest's phone ----------
 // v1.120: when the guest's connection drops, their seat waits for them instead of going to an AI straight away. The
 // questions it was asking stay pending and are asked again when they rejoin (setLink). letAI() hands the seat to an AI.
-const METHODS = ['keepHand', 'chooseCards', 'chooseTargets', 'chooseModes', 'chooseX', 'yesNo', 'chooseColor', 'chooseCreatureType', 'commanderToCommandZone', 'mainAction', 'instantAction', 'respond', 'declareAttackers', 'declareBlockers', 'assist'];
+const METHODS = ['keepHand', 'chooseCards', 'chooseTargets', 'chooseModes', 'chooseX', 'divideUp', 'yesNo', 'chooseColor', 'chooseCreatureType', 'commanderToCommandZone', 'mainAction', 'instantAction', 'respond', 'declareAttackers', 'declareBlockers', 'assist'];
 // A stand-in for "no connection yet" (a duel reopened from a save, before the guest is back).
 export function deadLink() { return { open: false, closed: true, handlers: {}, on() { return this; }, send() { return false; }, raw() {}, close() {} }; }
 export class RemoteController {
@@ -267,6 +267,7 @@ export class RemoteController {
     this.ai ||= new AIController('normal');
     if (m === 'assist') return true;
     if (m === 'commanderToCommandZone') return true;
+    if (m === 'divideUp') return 1; // v1.172
     return this.ai[m](...args);
   }
 }
