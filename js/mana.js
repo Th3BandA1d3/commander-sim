@@ -48,6 +48,7 @@ export function manaSources(game, player, opts = {}) {
     const allType = p.flags?.flooded && p.counters?.flood > 0 ? [...allType0, { sub: 'island' }] : allType0; // v1.171: Xolatoyac
     if (opts.only && !opts.only.has(p)) continue;
     if (game.karnLocked?.(player, p)) continue;
+    if (game.abolished?.(p)) continue; // v1.172 (fixer A): Grand Abolisher
     if (game.hasKw?.(p, 'noactivate')) continue; // v1.127: Arrest — no activated abilities, mana abilities included // v1.122: Karn — opponents' artifact mana abilities can't be activated
     let abilities = p.def.mana || [];
     { const gg = game.grantsFor ? game.grantsFor(p) : []; if (gg.length) abilities = abilities.concat(gg.flatMap((x) => x.mana)); }
