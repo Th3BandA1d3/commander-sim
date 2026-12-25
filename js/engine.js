@@ -3128,6 +3128,7 @@ export class Game {
     if (effs.length === 1 && effs[0].type === 'modal') return true;
     for (const e of effs) {
       if (e.type === 'counter') { if (!this.stack.some((s) => s.controller !== pl && s.kind === 'spell' && this.counterMatches(e, s, pl)) && !(e.orAbility && this.abilityTargetable(e, pl))) return false; continue; }
+      if (e.type === 'copyAbility' && !(this.pendingAbility && !this.pendingAbility.countered && (!e.trig || this.pendingAbility.isTrig))) return false; // v1.173: no ability to copy (Vantress Visions)
       if (e.tempt && e.type === 'copySpell' && !this.stack.some((q) => q.kind === 'spell' && /instant|sorcery/i.test(q.card.def.typeLine || ''))) return false; // v1.173
       if (e.type === 'redirect') { if (!this.redirectable(pl, card).length) return false; continue; }
       if (e.target && !e.target.upTo && this.legalTargets(e.target, pl, card).length < 1) return false;
@@ -3422,6 +3423,16 @@ export class Game {
 
   energyAlt(pl, c) { if (!c.def.isPermanentCard || c.def.isLand || !(pl.energy > 0)) return 0; for (const q of pl.battlefield) for (const st of q.def.statics) if (st.kind === 'energyAlt' && pl.energy >= st.n) return st.n; return 0; } // v1.172 (fixer A)
   async castSpell(pl, card, opts = {}) {
+    // v1.173: "cast it without paying its mana cost" (cascade, discover, exile and cast …): either half that fits the permission (halfOk).
+    if (opts.halfOk) {
+      const { halfOk, ...rest } = opts; opts = rest; const real = card.def; const o = real.omen;
+      if (o && !opts.flashback && !opts.omen && (!pl.isAI || !unhandledOf(o).length)) {
+        const fits = (d) => { card.def = d; try { return halfOk(d) && this.castHasTargets(pl, card); } finally { card.def = real; } };
+        if (fits(o)) { const both = fits(real) && !real.isLand; const nm = real.frontName || real.name;
+          const half = !both || (pl.isAI ? !!pl.ctrl.effectsValue && pl.ctrl.effectsValue(this, pl, o.spell?.effects || [], card) + (o.subtypes.includes('adventure') ? 1.5 : 0) > pl.ctrl.defValue(this, real) + 1 : await pl.ctrl.yesNo(this, pl, `Cast ${o.name} (the ${o.subtypes.includes('adventure') ? 'Adventure' : 'Omen'}) instead of ${nm}?`, card));
+          if (half) return this.castSpell(pl, card, { ...opts, flashback: 'omen' }); }
+      }
+    }
     if (!opts.free && !opts.flashback && !opts.noEnergyAlt && this.energyAlt(pl, card)) { // v1.172 (fixer A): Nissa, Worldsoul Speaker — energy rather than the mana cost
       const en = this.energyAlt(pl, card); const cc = this.castCost(card, {}); const mana = this.canAfford(pl, cc.cost, cc.extra);
       if (!mana || (pl.isAI ? (card.def.cmc || 0) >= 5 : await pl.ctrl.yesNo(this, pl, `Pay ${en} energy instead of the mana cost of ${card.def.name}? You have ${pl.energy}.`, card))) {
@@ -4318,7 +4329,7 @@ export class Game {
     if (hit && (!hit.def.spell || this.castHasTargets(pl, hit)) && (await pl.ctrl.yesNo(this, pl, `Cascade: cast ${hit.def.name} for free?`, hit))) {
       exiled.splice(exiled.indexOf(hit), 1);
       pl.exile.push(hit);
-      cast = await this.castSpell(pl, hit, { free: true });
+      cast = await this.castSpell(pl, hit, { free: true, halfOk: (d) => (d.cmc || 0) <= limit });
       if (!cast && hit.zone === 'exile') { this.remove(hit); exiled.push(hit); }
     }
     if (hit && !cast && toHand && exiled.includes(hit)) { exiled.splice(exiled.indexOf(hit), 1); hit.zone = null; this.put(hit, pl, 'hand'); this.log(`${pl.name} puts ${hit.def.name} into their hand.`); } // v1.162: Discover — cast it or keep it
@@ -5436,7 +5447,7 @@ export class Game {
         if (!e.free) { c.flags.castFromGyTurn = this.turn; if (e.exileAfter) c.flags.fbTurn = this.turn; this.log(`${pl.name} may cast ${c.def.name} from the graveyard this turn.`); return; }
         if (c.def.isLand) { c.flags.castFromGyTurn = this.turn; await this.playLand(pl, c); return; } // v1.167: Horde of Notions
         this.log(`${pl.name} casts ${c.def.name} from the graveyard without paying its mana cost.`);
-        await this.castSpell(pl, c, { free: true, exileAfter: !!e.exileAfter });
+        await this.castSpell(pl, c, { free: true, exileAfter: !!e.exileAfter, halfOk: (d) => this.cardMatchesText(d, e.filter) && (maxMv == null || (d.cmc || 0) <= maxMv) });
         return;
       }
       case 'prevGainToughness': for (const p of ctx.memo?.prev || []) this.gainLife(p.controller, p.toughness ?? (p.perm ? this.toughness(p.perm) : 0)); return; // Condemn
@@ -6609,7 +6620,7 @@ export class Game {
         this.log(`${owner.name} exiles ${exiled.length} card${exiled.length === 1 ? '' : 's'} from the top of their library${hit ? `, hitting ${hit.def.name}` : ''}.`);
         if (hit && (e.castMax == null || (hit.def.cmc || 0) <= e.castMax) && (!hit.def.spell || this.castHasTargets(pl, hit)) && !hit.def.isLand && (await pl.ctrl.yesNo(this, pl, `Cast ${hit.def.name} without paying its mana cost?`, hit))) {
           exiled.splice(exiled.indexOf(hit), 1); owner.exile.push(hit);
-          const cast = await this.castSpell(pl, hit, { free: true });
+          const cast = await this.castSpell(pl, hit, { free: true, halfOk: (d) => (e.castMax == null || (d.cmc || 0) <= e.castMax) && (lim == null || (d.cmc || 0) <= lim) });
           if (!cast && hit.zone === 'exile') { this.remove(hit); exiled.push(hit); }
         }
         if (e.elseHand && hit && exiled.includes(hit)) { exiled.splice(exiled.indexOf(hit), 1); hit.zone = null; this.put(hit, owner, 'hand'); this.log(`${owner.name} puts ${hit.def.name} into their hand.`); } // v1.162
@@ -6842,7 +6853,7 @@ export class Game {
           if (this.over || c.zone !== 'exile') continue;
           if (!this.castHasTargets(pl, c)) { this.log(`${c.def.name} has no legal targets right now.`); continue; }
           this.log(`${pl.name} casts ${c.def.name} for free.`);
-          await this.castSpell(pl, c, { free: true });
+          await this.castSpell(pl, c, { free: true, halfOk: (d) => (d.cmc || 0) <= x });
         }
         return;
       }
@@ -6853,7 +6864,7 @@ export class Game {
         if (c.def.isLand) { if (pl.landsPlayed < this.landCap(pl)) { pl.landsPlayed++; this.log(`${pl.name} plays ${c.def.name} from exile.`); await this.moveCard(c, 'battlefield', { controller: pl }); } return; }
         if (!this.castHasTargets(pl, c)) { this.log(`${c.def.name} has no legal targets right now.`); return; }
         this.log(`${pl.name} plays ${c.def.name} without paying its mana cost (hideaway).`);
-        await this.castSpell(pl, c, { free: true });
+        await this.castSpell(pl, c, { free: true, halfOk: () => true });
         return;
       }
       // The Ozolith: "put those counters on ~" (the counters the creature that left had).
@@ -7053,7 +7064,7 @@ export class Game {
         else if (e.who === 'defending') { for (const d of this.whoList(e, ctx, pl, players, source)) this.dealDamage(source, { kind: 'player', player: d }, n); } // v1.114 (Barret Wallace)
         else if (e.who === 'defendingCreatures') { for (const d of this.whoList({ who: 'defending' }, ctx, pl, players, source)) for (const p of d.battlefield.filter((q) => this.isCreature(q))) this.dealDamage(source, { kind: 'perm', perm: p }, n); } // v1.153 Serpentera
         else if (e.who === 'that') { if (ctx.that && !ctx.that.lost) this.dealDamage(source, { kind: 'player', player: ctx.that }, n); }
-        else if (e.who === 'counteredCtl') { const c = ctx.memo?.counteredCtl; if (c && !c.lost) this.dealDamage(source, { kind: 'player', player: c }, n); } // v1.131: Ionize
+        else if (e.who === 'counteredCtl') { const c = ctx.memo?.counteredCtl || ctx.that /* v1.173: "becomes the target of a spell" (Bonecrusher Giant): its caster */; if (c && !c.lost) this.dealDamage(source, { kind: 'player', player: c }, n); } // v1.131: Ionize
         else if (e.who === 'prevController') { for (const c of this.whoList(e, ctx, pl, players, source)) this.dealDamage(source, { kind: 'player', player: c }, n); } // v1.131: Chandra's Outrage
         else if (e.who === 'subjectController') { const c = ctx.subject?.controller; if (c && !c.lost) this.dealDamage(source, { kind: 'player', player: c }, n); }
         else if (e.who === 'thatPerm') { if (ctx.that?.def && ctx.that.zone === 'battlefield') this.dealDamage(source, { kind: 'perm', perm: ctx.that }, n); } // v1.129: Ashmouth Hound
@@ -7565,7 +7576,7 @@ export class Game {
         for (const q of this.alive) { if (e.untilNonland) { while (q.library.length) { const c = q.library[q.library.length - 1]; await this.moveCard(c, 'exile'); if (!c.def.isLand) { got.push(c); break; } } } else if (q.library.length) { const c = q.library[q.library.length - 1]; await this.moveCard(c, 'exile'); if (!c.def.isLand) got.push(c); } }
         this.log(`Etali exiles ${got.map((c) => c.def.name).join(', ') || 'no nonland cards'}.`);
         const picks = pl.isAI ? [...got].sort((x1, x2) => x2.def.cmc - x1.def.cmc) : await pl.ctrl.chooseCards(this, pl, { title: 'Cast any of these for free', cards: got, min: 0, max: got.length, purpose: 'tutor', source });
-        for (const c of picks || []) { if (this.over || c.zone !== 'exile') continue; if (!this.castHasTargets(pl, c)) continue; this.log(`${pl.name} casts ${c.def.name} for free.`); await this.castSpell(pl, c, { free: true }); }
+        for (const c of picks || []) { if (this.over || c.zone !== 'exile') continue; if (!this.castHasTargets(pl, c)) continue; this.log(`${pl.name} casts ${c.def.name} for free.`); await this.castSpell(pl, c, { free: true, halfOk: () => true }); }
         return; }
       case 'poisonThat': { const who = ctx.that?.lost === false || ctx.that?.battlefield ? ctx.that : null; const k = ctx.amount || 0; if (who && k > 0) { who.poison = (who.poison || 0) + k; this.log(`${who.name} gets ${k} poison (${who.poison}).`); } return; }
       case 'ghaltaToken': { const atk = (this.combat?.attackers || []).filter((a) => a.attacker !== source && a.attacker.controller === pl); const k = Math.max(0, ...atk.map((a) => this.power(a.attacker)));
@@ -7723,10 +7734,10 @@ export class Game {
       }
       case 'freeCast': {
         const max = e.max === 'x' ? x : e.max === '@amount' ? ctx.amount || 0 /* v1.154: Buster Sword */ : +e.max;
-        const cands = pl.hand.filter((c) => !c.def.isLand && c.def.cmc <= max && (!e.filter || this.cardMatchesText(c.def, e.filter)));
+        const fit = (d) => !d.isLand && (d.cmc || 0) <= max && (!e.filter || this.cardMatchesText(d, e.filter)); const cands = pl.hand.filter((c) => fit(c.def) || (c.def.omen && fit(c.def.omen) && (!pl.isAI || !unhandledOf(c.def.omen).length))); // v1.173: or its other half
         if (!cands.length) return;
         const [c] = await pl.ctrl.chooseCards(this, pl, { title: max >= 99 ? `Cast ${e.filter ? `a ${e.filter}` : 'a'} spell for free` : `Cast a spell with mana value ${max} or less for free`, cards: cands, min: 0, max: 1, purpose: 'tutor' });
-        if (c) { this.log(`${pl.name} casts ${c.def.name} for free.`); await this.castSpell(pl, c, { free: true }); }
+        if (c) { this.log(`${pl.name} casts ${c.def.name} for free.`); await this.castSpell(pl, c, { free: true, halfOk: fit }); }
         return;
       }
       case 'sacThenReanimate': {
@@ -7792,11 +7803,12 @@ export class Game {
         if (!cands.length) return;
         if (e.count > 1) { // v1.113: "Sacrifice two lands" (Lotus Field)
           const k = Math.min(e.count, cands.length);
-          const picks = k === cands.length ? cands.slice() : await pl.ctrl.chooseCards(this, pl, { title: `Sacrifice ${k} ${e.filter}s`, cards: cands, min: k, max: k, purpose: 'sacrifice' });
+          const picks = k === cands.length ? cands.slice() : await pl.ctrl.chooseCards(this, pl, { title: `Sacrifice ${k} ${e.filter}s`, cards: cands, min: k, max: k, purpose: 'sacrifice', source });
           for (const c of picks || []) { this.log(`${pl.name} sacrifices ${c.def.name}.`); await this.sacrifice(c); }
           this.lastDid = (picks || []).length === e.count; return;
         }
-        const [c] = await pl.ctrl.chooseCards(this, pl, { title: `Sacrifice a ${e.filter}`, cards: cands, min: 1, max: 1, purpose: 'sacrifice' });
+        const [c] = await pl.ctrl.chooseCards(this, pl, { title: `${e.may ? 'You may sacrifice' : 'Sacrifice'} ${/^[aeiou]/.test(e.filter) ? 'an' : 'a'} ${e.filter}${e.may ? ' (choose none to skip)' : ''}`, cards: cands, min: e.may && !pl.isAI ? 0 : 1, max: 1, purpose: 'sacrifice', source }) || [];
+        if (c && e.may && pl.isAI && !c.isToken && (c.def.cmc || 0) >= 4) return; // v1.173: not worth it
         if (c) { this.memoSac(ctx.memo, c); this.log(`${pl.name} sacrifices ${c.def.name}.`); await this.sacrifice(c); this.lastDid = true; }
         return;
       }
@@ -8184,7 +8196,7 @@ export class Game {
         const nd = e.type === 'wheelSelf' ? pl.hand.length : this.num(e.discard, x);
         const nDraw = e.type === 'wheelSelf' ? (e.n === 'that many' ? pl.hand.length : this.num(e.n, x)) : this.num(e.draw, x);
         if (e.may) {
-          const cards = pl.hand.length ? await pl.ctrl.chooseCards(this, pl, { title: 'You may discard a card. If you do, draw a card.', cards: pl.hand, min: pl.isAI ? 1 : 0, max: 1, purpose: 'discard' }) : [];
+          const cards = pl.hand.length ? await pl.ctrl.chooseCards(this, pl, { title: 'You may discard a card. If you do, draw a card.', cards: pl.hand, min: pl.isAI ? 1 : 0, max: 1, purpose: 'discard', source }) : [];
           for (const c of cards) await this.moveCard(c, 'graveyard');
           if (cards.length) await this.draw(pl, nDraw);
           this.log(cards.length ? `${pl.name} discards a card and draws a card.` : `${pl.name} doesn't discard.`);

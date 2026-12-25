@@ -19,7 +19,7 @@ const COST_KW = /^(replicate|transmute|cycling|basic landcycling|(?:plains|islan
 export function parseCost(str) {
   const c = { generic: 0, W: 0, U: 0, B: 0, R: 0, G: 0, C: 0, X: 0, hybrid: [], phyrexian: [] };
   for (const m of String(str || '').matchAll(/\{([^}]+)\}/g)) {
-    const s = m[1].toUpperCase();
+    const s = m[1].toUpperCase().replace(/^([WUBRGC2])([WUBRGP])$/, '$1/$2'); // v1.173: some card data writes {GU} for {G/U}, {2W} for {2/W}
     if (/^\d+$/.test(s)) c.generic += parseInt(s, 10);
     else if (s === 'X') c.X++;
     else if (COLORS.includes(s) || s === 'C') c[s]++;
@@ -1740,7 +1740,13 @@ function energyWords(text) {
   if (m) t = `Mark target ${m[1]}. ${m[2].replace(/that (?:permanent|creature|card)'s/gi, "the marked permanent's").replace(/damage to that (?:permanent|creature)/gi, 'damage to the marked permanent').replace(/gain control of it/gi, 'gain control of the marked permanent').replace(/\bthe creature gets/gi, 'The marked permanent gets')}`;
   return t;
 }
+// v1.173: "You may sacrifice …" is a choice (a trigger's own "you may" is asked before its effects).
 export function parseEffectText(text, depth = 0) {
+  const r = parseEffectText0(text, depth);
+  if (/\byou may sacrifice\b/i.test(text) && !/(?:^|[.,] )(?:then )?sacrifice /i.test(text)) for (const e of r.effects || []) if (e.type === 'sacOwn') e.may = true;
+  return r;
+}
+function parseEffectText0(text, depth = 0) {
   text = energyWords(text).replace(/\buntil the end of turn\b/i, 'until end of turn'); // Scale Deflection (v1.173)
   // v1.161: sentences that only make sense together (the owner's Eldrazi and Kaldra cards, and the emerge/blitz creatures).
   for (const [re, fn] of WHOLE) { const wm = re.exec(stripReminder(text).trim()); const we = wm && fn(wm); if (we) return { effects: we, unhandled: [] }; }
@@ -3547,6 +3553,8 @@ export function makeDef(sf, opts = {}) {
     } }
   // v1.172 (fixer A): Omen (720) — the second face is another way to cast the card. v1.173: Adventures (715) too; def.omen holds either one.
   { const f1 = sf.card_faces?.[1]; if (face0 && f1?.name && /\b(?:Instant|Sorcery)\b.*\b(?:Omen|Adventure)\b/i.test(f1.type_line || '')) def.omen = makeDef({ ...sf, layout: 'normal', card_faces: undefined, name: f1.name, oracle_id: (sf.oracle_id || sf.name) + ':omen', type_line: f1.type_line, mana_cost: f1.mana_cost || '', oracle_text: f1.oracle_text || '', cmc: costTotal(parseCost(f1.mana_cost || '')), colors: f1.colors?.length ? f1.colors : [...new Set((f1.mana_cost || '').match(/[WUBRG]/g) || [])], keywords: [], power: undefined, toughness: undefined, image: f1.image || sf.image }, { noOverride: true }); }
+  // v1.173: a half that can only do something to an ability (Dissonant Wave) does nothing here, because abilities resolve at once: a Manual step.
+  if (def.omen?.spell?.effects.length && def.omen.spell.effects.every((e) => e.type === 'noop')) def.omen.unhandledOther = [...(def.omen.unhandledOther || []), def.omen.oracle];
   // v1.161: a Case's solve condition, and its Solved part, count as its text too.
   if (def.isCase) {
     def.solveCond = def.toSolve ? parseCond(def.toSolve.replace(/\s*\([^)]*\)\s*$/, '').replace(/\.$/, '').toLowerCase()) : null;
@@ -4153,6 +4161,8 @@ export function parseAbilities(def) {
   for (const a of def.activated) if (a.cost?.fromGraveyard) a.fromGy = true;
   for (const a of def.activated) if (a.cost?.more?.some((x) => x.pay === 'discardSelf' || x.pay === 'revealSelf')) a.fromHand = true; // v1.170: Channel, Bloodrush, Forecast
   // v1.170: "Whenever …, you may discard your hand. If you do, …": the step itself asks, and stops the rest when the answer is no.
+  for (const t of def.triggers) if (t.optional && t.effects[0]?.type === 'sacOwn' && t.effects[0].may) { // v1.173: "sacrifice which one, or none?" is the only question
+    if (t.effects.slice(1).every((e) => ['didIt', 'notDid'].includes(e.cond?.k) || e.type === 'noop')) t.optional = false; else delete t.effects[0].may; }
   for (const t of def.triggers) if (t.optional && t.effects[0]?.type === 'payEnergy') t.optional = false; // v1.172 (fixer A): "how much energy?" is the only question
   for (const t of def.triggers) if (t.optional && t.effects[0]?.type === 'discardHandOpt') { t.optional = false; t.effects[0] = { type: 'discardHandOpt', asked: true }; }
   for (const t of def.triggers) for (const o of t.on || []) if (/^(?:desert|gate|cave|locus|lair|sphere|plains|island|swamp|mountain|forest)$/.test(o.subtype || '') && o.types?.length === 1 && o.types[0] === 'creature') o.types = ['land']; // v1.171: Hazezon — a Desert is a land
