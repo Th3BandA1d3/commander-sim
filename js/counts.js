@@ -20,7 +20,10 @@ const TYPES = ['creature', 'land', 'artifact', 'enchantment', 'instant', 'sorcer
 const OTHER_SUBTYPES = `plains island swamp mountain forest desert gate lair locus mine power-plant tower urza's cave sphere town
 equipment vehicle treasure food clue blood map powerstone vibranium junk gold fortification contraption attraction spacecraft
 aura saga shrine curse cartouche class rune room case role background shard
-ajani chandra garruk jace liliana nissa sorin teferi ugin vraska elspeth gideon karn chandra nahiri sarkhan tamiyo tezzeret`;
+time lord plan planet bobblehead lesson siege trap arcane adventure
+ajani chandra garruk jace liliana nissa sorin teferi ugin vraska elspeth gideon karn chandra nahiri sarkhan tamiyo tezzeret
+aminatou angrath arlinn ashiok basri calix daretti davriel domri dovin ellywick estrid freyalise grist huatli jaya jeska kasmina kaya kiora koth
+lolth lukka mordenkainen narset niko nixilis oko ral rowan saheeli samut serra tibalt tyvar venser vivien windgrace wrenn xenagos yanggu yanling zariel`; // v1.160
 // v1.142: creature types that only exist on custom cards (Zord) count too: "for each Zord you control".
 const CUSTOM_SUBTYPES = CUSTOM_CARDS.flatMap((c) => (c.type_line || '').split(' // ').map((t) => (t.split(' — ')[1] || '').toLowerCase().split(/\s+/))).flat();
 const SUBTYPES = new Set([...CREATURE_TYPES, ...OTHER_SUBTYPES.split(/\s+/), ...CUSTOM_SUBTYPES].filter(Boolean));
@@ -32,7 +35,7 @@ export const singular = (w) => IRREGULAR[w] || (known(w) ? w : /s$/.test(w) && k
 const wordOk = (w) => {
   if (!w) return true;
   const s = singular(w);
-  if (['permanent', 'card', 'legendary', 'basic', 'other', 'or', 'and', 'and/or', 'token', 'white', 'blue', 'black', 'red', 'green', 'multicolored', 'colorless', 'snow', 'historic'].includes(s)) return true; // colours: v1.112; snow, historic: v1.159
+  if (['permanent', 'card', 'legendary', 'basic', 'other', 'or', 'and', 'and/or', 'token', 'white', 'blue', 'black', 'red', 'green', 'multicolored', 'colorless', 'snow', 'historic', 'outlaw'].includes(s)) return true; // colours: v1.112; snow, historic: v1.159
   if (s.startsWith('non')) return wordOk(s.slice(3).replace(/^-/, ''));
   return TYPES.includes(s) || SUBTYPES.has(s);
 };
@@ -51,6 +54,36 @@ function permExtras(text) {
   out.f = f.split(/\s+/).map(singular).join(' ');
   return out;
 }
+// v1.160: permanents described by what they are right now: "attacking modified creature", "permanent with mana value 4 or
+// greater", "creatures with decayed", "permanents you don't own", "Thopters other than ~". Returns a test for one permanent, or
+// null if a word isn't understood (then it stays a Manual step).
+function describe(text) {
+  let f = String(text || '').trim(); let m; const tests = [];
+  const add = (fn) => { tests.push(fn); };
+  if ((m = /^(.+?) other than ~$/.exec(f))) { f = m[1]; add((g, c, self) => c !== self); }
+  if ((m = /^(.+?) you don't own$/.exec(f))) { f = m[1]; add((g, c) => c.owner !== c.controller); }
+  if ((m = /^(.+?) named (~|[a-z' ]+)$/.exec(f))) { const nm = m[2]; f = m[1]; add((g, c, self) => (nm === '~' ? !!self && c.def.name === self.def.name : c.def.name.replace(/ Token$/, '').toLowerCase() === nm)); }
+  if ((m = /^(.+?) that's a creature or planeswalker$/.exec(f))) { f = m[1]; add((g, c) => g.isCreature(c) || c.def.types.includes('planeswalker')); }
+  if ((m = /^(.+?) with (power|toughness|mana value) (\d+) or (greater|less)$/.exec(f))) { const [, , w, n, d] = m; f = m[1]; add((g, c) => { const v = w === 'power' ? g.power(c) : w === 'toughness' ? g.toughness(c) : c.def.cmc || 0; return d === 'greater' ? v >= +n : v <= +n; }); }
+  else if ((m = /^(.+?) with power greater than its base power$/.exec(f))) { f = m[1]; add((g, c) => g.power(c) > g.basePT(c, g.staticMods(c))[0]); }
+  else if ((m = /^(.+?) with the greatest power among creatures on the battlefield$/.exec(f))) { f = m[1]; add((g, c) => g.power(c) >= Math.max(...g.allPerms().filter((q) => g.isCreature(q)).map((q) => g.power(q)))); }
+  else if ((m = /^(.+?) with (flash|decayed)$/.exec(f))) { const kw = m[2]; f = m[1]; add((g, c) => g.hasKw(c, kw) || !!c.def.keywords?.has(kw)); }
+  else if ((m = /^(.+?) with (an?|one|two|three|four|five) (?:or more )?(level|oil|charge|time|lore|stun) counters? on (?:it|them)$/.exec(f))) { const [, , n, kind] = m; f = m[1]; add((g, c) => (c.counters?.[kind] || 0) >= wordN(n)); }
+  if ((m = /^(creatures?) that each have toughness greater than their power$/.exec(f))) { f = m[1]; add((g, c) => g.toughness(c) > g.power(c)); }
+  if ((m = /^(\d+)\/(\d+) (creatures?)$/.exec(f))) { const [, a, b] = m; f = m[3]; add((g, c) => g.power(c) === +a && g.toughness(c) === +b); }
+  while ((m = /^(attacking|equipped|modified|transformed|face-down|tapped|untapped) (.+)$/.exec(f))) {
+    f = m[2];
+    add({ attacking: (g, c) => (g.combat?.attackers || []).some((a) => a.attacker === c), modified: (g, c) => g.isModified(c), transformed: (g, c) => !!c.frontDef, 'face-down': (g, c) => g.isFaceDown(c), tapped: (g, c) => !!c.tapped, untapped: (g, c) => !c.tapped,
+      equipped: (g, c) => g.allPerms().some((a) => a.attachedTo === c && (a.def.subtypes || []).includes('equipment')) }[m[1]]);
+  }
+  if (!tests.length) return null;
+  const cmdr = /^commanders?$/.test(f); if (!cmdr && !filterOk(f)) return null;
+  const w = f.split(/\s+/).map(singular).join(' ');
+  return (g, c, self) => (cmdr ? !!c.isCommander : w === 'creature' ? g.isCreature(c) : w === 'permanent' || (w === 'land creature' ? isLand(c) && g.isCreature(c) : g.cardMatchesText(c.def, w))) && tests.every((t) => t(g, c, self));
+}
+// Permanents of a plain type ("nonland permanents", "creatures", "non-Borg creatures").
+const plainOf = (g, c, f) => { const w = f.split(/\s+/).map(singular).join(' '); const ex = /^non-([a-z]+) creature$/.exec(w); return ex ? g.isCreature(c) && !g.hasSubtype(c, ex[1]) : w === 'creature' ? g.isCreature(c) : w === 'nonland permanent' ? !isLand(c) : w === 'permanent' || g.cardMatchesText(c.def, w); };
+const COLOR1 = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
 export const COUNT_RULES = [
   // Two counts added together (v1.88): Soulless One "Zombies on the battlefield plus the number of Zombie cards in all
   // graveyards", Unbreathing Horde "other Zombie you control and each Zombie card in your graveyard".
@@ -225,6 +258,39 @@ export const COUNT_RULES = [
       const tok = /\btoken\b/.test(f) && !/\bnontoken\b/.test(f); if (tok) f = f.replace(/\s*\btoken\b/, '').trim() || 'permanent';
       return pool.filter((c) => (!m[1] || c !== self) && (!tok || c.isToken) && (f === 'creature' ? g.isCreature(c) : f === 'permanent' || g.cardMatchesText(c.def, f))).length;
     } },
+  // ---------- v1.160: wordings that were read but always counted 0 ----------
+  { id: 'described', label: 'your permanents as they are now: modified, attacking, equipped, face-down, with a power or mana value, not owned by you…', example: 'modified creature you control',
+    re: /^(other )?(.+?) you control$/, ok: (m) => !!describe(m[2]), count: (g, pl, m, self) => { const is = describe(m[2]); return pl.battlefield.filter((c) => (!m[1] || c !== self) && is(g, c, self)).length; } },
+  { id: 'sameName', label: 'the most permanents of a type you control that share a name', example: 'lands with the same name you control',
+    re: /^([a-z]+?)s? with the same name(?: as one another)? you control$/, ok: (m) => filterOk(m[1]), count: (g, pl, m) => { const n = {}; for (const c of pl.battlefield) if (plainOf(g, c, m[1])) n[c.def.name] = (n[c.def.name] || 0) + 1; return Math.max(0, ...Object.values(n)); } },
+  { id: 'shareType', label: 'the most creatures you control that share a creature type', example: 'creatures that share a creature type you control',
+    re: /^creatures that share a creature type you control$/, count: (g, pl) => { const cs = pl.battlefield.filter((c) => g.isCreature(c)); const all = cs.filter((c) => c.def.keywords?.has('changeling')).length; const n = {}; for (const c of cs) if (!c.def.keywords?.has('changeling')) for (const t of g.creatureTypes(c)) n[t] = (n[t] || 0) + 1; return Math.max(all, ...Object.values(n).map((k) => k + all)); } },
+  { id: 'creatureTypesAmong', label: 'creature types among your creatures', example: 'creature types among non-borg creatures you control',
+    re: /^creature types? among ((?:non-[a-z]+ )?creatures) you control$/, count: (g, pl, m) => { const s = new Set(); for (const c of pl.battlefield) if (plainOf(g, c, m[1])) for (const t of g.creatureTypes(c)) s.add(t); return s.size; } },
+  { id: 'walkerTypesAmong', label: 'planeswalker types among your planeswalkers', example: 'planeswalker types among planeswalkers you control',
+    re: /^planeswalker types? among planeswalkers you control$/, count: (g, pl) => new Set(pl.battlefield.filter((c) => c.def.types.includes('planeswalker')).flatMap((c) => c.def.subtypes)).size },
+  { id: 'differentAmong', label: 'different powers (or mana values) among your permanents of a type', example: 'different mana value among nonland permanents you control',
+    re: /^different (powers?|mana values?) among (creatures|(?:nonland )?permanents|artifacts|enchantments) you control$/, count: (g, pl, m) => new Set(pl.battlefield.filter((c) => plainOf(g, c, m[2])).map((c) => (/^p/.test(m[1]) ? g.power(c) : c.def.cmc || 0))).size },
+  { id: 'cardTypesPerms', label: 'card types among your permanents', example: 'card types among other nonland permanents you control',
+    re: /^card types among (other )?((?:nonland )?permanents) you control$/, count: (g, pl, m, self) => { const s = new Set(); for (const c of pl.battlefield) if ((!m[1] || c !== self) && plainOf(g, c, m[2])) for (const t of c.def.types) if (TYPES.includes(t) && (t !== 'creature' || g.isCreature(c))) s.add(t); return s.size; } },
+  { id: 'gyTypes', label: 'card (or permanent) types in your graveyard', example: 'permanent types among cards in your graveyard',
+    re: /^(card|permanent) types(?: among cards)? in your graveyard$/, count: (g, pl, m) => { const s = new Set(); for (const c of pl.graveyard) for (const t of c.def.types) if (TYPES.includes(t) && !(m[1] === 'permanent' && ['instant', 'sorcery', 'kindred', 'tribal'].includes(t))) s.add(t); return s.size; } },
+  { id: 'namedArtTokens', label: 'differently named artifact tokens you control', example: 'differently named artifact tokens you control',
+    re: /^differently named (artifact|creature) tokens? you control$/, count: (g, pl, m) => new Set(pl.battlefield.filter((c) => c.isToken && plainOf(g, c, m[1])).map((c) => c.def.name)).size },
+  { id: 'counterKinds', label: 'kinds of counters among your permanents', example: 'kind of counter among permanents you control',
+    re: /^kinds? of counters? among permanents you control$/, count: (g, pl) => new Set(pl.battlefield.flatMap((c) => Object.entries(c.counters || {}).filter(([, v]) => v > 0).map(([k]) => k))).size },
+  { id: 'countersAmong', label: 'counters (of any or one kind) on your permanents', example: 'counters on permanents you control',
+    re: /^(?:(time|charge|oil) )?counters (?:on|among) permanents you control$/, count: (g, pl, m) => pl.battlefield.reduce((s, c) => s + (m[1] ? c.counters?.[m[1]] || 0 : Object.values(c.counters || {}).reduce((a, b) => a + (b > 0 ? b : 0), 0)), 0) },
+  { id: 'chroma', label: 'mana symbols of a color in the mana costs of your permanents', example: 'red mana symbols in the mana costs of permanents you control',
+    re: /^(white|blue|black|red|green) mana symbols? in the mana costs of permanents you control$/, count: (g, pl, m) => g.devotion(pl, COLOR1[m[1]]) },
+  { id: 'toGyTurn', label: 'creatures put into your graveyard from the battlefield this turn', example: 'nontoken creature put into your graveyard from the battlefield this turn',
+    re: /^(nontoken )?creatures? put into your graveyard from the battlefield this turn$/, count: (g, pl, m) => g.th.left.filter((r) => r.to === 'graveyard' && r.owner === pl.index && r.c.isCreature && !(m[1] && r.c.token)).length },
+  { id: 'diedMineTurn', label: 'creatures you controlled (or of a type) that died this turn', example: 'nontoken creature you controlled that died this turn',
+    re: /^(?:(nontoken )?creatures? you controlled|([a-z]+)) that died this turn$/, ok: (m) => !m[2] || (isSubtype(m[2]) && !TYPES.includes(m[2])), count: (g, pl, m) => g.histList('died', { ctl: m[2] ? null : pl, what: m[2] || null }).filter((r) => !(m[1] && r.c.token)).length },
+  { id: 'anyCommanderCasts', label: "times you've cast a commander from the command zone this game", example: "time you've cast a commander from the command zone this game",
+    re: /^times? you've cast a commander from the command zone this game$/, count: (g, pl) => Object.values(pl.commanderCasts || {}).reduce((a, b) => a + b, 0) },
+  { id: 'spellsBefore', label: "other instant and sorcery spells you've cast before this one this turn", example: "other instant and sorcery spell you've cast before it this turn",
+    re: /^other instant and sorcery spells? you've cast before it this turn$/, count: (g, pl) => Math.max(0, g.histList('casts', { ctl: pl, what: 'instant or sorcery' }).length - 1) },
 ];
 
 // The rule that counts this phrase, or null if the game can't count it.

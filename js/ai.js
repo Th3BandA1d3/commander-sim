@@ -379,6 +379,14 @@ export class AIController {
       const n = g.opponents(pl).length; const pw = parseInt(a.card.def.power, 10) || 0;
       return g.phase === 'main1' ? 1 + pw * n * 0.5 + this.defValue(g, a.card.def) * 0.2 + rnd : -1;
     }
+    if (a.type === 'equip' && g.reconfigured && a.perm.def.kw?.reconfigure) {
+      // v1.160: Reconfigure gives up a creature to make another one better: worth it when that one can attack and this one adds little by itself.
+      if (a.unattach || g.reconfigured(a.perm)) return -1;
+      const hosts = pl.battlefield.filter((c) => c !== a.perm && g.isCreature(c) && !c.tapped && !c.sick && !(c.def.kw?.reconfigure && g.power(c) < 3)); if (!hosts.length || g.phase !== 'main1') return -1;
+      const s = a.perm.def.statics.find((x) => x.kind === 'attached'); const gain = s ? s.p + s.t * 0.4 + s.keywords.length * 1.2 : 1;
+      const lose = a.perm.sick || a.perm.tapped ? 0.5 : g.power(a.perm) + 0.5;
+      return gain > lose ? gain - lose + 0.4 : -1;
+    }
     if (a.type === 'equip') {
       if (a.perm.attachedTo && g.isCreature(a.perm.attachedTo)) {
         // v1.140: move it when another creature would get its "named …" bonus and the current one doesn't (Power Sword → Red Ranger).

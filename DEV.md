@@ -750,6 +750,15 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - New activation costs: "Discard a <type> card", "Reveal a <colour> card in your hand", "Return two <type>s you control".
 - Tests: tests/tokens.mjs "v1.156".
 
+## v1.160: Reconfigure, Fading, Casualty; counts that were always 0
+- Fading (702.32): `counters.fade` on entering, one removed in the upkeep loop beside Vanishing; sacrificed when there is none to remove (one upkeep later than Vanishing).
+- Reconfigure (702.151): an `equip` ability with `reconfigure: true` (`orEnergy` for Razorfield Ripper). `reconfigured(p)` = attached; `isCreature`, `hasSubtype` and `lookOf` read it. Action `{ type: 'equip', unattach: true }` takes it off. Equip cost cuts and instant-speed equip don't apply.
+- Casualty (702.153): `casualtyOf(pl, def)` lists the spell's own casualty plus static 'grantCasualty' (Anhelo, Ashad, Silverquill); `payCasualty` sacrifices just before the spell goes on the stack; the copies are made beside Storm. Works on free casts. The AI only gives up a creature worth less than the spell.
+- Counts: `describe()` in counts.js reads "modified / attacking / equipped / face-down … with power, toughness, mana value or counters …"; `countCond` in cards.js reads "N or fewer" and joins two parts with "and" / "or".
+- `fixCounts` (end of parseEffectText): an amount that can't be counted is looked up in AMOUNTS (parts.js: "creature sacrificed this way" → '@sacThisWay'), otherwise it's a Manual step shown as "(count) …". No more silent zeros from effects or "if you control" conditions.
+- `card.lastAttached`: what an Aura was on when it left. New effects: returnAllExiledWith, fadeAll, tapTheirs, burstToken, destroyMade, millHalf, dmgDefending, exileOwnUntil, tapOwnAny, zadaCopy, grislySigil; loseLife `unlessDiscard`.
+- Known gap: costs with "any number of" sacrifices (Emrakul's Evangel) can't be paid yet. Tests: tests/tokens.mjs "v1.160".
+
 ## v1.159: Squad, Dredge, Miracle; precon cards that had gone back to Manual
 - Squad (702.157): `def.squad = { mana, discard, exileGy }`, paid in castSpell (like multikicker), `item.squad` → `flags.squad`; the trigger has `on.squad` and the effect 'squadTokens'. Like kicker, it isn't offered when the spell is cast for free.
 - Dredge (702.52): `dredgeInstead(pl)` at the top of `draw()`; it replaces that draw (no draw trigger). `dredgeOf` also reads static 'grantDredge'. The AI dredges at most once a turn and only with a big library.

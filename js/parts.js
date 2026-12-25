@@ -119,6 +119,7 @@ export function whenPart(clause, depth = 0) {
   if ((m = /^(.+?) while (.+)$/.exec(c))) { let cond = parseCond(m[2]); if (cond?.k === 'count' && !countable(`${cond.what} you control`)) cond = null; const on = cond && (whenPart(`whenever ${m[1]}`, depth + 1) || oldWhen(`whenever ${m[1]}`)); return on ? on.map((o) => ({ ...o, while: cond })) : null; }
   for (const [re, fn] of PLAYER) if ((m = re.exec(c))) { const r = fn(m); if (r) return r; }
   for (const [re, on] of DOES) if ((m = re.exec(c))) {
+    if (/^~ or (?:equipped|enchanted) creature$/.test(m[1])) return on.flatMap((o) => [{ ...o, self: true }, { ...o, attached: true }]); // v1.160: Chainflail Centipede, Simian Sling
     const w = whoPart(m[1]);
     if (!w) { // v1.159: two different creatures: "an attacking creature you control or a blocking creature an opponent controls dies", "enchanted creature or another modified creature you control dies"
       const i = m[1].indexOf(' or '); if (i < 0) continue; let a = m[1].slice(0, i); let b = m[1].slice(i + 4);
@@ -160,6 +161,7 @@ export function whenFits(on, body) {
   if (group && /\b(?:them|they|those|that (?:card|creature|permanent|many|much)|its?)\b/.test(body)) return false;
   if (on.some((o) => o.event === 'youAttack') && /\b(?:those creatures|that many|that creature|they|them)\b/.test(body)) return false;
   if (/\bthat (?:much|many)\b|\bx\b/.test(body) && !/\bwhere x is\b|\bpay \{x\}/.test(body) && !on.every((o) => ['playerDamaged', 'dealtDamage', 'gainLife', 'loseLife', 'combatDamage', 'dealsDamagePlayer', 'combatDamageCreature', 'damageToCreature', 'counterAny', 'becameMonstrous', 'dieRolled'].includes(o.event))) return false;
+  if (/^it deals \d+ damage to defending player$/.test(body.replace(/\.$/, ''))) return true; // v1.160: the creature that triggered it deals it
   if (!on.every((o) => o.self) && /\bit (?:deals?|fights?|connives?|explores?|endures?)\b/.test(body)) return false; // "it" is the other creature, not this card
   if (on.some((o) => ['playerDamaged', 'discarded', 'cycled', 'cardLeftGy', 'cardToGy', 'sacrificed'].includes(o.event) && !o.self) && /\b(?:that (?:creature|permanent|card|source|spell)|it|its)\b/.test(body)) return false;
   if (on.some((o) => ['crime', 'becameTargetAny', 'becameTargetSpell'].includes(o.event)) && /\bthat (?:spell|player|ability)\b/.test(body)) return false;
@@ -190,7 +192,7 @@ const IFS = [
   [/^(?:enchanted|equipped) creature's power is (\d+) or (greater|less)$/, (m) => ({ k: 'attachedPower', [m[2] === 'less' ? 'max' : 'min']: +m[1] })],
   [/^you(?:'ve)? discarded an? ([a-z]+ )?card this turn$/, (m) => (cardIs(m[1]) ? { k: 'discardedTurn', what: (m[1] || '').trim() } : null)],
   [/^you(?:'ve)? sacrificed an? ([a-z]+) this turn$/, (m) => (filterOk(m[1]) ? { k: 'sacrificed', what: m[1] } : null)],
-  [/^there's an? ([a-z ]+?) card in your graveyard$/, (m) => (filterOk(m[1]) ? { k: 'gy', what: `${m[1]} card`, min: 1 } : null)],
+  [/^there(?:'s| is) an? ([a-z ]+?) card in your graveyard$/, (m) => (filterOk(m[1]) ? { k: 'gy', what: `${m[1]} card`, min: 1 } : null)],
   [/^you control exactly one creature$/, () => ({ k: 'countPhrase', phrase: 'creature you control', min: 1, max: 1 })],
   [/^another creature died this turn$/, () => ({ k: 'diedThisTurn', what: 'creature', any: true, other: true })],
   [/^there is no monarch$/, () => ({ k: 'noMonarch' })],
@@ -221,6 +223,10 @@ const AMOUNTS = {
   'the number of cards exiled this way': '@exiledN',
   'permanent destroyed this way': '@destroyedAll', 'creature destroyed this way': '@destroyedCreatures',
   'the number of cards discarded this way': '@discarded',
+  // v1.160: counts that were always 0
+  'permanent exiled this way': '@exiledN', 'card exiled this way': '@exiledN', 'creature sacrificed this way': '@sacThisWay', 'creature tapped this way': '@tappedN',
+  'nontoken creature you controlled that was destroyed this way': '@destroyedMine', 'card type among cards discarded this way': '@discardedTypes', "permanent returned to its owner's hand this way": '@bounced',
+  'counter on ~': '@lastCountersAll', 'counter on it': '@lastCountersAll', 'the amount of {e} you have': '@energy',
 };
 export function amountPart(words) {
   const w = words.trim(); let m;
