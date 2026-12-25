@@ -524,6 +524,15 @@ const withRest = (rest, first) => { const t = (rest || '').trim(); if (!t) retur
 rule(/^each opponent mills cards equal to (?:its|~'s) (toughness|power)$/, (m) => ({ type: 'mill', n: 'x', xCount: m[1] === 'power' ? '@selfPower' : '@selfToughness', who: 'eachOpponent' })); // Imperious Mindbreaker
 rule(/^(?:you may )?return it to the battlefield under its owner's control at the beginning of your next upkeep$/, () => ({ type: 'upkeepBack' })); // Breathkeeper Seraph
 rule(/^create a token that's a copy of ~, except it has haste and loses soulbond$/, () => ({ type: 'phalanx' })); // Mirage Phalanx
+// ---- v1.172 (fixer A, part 2: Forged in Stone) ----
+rule(/^you and that player each ((?:create|draw|gain|lose|mill|discard) [^.]+)$/, (m) => { const a = parseOne(m[1]); const b = parseOne(`that player ${m[1].replace(/^\w+/, (v) => `${v}s`)}`); const c = [a, b].map((x) => x && [x].flat()); return c.every((x) => x?.length) ? c.flat() : null; }); // Benevolent / Intellectual Offering
+rule(/^(you (?:gain|draw|lose|create|mill) [^.]+?) and (that player (?:gains|draws|loses|creates|mills) [^.]+)$/, (m) => { const c = [m[1], m[2]].map((x) => parseEffectText(`${x[0].toUpperCase()}${x.slice(1)}.`)); return c.every((x) => x.effects.length && !x.unhandled.length) ? c.flatMap((x) => x.effects) : null; });
+rule(/^(?:you may )?put the exiled card into its owner's hand$/, () => ({ type: 'exiledToHand' })); // Hoarding Dragon
+rule(/^untap all nonland permanents you control and all nonland permanents that player controls$/, () => ({ type: 'offerUntap' })); // Intellectual Offering
+rule(/^when target creature other than ~ dies this turn, return that card to the battlefield under your control$/, () => ({ type: 'onDieAct', act: 'return', target: { types: ['creature'], controller: null, count: 1, upTo: false, other: true } })); // Adarkar Valkyrie
+rule(/^sacrifice ~ unless you sacrifice an? ([a-z]+)$/, (m) => (isSubtype(m[1]) ? { type: 'sacUnless', filter: m[1], sub: true } : null)); // Sacred Mesa
+rule(/^(?:you may )?search your library for an? (land|artifact|creature) card, exile it, then shuffle$/, (m) => ({ type: 'searchExile', what: m[1] })); // Strata Scythe, Hoarding Dragon
+rule(/^return to your hand all cards in your graveyard that were put there from the battlefield this turn$/, () => ({ type: 'shepherd' })); // Twilight Shepherd
 // ---- v1.171 (eleventh part) ----
 rule(/^discard all the cards in your hand$/, () => ({ type: 'discardHandOpt', must: true })); // Path of the Pyromancer
 rule(/^add \{r\} for each card discarded this way, then draw that many cards plus one$/, () => ({ type: 'pyromancer' }));
@@ -1368,6 +1377,10 @@ const WHOLE = [
   [/^choose a player with the most life or tied for most life\. target creature can't be blocked by creatures that player controls this turn\.?$/i, () => [{ type: 'noBlockFrom', target: parseTarget('target creature') }]], // The Black Gate
   [/^each opponent draws a card\. you draw a card for each card drawn this way\.?$/i, () => [{ type: 'oppsDrawYou' }]], // Struggle for Project Purity
   [/^(?:you may )?return a nonland permanent you own to your hand\. if you do, draw a card\.?$/i, () => [{ type: 'returnOwnDraw' }]], // Phenomenon Investigators
+  // ---- v1.172 (fixer A, part 2: Forged in Stone) ----
+  [/^create a colorless equipment artifact token named ([a-z' ]+)\. it has ([a-z ]+), "([^"]+?),?" and equip (\{\d+\})\.?$/i, (m) => { const kws = m[2].split(/, /); if (!kws.every((k) => KEYWORDS.includes(k.toLowerCase()))) return null; const line = m[3].replace(/^./, (z) => z.toUpperCase()).replace(/\.?$/, '.'); const text = `${kws.map((k) => k[0].toUpperCase() + k.slice(1)).join(', ')}\n${line}\nEquip ${m[4]}`; const name = m[1].replace(/\b[a-z]/g, (z) => z.toUpperCase());
+    const d = makeDef({ name, type_line: 'Token Artifact — Equipment', oracle_text: text, mana_cost: '', cmc: 0, colors: [], color_identity: [], keywords: [], oracle_id: `token:${name}` }); return unhandledOf(d).length ? null : [{ type: 'gearToken', name, text, typeLine: 'Token Artifact — Equipment' }]; }], // Nahiri, the Lithomancer
+  [/^prevent all damage that would be dealt to you and planeswalkers you control this turn by sources you don't control\. if damage from a creature source is prevented this way, ~ deals that much damage to that creature\. if damage from a noncreature source is prevented this way, ~ deals that much damage to the source's controller\.?$/i, () => [{ type: 'comeuppance' }]], // Comeuppance
   // ---- v1.171 (eleventh part: Call for Backup) ----
   [/^look at the top x cards of your library, where x is its power\. you may put a permanent card with mana value x or less from among them onto the battlefield\. put the rest on the bottom of your library in a random order\.?$/i, () => [{ type: 'woodwurm' }]], // Emergent Woodwurm
   [/^for each attacking modified creature you control, create a tapped and attacking token that's a copy of that creature\. exile those tokens at end of combat\.?$/i, () => [{ type: 'mirrorStyle' }]], // Mirror-Style Master
@@ -4958,6 +4971,9 @@ function parseStatic(l) {
   if ((m = /^creatures named ([a-z' ]+) can't attack you(?: or planeswalkers you control)?$/.exec(l))) return { kind: 'namedNoAttackYou', name: m[1] }; // v1.164: Rite of the Raging Storm
   if (/^if you would draw a card, you may instead choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind\. put that card into your hand and put all other cards revealed this way on the bottom of your library in any order$/.test(l)) return { kind: 'abundance' };
   // ---- v1.172 (fixer A, part 1: Soulbond) ---- what both creatures of a pair get while they're paired (702.95)
+  if (/^if a nontoken creature would enter and it wasn't cast, exile it instead$/.test(l)) return { kind: 'containPriest' }; // Containment Priest
+  if (/^during your turn, your opponents can't cast spells or activate abilities of artifacts, creatures, or enchantments$/.test(l)) return [{ kind: 'noOppCastMyTurn' }, { kind: 'abolisher' }]; // Grand Abolisher
+  if ((m = /^equipped creature gets \+(\d+)\/\+(\d+) for each land on the battlefield with the same name as the exiled card$/.exec(l))) return { kind: 'attached', p: 0, t: 0, keywords: [], perEach: { p: +m[1], t: +m[2], count: '@exiledTwins' } }; // Strata Scythe
   if ((m = /^as long as ~ is paired with another creature, (?:each of those creatures|both creatures) (gets?|has|have) (.+?)\.?$/.exec(l))) return pairGive(/^get/.test(m[1]) ? m[2] : `have ${m[2]}`);
   // ---- v1.171 (eleventh part) ----
   if (/^creature spells you cast cost \{1\} less to cast for each creature you control with a \+1\/\+1 counter on it$/.test(l)) return { kind: 'costReduce', filter: 'creature', n: 1, perP1: true }; // Hamza
