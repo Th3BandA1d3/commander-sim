@@ -520,6 +520,9 @@ rule(/^(?:you may )?gain 1 life for each of that spell's colors$/, () => ({ type
 rule(/^station ~$/, () => ({ type: 'station' }));
 // A first paragraph read as a whole, then the rest of the spell (null when the rest isn't understood).
 const withRest = (rest, first) => { const t = (rest || '').trim(); if (!t) return first; const r = parseEffectText(t); return r.effects.length && !r.unhandled.length ? [...first, ...r.effects] : null; };
+// ---- v1.170 (ninth part) ----
+rule(/^if ~ was kicked, untap all forests put onto the battlefield this way$/, () => ({ type: 'huntingWilds', cond: { k: 'kicked' } })); // Hunting Wilds
+rule(/^they become 3\/3 green creatures with haste that are still lands$/, () => ({ type: 'noop' }));
 // ---- v1.170 (eighth part) ----
 rule(/^if that spell was all colors, (create .+)$/, (m) => { const f = parseOne(m[1]); return f ? [f].flat().map((e) => ({ ...e, cond: { k: 'spellAllColors' } })) : null; }); // Jenson Carthalion
 // ---- v1.170 (seventh part) ----
@@ -1286,6 +1289,12 @@ const WHOLE = [
   [/^choose a player with the most life or tied for most life\. target creature can't be blocked by creatures that player controls this turn\.?$/i, () => [{ type: 'noBlockFrom', target: parseTarget('target creature') }]], // The Black Gate
   [/^each opponent draws a card\. you draw a card for each card drawn this way\.?$/i, () => [{ type: 'oppsDrawYou' }]], // Struggle for Project Purity
   [/^(?:you may )?return a nonland permanent you own to your hand\. if you do, draw a card\.?$/i, () => [{ type: 'returnOwnDraw' }]], // Phenomenon Investigators
+  // ---- v1.170 (ninth part: Nature's Vengeance) ----
+  [/^discard a card, then draw a card\. if a land card is discarded this way, draw an additional card\.?$/i, () => [{ type: 'loot', draw: 0, discard: 'a', discardFirst: true }, { type: 'windgraceDraw' }]], // Lord Windgrace
+  [/^each player may discard a card\. each player who discarded a card this way may search their library for a basic land card, reveal it, put it into their hand, then shuffle\.?$/i, () => [{ type: 'borderland' }]], // Borderland Explorer
+  [/^you may exile target creature card with lesser power from your graveyard\. if you do, create a token that's a copy of that card and that's tapped and attacking\. exile the token at end of combat\.?$/i, () => [{ type: 'gyrus' }]], // Gyrus
+  [/^put target permanent you own on the bottom of your library\. reveal cards from the top of your library until you reveal a card that shares a card type with that permanent\. put that card onto the battlefield and the rest on the bottom of your library in a random order\.?$/i, () => [{ type: 'realityScramble', target: { types: ['permanent'], controller: null, own: true, count: 1 } }]], // Reality Scramble
+  [/^~'s controller loses 2 life and you draw a card\. any player may activate this ability\.?$/i, () => [{ type: 'xantcha' }, { type: 'anyPlayerMay' }]], // Xantcha
   // ---- v1.170 (eighth part: Painbow) ----
   [/^(create a \d+\/\d+) ([a-z]+ creature token(?: with [a-z, ]+)?) that's all colors\.?$/i, (m) => { const f = [parseOne(`${m[1]} green ${m[2]}`.toLowerCase())].flat(); return f.length === 1 && f[0]?.type === 'token' ? [{ ...f[0], colors: ['W', 'U', 'B', 'R', 'G'] }] : null; }], // Jared Carthalion
   [/^choose up to two target creatures\. for each of them, put a number of \+1\/\+1 counters on it equal to the number of colors it is\.?$/i, () => [{ type: 'countersPerColor', target: { types: ['creature'], controller: null, count: 2, upTo: true } }]],
@@ -3734,6 +3743,8 @@ export function parseAbilities(def) {
     // v1.168: Glimpse the Impossible — a second paragraph that belongs to the spell, not a trigger of a permanent.
     if (!def.isPermanentCard && /^at the beginning of the next end step, if any of those cards remain exiled, /.test(lower)) { def.spellText = (def.spellText ? def.spellText + '\n' : '') + raw; continue; }
     if (/^affinity for equipment(?: \(.*\))?\.?$/.test(lower)) { def.selfReduceSub = 'equipment'; continue; } // v1.170: Goldwardens' Gambit
+    if (/^~ enters with a number of \+1\/\+1 counters on it equal to the amount of mana spent to cast it\.?$/.test(lower)) { def.statics.push({ kind: 'etbCounters', n: '@manaSpent', counter: 'p1p1', text: raw }); continue; } // v1.170: Gyrus
+    if (/^reveal the player you chose: choose new targets for target spell or ability if it's controlled by the chosen player and if it targets you or a permanent you control\. activate only once\.?$/.test(lower)) { def.activated.push({ cost: parseActivatedCost('{0}'), effects: [{ type: 'grudges' }], unhandled: [], oncePerGame: true, text: raw }); continue; } // v1.170: Emissary of Grudges
     // v1.170: Tiller Engine — "Whenever a land you control enters tapped, choose one — • Untap that land. • Tap target nonland permanent an opponent controls."
     if (/^whenever a land you control enters tapped, choose one —/.test(lower) && /untap that land/.test(lower) && /tap target nonland permanent an opponent controls/.test(lower)) { def.triggers.push({ on: [{ event: 'etb', scope: 'you', types: ['land'], enteredTapped: true }], optional: false, oncePerTurn: false, effects: [{ type: 'tiller' }], unhandled: [], text: raw }); continue; }
     // v1.170: the Traps — a cheaper cost when the condition holds (Cobra Trap, Nemesis Trap).
@@ -4668,6 +4679,9 @@ function parseStatic(l) {
   if ((m = /^(creatures with (?:flying|trample|haste)|creatures without (?:flying|defender)|creatures with power (?:\d+) or (?:greater|less)) can't attack you(?: or planeswalkers you control)?$/.exec(l))) { const f = parseGroup(m[1]); if (f) return { kind: 'groupNoAttackYou', filter: f }; } // v1.165: Sandwurm Convergence
   if ((m = /^creatures named ([a-z' ]+) can't attack you(?: or planeswalkers you control)?$/.exec(l))) return { kind: 'namedNoAttackYou', name: m[1] }; // v1.164: Rite of the Raging Storm
   if (/^if you would draw a card, you may instead choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind\. put that card into your hand and put all other cards revealed this way on the bottom of your library in any order$/.test(l)) return { kind: 'abundance' };
+  // ---- v1.170 (ninth part) ----
+  if (/^~ enters under the control of an opponent of your choice$/.test(l)) return { kind: 'enterOpp' }; // Xantcha
+  if (/^~ attacks each combat if able and can't attack its owner or planeswalkers its owner controls$/.test(l)) return { kind: 'xantchaAttack' };
   // ---- v1.170 (eighth part) ----
   if ((m = /^as long as ~ is (tapped|untapped), other permanents enter (tapped|untapped)$/.exec(l)) && m[1] === m[2]) return { kind: 'archelos', tapped: m[1] === 'tapped' };
   if (/^~ is all colors\. this ability doesn't affect its color identity$/.test(l)) return { kind: 'selfAllColors' }; // Fallaji Wayfarer
