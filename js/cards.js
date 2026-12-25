@@ -520,6 +520,13 @@ rule(/^(?:you may )?gain 1 life for each of that spell's colors$/, () => ({ type
 rule(/^station ~$/, () => ({ type: 'station' }));
 // A first paragraph read as a whole, then the rest of the spell (null when the rest isn't understood).
 const withRest = (rest, first) => { const t = (rest || '').trim(); if (!t) return first; const r = parseEffectText(t); return r.effects.length && !r.unhandled.length ? [...first, ...r.effects] : null; };
+// ---- v1.171 (eleventh part) ----
+rule(/^discard all the cards in your hand$/, () => ({ type: 'discardHandOpt', must: true })); // Path of the Pyromancer
+rule(/^add \{r\} for each card discarded this way, then draw that many cards plus one$/, () => ({ type: 'pyromancer' }));
+rule(/^that creature can't be blocked by creatures with power (\d+) or less this turn$/, (m) => ({ type: 'pump', p: '+0', t: '+0', keywords: [`noblocklow:${m[1]}`], onPrev: true })); // Bright-Palm
+rule(/^prevent all damage target instant or sorcery spell would deal this turn$/, () => ({ type: 'muteSpell' })); // Dromoka's Command
+rule(/^prevent all combat damage that would be dealt this turn by creatures with no \+1\/\+1 counters on them$/, () => ({ type: 'hindervines' })); // Hindervines
+rule(/^put a \+1\/\+1 counter on each creature you control that has a \+1\/\+1 counter on it$/, () => ({ type: 'slurrk' })); // Slurrk
 // ---- v1.171 (tenth part) ----
 rule(/^(?:if you do, )?its controller gains control of ~$/, () => ({ type: 'authority' })); // Act of Authority
 rule(/^(?:if you do, )?put a \+1\/\+1 counter on target creature for each 1 life you gained$/, () => ({ type: 'counters', n: 'x', xCount: '@amount', kind: "p1p1", target: { types: ['creature'], controller: null, count: 1 } })); // Cradle of Vitality
@@ -1357,6 +1364,10 @@ const WHOLE = [
   [/^choose a player with the most life or tied for most life\. target creature can't be blocked by creatures that player controls this turn\.?$/i, () => [{ type: 'noBlockFrom', target: parseTarget('target creature') }]], // The Black Gate
   [/^each opponent draws a card\. you draw a card for each card drawn this way\.?$/i, () => [{ type: 'oppsDrawYou' }]], // Struggle for Project Purity
   [/^(?:you may )?return a nonland permanent you own to your hand\. if you do, draw a card\.?$/i, () => [{ type: 'returnOwnDraw' }]], // Phenomenon Investigators
+  // ---- v1.171 (eleventh part: Call for Backup) ----
+  [/^look at the top x cards of your library, where x is its power\. you may put a permanent card with mana value x or less from among them onto the battlefield\. put the rest on the bottom of your library in a random order\.?$/i, () => [{ type: 'woodwurm' }]], // Emergent Woodwurm
+  [/^for each attacking modified creature you control, create a tapped and attacking token that's a copy of that creature\. exile those tokens at end of combat\.?$/i, () => [{ type: 'mirrorStyle' }]], // Mirror-Style Master
+  [/^exile any number of target creatures and\/or planeswalkers you control\. at the beginning of the next end step, return each of them to the battlefield under its owner's control\. each of them enters with an additional \+1\/\+1 counter on it if it's a creature and an additional loyalty counter on it if it's a planeswalker\.?$/i, () => [{ type: 'semester' }]], // Semester's End
   // ---- v1.171 (tenth part: Eternal Bargain, Eternal Might) ----
   [/^choose left or right\. starting with you and proceeding in the chosen direction, each player chooses a creature controlled by the next player in that direction\. each player gains control of the creature they chose\.?$/i, () => [{ type: 'succession' }]], // Order of Succession
   [/^exchange its power and the power of target creature it's blocking until end of combat\.?$/i, () => [{ type: 'serene' }]], // Serene Master
@@ -4279,6 +4290,8 @@ function parseTriggerWhole(p) {
   if ((m = /^whenever an opponent sacrifices (?:a|an) (nontoken )?(permanent|creature|artifact|land|enchantment), (.+)$/.exec(l))) return trig({ event: 'sacrificed', scope: 'opponent', nontoken: !!m[1], ...(m[2] === 'permanent' ? {} : { types: [m[2]] }) }, m[3]);
   // ---- v1.171 (seventh part) ----
   if (/^at the beginning of your end step, if you gained life this turn, you may cast ~ from your graveyard$/.test(l)) return { on: [{ event: 'endstep', scope: 'you', fromGy: true }], optional: false, oncePerTurn: false, effects: [{ type: 'trudge' }], unhandled: [], text: p }; // Sproutback Trudge
+  // ---- v1.171 (eleventh part) ----
+  if ((m = /^whenever ~ or another creature you control dies, if it had a \+1\/\+1 counter on it, (.+)$/.exec(l))) return trig({ event: 'dies', scope: 'you', types: ['creature'], hadP1: true }, m[1]); // Slurrk
   // ---- v1.171 (tenth part) ----
   if ((m = /^at the beginning of your upkeep, if ~ is in the command zone, (.+)$/.exec(l))) return trig({ event: 'upkeep', scope: 'you', eminence: true, onlyCmd: true }, m[1]); // Oloro
   if ((m = /^whenever an opponent activates an ability of a permanent that isn't a mana ability, (.+?)(\. this ability triggers only once each turn)?$/.exec(l))) { const r = trig({ event: 'abilityActivated', scope: 'opponent', notMana: true }, m[1].replace(/^you create /, 'create ')); return r && m[2] ? { ...r, oncePerTurn: true } : r; } // Wizened Mentor
@@ -4920,6 +4933,9 @@ function parseStatic(l) {
   if ((m = /^(creatures with (?:flying|trample|haste)|creatures without (?:flying|defender)|creatures with power (?:\d+) or (?:greater|less)) can't attack you(?: or planeswalkers you control)?$/.exec(l))) { const f = parseGroup(m[1]); if (f) return { kind: 'groupNoAttackYou', filter: f }; } // v1.165: Sandwurm Convergence
   if ((m = /^creatures named ([a-z' ]+) can't attack you(?: or planeswalkers you control)?$/.exec(l))) return { kind: 'namedNoAttackYou', name: m[1] }; // v1.164: Rite of the Raging Storm
   if (/^if you would draw a card, you may instead choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind\. put that card into your hand and put all other cards revealed this way on the bottom of your library in any order$/.test(l)) return { kind: 'abundance' };
+  // ---- v1.171 (eleventh part) ----
+  if (/^creature spells you cast cost \{1\} less to cast for each creature you control with a \+1\/\+1 counter on it$/.test(l)) return { kind: 'costReduce', filter: 'creature', n: 1, perP1: true }; // Hamza
+  if (/^if a creature you control with a \+1\/\+1 counter on it would deal damage to a permanent or player, it deals double that damage instead$/.test(l)) return { kind: 'dmgSwing', mine: true, p1: true }; // Uncivil Unrest
   // ---- v1.171 (tenth part) ----
   if (/^no more than two creatures can attack you each combat$/.test(l)) return { kind: 'crawlspace' }; // Crawlspace
   if (/^~ can't be blocked as long as defending player controls the most creatures or is tied for the most$/.test(l)) return { kind: 'hooded' }; // Hooded Horror
