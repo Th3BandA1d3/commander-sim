@@ -43,7 +43,7 @@ export function selfRefText(text, name) {
   // Two-letter short names ("Ao, the Dawn Sky" → "When Ao dies"): whole words only.
   const tiny = (name || '').split(',')[0];
   if (/,/.test(name || '') && /^[A-Z][a-z]$/.test(tiny)) t = t.replace(new RegExp(`\\b${tiny}\\b`, 'g'), '~');
-  return t.replace(/\bthis (creature|artifact|enchantment|permanent|land|planeswalker|equipment|vehicle|aura|card|spell|token|role|class|saga|battle|spacecraft)\b/gi, '~');
+  return t.replace(/\bthis (creature|artifact|enchantment|permanent|land|planeswalker|equipment|vehicle|aura|card|spell|token|role|class|saga|battle|spacecraft|room)\b/gi, '~');
 }
 
 // ---------- Target phrases ----------
@@ -1215,7 +1215,7 @@ function parseDig(t) {
   const am = !fm && /put all (?:the )?([a-z ,/]+?) cards? revealed this way/.exec(rest); if (am) filter = am[1].trim().replace(/ and(?:\/or)? /g, ' or '); // v1.172: "put all land cards revealed this way" took every card
   // Ao, the Dawn Sky: "…nonland permanent cards with total mana value 4 or less from among them onto the battlefield."
   const tm = /with total mana value (\d+) or less/.exec(rest);
-  return { type: 'dig', n: m[1], take, filter, ...(tm ? { maxTotalMv: +tm[1] } : {}), ...(am ? { all: true } : {}), dest: /onto the battlefield/.test(rest) && !/into your hand/.test(rest) ? 'battlefield' : 'hand', rest: /into your graveyard/.test(rest.split('rest')[1] || '') ? 'graveyard' : 'bottom' };
+  return { type: 'dig', n: m[1], take, filter, ...(tm ? { maxTotalMv: +tm[1] } : {}), ...(am ? { all: true } : {}), dest: /onto the battlefield/.test(rest) && !/into your hand/.test(rest) ? 'battlefield' : 'hand', rest: /into your graveyard/.test(rest.split(/\b(?:the rest|the other)\b/)[1] || '') ? 'graveyard' : 'bottom' };
 }
 
 function splitSentences(text) {
@@ -2827,7 +2827,7 @@ rule(/^(.*?)(target (creature|enchantment|nonland permanent)) and each other \3 
 });
 rule(/^untap (target .+?) and gain control of it until end of turn$/, (m) => { const t = parseTarget(m[1]); return t ? [{ type: 'untap', target: t }, { type: 'gainControl', onPrev: true, eot: true }] : null; }); // v1.158: Threaten
 rule(/^gain control of (target .+?) until end of turn, untap that (?:creature|permanent|artifact)$/, (m) => { const t = parseTarget(m[1]); return t ? [{ type: 'gainControl', target: t, eot: true, whileSource: false }, { type: 'untap', onPrev: true }] : null; });
-rule(/^gain control of (target .+?) for as long as ~ remains on the battlefield$/, (m) => { const t = parseTarget(m[1]); return t ? { type: 'gainControl', target: t, eot: false, whileSource: true } : null; }); // Sower of Temptation (it used to last forever)
+rule(/^gain control of (target .+?) for as long as ~ remains on the battlefield$/, (m) => { const t = parseTarget(m[1]); return t ? { type: 'gainControl', target: t, eot: false, whileSource: true, remains: true } : null; }); // Sower of Temptation (it used to last forever)
 rule(/^gain control of (target .+?) for as long as (?:you control (~|[a-z]+) and )?(?:~|\2) remains tapped$/, (m) => { const t = parseTarget(m[1]); return t ? { type: 'gainControl', target: t, eot: false, whileSource: true, whileTapped: true } : null; });
 rule(/^gain control of (target .+?)(?: until end of turn| for as long as you control ~)?$/, (m) => { const t = parseTarget(m[1]); return t ? { type: 'gainControl', target: t, eot: /until end of turn$/.test(m[0]), whileSource: /for as long as you control ~$/.test(m[0]) } : null; });
 rule(/^gain control of all (artifacts|creatures|[a-z]+s) that player controls$/, (m) => ({ type: 'gainControlAll', filter: m[1].replace(/s$/, ''), who: 'that' }));
@@ -3536,6 +3536,20 @@ export function unhandledOf(d) {
     ...(d.activated || []).flatMap(un), ...(d.activated || []).filter((a) => a.cost?.unhandled && a.text).map((a) => `Cost: ${a.cost.raw}`) /* v1.170: an ability nobody can pay for isn't automated */, ...(d.loyaltyAbilities || []).flatMap(un), ...(d.unhandledOther || []), ...grants])];
 }
 
+// v1.172: Rooms (709.5). On the battlefield a Room has only the names, mana cost and abilities of its unlocked doors.
+// open: '' (both locked), 'L', 'R' or 'LR'. A locked door gives "[its mana cost]: unlock it" (a special action, as a sorcery).
+const roomCache = new Map();
+export function roomDef(sf, open = '') {
+  const key = `${sf.oracle_id || sf.name}|${sf.name}|${sf.artId || ''}|${open}`; const hit = roomCache.get(key); if (hit) return hit;
+  const faces = sf.card_faces.slice(0, 2); const on = [open.includes('L'), open.includes('R')];
+  const text = faces.flatMap((f, i) => (on[i] ? [stripReminder(f.oracle_text || '').split('\n').filter((l) => l.trim()).map((l) => l.replace(/unlock this door/gi, `unlock this ${i ? 'right' : 'left'} door`)).join('\n')] : [])).join('\n');
+  const d = makeDef({ ...sf, layout: 'split_half', card_faces: undefined, mana_cost: faces.filter((f, i) => on[i]).map((f) => f.mana_cost || '').join(''), oracle_text: text }, { noOverride: true });
+  for (const t of d.triggers) if (t.text) t.text = t.text.replace(/this (?:left|right) door/gi, 'this door');
+  faces.forEach((f, i) => { if (!on[i]) d.activated.push({ kind: 'ability', cost: parseActivatedCost(f.mana_cost), effects: [{ type: 'unlockDoor', door: i ? 'R' : 'L', name: f.name }], unhandled: [], sorcery: true, text: `${f.mana_cost}: Unlock ${f.name}. Activate only as a sorcery.`, effectText: `Unlock ${f.name}.` }); });
+  Object.assign(d, { sf, layout: 'split', room: { open, names: faces.map((f) => f.name) }, cmc: faces.reduce((n, f, i) => n + (on[i] ? costTotal(parseCost(f.mana_cost || '')) : 0), 0), colors: [...new Set(faces.flatMap((f, i) => (on[i] ? f.colors || [] : [])))], oracle: faces.map((f, i) => `${f.name} ${f.mana_cost || ''} (${on[i] ? 'unlocked' : 'locked'})\n${stripReminder(f.oracle_text || '')}`).join('\n//\n') });
+  roomCache.set(key, d); return d;
+}
+
 function makeSplitDef(sf, opts) {
   const faces = sf.card_faces.slice(0, 2);
   const fuse = (sf.keywords || []).some((k) => /^fuse$/i.test(k)) || faces.some((f) => /^fuse\b/im.test(f.oracle_text || ''));
@@ -3553,6 +3567,9 @@ function makeSplitDef(sf, opts) {
   });
   if (fuse) def.kw = { ...(def.kw || {}), fuse: true };
   if (aftermath) def.aftermath = true;
+  if (faces.every((f) => /\bRoom\b/.test(f.type_line || ''))) { // v1.172: the card in any other zone; both doors count for "automated"
+    const r = roomDef(sf, 'LR'); def.room = { open: null, names: faces.map((f) => f.name) }; def.unhandledStatic = []; def.triggers = []; def.activated = []; def.statics = []; const u = unhandledOf(r); if (u.length) def.unhandledStatic = u;
+  }
   return def;
 }
 
@@ -4383,6 +4400,10 @@ function parseTriggerWhole(p) {
   // ---- v1.172 (fixer A, part 1: Soulbond) ----
   if ((m = /^whenever (an? [a-z ]+?) you control is put into a graveyard, (.+)$/.exec(l))) return parseTriggerWhole(`whenever ${m[1]} you control is put into a graveyard from the battlefield, ${m[2]}`); // Aetherworks Marvel
   if ((m = /^whenever (~|donna) or a creature it's paired with is dealt damage, (?:~|donna) (deals .+)$/.exec(l))) return trig({ event: 'dealtDamage', self: true, orPaired: true }, `~ ${m[2]}`); // Donna Noble
+  // ---- v1.172 (fixer B, part 2: Rooms) ----
+  if ((m = /^when you unlock this (left|right) door, (.+)$/.exec(l))) return trig({ event: 'doorOpened', self: true, door: m[1] === 'right' ? 'R' : 'L' }, m[2]);
+  if ((m = /^(?:eerie — )?whenever (~ or another|an) enchantment you control enters and whenever you fully unlock a room, (.+)$/.exec(l))) return trig([{ event: 'etb', scope: 'you', types: ['enchantment'] }, ...(m[1] === 'an' ? [] : [{ event: 'etb', self: true }]), { event: 'roomFull', scope: 'you' }], m[2]);
+  if ((m = /^whenever you fully unlock a room, (.+)$/.exec(l))) return trig({ event: 'roomFull', scope: 'you' }, m[1]);
   // ---- v1.172 (fixer B, part 1) ----
   if ((m = /^when ~ enters and whenever you play a card with two or more card types, (.+)$/.exec(l))) return trig([{ event: 'etb', self: true }, { event: 'cast', scope: 'you', twoTypes: true }, { event: 'landPlayed', scope: 'you', twoTypes: true }], m[1]); // Rendmaw
   if ((m = /^whenever one or more ([a-z]+)s you control attack a player, (.+)$/.exec(l)) && isSubtype(m[1])) return trig({ event: 'subAttack', scope: 'you', groupSub: m[1] }, m[2]); // Demonic Covenant

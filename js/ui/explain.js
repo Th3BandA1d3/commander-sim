@@ -179,6 +179,7 @@ const E = {
   regrowMany: (e) => `return up to ${e.max} ${e.filter.split('|').join(' and/or ')} cards from your graveyard to your hand`,
   bounceTotalMv: (e) => `return any number of nonland permanents with total mana value ${e.max} or less to their owners' hands`,
   skipUntapPlayer: () => 'the target player skips their next untap step',
+  unlockDoor: (e) => `unlock ${e.name || 'the other door'}: this Room gets that door's abilities`,
   handBurn: () => 'deals damage to each opponent equal to the number of cards in their hand', oppDragon: () => 'gain control of the target; it has no abilities and can\'t attack or block while this card stays on the battlefield', // v1.172
   stampede: () => 'for each wild vote, the next creature card in your library goes onto the battlefield; for each free vote, you may put a permanent card from your hand onto the battlefield',
   winter: () => 'you may exile cards with four or more card types among them from your graveyard; one permanent card of them enters with a finality counter', grist: (e) => `create the token and mill a card; while that card is ${/^[aeiou]/.test(e.sub || 'insect') ? 'an' : 'a'} ${e.sub || 'insect'}, add a loyalty counter and do it again`,
@@ -623,7 +624,7 @@ export function explainEffect(e) {
 export const EVENTS = {
   // v1.158: js/parts.js
   scried: 'you scry', proliferated: 'you proliferate', crime: 'you commit a crime (target an opponent, something of theirs, or a card in their graveyard)', expend: 'you spend your Nth mana this turn (expend)', becameMonarch: 'you become the monarch', dungeonDone: 'you complete a dungeon', clashed: 'you clash', playerDamaged: 'is dealt damage (a player)', becameMonstrous: 'becomes monstrous', exploited: 'exploits a creature', explored: 'explores', connived: 'connives',
-  subAttack: 'one or more of your creatures of that type attack a player', libToGy: 'one or more cards go from your library to your graveyard', // v1.172
+  doorOpened: 'you unlock this door', roomFull: 'you unlock the second door of a Room', subAttack: 'one or more of your creatures of that type attack a player', libToGy: 'one or more cards go from your library to your graveyard', // v1.172
   turnedFaceUp: 'it is turned face up', // v1.133
   attackedN: 'an opponent attacks you with two or more creatures', dmgPrevented: 'damage to you is prevented', artifactMana: 'an artifact is tapped for mana', creExiled: 'a creature is exiled from the battlefield', bretExile: 'you exile cards from your hand or permanents', ashnod: 'you activate an ability by sacrificing something', milledCre: 'creature cards go to your graveyard from your library', enchantedLost: 'the enchanted player loses the game',
   unblocked: 'attacks and isn\'t blocked', unblockedGroup: "attack you and aren't blocked",

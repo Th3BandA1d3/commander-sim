@@ -339,6 +339,7 @@ export class AIController {
       const ab = (a.perm.zone === 'battlefield' ? g.activatedOf(a.perm) : a.perm.def.activated)[a.index];
       const key = a.perm.id + ':' + a.index;
       if ((this.usedThisTurn.get(key) || 0) >= 2) return -1;
+      if (ab.effects[0]?.type === 'unlockDoor') return pl.hand.some((c) => !c.def.isLand && c.def.isPermanentCard && g.canAfford(pl, c.def.cost)) ? 0.2 : 4; // v1.172: a Room's other door, with mana to spare
       if (ab.effects[0]?.type === 'unmorph') return a.perm.permDef ? 4 + this.defValue(g, a.perm.permDef) * 0.3 + rnd : -1; // v1.156
       if (ab.effects.some((e) => e.type === 'addMana')) return -1;
       if (ab.outlast) return g.phase === 'main2' && !a.perm.tapped ? 0.9 + rnd : -1; // v1.161: after combat, with a creature that stayed home
