@@ -243,7 +243,7 @@ input.title { margin-bottom: 8px; }
 .card.attacking { box-shadow: 0 0 0 2px var(--danger); transform: translateY(-6px); }
 .card.attacking.tapped { transform: rotate(90deg) scale(.86) translateX(-6px); }
 .card.blocking { box-shadow: 0 0 0 2px #4aa3df; }
-.hand.live .card.can, .row .card.can { box-shadow: 0 0 0 2px var(--gold), 0 0 12px -2px var(--gold); }
+.hand.live .card.can, .row .card.can, .zonegrid .card.can, .zbtn.can { box-shadow: 0 0 0 2px var(--gold), 0 0 12px -2px var(--gold); }
 .card.cmdr::before { content: '♛'; position: absolute; top: -7px; left: 50%; transform: translateX(-50%); font-size: 11px; color: var(--gold2); text-shadow: 0 1px 2px #000; z-index: 2; }
 .card[data-n]::after { content: '×' attr(data-n); position: absolute; top: 2px; right: 2px; background: #000c; color: #fff; font-size: 10px; padding: 0 4px; border-radius: 6px; }
 .card[data-tax]:not([data-tax="0"])::after { content: '+' attr(data-tax); position: absolute; bottom: 2px; left: 2px; background: var(--gold); color: var(--accent-ink); font-size: 10px; padding: 0 4px; border-radius: 6px; font-weight: 700; }

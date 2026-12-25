@@ -8326,6 +8326,19 @@ if (haveRD) {
     const sl = await onField(g2, a2, R('Slurrk, All-Ingesting')); assert.equal(sl.counters.p1p1, 5); const dy = await onField(g2, a2, bear('Dy')); await g2.destroy(dy); await run2(g2); assert.equal(sl.counters.p1p1, 5); const dz = await onField(g2, a2, bear('Dz')); g2.addCounters(dz, 'p1p1', 1); await g2.destroy(dz); await run2(g2); assert.equal(sl.counters.p1p1, 6); assert.equal(pk.counters.p1p1, 2);
     const own = await onField(g2, a2, card('Ow', 'Artifact', '')); await enters(g2, a2, R('Reclamation Sage')); assert.equal(own.zone, 'battlefield', 'the AI does not destroy its own artifact');
   });
+
+  await test("v1.172 Graveyard, Exile and Library glow only while a card in them can be played (Gravecrawler, exile plays, top of library, an opponent's exile)", async () => {
+    const [g, a, b] = start(); g.turn = 2; g.phase = 'main1'; g.active = a.index; a.hand.splice(0); a.graveyard.splice(0); a.exile.splice(0); a.command.splice(0); a.landsPlayed = 0;
+    const zs = () => g.playZones(a, g.legalActions(a)).map((z) => `${z.p === a ? 'me' : 'opp'}:${z.zone}`).sort();
+    const gc = inZone(g, a, R('Gravecrawler'), 'graveyard'); const sw = await onField(g, a, R('Swamp')); assert.deepEqual(zs(), [], 'no Zombie: no glow');
+    const z = await onField(g, a, bear('Zed', '2', '2', 'Creature — Zombie')); assert.deepEqual(zs(), ['me:graveyard']); assert.ok(g.playZones(a, g.legalActions(a))[0].cards[0] === gc);
+    sw.tapped = true; assert.deepEqual(zs(), [], 'no mana: no glow'); sw.tapped = false; await g.destroy(z); await run2(g); assert.deepEqual(zs(), [], 'the Zombie died: the glow goes off');
+    const ex = inZone(g, a, R('Forest'), 'exile'); assert.deepEqual(zs(), []); Object.assign(ex.flags, { playBy: a, playUntil: 1e9 }); assert.deepEqual(zs(), ['me:exile']); ex.flags.playBy = null;
+    const ox = inZone(g, b, R('Forest'), 'exile'); Object.assign(ox.flags, { playBy: a, playUntil: 1e9 }); assert.deepEqual(zs(), ['opp:exile']); ox.flags.playBy = null;
+    const top = inZone(g, a, R('Forest'), 'library'); if (a.library[a.library.length - 1] !== top) { a.library.splice(a.library.indexOf(top), 1); a.library.push(top); }
+    assert.deepEqual(zs(), []); assert.deepEqual(g.playZones(a, [{ type: 'land', card: top }]), [], 'a hidden top card never glows');
+    await onField(g, a, R('Courser of Kruphix')); assert.deepEqual(zs(), ['me:library']); a.landsPlayed = 5; assert.deepEqual(zs(), []);
+  });
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

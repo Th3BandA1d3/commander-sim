@@ -2594,6 +2594,20 @@ export class Game {
 
   canAfford(pl, cost, extra = 0, x = 0) { return !!planPayment(this, pl, cost, x, extra); }
 
+  // v1.172: the places outside the hand that hold a card you can play or use right now, for the glow on
+  // Graveyard, Exile and Library. A library only counts when you may see its top card, so nothing hidden leaks.
+  playZones(me, acts) {
+    const out = [];
+    for (const a of acts || []) {
+      const c = a.card || a.perm; const zone = c?.zone;
+      if (!['graveyard', 'exile', 'library'].includes(zone)) continue;
+      const p = this.players.find((q) => q[zone].includes(c)); if (!p) continue;
+      if (zone === 'library' && !(c === p.library[p.library.length - 1] && this.canSeeTop(me, p))) continue;
+      let z = out.find((q) => q.p === p && q.zone === zone); if (!z) out.push(z = { p, zone, cards: [] });
+      if (!z.cards.includes(c)) z.cards.push(c);
+    }
+    return out;
+  }
   legalActions(pl, { instantOnly = false } = {}) { this.limX = null;
     const acts = [];
     if (pl.lost || this.over) return acts;

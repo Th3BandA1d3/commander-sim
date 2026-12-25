@@ -331,6 +331,11 @@ export class GameView {
 
   // v1.171: an emblem with an ability has no card to tap, so it gets a button.
   emblemBtns(btn) { return (this._acts || []).filter((a) => a.perm?.isEmblem).map((a, i) => btn(`emblem${i}`, `✦ ${h(a.perm.def.name)}`, 'ghost')).join(''); }
+  // v1.172: Graveyard, Exile and Library glow like a hand card while a card in them can be played.
+  zoneCan(p, zone) { return this.game.playZones(this.me, this._acts).find((z) => z.p === p && z.zone === zone)?.cards || []; }
+  zoneGlow(p, zone) { const n = this.zoneCan(p, zone).length; return n ? ` can" title="${n === 1 ? 'A card here can be played now' : `${n} cards here can be played now`}` : ''; }
+  // Cards you may play from another player's zones: those buttons aren't on the main table, so they appear next to yours.
+  otherZoneBtns() { return this.game.playZones(this.me, this._acts).filter((z) => z.p !== this.me).map((z) => `<button class="zbtn${this.zoneGlow(z.p, z.zone)}" data-pzone="${z.p.id}:${z.zone}">${h(z.p.name)}: ${ZONE_LABEL[z.zone]}</button>`).join(''); }
   currentActs() {
     const m = this.mode;
     if (!m || (m.kind !== 'main' && m.kind !== 'instant')) return [];
@@ -476,7 +481,7 @@ export class GameView {
     const backs = Array.from({ length: Math.min(n, 10) }, (_, i) => `<i style="--i:${i}"></i>`).join('');
     return `<div class="oppzones">
       <div class="ohand" style="--sl:${p.sleeve || SLEEVES.gold}"><span class="lbl">Hand</span><span class="backs">${backs}</span><b>${n} card${n === 1 ? '' : 's'}</b></div>
-      <div class="zones"><button class="zbtn" data-pzone="${p.id}:graveyard">Graveyard ${p.graveyard.length}</button><button class="zbtn" data-pzone="${p.id}:exile">Exile ${p.exile.length}</button><span class="zbtn static">Library ${p.library.length}</span>${this.game.canSeeTop(this.me, p) ? `<span class="peektop" title="Top of ${h(p.name)}'s library (revealed)"><small>Top · revealed</small>${this.cardHtml(p.library[p.library.length - 1], { mini: true })}</span>` : ''}</div>
+      <div class="zones"><button class="zbtn${this.zoneGlow(p, 'graveyard')}" data-pzone="${p.id}:graveyard">Graveyard ${p.graveyard.length}</button><button class="zbtn${this.zoneGlow(p, 'exile')}" data-pzone="${p.id}:exile">Exile ${p.exile.length}</button><span class="zbtn static">Library ${p.library.length}</span>${this.game.canSeeTop(this.me, p) ? `<span class="peektop" title="Top of ${h(p.name)}'s library (revealed)"><small>Top · revealed</small>${this.cardHtml(p.library[p.library.length - 1], { mini: true })}</span>` : ''}</div>
     </div>`;
   }
 
@@ -561,10 +566,10 @@ export class GameView {
         </div>
         <div class="handbar">
           <div class="zones">
-            <button class="zbtn" data-zone="graveyard">GY ${me.graveyard.length}</button>
-            <button class="zbtn" data-zone="exile">Exile ${me.exile.length}</button>
+            <button class="zbtn${this.zoneGlow(me, 'graveyard')}" data-zone="graveyard">GY ${me.graveyard.length}</button>
+            <button class="zbtn${this.zoneGlow(me, 'exile')}" data-zone="exile">Exile ${me.exile.length}</button>${this.otherZoneBtns()}
             ${g.canSeeTop(me, me) ? `<span class="peektop${acts.some((a) => a.card === me.library[me.library.length - 1]) ? ' castable' : ''}" title="${g.topRevealed(me) ? 'Top of your library (revealed to everyone)' : 'Top of your library (only you can see it)'}"><small>${acts.some((a) => a.card === me.library[me.library.length - 1]) ? 'Cast from library' : g.topRevealed(me) ? 'Top · revealed' : 'Top card'}</small>${this.cardHtml(me.library[me.library.length - 1], { mini: true })}</span>` : ''}
-            <button class="zbtn lib" data-zone="library" data-lib="${me.id}" style="--sl:${me.sleeve || SLEEVES.gold}"><i></i>Library ${me.library.length}</button>
+            <button class="zbtn lib${this.zoneGlow(me, 'library')}" data-zone="library" data-lib="${me.id}" style="--sl:${me.sleeve || SLEEVES.gold}"><i></i>Library ${me.library.length}</button>
             ${me.command.length ? `<span class="czlbl">Commander${g.commanderTax(me.command[0]) ? `<b>+${g.commanderTax(me.command[0])} tax</b>` : ''}</span>${me.command.map((c) => this.cardHtml(c, { mini: true, extra: `data-tax="${g.commanderTax(c)}"` })).join('')}` : ''}
             ${pool}
           </div>
@@ -1371,7 +1376,7 @@ export class GameView {
       ['⚔ 8', 'Most damage that player has taken from one commander. 21 knocks them out.'],
       ['☣', 'Poison counters. 10 knocks a player out.'],
       ['Card fan · 📚', 'Cards in that player\'s hand · library (draw pile).'],
-      ['GY · Exile', 'Graveyard (used and destroyed cards) · exile (removed from the game).'],
+      ['GY · Exile', 'Graveyard (used and destroyed cards) · exile (removed from the game). They glow gold, like your hand, when a card in them can be played.'],
       ['⛓', 'Attached to another card (Equipment or Aura).'],
       ['Phase bar', 'Upkeep → Draw → Main 1 (play cards) → Combat (attack) → Main 2 → End. The gold one is now.'],
     ];
@@ -1425,10 +1430,10 @@ export class GameView {
 
   zoneSheet(p, zone) {
     const list = p[zone];
-    const shown = zone === 'library' ? [] : [...list].reverse();
+    const shown = zone === 'library' ? this.zoneCan(p, 'library') : [...list].reverse();
     const s = sheet(`<h3>${h(p.name)} — ${ZONE_LABEL[zone]} (${list.length})</h3>
-      ${zone === 'library' ? `<div class="acts"><button class="btn ghost" data-l="draw">Draw a card</button><button class="btn ghost" data-l="shuffle">Shuffle</button><button class="btn ghost" data-l="search">Search (move a card)</button><button class="btn ghost" data-l="mill">Mill 1</button><button class="btn ghost" data-l="top">Look at top 3</button></div>` : ''}
-      <div class="cardgrid">${shown.map((c) => (c.flags?.faceDown && c.owner !== this.me && c.flags.playBy !== this.me ? '<div class="card mini"><p class="empty">Face-down card</p></div>' : this.cardHtml(c, { mini: true }))).join('') || (zone === 'library' ? '' : '<p class="empty">Empty</p>')}</div>`, { tall: true });
+      ${zone === 'library' && p === this.me ? `<div class="acts"><button class="btn ghost" data-l="draw">Draw a card</button><button class="btn ghost" data-l="shuffle">Shuffle</button><button class="btn ghost" data-l="search">Search (move a card)</button><button class="btn ghost" data-l="mill">Mill 1</button><button class="btn ghost" data-l="top">Look at top 3</button></div>` : ''}
+      <div class="cardgrid zonegrid">${shown.map((c) => (c.flags?.faceDown && c.owner !== this.me && c.flags.playBy !== this.me ? '<div class="card mini"><p class="empty">Face-down card</p></div>' : this.cardHtml(c, { mini: true }))).join('') || (zone === 'library' ? '' : '<p class="empty">Empty</p>')}</div>`, { tall: true });
     s.el.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-l]');
       const cardEl = e.target.closest('[data-card]');
