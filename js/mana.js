@@ -323,7 +323,7 @@ export async function executePayment(game, player, plan) {
     if (c.sacSelf) await game.sacrifice(s.perm);
   }
   if (plan.lifePaid) game.loseLife(player, plan.lifePaid, null, true);
-  player.lastSpent = plan.spent || [];
+  player.lastSpent = plan.spent || []; player.lastTreasure = (plan.sources || []).some((s) => s.perm?.def?.subtypes?.includes('treasure')); // v1.170: Rain of Riches
   // v1.158: expend (700.14) — "when you spend your Nth total mana in a turn".
   if (player.lastSpent.length) { const was = player.spentTurn?.turn === game.turn ? player.spentTurn.n : 0; const now = was + player.lastSpent.length; player.spentTurn = { turn: game.turn, n: now }; for (let i = was + 1; i <= Math.min(now, 20); i++) game.queueEvent?.('expend', { player, n: i }); }
   player.pool.push(...plan.floating);

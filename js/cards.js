@@ -520,6 +520,15 @@ rule(/^(?:you may )?gain 1 life for each of that spell's colors$/, () => ({ type
 rule(/^station ~$/, () => ({ type: 'station' }));
 // A first paragraph read as a whole, then the rest of the spell (null when the rest isn't understood).
 const withRest = (rest, first) => { const t = (rest || '').trim(); if (!t) return first; const r = parseEffectText(t); return r.effects.length && !r.unhandled.length ? [...first, ...r.effects] : null; };
+// ---- v1.170 (fourth part) ----
+rule(/^if that creature is an? ([a-z]+), it gets \+(\d+)\/\+(\d+) until end of turn$/, (m) => (isSubtype(m[1]) ? { type: 'pump', p: `+${m[2]}`, t: `+${m[3]}`, keywords: [], onPrev: true, cond: { k: 'prevSub', sub: m[1] } } : null)); // Kaseto
+rule(/^target player shuffles any number of target cards from their graveyard into their library$/, () => ({ type: 'loamShuffle', target: { playersOnly: true, count: 1, types: [] } })); // Loaming Shaman
+rule(/^draw a card for each creature target player controls, then draw a card for each creature another target player controls$/, () => ({ type: 'drawPerTheirs', target: { playersOnly: true, count: 2, types: [] } })); // Biomantic Mastery
+rule(/^(gain control of )up to one (target (?:artifact|creature|enchantment|permanent) for as long as you control ~)$/, (m) => { const f = [parseOne(m[1] + m[2])].flat(); return f.length === 1 && f[0]?.target ? { ...f[0], target: { ...f[0].target, upTo: true } } : null; }); // Pyreswipe Hawk
+rule(/^add \{([wubrg])\} or \{([wubrg])\}$/, (m) => ({ type: 'addMana', n: 1, combo: [m[1].toUpperCase(), m[2].toUpperCase()] })); // Domri, Anarch of Bolas
+rule(/^creature spells you cast this turn can't be countered$/, () => ({ type: 'creaturesUncounter' }));
+rule(/^if there are cards exiled with (?:it|~), you may play one of them without paying its mana cost$/, () => ({ type: 'playHideaway', pick: true })); // Evercoat Ursine
+rule(/^each player draws cards equal to the amount of damage dealt to ~ this turn by sources they controlled$/, () => ({ type: 'drawPerDamageToMe' })); // Grothama
 // ---- v1.170 (third part) ----
 rule(/^return all creatures to their owners' hands except for ([a-z, ]+)$/, (m) => { const subs = m[1].split(/,? and |, /).map((w) => w.trim().replace(/^octopuses$/, 'octopus').replace(/^merfolk$/, 'merfolk').replace(/(?<!u)s$/, '')).filter(Boolean); return subs.every((w) => isSubtype(w)) ? { type: 'bounceWhere', except: subs } : null; }); // Whelming Wave, Slinn Voda
 rule(/^distribute x \+1\/\+1 counters among it and any number of commanders$/, () => ({ type: 'distributeAmong', n: 'x', commanders: true })); // Stumpsquall Hydra
@@ -1253,6 +1262,13 @@ const WHOLE = [
   [/^choose a player with the most life or tied for most life\. target creature can't be blocked by creatures that player controls this turn\.?$/i, () => [{ type: 'noBlockFrom', target: parseTarget('target creature') }]], // The Black Gate
   [/^each opponent draws a card\. you draw a card for each card drawn this way\.?$/i, () => [{ type: 'oppsDrawYou' }]], // Struggle for Project Purity
   [/^(?:you may )?return a nonland permanent you own to your hand\. if you do, draw a card\.?$/i, () => [{ type: 'returnOwnDraw' }]], // Phenomenon Investigators
+  // ---- v1.170 (fourth part) ----
+  [/^exile all creatures you control\. then create that many (.+? creature tokens(?: with [a-z, ]+)?)\.?$/i, (m) => { const f = [parseOne(`create x ${m[1].toLowerCase()}`)].flat(); return f.length === 1 && f[0]?.type === 'token' ? [{ type: 'dragonsIn', token: { ...f[0], n: 1 } }] : null; }], // Day of the Dragons
+  [/^sacrifice all ([a-z]+?)s you control\. then return the exiled cards to the battlefield under your control\.?$/i, (m) => (isSubtype(m[1].toLowerCase()) ? [{ type: 'dragonsOut', sub: m[1].toLowerCase() }] : null)],
+  [/^reveal the top x cards of your library, where x is that spell's mana value\. you may cast a spell with mana value x or less from among cards revealed this way without paying its mana cost\. put the rest on the bottom of your library in a random order\.?$/i, () => [{ type: 'castFromTop', n: 'mv', filter: '', cap: 'mv' }]], // Sunbird's Invocation
+  [/^for each creature attacking you or a planeswalker you control, create a token that's a copy of that creature and that's blocking that creature\. exile those tokens at end of combat\.?$/i, () => [{ type: 'mirrorMatch' }]],
+  [/^until end of turn, target creature loses all abilities and becomes a (white|blue|black|red|green) ([a-z]+) with base power and toughness (\d+)\/(\d+)\.\s*(draw a card)?\.?$/i, (m) => [{ type: 'snakeform', color: COLOR_WORDS[m[1].toLowerCase()], sub: m[2].toLowerCase(), p: +m[3], t: +m[4], target: parseTarget('target creature') }, ...(m[5] ? [{ type: 'draw', n: 'a', who: 'you' }] : [])]], // Snakeform
+  [/^exile all creatures you control\. at the beginning of the next end step, reveal cards from the top of your library until you reveal that many creature cards, put all creature cards revealed this way onto the battlefield, then shuffle the rest of the revealed cards into your library\.?$/i, () => [{ type: 'syntheticDestiny' }]],
   // ---- v1.170 (third part) ----
   [/^return each creature your opponents control with toughness x or less to its owner's hand, where x is the number of islands you control\.?$/i, () => [{ type: 'bounceWhere', opp: true }]], // Scourge of Fleets
   [/^tap up to (\w+) target creatures\. those creatures don't untap during their controllers' untap steps for as long as you control ~\.?$/i, (m) => [{ type: 'tap', target: { types: ['creature'], controller: null, count: wordToNum(m[1].toLowerCase(), 4), upTo: true } }, { type: 'freezeWhile', onPrev: true }]], // Shipbreaker Kraken
@@ -4581,6 +4597,12 @@ function parseStatic(l) {
   if ((m = /^(creatures with (?:flying|trample|haste)|creatures without (?:flying|defender)|creatures with power (?:\d+) or (?:greater|less)) can't attack you(?: or planeswalkers you control)?$/.exec(l))) { const f = parseGroup(m[1]); if (f) return { kind: 'groupNoAttackYou', filter: f }; } // v1.165: Sandwurm Convergence
   if ((m = /^creatures named ([a-z' ]+) can't attack you(?: or planeswalkers you control)?$/.exec(l))) return { kind: 'namedNoAttackYou', name: m[1] }; // v1.164: Rite of the Raging Storm
   if (/^if you would draw a card, you may instead choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind\. put that card into your hand and put all other cards revealed this way on the bottom of your library in any order$/.test(l)) return { kind: 'abundance' };
+  // ---- v1.170 (fourth part) ----
+  if (/^during your turn, each non-equipment artifact and non-aura enchantment you control with mana value 4 or greater is a 4\/4 elemental creature in addition to its other types and has indestructible, haste, and "whenever (?:~|this creature) deals combat damage to a player, draw a card\.?"$/.test(l)) return { kind: 'bello', minMv: 4, pt: [4, 4] };
+  if (/^other creatures have "whenever ~ attacks, you may have it fight ~\.?"$/.test(l)) return { kind: 'groupGrant', filter: { types: ['creature'], other: true }, grant: { triggers: [{ on: [{ event: 'attacks', self: true }], optional: false, oncePerTurn: false, effects: [{ type: 'fightGrothama' }], unhandled: [], text: 'Whenever this creature attacks, you may have it fight Grothama.' }], activated: [], mana: [], unhandled: [] } };
+  if (/^if a creature you control would deal damage to a permanent or player, it deals double that damage to that permanent or player instead$/.test(l)) return { kind: 'dmgSwing', mine: true }; // Gratuitous Violence
+  if (/^the first spell you cast each turn that mana from a treasure was spent to cast has cascade$/.test(l)) return { kind: 'treasureCascade' }; // Rain of Riches
+  if (/^all creatures able to block ~ or enchanted creature do so$/.test(l)) return [{ kind: 'selfKeyword', keywords: ['lure'] }, { kind: 'attached', p: 0, t: 0, keywords: ['lure'] }]; // Noble Quarry
   // ---- v1.170 (third part) ----
   if ((m = /^all lands are (plains|islands|swamps|mountains|forests) in addition to their other types$/.exec(l))) return { kind: 'allLandsType', sub: m[1] === 'plains' ? 'plains' : m[1].replace(/s$/, '') }; // Stormtide Leviathan
   if (/^creatures without flying or islandwalk can't attack$/.test(l)) return { kind: 'onlyKwAttack', kws: ['flying', 'islandwalk'] };
