@@ -8024,6 +8024,12 @@ if (haveRD) {
     const [g5, a5, b5] = start(); g5.turn = 2; await onField(g5, a5, R('Tiller Engine')); const tl = await enters(g5, a5, reads(card('Tl', 'Land', 'This land enters tapped.\n{T}: Add {G}.'))); assert.ok(!tl.tapped); await onField(g5, a5, R('Xyris, the Writhing Storm')); g5.active = 1; await g5.runPhase(b5, 'draw'); await run2(g5); assert.equal(count(a5, 'Snake'), 0); await g5.draw(b5, 2); await run2(g5); assert.equal(count(a5, 'Snake'), 2);
     const [g6, a6] = start(); g6.turn = 2; a6.isAI = false; a6.hand.splice(0); for (const n of ['H1', 'H2']) inZone(g6, a6, bear(n), 'hand'); const bb = await onField(g6, a6, R('Byway Barterer')); const ef = bb.def.triggers[0].effects; over(a6, { yesNo: async () => false }); await g6.runEffects(ef, { source: bb, controller: a6, targets: [] }); assert.equal(a6.hand.length, 2, 'no discard, no cards'); over(a6, { yesNo: async () => true }); await g6.runEffects(ef, { source: bb, controller: a6, targets: [] }); assert.equal(a6.hand.length, 2); assert.equal(a6.graveyard.filter((c) => /^H/.test(c.def.name)).length, 2);
   });
+
+  await test('v1.170: Wheel of Fortune, Dragon Mage and friends discard the old hand; Dark Deal draws one less', async () => {
+    const [g, a, b] = start(); g.turn = 2; for (const q of [a, b]) for (const n of ['O1', 'O2']) inZone(g, q, bear(n), 'hand'); const own = [...a.hand, ...b.hand]; await g.runEffects(R('Wheel of Fortune').spell.effects, { source: null, controller: a, targets: [] }); assert.ok(own.length && own.every((c) => c.zone === 'graveyard')); assert.equal(a.hand.length, 7); assert.equal(b.hand.length, 7);
+    for (const n of ['Dragon Mage', 'Sensation Gorger']) assert.ok(R(n).triggers[0].effects.some((e) => e.type === 'draw' && e.discardFirst), n);
+    b.hand.splice(0); await g.runEffects(R('Dark Deal').spell.effects, { source: null, controller: a, targets: [] }); assert.equal(a.hand.length, 6); assert.equal(b.hand.length, 0);
+  });
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

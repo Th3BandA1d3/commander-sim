@@ -1073,7 +1073,8 @@ rule(new RegExp(`^exile the top ${NUM} cards? of your library$`), (m) => ({ type
 rule(new RegExp(`^put ${NUM} \\+1/\\+1 counters? on each (other )?creature you control$`), (m) => ({ type: 'counters', n: m[1], who: 'allYours', other: !!m[2] }));
 rule(/^(?:you )?create a token that's a copy of (target .+|~)$/, (m) => ({ type: 'copyToken', ...(m[1] === '~' ? { who: 'self' } : { target: parseTarget(m[1]) }) }));
 rule(/^return (target .+?) to the battlefield under (its owner's|your) control$/, () => null);
-rule(new RegExp(`^each player (?:discards their hand, then )?draws ${NUM} cards?$`), (m) => ({ type: 'draw', n: m[1], who: 'each' }));
+rule(new RegExp(`^each player (discards their hand, then )?draws ${NUM} cards?$`), (m) => ({ type: 'draw', n: m[2], who: 'each', ...(m[1] ? { discardFirst: true } : {}) })); // v1.170: Wheel of Fortune, Dragon Mage… — the hands really are discarded now
+rule(/^each player discards all the cards in their hand, then draws that many cards minus one$/, () => ({ type: 'windfall', minusOne: true })); // Dark Deal
 rule(new RegExp(`^each opponent loses ${NUM} life and you gain life equal to the life lost this way$`), (m) => [{ type: 'loseLife', n: m[1], who: 'eachOpponent' }, { type: 'gainLife', n: m[1], perOpponent: true }]);
 rule(/^untap all (creatures|lands|permanents) you control$/, (m) => ({ type: 'untapAll', types: m[1] }));
 rule(/^tap all creatures your opponents control$/, () => ({ type: 'tapAllOpp' }));

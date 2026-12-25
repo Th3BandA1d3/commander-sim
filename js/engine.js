@@ -5703,7 +5703,7 @@ export class Game {
       case 'pumpNotChosen': { const ty = ctx.memo?.chosenType || source?.flags?.chosenType; for (const p of this.allPerms()) if (this.isCreature(p) && !(ty && this.hasSubtype(p, ty))) p.temp.push({ p: this.signed(e.p, x), t: this.signed(e.t, x) }); this.log(`Creatures that aren't ${ty || 'the chosen type'} get ${e.p}/${e.t} until end of turn.`); return; }
       case 'eachChooseType': { ctx.memo.chosenTypes = []; for (const q of this.alive) { const ty = await this.pickCreatureType(q, source, `${source?.def?.name || 'Each player'}: choose a creature type`); if (ty) ctx.memo.chosenTypes.push(ty); } this.log(`Chosen creature types: ${ctx.memo.chosenTypes.join(', ') || 'none'}.`); return; }
       case 'destroyNotChosen': { const ts = ctx.memo?.chosenTypes || []; const list = this.allPerms().filter((p) => this.isCreature(p) && !ts.some((ty) => this.hasSubtype(p, ty))); this.log(`Destroying ${list.length} creature(s).`); for (const p of list) { p.flags.regen = null; await this.destroy(p); } return; }
-      case 'windfall': { const n2 = Math.max(0, ...this.alive.map((q) => q.hand.length)); for (const q of this.alive) for (const c of [...q.hand]) await this.moveCard(c, 'graveyard'); for (const q of this.alive) await this.draw(q, n2); this.log(`Each player discards their hand and draws ${n2}.`); return; }
+      case 'windfall': if (e.minusOne) { const ks = this.alive.map((q) => [q, q.hand.length]); for (const [q] of ks) for (const c of [...q.hand]) await this.moveCard(c, 'graveyard'); for (const [q, k] of ks) if (k > 1) await this.draw(q, k - 1); this.log('Each player discards their hand and draws that many minus one.'); return; } { const n2 = Math.max(0, ...this.alive.map((q) => q.hand.length)); for (const q of this.alive) for (const c of [...q.hand]) await this.moveCard(c, 'graveyard'); for (const q of this.alive) await this.draw(q, n2); this.log(`Each player discards their hand and draws ${n2}.`); return; }
       case 'tempTop': pl.tempTop = { turn: this.turn, st: { ...e.st } }; this.log(`${pl.name} may play from the top of their library this turn.`); return;
       case 'tempTopCitadel': if (pl.tempTop?.turn === this.turn) pl.tempTop.st.citadel = true; return;
       case 'lookTop': ctx.memo.looked = pl.library.slice(-n).reverse(); return;
@@ -6444,6 +6444,7 @@ export class Game {
       }
       case 'draw': {
         const who = e.who === 'prev' ? (ctx.memo?.prev || []).map((q) => q.controller) : this.whoList(e, ctx, pl, players, source);
+        if (e.discardFirst) for (const p of who) { const k = p.hand.length; for (const c of [...p.hand]) await this.moveCard(c, 'graveyard'); this.log(`${p.name} discards their hand (${k}).`); } // v1.170: Wheel of Fortune
         for (const p of who) { if (e.theyMay && !p.isAI && !(await p.ctrl.yesNo(this, p, `Draw ${n === 1 ? 'a card' : n + ' cards'} (${source?.def?.name || 'an effect'})?`, source))) continue; await this.draw(p, n); this.log(`${p.name} draws ${n}.`); } // v1.135: theyMay — "Target opponent may draw a card"
         return;
       }
