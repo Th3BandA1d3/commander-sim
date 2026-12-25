@@ -2059,21 +2059,21 @@ export class HumanController {
   }
 
   // "Choose a creature type" (v1.52): your deck's types first, then every type, with a search box.
-  async chooseCreatureType(g, pl, { title, suggestions = [] } = {}) {
+  async chooseCreatureType(g, pl, { title, suggestions = [], names = false } = {}) {
     if (this.view.dead) return new Promise(() => {});
     const cap = (t) => t.replace(/(^|[\s-])([a-z])/g, (m, a, b) => a + b.toUpperCase());
     const top = suggestions.slice(0, 12);
-    const all = [...new Set([...suggestions, ...CREATURE_TYPES])].sort();
+    const all = [...new Set([...suggestions, ...(names ? [] : CREATURE_TYPES)])].sort();
     return new Promise((resolve) => {
       const s = sheet(`<h3>${h(title || 'Choose a creature type')}</h3>
-        ${top.length ? `<p class="hint">Types in your deck</p><div class="typechips">${top.map((t) => `<button class="btn ghost chip" data-t="${h(t)}">${h(cap(t))}</button>`).join('')}</div>` : ''}
-        <input type="search" class="typesearch" placeholder="Search every creature type…" autocomplete="off" aria-label="Search creature types">
+        ${top.length ? `<p class="hint">${names ? "Your opponents' cards" : "Types in your deck"}</p><div class="typechips">${top.map((t) => `<button class="btn ghost chip" data-t="${h(t)}">${h(cap(t))}</button>`).join('')}</div>` : ''}
+        <input type="search" class="typesearch" placeholder="${names ? "Type any card name…" : "Search every creature type…"}" autocomplete="off" aria-label="${names ? "Card name" : "Search creature types"}">
         <div class="typechips typeall"></div>`, { dismissable: false, tall: true });
       const box = s.el.querySelector('.typeall'); const inp = s.el.querySelector('.typesearch');
       const draw = () => {
         const q = inp.value.trim().toLowerCase();
-        const list = q ? all.filter((t) => t.includes(q)) : all;
-        const extra = q && !all.includes(q) ? `<button class="btn go chip" data-t="${h(q)}">Use “${h(cap(q))}”</button>` : '';
+        const list = q ? all.filter((t) => t.toLowerCase().includes(q)) : all;
+        const extra = q && !all.some((t) => t.toLowerCase() === q) ? `<button class="btn go chip" data-t="${h(q)}">Use “${h(cap(q))}”</button>` : '';
         box.innerHTML = extra + list.map((t) => `<button class="btn ghost chip" data-t="${h(t)}">${h(cap(t))}</button>`).join('');
       };
       inp.addEventListener('input', draw); draw();
