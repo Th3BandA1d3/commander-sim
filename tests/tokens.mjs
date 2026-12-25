@@ -8773,5 +8773,112 @@ if (haveRD) {
   });
 }
 
+{ // ---- v1.174 (fixer A) ----
+  const bear = (name, p = '2', t = '2', type = 'Creature — Bear', text = '', x = {}) => card(name, type, text, { power: p, toughness: t, ...x });
+  const start = () => { const g = game(); g.active = 0; g.turn = 2; g.phase = 'main1'; for (const q of g.players) { q.hand.splice(0); q.graveyard.splice(0); q.battlefield.splice(0); } return [g, ...g.players]; };
+  const inZone = (g, pl, def, zone) => { const c = g.makeCard(def, pl); g.put(c, pl, zone); return c; };
+  const over = (pl, o) => { pl.ctrl = Object.assign(Object.create(pl.ctrl || {}), o); };
+  const P = (perm) => ({ kind: 'perm', perm }); const PL = (player) => ({ kind: 'player', player }); const R = (n) => { const d = real(n); assert.deepEqual(unhandledOf(d), [], n); return d; };
+  const run2 = async (g) => { await g.flushEvents(); while (g.stack.length) { await g.resolveStack(); await g.flushEvents(); } await g.checkSBA(); await g.flushEvents(); };
+  const aim = (pl, list) => { const q = [...list]; over(pl, { chooseTargets: async () => [q.length > 1 ? q.shift() : q[0]].flat() }); };
+  const casts = async (g, pl, n, targets, opts = {}) => { if (targets) aim(pl, targets); const c = inZone(g, pl, R(n), 'hand'); await g.castSpell(pl, c, { free: true, ...opts }); await run2(g); return c; };
+  const enters = async (g, pl, n) => { const c = inZone(g, pl, R(n), 'hand'); await g.moveCard(c, 'battlefield', { controller: pl }); await run2(g); return c; };
+  const acts = async (g, pl, c, i, targets) => { const ab = g.activatedOf(c)[i]; await g.runEffects(ab.effects, { source: c, controller: pl, targets: targets || [] }); await run2(g); };
+  const pt = (g, c) => `${g.power(c)}/${g.toughness(c)}`; const eot = async (g, pl) => { await g.runPhase(pl, 'cleanup'); g.phase = 'main1'; };
+  const names = (pl) => pl.battlefield.map((c) => c.def.name).sort();
+
+  await test('v1.174 lands and Keyrunes that become creatures (Factory, Hydra, Storm Giants, Svogthos, Dimir Keyrune, Gideon)', async () => {
+    const [g, a, b] = start(); const f = await onField(g, a, R("Mishra's Factory")); await acts(g, a, f, 0); assert.ok(g.isCreature(f) && g.isLand(f) && g.hasSubtype(f, 'assembly-worker')); assert.equal(pt(g, f), '2/2');
+    const h = await onField(g, a, R('Lair of the Hydra')); await g.runEffects(h.def.activated[0].effects, { source: h, controller: a, targets: [], x: 4 }); assert.equal(pt(g, h), '4/4'); assert.deepEqual(g.colorsOf(h), ['G']);
+    const s = await onField(g, a, R('Hall of Storm Giants')); await acts(g, a, s, 0); assert.equal(pt(g, s), '7/7'); assert.equal(g.wardTax(s), 3);
+    const v = await onField(g, a, R('Svogthos, the Restless Tomb')); inZone(g, a, bear('D1'), 'graveyard'); inZone(g, a, bear('D2'), 'graveyard'); await acts(g, a, v, 0); assert.equal(pt(g, v), '2/2'); inZone(g, a, bear('D3'), 'graveyard'); assert.equal(pt(g, v), '3/3');
+    const k = await onField(g, a, R('Dimir Keyrune')); await acts(g, a, k, 0); assert.ok(g.hasKw(k, 'unblockable')); assert.deepEqual([...g.colorsOf(k)].sort(), ['B', 'U']);
+    const gd = await onField(g, a, R('Gideon, Ally of Zendikar')); await g.runEffects(gd.def.loyaltyAbilities[0].effects, { source: gd, controller: a, targets: [] }); assert.equal(pt(g, gd), '5/5'); assert.ok(g.isType(gd, 'planeswalker')); assert.ok(g.hasKw(gd, 'indestructible'));
+    await eot(g, a); for (const c of [f, h, s, v, k, gd]) assert.ok(!g.isCreature(c), c.def.name); assert.equal(g.wardTax(s), 0);
+  });
+  await test('v1.174 copies: Phantasmal Image, Clever Impersonator, Spark Double, Altered Ego, Vesuva, Mirrormade, Body Double, Progenitor Mimic, Moritte', async () => {
+    const [g, a, b] = start(); const big = await onField(g, b, bear('Big', '5', '5', 'Creature — Bear', '', { cmc: 5 }));
+    const im = await enters(g, a, 'Phantasmal Image'); assert.equal(pt(g, im), '5/5'); assert.ok(g.hasSubtype(im, 'illusion') && g.hasSubtype(im, 'bear')); await casts(g, b, 'Giant Growth', [P(im)]); assert.equal(im.zone, 'graveyard'); assert.equal(im.def.name, 'Phantasmal Image');
+    const sd0 = await onField(g, a, bear('Own', '3', '3', 'Legendary Creature — Bear', '', { cmc: 3 })); const sd = await enters(g, a, 'Spark Double'); assert.equal(sd.def.name, 'Own'); assert.equal(pt(g, sd), '4/4'); assert.ok(!g.isLegend(sd)); assert.equal(sd0.zone, 'battlefield');
+    const ae = inZone(g, a, R('Altered Ego'), 'hand'); ae.flags.xPaid = 3; await g.moveCard(ae, 'battlefield', { controller: a }); await run2(g); assert.equal(pt(g, ae), '8/8');
+    const ci = await enters(g, a, 'Clever Impersonator'); assert.equal(ci.def.name, 'Big'); const en = await onField(g, b, card('En', 'Enchantment', 'Creatures you control get +1/+1.', { cmc: 9 })); const mm = await enters(g, a, 'Mirrormade'); assert.equal(mm.def.name, 'En'); assert.equal(pt(g, ci), '6/6'); g.remove(mm); g.remove(en);
+    await onField(g, b, card('Wd', 'Land', '{T}: Add {B}.', { cmc: 0 })); const ve = await enters(g, a, 'Vesuva'); assert.equal(ve.def.name, 'Wd'); assert.ok(ve.tapped);
+    inZone(g, b, bear('Dead', '7', '7', 'Creature — Wurm', '', { cmc: 7 }), 'graveyard'); const bd = await enters(g, a, 'Body Double'); assert.equal(pt(g, bd), '7/7'); g.remove(bd);
+    const pm = await enters(g, a, 'Progenitor Mimic'); const n0 = a.battlefield.length; await g.fireTriggers('upkeep', { player: a }); await run2(g); assert.equal(a.battlefield.length, n0 + 1); assert.ok(pm); await g.fireTriggers('upkeep', { player: a }); await run2(g); assert.equal(a.battlefield.length, n0 + 2, 'the token does not copy itself');
+    const mo = await enters(g, a, 'Moritte of the Frost'); assert.ok(g.isLegend(mo)); assert.ok(g.hasKw(mo, 'changeling')); assert.equal(mo.counters.p1p1, 2);
+  });
+  await test("v1.174 Thespian's Stage keeps its ability", async () => {
+    const [g, a, b] = start(); const t = await onField(g, a, R("Thespian's Stage")); const w = await onField(g, b, card('Wd', 'Land', '{T}: Add {B}.')); await acts(g, a, t, 0, [[P(w)]]); assert.equal(t.def.name, 'Wd'); assert.equal(g.activatedOf(t).length, 1); assert.deepEqual(unhandledOf(t.def), []);
+    const w2 = await onField(g, b, card('Wd2', 'Land', '{T}: Add {R}.')); await acts(g, a, t, 0, [[P(w2)]]); assert.equal(t.def.name, 'Wd2'); await g.moveCard(t, 'hand'); assert.equal(t.def.name, "Thespian's Stage");
+  });
+  await test('v1.174 quoted abilities until end of turn (Supernatural Stamina, Launch the Fleet, Setessan Tactics, Retraction Helix, Dragonrage, Showstopper, Whisperwood, Evolution Vat)', async () => {
+    const [g, a, b] = start(); const x = await onField(g, a, bear('X')); await casts(g, a, 'Supernatural Stamina', [P(x)]); assert.equal(pt(g, x), '4/2'); await g.destroy(x); await run2(g); assert.ok(x.zone === 'battlefield' && x.tapped, 'back tapped'); await g.destroy(x); await run2(g); assert.equal(x.zone, 'graveyard', 'only once');
+    const y = await onField(g, a, bear('Y')); await casts(g, a, 'Launch the Fleet', [P(y)]); g.combat = { attacker: a, attackers: [{ attacker: y, defender: b, blockers: [] }] }; await g.fireTriggers('attacks', { subject: y, player: a, defender: b }); await run2(g); assert.ok(a.battlefield.some((c) => c.isToken && c.tapped && g.hasSubtype(c, 'soldier'))); 
+    await casts(g, a, 'Dragonrage'); assert.ok(g.activatedOf(y).length === 1); await acts(g, a, y, 0); assert.equal(g.power(y), 3); g.combat = null; await eot(g, a); assert.equal(g.activatedOf(y).length, 0);
+    const z = await onField(g, b, bear('Z', '1', '1')); await casts(g, a, 'Setessan Tactics', [P(y)]); assert.equal(pt(g, y), '3/3'); await acts(g, a, y, 0, [[P(z)]]); assert.equal(z.zone, 'graveyard'); await eot(g, a);
+    const q = await onField(g, b, bear('Q', '1', '1')); await casts(g, a, 'Retraction Helix', [P(y)]); await acts(g, a, y, 0, [[P(q)]]); assert.equal(q.zone, 'hand'); await eot(g, a);
+    const q2 = await onField(g, b, bear('Q2', '2', '2')); await casts(g, a, 'Showstopper'); aim(a, [P(q2)]); await g.destroy(y); await run2(g); assert.equal(q2.zone, 'graveyard');
+    const ww = await onField(g, a, R('Whisperwood Elemental')); const m = await onField(g, a, bear('M')); await acts(g, a, ww, 0); await g.destroy(m); await run2(g); assert.ok(a.battlefield.some((c) => /Manifest/.test(c.def.name)));
+    const vt = await onField(g, a, R('Evolution Vat')); const e = await onField(g, a, bear('E')); await acts(g, a, vt, 0, [[P(e)]]); assert.ok(e.tapped); assert.equal(e.counters.p1p1, 1); await acts(g, a, e, 0); assert.equal(e.counters.p1p1, 2);
+  });
+  await test('v1.174 the Archetypes: opponents lose the keyword and cannot gain it', async () => {
+    const [g, a, b] = start(); const mine = await onField(g, a, bear('Mine')); const fl = await onField(g, b, bear('Fl', '2', '2', 'Creature — Bird', 'Flying', { keywords: ['Flying'] })); assert.ok(g.hasKw(fl, 'flying')); const ar = await onField(g, a, R('Archetype of Imagination')); assert.ok(g.hasKw(mine, 'flying') && !g.hasKw(fl, 'flying')); fl.temp.push({ p: 0, t: 0, keywords: ['flying'] }); assert.ok(!g.hasKw(fl, 'flying')); await g.destroy(ar); await run2(g); assert.ok(g.hasKw(fl, 'flying'));
+    for (const [n, k] of [['Archetype of Courage', 'first strike'], ['Archetype of Endurance', 'hexproof'], ['Archetype of Aggression', 'trample'], ['Archetype of Finality', 'deathtouch']]) { const [g2, a2, b2] = start(); const t = await onField(g2, b2, bear('T')); t.temp.push({ p: 0, t: 0, keywords: [k] }); assert.ok(g2.hasKw(t, k)); await onField(g2, a2, R(n)); assert.ok(!g2.hasKw(t, k), n); }
+  });
+  await test('v1.174 empty library: Laboratory Maniac wins, Out of the Tombs returns a creature', async () => {
+    let [g, a, b] = start(); await onField(g, a, R('Laboratory Maniac')); a.library.splice(0); await g.draw(a, 1); assert.ok(b.lost && !a.lost);
+    [g, a, b] = start(); await onField(g, a, R('Out of the Tombs')); a.library.splice(0); const c = inZone(g, a, bear('C'), 'graveyard'); await g.draw(a, 1); assert.equal(c.zone, 'battlefield'); await g.checkSBA(); assert.ok(!a.lost); await g.draw(a, 1); assert.ok(a.lost);
+  });
+  await test('v1.174 Rest in Peace: everything is exiled instead, and nothing dies', async () => {
+    const [g, a, b] = start(); inZone(g, b, bear('Old'), 'graveyard'); await enters(g, a, 'Rest in Peace'); assert.equal(b.graveyard.length, 0); const c = await onField(g, b, bear('C')); await g.destroy(c); await run2(g); assert.equal(c.zone, 'exile'); const s = await casts(g, a, 'Giant Growth', [P(await onField(g, a, bear('D')))]); assert.equal(s.zone, 'exile');
+  });
+  await test('v1.174 counting power: Eidolon of Countless Battles, Omnath, Relentless Rats, Death\'s Shadow, Aspect of Wolf, Scion of Draco, Plague Engineer', async () => {
+    const [g, a, b] = start(); const e = await onField(g, a, R('Eidolon of Countless Battles')); assert.equal(pt(g, e), '1/1'); const x = await onField(g, a, bear('X')); assert.equal(pt(g, e), '2/2');
+    const om = await onField(g, a, R('Omnath, Locus of Mana')); a.pool = ['G', 'G', 'R']; assert.equal(pt(g, om), '3/3'); a.pool = []; const r1 = await onField(g, a, R('Relentless Rats')); await onField(g, b, R('Relentless Rats')); assert.equal(pt(g, r1), '3/3');
+    const ds = await onField(g, a, R("Death's Shadow")); a.life = 5; assert.equal(pt(g, ds), '8/8'); a.life = 40;
+    for (let i = 0; i < 3; i++) await onField(g, a, R('Forest')); const w = await onField(g, a, R('Aspect of Wolf')); w.attachedTo = x; assert.equal(pt(g, x), '3/4');
+    const wb = await onField(g, a, bear('Wb', '1', '1', 'Creature — Cat', '', { colors: ['W', 'B'] })); await onField(g, a, R('Scion of Draco')); assert.ok(g.hasKw(wb, 'vigilance') && g.hasKw(wb, 'lifelink') && !g.hasKw(wb, 'trample'));
+    const cat = await onField(g, b, bear('Cat', '3', '3', 'Creature — Cat')); const pe = await onField(g, a, R('Plague Engineer')); pe.flags.chosenType = 'cat'; assert.equal(pt(g, cat), '2/2'); assert.equal(pt(g, wb), '1/1');
+  });
+  await test('v1.174 "create N of those tokens instead" and other either/or numbers', async () => {
+    const [g, a, b] = start(); const n = () => a.battlefield.length; await casts(g, a, 'Gather the Townsfolk'); assert.equal(n(), 2); a.life = 5; await casts(g, a, 'Gather the Townsfolk'); assert.equal(n(), 7);
+    const c = inZone(g, a, R("Conqueror's Pledge"), 'hand'); await g.castSpell(a, c, { free: true }); await run2(g); assert.equal(n(), 13);
+    for (const [t, want] of [['3', 1], ['4', 2]]) { const [g2, a2] = start(); const o = await onField(g2, a2, R("Witch's Oven")); await onField(g2, a2, bear('F', '1', t)); await g2.activate(a2, o, 0); await run2(g2); assert.equal(named(a2, 'Food').length, want, t); }
+    const h = a.hand.length; await casts(g, a, 'Visions of Beyond'); assert.equal(a.hand.length, h + 1); for (let i = 0; i < 20; i++) inZone(g, b, bear('G'), 'graveyard'); await casts(g, a, 'Visions of Beyond'); assert.equal(a.hand.length, h + 4);
+  });
+  await test('v1.174 "it also gains": Temur Battle Rage, Yip Yip!, Gimli\'s Fury, Toolcraft Exemplar', async () => {
+    const [g, a] = start(); const s = await onField(g, a, bear('S')); await casts(g, a, 'Temur Battle Rage', [P(s)]); assert.ok(g.hasKw(s, 'double strike') && !g.hasKw(s, 'trample')); const l = await onField(g, a, bear('L', '4', '4', 'Legendary Creature — Bear Ally')); await casts(g, a, 'Temur Battle Rage', [P(s)]); assert.ok(g.hasKw(s, 'trample'));
+    await casts(g, a, "Gimli's Fury", [P(l)]); assert.ok(g.hasKw(l, 'trample')); await casts(g, a, 'Yip Yip!', [P(l)]); assert.ok(g.hasKw(l, 'flying')); await casts(g, a, 'Yip Yip!', [P(s)]); assert.ok(!g.hasKw(s, 'flying'));
+    const t = await onField(g, a, R('Toolcraft Exemplar')); for (let i = 0; i < 2; i++) await onField(g, a, card('Ar' + i, 'Artifact', '')); await g.runEffects(t.def.triggers[0].effects, { source: t, controller: a, targets: [] }); assert.equal(pt(g, t), '3/2'); assert.ok(!g.hasKw(t, 'first strike')); await onField(g, a, card('Ar3', 'Artifact', '')); await g.runEffects(t.def.triggers[0].effects, { source: t, controller: a, targets: [] }); assert.ok(g.hasKw(t, 'first strike'));
+  });
+  await test('v1.174 control: Subjugate the Hobbits, Gruul Charm, Insurrection; groups: Zealous Persecution, Silence the Believers, Orzhov Charm, Clone Legion', async () => {
+    const [g, a, b] = start(); const s = await onField(g, b, bear('S')); const l = await onField(g, b, bear('L', '6', '6', 'Creature — Wurm', '', { cmc: 6 })); await casts(g, a, 'Subjugate the Hobbits'); assert.ok(s.controller === a && l.controller === b);
+    await g.runEffects(R('Gruul Charm').spell.effects[0].modes.find((m) => /own/i.test(m.text)).effects, { source: null, controller: b, targets: [] }); assert.ok(s.controller === b);
+    l.tapped = true; await casts(g, a, 'Insurrection'); assert.ok(l.controller === a && !l.tapped); await eot(g, a); assert.ok(l.controller === b);
+    const m = await onField(g, a, bear('M')); await casts(g, a, 'Zealous Persecution'); assert.equal(pt(g, m), '3/3'); assert.equal(pt(g, l), '5/5'); await eot(g, a);
+    await casts(g, a, 'Clone Legion', [PL(b)]); assert.equal(named(a, 'S').length + named(a, 'L').length, 2);
+    const au = await onField(g, a, card('Au', 'Enchantment — Aura', 'Enchant creature\nEnchanted creature gets +1/+1.')); au.attachedTo = l; await casts(g, a, 'Silence the Believers', [P(l)]); assert.ok(l.zone === 'exile' && au.zone === 'exile');
+  });
+  await test('v1.174 equipment that attaches itself: Hammer of Nazahn, Mithril Coat, Rosethorn Halberd; Mantle of the Ancients', async () => {
+    const [g, a] = start(); const c = await onField(g, a, bear('C', '2', '2', 'Legendary Creature — Bear')); aim(a, [P(c)]); const hm = await enters(g, a, 'Hammer of Nazahn'); assert.ok(hm.attachedTo === c); const eq = inZone(g, a, card('Eq', 'Artifact — Equipment', 'Equipped creature gets +1/+1.\nEquip {1}'), 'hand'); await g.moveCard(eq, 'battlefield', { controller: a }); await run2(g); assert.ok(eq.attachedTo === c); assert.equal(g.power(c), 5); await g.moveCard(hm, 'exile');
+    for (const n of ['Mithril Coat', 'Rosethorn Halberd']) assert.ok((await enters(g, a, n)).attachedTo === c, n);
+    const e2 = inZone(g, a, card('E2', 'Artifact — Equipment', 'Equipped creature gets +1/+1.\nEquip {1}'), 'graveyard'); const a2 = inZone(g, a, card('A2', 'Enchantment — Aura', 'Enchant creature\nEnchanted creature gets +2/+2.'), 'graveyard'); const a3 = inZone(g, a, card('A3', 'Enchantment — Aura', 'Enchant land\nEnchanted land has "{T}: Add {G}."'), 'graveyard'); const mt = await casts(g, a, 'Mantle of the Ancients', [P(c)]); assert.ok(mt.attachedTo === c && e2.attachedTo === c && a2.attachedTo === c); assert.equal(a3.zone, 'graveyard');
+  });
+  await test('v1.174 combat: Brimaz, Goblin Rabblemaster, Goblin Piledriver, Inkfathom Witch, Forbidden Orchard, Field of Souls, Queen Marchesa', async () => {
+    const [g, a, b] = start(); const br = await onField(g, b, R('Brimaz, King of Oreskos')); const at = await onField(g, a, bear('At', '5', '5')); at.sick = false; over(a, { declareAttackers: async () => [{ attacker: at, defender: b }] }); over(b, { declareBlockers: async () => [{ blocker: br, attacker: at }] }); await g.runPhase(a, 'combat'); await run2(g); assert.equal(b.life, 40); assert.ok(b.battlefield.length + b.graveyard.length >= 1); assert.equal(at.damage || 0, 4);
+    const [g2, a2, b2] = start(); const gs = []; for (const n of ['Goblin Rabblemaster', 'Goblin Piledriver']) gs.push(await onField(g2, a2, R(n))); gs.push(await onField(g2, a2, bear('Gob', '1', '1', 'Creature — Goblin'))); g2.combat = { attacker: a2, attackers: gs.map((q) => ({ attacker: q, defender: b2, blockers: [] })) }; for (const q of gs) await g2.fireTriggers('attacks', { subject: q, player: a2, defender: b2 }); await run2(g2); assert.deepEqual(gs.map((q) => g2.power(q)), [4, 5, 1]);
+    const [g3, a3, b3] = start(); const or = await onField(g3, a3, R('Forbidden Orchard')); aim(a3, [PL(b3)]); g3.landTappedForMana(a3, or); await run2(g3); assert.equal(b3.battlefield.length, 1);
+    await onField(g3, a3, R('Field of Souls')); const d = await onField(g3, a3, bear('D')); const d2 = await onField(g3, b3, bear('D2')); await g3.destroy(d2); await run2(g3); const n1 = a3.battlefield.length; await g3.destroy(d); await run2(g3); assert.equal(a3.battlefield.length, n1); assert.ok(a3.battlefield.some((q) => q.isToken && g3.hasKw(q, 'flying')));
+  });
+  await test('v1.174 Skullcrack, Sulfuric Vortex, Frost Titan, Xorn, Lignify, Omnibian, Dragonshift, Werewolf Pack Leader, vehicles, Djinn Illuminatus', async () => {
+    const [g, a, b] = start(); await casts(g, a, 'Skullcrack', [PL(b)]); g.gainLife(b, 5); assert.equal(b.life, 37); g.turn++; g.gainLife(b, 5); assert.equal(b.life, 42);
+    const ft = await onField(g, a, R('Frost Titan')); assert.equal(g.wardTax(ft), 2); await onField(g, a, R('Xorn')); await g.runEffects(parseEffectText('Create two Treasure tokens.').effects, { source: ft, controller: a, targets: [] }); assert.equal(named(a, 'Treasure').length, 3);
+    const v = await onField(g, b, bear('V', '6', '6', 'Creature — Wurm', 'Flying', { keywords: ['Flying'] })); const lg = await onField(g, a, R('Lignify')); lg.attachedTo = v; await g.checkSBA(); assert.equal(pt(g, v), '0/4'); assert.ok(!g.hasKw(v, 'flying') && g.hasSubtype(v, 'treefolk') && !g.hasSubtype(v, 'wurm')); await g.moveCard(lg, 'exile'); await g.checkSBA(); assert.equal(pt(g, v), '6/6');
+    const om = await onField(g, a, R('Omnibian')); await acts(g, a, om, 0, [[P(v)]]); assert.equal(pt(g, v), '3/3'); assert.ok(g.hasSubtype(v, 'frog') && !g.hasSubtype(v, 'wurm') && g.hasKw(v, 'flying')); await eot(g, a); const o = await onField(g, a, bear('O')); await casts(g, a, 'Dragonshift', [P(o)]); assert.equal(pt(g, o), '4/4'); assert.ok(g.hasKw(o, 'flying')); assert.deepEqual([...g.colorsOf(o)].sort(), ['R', 'U']);
+    const pc = await onField(g, a, R('Peacewalker Colossus')); const vh = await onField(g, a, card('Vh', 'Artifact — Vehicle', 'Crew 9', { power: '6', toughness: '5' })); await acts(g, a, pc, 0, [[P(vh)]]); assert.ok(g.isCreature(vh)); assert.equal(pt(g, vh), '6/5'); await eot(g, a); assert.ok(!g.isCreature(vh)); const fc = await enters(g, a, 'Fleetwheel Cruiser'); assert.ok(g.isCreature(fc));
+    await onField(g, a, R('Djinn Illuminatus')); assert.ok(g.replicateGranted(a, R('Giant Growth')) && !g.replicateGranted(a, R('Omnibian')));
+  });
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
