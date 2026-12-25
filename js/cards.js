@@ -546,6 +546,8 @@ rule(/^(create an x\/x [a-z]+ [a-z]+ creature token), where x is the amount of \
 rule(/^(?:you )?get an amount of \{e\} +equal to the amount of mana spent to cast that spell$/, () => ({ type: 'energy', n: 'x', xCount: '@spentOnThat' })); // Aetherflux Conduit
 rule(/^(?:you may )?cast any number of spells from your hand without paying their mana costs$/, () => ({ type: 'castHandFree' }));
 rule(/^double the number of each kind of counter you have$/, () => ({ type: 'doubleMine' })); // Aetheric Amplifier
+// ---- v1.172 (fixer B, part 2) ----
+rule(/^return up to (two|three) permanent cards from among them to your hand$/, (m) => ({ type: 'milledBack', n: wordToNum(m[1], 2) })); // Rickety Gazebo
 // ---- v1.172 (fixer B, part 1) ----
 rule(/^if that spell's power is (\d+) or (greater|less), (.+)$/, (m) => { const r = parseEffectText(m[3] + '.'); return r.effects.length && !r.unhandled.length ? r.effects.map((e) => ({ ...e, cond: { k: 'spellPower', n: +m[1], less: m[2] === 'less' } })) : null; }); // Eshki
 rule(/^(?:you may )?put a permanent card with mana value less than or equal to that damage from your hand onto the battlefield$/, () => ({ type: 'putFromHand', filter: 'permanent', land: true, maxAmt: true })); // Broodcaller Scourge
@@ -4997,7 +4999,7 @@ function parseStatic(l) {
   if ((m = /^as long as your devotion to (white|blue|black|red|green)(?: and (white|blue|black|red|green))? is less than (\w+), ~ isn't a creature$/.exec(l))) return { kind: 'devotionNotCreature', colors: [COLOR_WORDS[m[1]], ...(m[2] ? [COLOR_WORDS[m[2]]] : [])], n: wordToNum(m[3], 5) };
   if (/^(?:rulebreaker — )?a deck with this commander has no maximum deck size$/.test(l)) return { kind: 'noteOnly' };
   if (/^untap ~ during each other player's untap step$/.test(l)) return { kind: 'untapOthers' };
-  { const um = /^untap all (.+?) during each other player's untap step$/.exec(l); const g = um && parseGroup(um[1]); if (g && g.controller === 'you') return { kind: 'untapOthers', group: g }; } // v1.165: Seedborn Muse, Murkfiend Liege
+  { const um = /^untap all (.+?) during each other player's untap step$/.exec(l.replace(/^untap each creature you control /, 'untap all creatures you control ')) /* Prop Room (v1.172) */; const g = um && parseGroup(um[1]); if (g && g.controller === 'you') return { kind: 'untapOthers', group: g }; } // v1.165: Seedborn Muse, Murkfiend Liege
   if (/^each creature gets \+1\/\+1 for each other creature on the battlefield that shares at least one creature type with it$/.test(l)) return { kind: 'coatOfArms' };
   if ((m = /^all ([a-z]+) creatures get \+1\/\+1 for each other \1 on the battlefield$/.exec(l))) return { kind: 'legion', subtype: m[1] };
   if ((m = /^(?:[a-z' ]+ — )?as long as you control your commander, activated abilities of cards in your graveyard cost \{(\d+)\} less to activate\. this effect can't reduce the mana in that ability's activation cost to less than one mana$/.exec(l))) return { kind: 'gyAbilityDiscount', n: +m[1], cond: { k: 'commander' } };

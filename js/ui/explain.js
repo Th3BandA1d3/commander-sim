@@ -180,6 +180,7 @@ const E = {
   bounceTotalMv: (e) => `return any number of nonland permanents with total mana value ${e.max} or less to their owners' hands`,
   skipUntapPlayer: () => 'the target player skips their next untap step',
   unlockDoor: (e) => `unlock ${e.name || 'the other door'}: this Room gets that door's abilities`,
+  milledBack: (e) => `return up to ${e.n || 2} permanent cards among the milled cards to your hand`,
   handBurn: () => 'deals damage to each opponent equal to the number of cards in their hand', oppDragon: () => 'gain control of the target; it has no abilities and can\'t attack or block while this card stays on the battlefield', // v1.172
   stampede: () => 'for each wild vote, the next creature card in your library goes onto the battlefield; for each free vote, you may put a permanent card from your hand onto the battlefield',
   winter: () => 'you may exile cards with four or more card types among them from your graveyard; one permanent card of them enters with a finality counter', grist: (e) => `create the token and mill a card; while that card is ${/^[aeiou]/.test(e.sub || 'insect') ? 'an' : 'a'} ${e.sub || 'insect'}, add a loyalty counter and do it again`,
