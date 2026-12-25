@@ -520,6 +520,16 @@ rule(/^(?:you may )?gain 1 life for each of that spell's colors$/, () => ({ type
 rule(/^station ~$/, () => ({ type: 'station' }));
 // A first paragraph read as a whole, then the rest of the spell (null when the rest isn't understood).
 const withRest = (rest, first) => { const t = (rest || '').trim(); if (!t) return first; const r = parseEffectText(t); return r.effects.length && !r.unhandled.length ? [...first, ...r.effects] : null; };
+// ---- v1.171 (eighth part) ----
+rule(/^target permanent you control gains protection from each of your opponents until end of turn$/, () => ({ type: 'protOpps', target: { types: ['permanent'], controller: 'you', count: 1 } })); // Cliffside Rescuer
+rule(/^prevent all combat damage that would be dealt to you this turn$/, () => ({ type: 'fogMe' })); // Druid's Deliverance
+rule(/^whenever a creature dealt damage this way dies this turn, populate$/, () => ({ type: 'onDieAct', act: 'populate' })); // Ghired's Belligerence
+rule(/^when that creature dies this turn, you get an experience counter$/, () => ({ type: 'onDieAct', act: 'xp' })); // Kelsien
+rule(/^each player who controls the most lands sacrifices two lands$/, () => ({ type: 'tectonic' })); // Tectonic Hellion
+rule(/^counter target spell with \{x\} in its mana cost unless its controller pays \{(\d+)\}$/, (m) => ({ type: 'counter', filter: '', hasX: true, unlessPay: +m[1] })); // Frontline Medic
+rule(/^you choose which creatures block this combat and how those creatures block$/, () => ({ type: 'odric' })); // Odric, Master Tactician
+rule(/^(?:if you do, )?return target creature card with power (\d+) or less from your graveyard to the battlefield tapped and attacking$/, (m) => ({ type: 'alesha', n: +m[1] })); // Alesha
+rule(/^return to your hand all creature cards in your graveyard that were put there from anywhere this turn$/, () => ({ type: 'garna' })); // Garna
 // ---- v1.171 (seventh part) ----
 rule(/^(?:you may )?remove an? ([a-z]+) counter from ~$/, (m) => ({ type: 'rmSelfMay', what: m[1] })); // Sun Droplet
 rule(/^create (two|three) tapped tokens that are copies of ~$/, (m) => ({ type: 'copyToken', who: 'self', n: m[1], tapped: true })); // Skyclave Relic
@@ -1334,6 +1344,12 @@ const WHOLE = [
   [/^choose a player with the most life or tied for most life\. target creature can't be blocked by creatures that player controls this turn\.?$/i, () => [{ type: 'noBlockFrom', target: parseTarget('target creature') }]], // The Black Gate
   [/^each opponent draws a card\. you draw a card for each card drawn this way\.?$/i, () => [{ type: 'oppsDrawYou' }]], // Struggle for Project Purity
   [/^(?:you may )?return a nonland permanent you own to your hand\. if you do, draw a card\.?$/i, () => [{ type: 'returnOwnDraw' }]], // Phenomenon Investigators
+  // ---- v1.171 (eighth part: Primal Genesis, Ruthless Regiment) ----
+  [/^populate\. the token enters tapped and attacking\.?$/i, () => [{ type: 'popAttack' }]], // Ghired
+  [/^create a colorless sculpture artifact creature token with "(?:~|this token)'s power and toughness are each equal to the number of sculptures you control\.?"\.?$/i, () => [{ type: 'sculpture' }]], // Doomed Artisan
+  [/^create a token that's a copy of another target attacking creature and that's tapped and attacking\. exile the token at end of combat\.?$/i, () => [{ type: 'flamerush' }]], // Flamerush Rider
+  [/^you may have that opponent gain control of ~ until end of combat\. if you do, choose a player or planeswalker that opponent is attacking\. ~ is attacking that player or planeswalker\.?$/i, () => [{ type: 'tahngarth' }]], // Tahngarth
+  [/^you may exile another target attacking creature you control\. if you do, reveal cards from the top of your library until you reveal a creature card\. put that card onto the battlefield tapped and attacking and the rest on the bottom of your library in a random order\.?$/i, () => [{ type: 'fireflux' }]], // Fireflux Squad
   // ---- v1.171 (seventh part: Witherbloom Witchcraft, Tinker Time) ----
   [/^you gain (\d+) life\. shuffle ~ and your graveyard into their owner's library\.?$/i, (m) => [{ type: 'gainLife', n: +m[1] }, { type: 'elixir' }]], // Elixir of Immortality
   [/^rather than pay the mana cost of the next spell you cast this turn, you may pay life equal to that spell's mana value\.?$/i, () => [{ type: 'lifeCast' }]], // Marshland Bloodcaster
@@ -4224,6 +4240,10 @@ function parseTriggerWhole(p) {
   if ((m = /^whenever an opponent sacrifices (?:a|an) (nontoken )?(permanent|creature|artifact|land|enchantment), (.+)$/.exec(l))) return trig({ event: 'sacrificed', scope: 'opponent', nontoken: !!m[1], ...(m[2] === 'permanent' ? {} : { types: [m[2]] }) }, m[3]);
   // ---- v1.171 (seventh part) ----
   if (/^at the beginning of your end step, if you gained life this turn, you may cast ~ from your graveyard$/.test(l)) return { on: [{ event: 'endstep', scope: 'you', fromGy: true }], optional: false, oncePerTurn: false, effects: [{ type: 'trudge' }], unhandled: [], text: p }; // Sproutback Trudge
+  // ---- v1.171 (eighth part) ----
+  if ((m = /^whenever an opponent attacks with one or more creatures, if ~ is tapped, (.+)$/.exec(l))) return trig({ event: 'youAttack', scope: 'opponent' }, m[1]); // Tahngarth (the effect checks that it's tapped)
+  if ((m = /^whenever a creature of the chosen type dies, (.+)$/.exec(l))) return trig({ event: 'dies', scope: 'any', types: ['creature'], chosenOf: true }, m[1]); // Species Specialist
+  if (/^whenever one or more creatures attack one of your opponents or a planeswalker they control, those creatures gain menace until end of turn$/.test(l)) return { on: [{ event: 'youAttack', scope: 'any' }], optional: false, oncePerTurn: false, effects: [{ type: 'warmonger' }], unhandled: [], text: p }; // Frontier Warmonger
   // ---- v1.171 (sixth part) ----
   if ((m = /^whenever an? ([a-z]+) card is put into your graveyard from anywhere, (.+)$/.exec(l)) && isSubtype(m[1])) return trig({ event: 'cardToGy', scope: 'you', subtype: m[1] }, m[2]); // Yuma
   if ((m = /^whenever a creature you control without flying dies, (.+)$/.exec(l))) return trig({ event: 'dies', scope: 'you', types: ['creature'], hadNoFlying: true }, m[1]); // Luminous Broodmoth
@@ -4854,6 +4874,13 @@ function parseStatic(l) {
   if ((m = /^(creatures with (?:flying|trample|haste)|creatures without (?:flying|defender)|creatures with power (?:\d+) or (?:greater|less)) can't attack you(?: or planeswalkers you control)?$/.exec(l))) { const f = parseGroup(m[1]); if (f) return { kind: 'groupNoAttackYou', filter: f }; } // v1.165: Sandwurm Convergence
   if ((m = /^creatures named ([a-z' ]+) can't attack you(?: or planeswalkers you control)?$/.exec(l))) return { kind: 'namedNoAttackYou', name: m[1] }; // v1.164: Rite of the Raging Storm
   if (/^if you would draw a card, you may instead choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind\. put that card into your hand and put all other cards revealed this way on the bottom of your library in any order$/.test(l)) return { kind: 'abundance' };
+  // ---- v1.171 (eighth part) ----
+  if ((m = /^([a-z]+?)s you control can't attack or block$/.exec(l)) && isSubtype(m[1])) return { kind: 'ownSubLock', sub: m[1] }; // Doomed Artisan
+  if (/^prevent all damage that would be dealt to creature tokens you control$/.test(l)) return { kind: 'tokenShield' }; // Emmara Tandris
+  if (/^your opponents can't cast spells during combat$/.test(l)) return { kind: 'noOppCastCombat' }; // Marisi
+  if ((m = /^([a-z]+) creatures you control have protection from creatures of the chosen type$/.exec(l)) && isSubtype(m[1])) return { kind: 'subProtChosen', sub: m[1] }; // Riders of Gavony
+  if (/^as ~ becomes attached to a creature, choose a color$/.test(l)) return { kind: 'askColorOnAttach' }; // Sanctuary Blade
+  if ((m = /^equipped creature gets \+(\d+)\/\+(\d+) and has protection from the last chosen color$/.exec(l))) return { kind: 'attached', p: +m[1], t: +m[2], keywords: ['prot:@srcColor'] };
   // ---- v1.171 (seventh part) ----
   if (/^creature spells you cast cost \{x\} less to cast, where x is the amount of life you gained this turn$/.test(l)) return { kind: 'costReduce', filter: 'creature', n: 1, perLife: true }; // Ezzaroot Channeler
   if (/^nonartifact spells you cast have improvise$/.test(l)) return { kind: 'nonArtImprovise' }; // Inspiring Statuary
