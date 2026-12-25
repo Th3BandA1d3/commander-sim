@@ -5453,6 +5453,7 @@ function parseStatic(l) {
   if ((m = /^creatures can't attack you(?: or planeswalkers you control)? unless their controller pays \{(\d+)\} for each (?:creature they control that's attacking you|of those creatures)/.exec(l))) return { kind: 'attackTax', n: +m[1] };
   if (/^lands you control have "\{t\}: add one mana of any colou?r\.?"$/.test(l) || /^lands you control are every basic land type in addition to their other types$/.test(l)) return { kind: 'landsAnyColor' };
   // v1.114: "an additional {G}{G}" (Overgrowth), "two mana in any combination of colors" (Dawn's Reflection).
+  if (/^whenever enchanted (?:land|forest|plains|island|swamp|mountain) is tapped for mana, its controller adds an additional one mana of the chosen colou?r$/.test(l)) return { kind: 'attachedMana', n: 1, color: "chosen" }; // v1.173: Utopia Sprawl
   if ((m = /^whenever enchanted land is tapped for mana, its controller adds an additional \{([wubrgc])\}((?:\{\1\})+)$/.exec(l))) return { kind: 'attachedMana', n: 1 + m[2].length / 3, color: m[1].toUpperCase() };
   if ((m = /^whenever enchanted land is tapped for mana, its controller adds an additional (\w+) mana in any combination of colou?rs$/.exec(l))) return { kind: 'attachedMana', n: wordToNum(m[1], 1), color: null };
   if ((m = /^whenever enchanted land is tapped for mana, its controller adds an additional (one mana of any colou?r|\{([wubrgc])\}|(\w+) mana of any one colou?r)$/.exec(l))) return { kind: 'attachedMana', n: m[4] ? wordToNum(m[4], 1) : 1, color: m[2] ? m[2].toUpperCase() : null };

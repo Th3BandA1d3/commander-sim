@@ -105,7 +105,7 @@ export function manaSources(game, player, opts = {}) {
     if (allType.length && game.isLand(p) && best.a.cost.tap && best.units.length === 1) { const add = allType.map((t) => ({ swamp: 'B', forest: 'G', island: 'U', mountain: 'R', plains: 'W' })[t.sub]); best = { ...best, units: [[...new Set([...best.units[0], ...add])]] }; }
     if (best.a.cost.tap && game.isLand(p)) for (const q of player.battlefield) if (q.flags?.chosenColor && q.def.statics.some((s) => s.kind === 'cagedSun') && best.units.length && best.units.some((u) => u.length === 1 && u[0] === q.flags.chosenColor)) best = { ...best, units: [...best.units, [q.flags.chosenColor]] }; // v1.171: Caged Sun
     if (extraLand.length && best.a.cost.tap && game.isLand(p)) for (const x of extraLand) if (game.hasSubtype(p, x.sub)) best = { ...best, units: [...best.units, [x.color]] };
-    if (best.a.cost.tap && game.isLand(p)) for (const a of auras) if (a.attachedTo === p) for (const s of a.def.statics) if (s.kind === 'attachedMana') best = { ...best, units: [...best.units, ...Array.from({ length: s.n }, () => (s.color ? [s.color] : COLORS))] };
+    if (best.a.cost.tap && game.isLand(p)) for (const a of auras) if (a.attachedTo === p) for (const s of a.def.statics) if (s.kind === 'attachedMana') best = { ...best, units: [...best.units, ...Array.from({ length: s.n }, () => (s.color === 'chosen' ? (a.flags?.chosenColor ? [a.flags.chosenColor] : COLORS) : s.color ? [s.color] : COLORS))] };
     // Infinite colorless mana: a permanent that taps for more {C} than it costs to untap itself
     // (Basalt Monolith + Forsaken Monument: tap for 4, untap for 3). Its owner can loop it as often as they like.
     if (isInfiniteEngine(p, best)) {

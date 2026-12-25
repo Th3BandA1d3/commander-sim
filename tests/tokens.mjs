@@ -8753,6 +8753,15 @@ if (haveRD) {
     const n2 = put('Y'); await g.moveCard(lb, 'exile'); await g.moveCard(lb, 'battlefield', { controller: a }); await run2(g); await act(); assert.equal(can(n2), 3); assert.equal(can(cs), 0, 'the old card is lost to her');
     const g9 = gameFromSnapshot(snapshot(g), { io: g.io, makeCtrl: () => null }); assert.equal(g9.legalActions(g9.players[0]).filter((z) => /^Y/.test(z.card?.def.name || '')).length, 3);
   });
+
+  await test('v1.173 "Enchant Forest / Mountain you control / tapped creature / creature with another Aura": an Aura only goes on what its text says', async () => {
+    const [g, a, b] = start(); g.turn = 2; for (const q of g.players) for (const c of [...q.battlefield]) await g.moveCard(c, 'exile'); const names = (n) => g.legalTargets(g.auraSpec(R(n)), a, null).map((z) => z.perm?.def.name).sort();
+    const f = await onField(g, a, R('Forest')); await onField(g, a, R('Mountain')); await onField(g, b, R('Mountain')); const c1 = await onField(g, a, bear('C1')); const c2 = await onField(g, b, bear('C2', '2', '2', 'Creature — Wall')); c2.tapped = true;
+    assert.deepEqual(names('Utopia Sprawl'), ['Forest']); assert.deepEqual(names('Chained to the Rocks'), ['Mountain']); assert.deepEqual(names('Daybreak Coronet'), []); assert.deepEqual(names('Pacifism'), ['C1', 'C2']);
+    assert.deepEqual(g.legalTargets(g.auraSpec({ enchant: 'tapped creature' }), a, null).map((z) => z.perm.def.name), ['C2']); assert.deepEqual(g.legalTargets(g.auraSpec({ enchant: 'forest or plains' }), a, null).map((z) => z.perm.def.name), ['Forest']);
+    const us = inZone(g, a, R('Utopia Sprawl'), 'graveyard'); await g.moveCard(us, 'battlefield', { controller: a }); await run2(g); assert.ok(us.zone === 'battlefield' && us.attachedTo === f, 'returned: goes on the Forest'); us.flags.chosenColor = 'U'; f.tapped = false; for (const c of a.battlefield) if (c.def.name === 'Mountain') c.tapped = true; assert.ok(g.canAfford(a, parseCost('{G}{U}'))); assert.ok(!g.canAfford(a, parseCost('{G}{R}'))); await g.checkSBA(); assert.equal(us.zone, 'battlefield');
+    const pc = inZone(g, a, R('Pacifism'), 'graveyard'); a.isAI = true; await g.moveCard(pc, 'battlefield', { controller: a }); await g.checkSBA(); const on = pc.attachedTo; assert.ok(on === c1 || on === c2); assert.deepEqual(names('Daybreak Coronet'), [on.def.name]);
+  });
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

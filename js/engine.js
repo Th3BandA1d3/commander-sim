@@ -5,7 +5,7 @@
 // state-based actions, triggered/activated/loyalty abilities and a large set of common Oracle effects.
 // Text the parser does not understand is passed to io.assist() so the player can resolve it by hand.
 import { uid, shuffle, makeRng, wordToNum, sum, maxBy, minBy } from './util.js';
-import { makeDef, emblemDef, emblemActDef, grantedAbilities, parseCost, costTotal, BASIC_COLOR, parseAbilities, partnerInfo, pairProblem, parseEffectText, canLeadDeck, unhandledOf, keywordTrigger, levelerText, stationDef, anchorDef, roomDef } from './cards.js';
+import { makeDef, emblemDef, emblemActDef, grantedAbilities, parseCost, costTotal, BASIC_COLOR, parseAbilities, partnerInfo, pairProblem, parseEffectText, canLeadDeck, unhandledOf, parseTarget, keywordTrigger, levelerText, stationDef, anchorDef, roomDef } from './cards.js';
 import { planPayment, executePayment, maxX, totalAvailable } from './mana.js';
 import { PREDEFINED, PHYREXIAN, ROLES } from './tokens.js';
 import { countRule } from './counts.js';
@@ -2589,6 +2589,11 @@ export class Game {
   takeLess(cost, k) { const g = Math.min(k, Math.max(0, cost.generic || 0)); if (g) cost.generic -= g; if (cost.X && k > g) cost.xLess = (cost.xLess || 0) + k - g; }
   auraSpec(def) {
     if (/player|^opponent$/.test(def.enchant)) return { playersOnly: true, opponentOnly: true, count: 1, types: [] };
+    // v1.173: the normal target reader knows "Forest", "tapped creature", "creature with power 3 or less" and so on.
+    const en = def.enchant.replace(/\.$/, ''); let m;
+    if (en === 'creature with another aura attached to it') return { types: ['creature'], controller: null, count: 1, hasAura: true }; // Daybreak Coronet
+    if ((m = /^creature(, planeswalker,)? or (clue|food)$/.exec(en))) return { types: m[1] ? ['creature', 'planeswalker'] : ['creature'], controller: null, count: 1, orSub: m[2] };
+    const read = /graveyard/.test(en) ? null : parseTarget(`target ${en}`); if (read?.types?.length) return read;
     const wide = /, | or /.test(def.enchant) ? [...new Set(def.enchant.match(/\b(?:creature|land|planeswalker|artifact|enchantment)\b/g) || [])] : [];
     return { types: wide.length > 1 ? wide : [/land/.test(def.enchant) ? 'land' : /artifact/.test(def.enchant) ? 'artifact' : /permanent/.test(def.enchant) ? 'permanent' : 'creature'], controller: /you control/.test(def.enchant) ? 'you' : null, count: 1 };
   }
@@ -2597,7 +2602,7 @@ export class Game {
   async auraHost(card, pl) {
     const def = card.def; const bad = def.statics.some((s) => ['transmute', 'pacifism', 'attachedNoUntap'].includes(s.kind) || (s.kind === 'attached' && s.p < 0)); const spec = this.auraSpec(def);
     if (spec.playersOnly) { const os = /opponent/.test(def.enchant) ? this.opponents(pl) : [...this.opponents(pl), pl].filter((q) => !q.lost); if (!os.length) return false; return { player: (pl.isAI || os.length === 1 ? os[0] : await pl.ctrl.pickPlayer?.(`${def.name}: enchant which player?`, os, card)) || os[0] }; }
-    const cs = this.allPerms().filter((q) => q !== card && (spec.controller !== 'you' || q.controller === pl) && spec.types.some((t) => t === 'permanent' || (t === 'creature' ? this.isCreature(q) : t === 'land' ? this.isLand(q) : this.isType(q, t))) && !this.protFrom(q, card));
+    const cs = this.legalTargets({ ...spec, host: true }, pl, card).map((z) => z.perm).filter((q) => q && q !== card && !this.protFrom(q, card));
     if (!cs.length) return false;
     const v = (q) => (q.controller === pl) === !bad ? 10 + (this.isCreature(q) ? this.power(q) : 0) : 0;
     const pick = pl.isAI || cs.length === 1 ? [...cs].sort((q1, q2) => v(q2) - v(q1))[0] : (await pl.ctrl.chooseCards(this, pl, { title: `${def.name}: enchant what?`, cards: cs, min: 1, max: 1, purpose: 'attach', source: card }))?.[0] || cs[0];
@@ -3206,6 +3211,7 @@ export class Game {
       // A card can target itself ("target creature you control") unless it says "another target" (v1.68).
       if (p === source && spec.other) continue;
       if (spec.notCommander && p.isCommander) continue;
+      if (spec.hasAura && !this.allPerms().some((q) => q.attachedTo === p && q !== source && this.hasSubtype(q, 'aura'))) continue; // v1.173
       if (!spec.types.some((t) => (t === 'creature' ? this.isCreature(p) : this.isType(p, t))) && !(spec.orSub && this.hasSubtype(p, spec.orSub))) continue; // v1.132 orSub: "target creature or Vehicle you control"
       if (spec.cutShort && !(this.isCreature(p) ? p.tapped : p.flags.loyTurn === this.turn)) continue; // v1.171: Cut Short
       if (spec.alsoCreature && !this.isCreature(p)) continue;
@@ -3239,8 +3245,8 @@ export class Game {
       if (spec.minCmc != null && (p.def.cmc || 0) < spec.minCmc) continue;
       if (spec.isArtifact && !p.def.types.includes('artifact')) continue; // v1.155: Modular
       const kw = this.keywords(p);
-      if (kw.has('shroud')) continue;
-      if (kw.has('hexproof') && p.controller !== controller) continue;
+      if (!spec.host && kw.has('shroud')) continue;
+      if (!spec.host && kw.has('hexproof') && p.controller !== controller) continue;
       out.push({ kind: 'perm', perm: p });
     }
     return out;
