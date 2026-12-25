@@ -755,8 +755,9 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - `secondHalf(d)` in board.js shows the second half's name, cost, type and text on the card screen.
 - Decks done: Graveyard Overdrive, Deep Clue Sea, Peace Offering, Food and Fellowship. LOST vs v1.172: Bilbo // Burglar's Plot, Emerald Dragon (two versions), Strong Back: they were never really working.
 - General fixes: "you may sacrifice ..." was forced (about 95 cards); a discount now comes off X too; "affinity for" anything but artifacts was ignored (about 30 cards); the computer's Twincast copied nothing; Bonecrusher-style "that spell's controller" damage was 0; Killian-style discounts ignored their condition; Auras entering without being cast now attach; crew counts as tapping and as an activated ability; `{GU}` hybrid costs in the Forge data are read.
-- `auraSpec` uses `parseTarget` now: "Enchant Forest", "tapped creature", "creature with another Aura attached to it" and so on were all read as "creature". Utopia Sprawl works.
-- Known gaps: a token copy of a normal Aura (not a Role) disappears because it never chooses what to enchant; "tap all creatures" doesn't trigger "becomes tapped"; the AI gives every opponent a card with Communal Brewing; Adventures were not tried in an online game (save/restore was).
+- `auraSpec` uses `parseTarget` now: "Enchant Forest", "tapped creature", "creature with another Aura attached to it" and so on were all read as "creature". Utopia Sprawl works. Casting (`castSpell`, `castHasTargets`) and returning (`auraHost`) both use it.
+- Animate Dead lost its creature at once (`flags.animated` made the Aura a 0/0 creature): the link is `flags.raisedId` now.
+- Known gaps: the computer puts "take control" and drawback Auras (Confiscate, Threads of Disloyalty, Feedback ...) on its own permanents; a token copy of a normal Aura (not a Role) disappears because it never chooses what to enchant; "tap all creatures" doesn't trigger "becomes tapped"; the AI gives every opponent a card with Communal Brewing; Adventures were not tried in an online game (save/restore was).
 
 ## v1.172: zone glow, Soulbond, Rooms, Omens, Harmonize, four precon decks (first agent-team round)
 - Decks done: Forged in Stone, Living Energy, Temur Roar, Death Toll. 83 of 184. compare vs v1.171: NEW 119, LOST 3, CHANGED 61.
