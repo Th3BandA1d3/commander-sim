@@ -348,7 +348,7 @@ const E = {
   pump: (e) => {
     const bits = [];
     if (e.p !== '+0' || e.t !== '+0') bits.push(`${e.p}/${e.t}`);
-    const kws = (e.keywords || []).map((k) => (k.startsWith('prot:') ? `protection from ${PROT[k.slice(5)]}` : k === 'cantblock' ? "can't block" : k === 'unblockable' ? "can't be blocked" : k === 'noabilities' ? 'loses all abilities' : k.replace(/^annihilator:/, 'annihilator ')));
+    const kws = (e.keywords || []).map((k) => (k.startsWith('prot:') ? `protection from ${k.startsWith('prot:sub:') ? `${k.slice(9)}s` : PROT[k.slice(5)]}` : k === 'cantblock' ? "can't block" : k === 'unblockable' ? "can't be blocked" : k === 'noabilities' ? 'loses all abilities' : k.replace(/^annihilator:/, 'annihilator ')));
     if (kws.length) bits.push(kws.map(kwWords).join(', '));
     if (e.kwSrc) bits.push(e.kwSrc === 'mustblock' ? 'blocks this card this turn if able' : "can't block this card this turn");
     if (e.choice) bits.push(`one of ${e.choice.join(' / ')} (chosen on resolution)`);
@@ -487,7 +487,7 @@ const E = {
   gearToken: (e) => `create a ${e.name} token: ${e.text.replace(/\n/g, '; ')}`, comeuppance: () => 'this turn, damage to you and your planeswalkers from sources you don\'t control is prevented and dealt back to the creature or to the source\'s controller', offerUntap: () => 'you and the chosen player untap your nonland permanents', shepherd: () => 'return the cards that went from the battlefield to your graveyard this turn to your hand', searchExile: (e) => `exile a ${e.what} card from your library`,
   exiledToHand: () => "put the card exiled with this into its owner's hand",
   markTarget: () => 'choose the target', payEnergy: (e) => (e.n === 'markMv' ? 'you may pay energy equal to its mana value' : `you may pay ${e.min ? 'one or more' : 'any amount of'} energy`), markedAct: (e) => ({ control: 'gain control of it', damage: 'deal damage to it equal to the energy paid', shrink: 'it gets -1/-1 for each energy paid' })[e.act], castHandFree: () => 'you may cast any number of spells from your hand for free', doubleMine: () => 'double your energy, poison, experience and rad counters', druidPurge: () => 'each player may choose an artifact or enchantment you don\'t control; the chosen ones are destroyed',
-  soulbond: (e) => (e.entering ? 'you may pair the entering creature with this one while neither is paired' : 'you may pair it with another unpaired creature you control'), upkeepBack: () => 'you may have it return to the battlefield at the beginning of your next upkeep', phalanx: () => 'create a token copy of this creature with haste and without soulbond',
+  soulbond: (e) => (e.entering ? 'you may pair the entering creature with this one while neither is paired' : 'you may pair it with another unpaired creature you control'), exileUntilUpkeep: () => 'you may exile it; it returns with haste at the beginning of your next upkeep', upkeepBack: () => 'you may have it return to the battlefield at the beginning of your next upkeep', phalanx: () => 'create a token copy of this creature with haste and without soulbond',
   preventNext: (e) => `prevent the next ${num(e.n)} damage to ${whoText(e)} this turn`,
   exileIfDies: () => 'if that creature would die this turn, exile it instead',
   // v1.133 (nightly)

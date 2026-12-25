@@ -880,7 +880,7 @@ export class GameView {
     const kwSet = onBf ? g.keywords(c) : new Set();
     const fromOthers = onBf && g.effectSourcesFor ? g.effectSourcesFor(c) : [];
     const kw = [...kwSet].filter((k) => !['pacified', 'noabilities', 'protection'].includes(k) && !k.startsWith('prot:')).map((k) => (k === 'cantblock' ? "can't block" : k));
-    const prots = [...kwSet].filter((k) => k.startsWith('prot:')).map((k) => PROTN[k.slice(5)]);
+    const prots = [...kwSet].filter((k) => k.startsWith('prot:')).map((k) => (k.startsWith('prot:sub:') ? `${k[9].toUpperCase()}${k.slice(10)}s` : PROTN[k.slice(5)]));
     if (prots.length) kw.push(`protection from ${prots.join(', ')}`);
     if (kwSet.has('noabilities')) kw.push('has lost its abilities');
     const CN = { p1p1: '+1/+1', m1m1: '−1/−1', loyalty: 'Loyalty' };

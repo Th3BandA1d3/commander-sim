@@ -1404,6 +1404,7 @@ const WHOLE = [
   [/^each opponent draws a card\. you draw a card for each card drawn this way\.?$/i, () => [{ type: 'oppsDrawYou' }]], // Struggle for Project Purity
   [/^(?:you may )?return a nonland permanent you own to your hand\. if you do, draw a card\.?$/i, () => [{ type: 'returnOwnDraw' }]], // Phenomenon Investigators
   // ---- v1.172 (fixer A, part 3: Living Energy) ----
+  [/^you may exile (?:~|obzedat)\. if you do, return it to the battlefield under its owner's control at the beginning of your next upkeep\. it gains haste\.?$/i, () => [{ type: 'exileUntilUpkeep' }]], // Obzedat, Ghost Council
   [/^look at the top (\w+) cards of your library\. you may cast a spell from among them without paying its mana cost\. put the rest on the bottom of your library in a random order\.?$/i, (m) => [{ type: 'castFromTop', n: wordToNum(m[1], 6), cap: 'any' }]], // Aetherworks Marvel
   [/^starting with you, each player may choose an artifact or enchantment you don't control\. destroy each permanent chosen this way\.?$/i, () => [{ type: 'druidPurge' }]], // Druid of Purification
   // ---- v1.172 (fixer A, part 2: Forged in Stone) ----
@@ -3786,6 +3787,7 @@ export function parseAbilities(def) {
         else if (/^protection from/.test(k)) {
           kws.add('protection');
           for (const [w, c] of Object.entries(COLOR_WORDS)) if (new RegExp(`\\b${w}\\b`).test(k)) kws.add('prot:' + c);
+          for (const w of k.replace(/^protection from /, '').split(/,? and from |, from |,? and |, /)) { const sb = singularSub(w.trim()); if (isSubtype(sb)) kws.add(`prot:sub:${sb}`); } // v1.172 (fixer A): Baneslayer Angel — "protection from Demons and from Dragons"
           if (/everything/.test(k)) kws.add('prot:all');
           if (/each color|all colors/.test(k)) for (const c of 'WUBRG') kws.add('prot:' + c);
           if (/creatures/.test(k)) kws.add('prot:creatures');
