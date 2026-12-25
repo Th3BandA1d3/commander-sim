@@ -2255,7 +2255,7 @@ export class Game {
           else { this.log(`${pl.name} doesn't pay; ${p.def.name} is sacrificed.`); await this.sacrifice(p); }
         }
         // v1.172 (fixer A): Breathkeeper Seraph — "at the beginning of your next upkeep"
-        for (const o of this.players) for (const c of [...o.graveyard]) if (c.flags.upBack?.by === pl.index) { delete c.flags.upBack; this.log(`${c.def.name} returns to the battlefield.`); await this.moveCard(c, 'battlefield', { controller: c.owner }); }
+        for (const o of this.players) for (const c of [...o.graveyard, ...o.exile]) if (c.flags.upBack?.by === pl.index) { const { haste } = c.flags.upBack; delete c.flags.upBack; this.log(`${c.def.name} returns to the battlefield.`); await this.moveCard(c, 'battlefield', { controller: c.owner }); if (haste && c.zone === 'battlefield') c.temp.push({ p: 0, t: 0, keywords: ['haste'] }); }
         // Rebound: cast the exiled card free at the beginning of your next upkeep.
         for (const c of pl.exile.filter((x2) => x2.flags.rebound)) {
           delete c.flags.rebound;
@@ -2856,7 +2856,8 @@ export class Game {
     return acts;
   }
 
-  abolished(p) { const act = this.activePlayer(); return !!act && p?.zone === 'battlefield' && act !== p.controller && act.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'abolisher')) && this.opponents(act).includes(p.controller) && (this.isCreature(p) || this.isType(p, 'artifact') || this.isType(p, 'enchantment')); } // v1.172 (fixer A)
+  abolisherOver(pl) { const act = this.activePlayer(); return !!act && !!pl && act !== pl && act.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'abolisher')) && this.opponents(act).includes(pl); } // v1.172 (fixer A)
+  abolished(p) { return p?.zone === 'battlefield' && this.abolisherOver(p.controller) && (this.isCreature(p) || this.isType(p, 'artifact') || this.isType(p, 'enchantment')); } // v1.172 (fixer A)
   canPayAbility(pl, p, ab) {
     const c = ab.cost;
     if (c.unhandled) return false;
@@ -2904,7 +2905,7 @@ export class Game {
     for (let k = 0; this.extraCombats > 0 && k < 5 && !this.over && !pl.lost; k++) {
       this.extraCombats--; this.log('An additional combat phase begins.', 'big'); await this.fireTriggers('combat', { player: pl, that: pl });
       if (this.extraUntaps > 0) { this.extraUntaps--; for (const p of pl.battlefield) if (this.isCreature(p)) p.tapped = false; this.log(`${pl.name} untaps all their creatures.`); } // v1.167: Moraug
-      await this.combatEmblems(pl); await this.combatPhase(pl);
+      await this.combatEmblems(pl); await this.combatPhase(pl); await this.offEOC();
     }
     this.extraCombats = 0; this.extraUntaps = 0;
   }
@@ -5460,6 +5461,7 @@ export class Game {
         const [c] = pl.isAI ? [...cs].sort((a2, b2) => this.power(b2) - this.power(a2)) : await pl.ctrl.chooseCards(this, pl, { title: `Soulbond: pair ${source.def.name} with which creature?`, cards: cs, min: 0, max: 1, purpose: 'target', source });
         if (c) this.pairUp(source, c); return; }
       case 'upkeepBack': { const c = source; if (!c || c.isToken || c.zone !== 'graveyard') return; if (!pl.isAI && !(await pl.ctrl.yesNo(this, pl, `Return ${c.def.name} to the battlefield at the beginning of your next upkeep?`, c))) return; c.flags.upBack = { by: pl.index }; this.log(`${c.def.name} will return at the beginning of ${pl.name}'s next upkeep.`); return; }
+      case 'exileUntilUpkeep': { const c = source; if (c?.zone !== 'battlefield' || !(pl.isAI || await pl.ctrl.yesNo(this, pl, `Exile ${c.def.name}? It returns at the beginning of your next upkeep with haste.`, c))) return; await this.moveCard(c, 'exile'); if (c.zone === 'exile' && !c.isToken) c.flags.upBack = { by: pl.index, haste: true }; return; } // Obzedat
       case 'phalanx': { if (!source?.def?.sf) return; const sf = this.exceptSf(source.def.sf, { kws: ['haste'] }); sf.oracle_text = sf.oracle_text.split('\n').map((l) => (/^(?:[a-z ]+, )*soulbond\b/i.test(l) ? l.replace(/,? ?soulbond(?: \(.*\))?/i, '') : l)).filter(Boolean).join('\n'); sf.keywords = (sf.keywords || []).filter((k) => !/^soulbond$/i.test(k)); sf.oracle_id += ':nosoul';
         for (let i = 0; i < this.tokenCount(pl, {}, 1); i++) { const tk = await this.createTokenFromSf(pl, sf); if (ctx.memo && tk) (ctx.memo.created ||= []).push(tk); } await this.extraMutagen(pl); this.log(`${pl.name} creates a copy of ${source.def.name}.`); return; }
       // ---- v1.171 (eleventh part) ----
@@ -6920,7 +6922,7 @@ export class Game {
         if (cards.length) this.log(`${cards.map((c) => c.def.name).join(', ')}: ${e.act === 'hand' ? 'returns to hand' : e.act === 'battlefield' ? 'returns to the battlefield' : e.act === 'sacrifice' ? 'is sacrificed' : 'is exiled'} at the beginning of the next end step.`);
         return;
       }
-      case 'atEnd': if (e.eoc && this.phase === 'combat') { for (const p of perms) p.flags.offEOC = e.act; return; } // v1.172 (fixer A): really at end of combat, not at the end step
+      case 'atEnd': if (e.eoc && this.phase === 'combat') { for (const p of (ctx.memo?.all || []).length === 1 && source?.zone === 'battlefield' ? [source] /* Crumbling Colossus: "it" is this creature */ : perms) p.flags.offEOC = e.act; return; } // v1.172 (fixer A): really at end of combat, not at the end step
         for (const p of perms) { p.flags.atEnd = e.act; if (e.unlessPay) p.flags.atEndPay = e.unlessPay; if (e.yours) p.flags.atEndOf = pl.index; } if (perms.length) this.log(`${perms.map((p) => p.def.name).join(', ')} will be ${e.act === 'exile' ? 'exiled' : 'sacrificed'} at the next end step.`); return;
       case 'exileAll': { if (e.pickColor) e = await this.withColor(e, pl); if (e.target && !e.of) { if (!perms[0]) return; this.limPow = this.power(perms[0]); } const flt = e.filter.maxCmc === '@revealedLess' ? { ...e.filter, maxCmc: (ctx.item?.revealedMv ?? 0) - 1 } : e.filter; const own = this.groupOwner(e, ctx, players); const list = this.allPerms().filter((p) => (own == null || p.controller === own) && this.matchesFilter(p, flt, pl, source)); if (e.untilLeaves && source?.zone !== 'battlefield') return; for (const p of list) { await this.moveCard(p, 'exile'); if (e.untilLeaves && p.zone === 'exile') { p.flags.exiledWith = source.id; p.flags.exiledUntil = source.id; } if (ctx.memo && p.zone === 'exile') ctx.memo.exiled.push(p); } this.log(`Exiled ${list.length} permanent(s).`); return; }
       case 'bounce': for (const p of perms) { this.lastAffected = p; this.lastBounced = { ctl: p.controller }; this.log(`${p.def.name} returns to hand.`); await this.moveCard(p, 'hand'); if (ctx.memo && p.zone !== 'battlefield') ctx.memo.bounced = (ctx.memo.bounced || 0) + 1; } return;
