@@ -750,6 +750,16 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - New activation costs: "Discard a <type> card", "Reveal a <colour> card in your hand", "Return two <type>s you control".
 - Tests: tests/tokens.mjs "v1.156".
 
+## v1.163: the 25 unread cards in the most Commander precons; skipped second halves
+- `cantAttackPlayers(c)` = the players a creature can't attack: attached `noAttackYou` (Vows, Assault Suit), a vow counter plus `flags.vowTo` (Promise of Loyalty), or its controller's `noAttackOn` (Orzhov Advokist; ends at that player's untap step). `player.mustAttackTurn` = Bident of Thassa. All saved.
+- Convoke: `executePayment` sets `player.lastConvoked`; `castSpell` keeps it as `card.flags.convokedBy` (ids), also on the permanent. Count "creature that convoked it", effects `connive who:'convoked'` and `countConvoked`.
+- `transmute` can make a land (`land: true`, Imprisoned in the Moon) or a creature with one keyword (Darksteel Mutation). "Enchant X, Y, or Z" offers every type.
+- `cantSac(p)` (attached `noSac`): costs, edicts and `sacrifice()` respect it. Event `unblockedGroup` fires once per defending player. `abilityCostMore` is the opposite of `abilityCostLess`. `target.perKick` = one more target for each kick.
+- Planar die: this app has no Planechase, so rolling it does nothing (Fractured Powerstone, Ichor Elixir).
+- **`tools/dropped.mjs`** finds sentences whose second half is skipped without a word ("Destroy all creatures, then …"): it parses the whole sentence and only its first half, and lists those that come out the same. Run it with compare.mjs in every card run. 16 cards fixed; the few it still lists are schemes, planes or already Manual.
+- "Target creature with a bounty counter on it" (any named counter, also -1/-1) now limits the target. "Return it … under your control" gives it to you, not its owner, and works from a dies trigger.
+- `turnOrder(pl)` = living players starting with the active player.
+
 ## v1.162: starter decks fully read; Impending, Mutate, "loses all abilities"
 - Mutate (702.140): cast mode 'mutate' (hosts from `mutateHosts`). `mutateOnto` merges: the permanent stays the same object, `flags.mstack` lists the card ids from top to bottom, the other cards wait in the owner's `merged` zone (saved and synced), and `mergeDefs` builds a definition from the top card plus every card's text. `moveCard` is now a wrapper: the whole pile leaves together. `flags.cmdId` / `baseCmd` keep commander damage and the command zone right. Event 'mutated', count "times ~ has mutated".
 - Impending (702.176): cast mode 'impending', `flags.impending` + time counters; `waiting(p)` = not a creature yet. A counter goes at the controller's end step.

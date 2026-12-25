@@ -308,6 +308,7 @@ export async function executePayment(game, player, plan) {
   if (player.lastSpent.length) { const was = player.spentTurn?.turn === game.turn ? player.spentTurn.n : 0; const now = was + player.lastSpent.length; player.spentTurn = { turn: game.turn, n: now }; for (let i = was + 1; i <= Math.min(now, 20); i++) game.queueEvent?.('expend', { player, n: i }); }
   player.pool.push(...plan.floating);
   // Coin of Mastery: remember how much of this payment came from artifact sources.
+  player.lastConvoked = plan.sources.filter((s) => s.convoke).map((s) => s.perm.id); // v1.163: "each creature that convoked ~"
   player.lastArtifactMana = plan.sources.filter((s) => !s.convoke && s.perm.def.types.includes('artifact')).reduce((n, s) => n + s.units.length, 0)
     + Math.min(plan.poolUsed.length, player.poolArtifact || 0);
   player.poolArtifact = Math.max(0, (player.poolArtifact || 0) - plan.poolUsed.length);

@@ -96,6 +96,11 @@ export class AIController {
           v += (theirs / Math.max(1, opps.length)) * 1.2 - mine * 1.3 - 2;
           break;
         }
+        case 'vowKeep': { // v1.163: everyone keeps their best creature
+          const rest = (q) => { const c = q.battlefield.filter((p) => g.isCreature(p)); return sum(c, (p) => this.permValue(g, p)) - (c.length ? Math.max(...c.map((p) => this.permValue(g, p))) : 0); };
+          v += (sum(opps, rest) / Math.max(1, opps.length)) * 1.2 - rest(me) * 1.3 + 1; break;
+        }
+        case 'returnDied': v += e.all ? 0 : 3; break;
         case 'gainLife': v += n * (me.life < 15 ? 0.4 : 0.12); break;
         case 'loseGameSelf': case 'loseNextEnd': v -= 1000; break;
         case 'extraTurnLoseMark': { const pw = sum(me.battlefield.filter((p) => g.isCreature(p)), (p) => g.power(p)); if (!(opps.length === 1 && pw >= opps[0].life)) v -= 1000; break; } // v1.135: Final Fortune — only when the extra turn can win // v1.130: never by choice (Demonic Pact's last mode)
@@ -129,7 +134,7 @@ export class AIController {
     return v;
   }
 
-  isNegative(e) { return ['damage', 'destroy', 'exile', 'bounce', 'tap', 'loseLife', 'discard', 'mill', 'edict', 'fight', 'bite', 'counter', 'exileWholeGy', 'subjectDealsAmount', 'setColor', 'lookHand', 'manaShort', 'loseKw', 'skipNextUntap', 'lookTopOf'].includes(e.type) || (e.type === 'aura' && e.negative) || (e.type === 'pump' && (String(e.p).startsWith('-'))) || (e.type === 'counters' && e.kind === 'm1m1'); }
+  isNegative(e) { return ['damage', 'destroy', 'exile', 'bounce', 'tap', 'loseLife', 'discard', 'mill', 'edict', 'fight', 'bite', 'counter', 'exileWholeGy', 'subjectDealsAmount', 'setColor', 'lookHand', 'manaShort', 'loseKw', 'skipNextUntap', 'lookTopOf', 'forceAttack', 'millHalf', 'buryFromLib', 'drawOrMillDamage'].includes(e.type) || (e.type === 'aura' && e.negative) || (e.type === 'pump' && (String(e.p).startsWith('-'))) || (e.type === 'counters' && e.kind === 'm1m1'); }
 
   bestTargetScore(g, me, e, source) {
     const cands = g.legalTargets(e.target, me, source);

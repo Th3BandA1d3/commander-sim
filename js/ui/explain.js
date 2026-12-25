@@ -21,7 +21,7 @@ export function describeFilter(f = {}) {
   let noun = (types.length ? types.join(' or ') : 'permanent') + (f.token ? ' token' : '') + 's';
   const tail = [];
   if (f.controller === 'you') tail.push('you control'); else if (f.controller === 'opponent') tail.push('opponents control'); else if (f.controller === 'that') tail.push('that player controls');
-  if (f.counters === 'p1p1' || f.noCounter === 'p1p1') tail.push(f.noCounter ? 'without +1/+1 counters' : 'with +1/+1 counters'); else if (f.counters === 'any' || f.withCounter) tail.push('with counters');
+  if (f.counters === 'p1p1' || f.noCounter === 'p1p1') tail.push(f.noCounter ? 'without +1/+1 counters' : 'with +1/+1 counters'); else if (f.counters === 'any' || f.withCounter) tail.push('with counters'); else if (f.counters) tail.push(`with a ${f.counters === 'm1m1' ? '-1/-1' : f.counters} counter`);
   if (f.minPower != null) tail.push(`with power ${f.minPower}+`);
   if (f.maxPower != null) tail.push(`with power ≤${f.maxPower}`);
   if (f.maxCmc != null) tail.push(`with mana value ≤${f.maxCmc}`);
@@ -272,6 +272,15 @@ const E = {
   nextUncounterable: () => "the next spell you cast this turn can't be countered", rollDie: (e) => `roll ${e.n && e.n !== 1 ? e.n : 'a'} d${e.sides}${e.keep === 'high' ? ' and keep the highest' : e.n && e.n !== 1 ? ' (the result is the total)' : ''}${e.addCount ? ` and add the number of ${e.addCount}` : ''} (results are logged)`,
   flipCoin: (e) => (e.until ? 'flip a coin until you lose a flip' : e.perOpp ? 'flip a coin for each opponent' : `flip ${e.n === 1 || e.n == null ? 'a coin' : num(e.n) + ' coins'}`) + ' (each flip is a fair 50/50, logged)',
   perOppFlip: (e) => `for each flip you ${e.won ? 'won' : 'lost'}, deal ${e.n} damage to the opponent that flip was for`,
+  // v1.163
+  vowKeep: () => "each player keeps one creature with a vow counter and sacrifices the rest; those creatures can't attack you while they have the counter",
+  advokist: (e) => `each player may put ${num(e.n)} +1/+1 counters on a creature they control; if they do, their creatures can't attack you until your next turn`,
+  lendAttached: () => 'that player gains control of the equipped creature until end of turn, and it untaps', thresholdMark: () => 'check threshold (seven or more cards in your graveyard)', buryFromLib: (e) => `search ${whoText(e)}'s library for up to ${e.n} ${e.filter} cards and put them into their graveyard`, returnDied: (e) => e.all ? 'with threshold, return the cards in your graveyard destroyed this way to the battlefield' : `return a creature card that died this way to the battlefield under your control; it's also a black ${cap(e.sub)}`,
+  drawOrMillDamage: (e) => `the target opponent may let you draw ${num(e.n)}; otherwise you mill ${num(e.mill)} and they're dealt damage equal to those cards' total mana value`,
+  moveOneCounter: (e) => (e.part === 'from' ? `choose what to take a counter from: ${whoText(e)}` : `move one counter from it onto ${whoText(e)}`),
+  countConvoked: (e) => `put a ${e.kind === 'p1p1' ? '+1/+1' : e.kind} counter on each creature that convoked this`, unlessCtlPays: (e) => `${e.effects.map((x) => explainEffect(x)).join(', ')} unless that creature's controller pays {${e.n}}`,
+  forceAttack: (e) => `creatures ${e.who === 'target' ? 'the target player controls' : 'your opponents control'} attack this turn if able`, pumpAttackingOpps: (e) => `each other creature attacking one of your opponents gets ${e.p}/${e.t} until end of turn`,
+  alsoIs: (e) => `it's also a ${COLOR[e.color]} ${cap(e.sub)}`, clearCounters: (e) => `remove all ${e.kind} counters from all permanents`, planarDie: () => 'roll the planar die (nothing happens outside Planechase)', abilityCostMore: (e) => `this ability costs {1} more for each ${e.forEach}`,
   gyToBottom: () => 'a player puts their graveyard on the bottom of their library in a random order', chooseOpp: () => 'choose an opponent ("that player" afterwards)', becomeRenowned: () => 'this creature becomes renowned',
   sacAnyLands: () => 'sacrifice any number of lands', searchLandsN: () => 'search your library for that many land cards and put them onto the battlefield tapped',
   commanderToBf: () => 'you may put your commander from the command zone onto the battlefield (it has haste and goes back at the next end step)',
@@ -479,7 +488,7 @@ export const EVENTS = {
   // v1.158: js/parts.js
   scried: 'you scry', proliferated: 'you proliferate', crime: 'you commit a crime (target an opponent, something of theirs, or a card in their graveyard)', expend: 'you spend your Nth mana this turn (expend)', becameMonarch: 'you become the monarch', dungeonDone: 'you complete a dungeon', clashed: 'you clash', playerDamaged: 'is dealt damage (a player)', becameMonstrous: 'becomes monstrous', exploited: 'exploits a creature', explored: 'explores', connived: 'connives',
   turnedFaceUp: 'it is turned face up', // v1.133
-  unblocked: 'attacks and isn\'t blocked',
+  unblocked: 'attacks and isn\'t blocked', unblockedGroup: "attack you and aren't blocked",
   coinWon: 'you win a coin flip', coinLost: 'you lose a coin flip', dieRolled: 'you roll a die (or a result in the range shown)',
   nthCounter: 'its Nth +1/+1 counter is put on it (e.g. the tenth)', counterAny: 'you put one or more counters on another creature',
   chapter: 'a lore counter reaches this chapter (Saga)',
@@ -516,6 +525,7 @@ export function explainStatic(st) {
   const bits = [pt, (st.keywords || []).map((k) => (k === 'goadedAura' ? 'goaded' : kwWords(k))).join(', ')].filter(Boolean).join(' and ');
   const cond = st.cond ? ` (only while ${explainCond(st.cond)})` : '';
   const S = {
+    planarDice: () => 'planar dice: roll one more and ignore one (nothing happens outside Planechase)', // v1.163
     lifeLocked: () => "your life total can't change", // v1.151
     costTaxYou: () => `your ${st.filter || ''} spells cost {${st.sym || '1'}} more to cast`, // v1.150 (nightly)
     toughDamage: () => `each creature${st.who === 'all' ? '' : ' you control'}${st.greater ? ' with toughness greater than its power' : ''} assigns combat damage equal to its toughness rather than its power`, // v1.150 (nightly)
