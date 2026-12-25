@@ -41,8 +41,15 @@ Never "fix" a card by ignoring its text (`replace: ""`) unless the text truly ha
   another card, fix it or back the change out.
 - Keep tool output short (`| tail`, `| head`, `| cut -c1-200`). Don't re-read big files; grep them.
 
+## In a team round (when the request says "team round")
+- Work only in the folder (git worktree) and on the branch you were given, and commit there after each deck. Don't push.
+- Fix only your own list of cards. Put your code under the block name you were given, so the work joins without clashes.
+- Run `node tests/tokens.mjs` after each deck. Leave `tests/run.mjs` and the AI games to the tester (they need the machine to themselves).
+- Stop at the stop time. Leave a card that takes more than about 10 minutes as a Manual step and report it.
+- When the tester sends a mistake back, fix that first.
+
 ## Rules
-- Don't commit, push, bump versions or close issues unless the request says to — report back instead.
+- Outside a team round, don't commit. Never push, bump versions or close issues unless the request says to — report back instead.
 - Never publish or print the Dev passcode. Never preset the Dev unlock flags.
 - If a card is too risky or unclear, leave it, and say why in the report.
 
