@@ -100,6 +100,7 @@ export class AIController {
           const rest = (q) => { const c = q.battlefield.filter((p) => g.isCreature(p)); return sum(c, (p) => this.permValue(g, p)) - (c.length ? Math.max(...c.map((p) => this.permValue(g, p))) : 0); };
           v += (sum(opps, rest) / Math.max(1, opps.length)) * 1.2 - rest(me) * 1.3 + 1; break;
         }
+        case 'emblem': v += 10; break; // v1.164: worth an ultimate
         case 'returnDied': v += e.all ? 0 : 3; break;
         case 'gainLife': v += n * (me.life < 15 ? 0.4 : 0.12); break;
         case 'loseGameSelf': case 'loseNextEnd': v -= 1000; break;

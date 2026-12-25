@@ -6,6 +6,12 @@ const PROT = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green', all: 'ev
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 const typeName = (s) => String(s || '').split('|').map(cap).join(' or ');
 
+// v1.164: the limits of takeLimits (js/cards.js) in words.
+const LIM = { non: (l) => `non${l.t}`, is: (l) => l.t, historic: () => 'historic', notAttacking: () => 'not attacking', notBlocking: () => 'not blocking', blocked: () => 'blocked', blockPair: () => 'blocking or blocked', alone: () => 'attacking alone', isnt: (l) => `not ${l.what}`,
+  chosenType: (l) => `${l.not ? 'not ' : ''}of the chosen type`, dealt: (l) => `dealt damage${l.you ? ' to you' : ''} this turn`, attacked: (l) => `${l.not ? "didn't attack" : 'attacked'} this turn`, fought: (l) => (l.block ? 'blocked this turn' : 'blocked or was blocked this turn'), withSelf: (l) => (l.as === 'blocked' ? 'blocked by this' : l.as === 'blocking' ? 'blocking this' : 'blocking or blocked by this'),
+  powOrTough: (l) => `power or toughness ${l.n} or ${l.less ? 'less' : 'greater'}`, powPlusTough: (l) => `power plus toughness ${l.n} or ${l.less ? 'less' : 'greater'}`, exactly: (l) => `${l.stat} exactly ${l.n}${l.n2 ? ` or ${l.n2}` : ''}`, greatest: (l) => `the greatest ${l.stat}`, kw: (l) => l.kw, pumped: () => 'power above its base power', vsCount: (l) => `${l.stat} ${l.op} ${l.text}`,
+  notColors: (l) => `neither ${l.of.map((c) => COLOR[c]).join(' nor ')}`, capX: (l) => `${l.stat} X or ${l.less ? 'less' : 'greater'}`, notSub: (l) => `not a ${cap(l.sub)}`, except: (l) => `except ${l.what.join(' and ')}`, attackingYou: () => 'attacking you', noCounters: () => 'no counters', spellMv: () => "that spell's mana value", attachedPrev: () => 'attached to that creature', ownOrControl: () => 'you own or control', types: (l) => l.of.join(', '), overTarget: () => "more power than the target creature", ctlHit: () => 'its controller took combat damage from this', creatureOrOn: () => 'creatures and what is attached to them', dust: () => "except creatures sharing a type with a creature that convoked this" };
+export const describeLimit = (l) => (LIM[l.k] ? LIM[l.k](l) : l.k);
 export function describeFilter(f = {}) {
   const adj = [];
   for (const k of ['other', 'modified', 'equipped', 'enchanted', 'attacking', 'blocking', 'tapped', 'untapped', 'legendary', 'nontoken', 'nonland']) if (f[k]) adj.push(k);
@@ -17,6 +23,7 @@ export function describeFilter(f = {}) {
   if (f.subtype) adj.push(typeName(f.subtype));
   if (f.subtypeAny) adj.push(f.subtypeAny.map(cap).join(' or '));
   if (f.chosenType) adj.push('(of the chosen type)');
+  if (f.lim) adj.push(`(${f.lim.map(describeLimit).join('; ')})`);
   const types = (f.types || []).filter((t) => t !== 'permanent');
   let noun = (types.length ? types.join(' or ') : 'permanent') + (f.token ? ' token' : '') + 's';
   const tail = [];
@@ -281,6 +288,13 @@ const E = {
   countConvoked: (e) => `put a ${e.kind === 'p1p1' ? '+1/+1' : e.kind} counter on each creature that convoked this`, unlessCtlPays: (e) => `${e.effects.map((x) => explainEffect(x)).join(', ')} unless that creature's controller pays {${e.n}}`,
   forceAttack: (e) => `creatures ${e.who === 'target' ? 'the target player controls' : 'your opponents control'} attack this turn if able`, pumpAttackingOpps: (e) => `each other creature attacking one of your opponents gets ${e.p}/${e.t} until end of turn`,
   alsoIs: (e) => `it's also a ${COLOR[e.color]} ${cap(e.sub)}`, clearCounters: (e) => `remove all ${e.kind} counters from all permanents`, planarDie: () => 'roll the planar die (nothing happens outside Planechase)', abilityCostMore: (e) => `this ability costs {1} more for each ${e.forEach}`,
+  // v1.164
+  drawDiff: () => 'if that player has more cards in hand than you, draw the difference', serenity: (e) => `exile up to ${num(e.n)} other creatures and/or creature cards from graveyards`,
+  playExiled: (e) => `you may ${e.castOnly ? 'cast' : 'play'} the exiled card${e.until === 'eot' ? ' this turn' : e.until === 'next' ? ' until the end of your next turn' : ' for as long as it stays exiled'}${e.anyMana ? ', with mana of any color' : ''}`,
+  parley: () => 'each player reveals the top card of their library', forEachParley: (e) => `for each ${e.land ? 'land' : 'nonland'} card revealed: ${e.effects.map((x) => explainEffect(x)).join(', ')}`,
+  tokenHasMark: (e) => `it has ${(e.keywords || []).join(', ')} and "${e.text}"`, auraToToken: () => 'if that enchantment is an Aura, you may attach it to the token', excavate: () => 'draw as many cards as you have in hand, then discard that many',
+  millUntil: (e) => `${e.who === 'eachOpponent' ? 'each opponent' : e.who === 'each' ? 'each player' : 'that player'} puts cards from the top of their library into their graveyard until a ${e.land ? 'land' : 'nonland'} card`,
+  exiledOneToGy: () => 'put a card exiled with this into its owner\'s graveyard', loseDiedOwn: () => 'each player loses 1 life for each of their creatures destroyed this way', attackerTaps: () => 'the attacking player may tap or untap a permanent',
   gyToBottom: () => 'a player puts their graveyard on the bottom of their library in a random order', chooseOpp: () => 'choose an opponent ("that player" afterwards)', becomeRenowned: () => 'this creature becomes renowned',
   sacAnyLands: () => 'sacrifice any number of lands', searchLandsN: () => 'search your library for that many land cards and put them onto the battlefield tapped',
   commanderToBf: () => 'you may put your commander from the command zone onto the battlefield (it has haste and goes back at the next end step)',
@@ -525,6 +539,7 @@ export function explainStatic(st) {
   const bits = [pt, (st.keywords || []).map((k) => (k === 'goadedAura' ? 'goaded' : kwWords(k))).join(', ')].filter(Boolean).join(' and ');
   const cond = st.cond ? ` (only while ${explainCond(st.cond)})` : '';
   const S = {
+    abundance: () => 'instead of drawing, you may take the next land or the next nonland card from your library', namedNoAttackYou: () => `creatures named ${cap(st.name)} can't attack you`, // v1.164
     planarDice: () => 'planar dice: roll one more and ignore one (nothing happens outside Planechase)', // v1.163
     lifeLocked: () => "your life total can't change", // v1.151
     costTaxYou: () => `your ${st.filter || ''} spells cost {${st.sym || '1'}} more to cast`, // v1.150 (nightly)

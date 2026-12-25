@@ -750,6 +750,17 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - New activation costs: "Discard a <type> card", "Reveal a <colour> card in your hand", "Return two <type>s you control".
 - Tests: tests/tokens.mjs "v1.156".
 
+## v1.164: 25 more precon cards; limits on targets and groups that used to be ignored
+- **Limits.** `LIMITS` / `takeLimits(p, f)` in js/cards.js read what a target or an "all …" may be ("nonartifact", "that dealt damage this turn", "with mana value X", "that aren't of the chosen type") into `f.lim = [{ k, … }]`; `Game.limitFits` checks them; `describeLimit` (js/ui/explain.js) puts them in words. A new limit needs all three (a test checks). Words after the noun that nothing understands (`TAIL_OK`, `f.bad`) make the sentence a Manual step: never ignore them.
+- `groupOf(text)`: "all lands target player controls" gives `of: 'target'` / `'that'` on destroyAll, exileAll and bounceAll (they used to hit everyone). `pickColor`, `untilLeaves` too. `limX` = the X being paid or counted (null = not known yet, so any value fits).
+- "where X is <something the game can't count>" with no count found is a Manual step now, not 0.
+- `tools/skipped.mjs`: takes words out of every fully read sentence and reports the ones whose removal changes nothing. Run it after parser work, with dropped.mjs and compare.mjs. What is left on its list is mostly flavor words and "until end of turn".
+- Play from exile: effect `playExiled` `{ until: 'eot'|'next'|'exiled', castOnly, anyMana, milled }`; `impulse` has `eot` and `castOnly`. "Until end of turn" used to last until the end of your next turn. `castCost` makes the cost generic for `flags.anyMana`.
+- Emblems with triggers: `{ type: 'emblem', emblem: 'trig', text }`; `emblemDef(text)` reads it like a card, `emblemCards()` gives stand-in cards (zone 'emblem') to `fireTriggers`. Emblems with always-on text are still Manual unless they had their own rule.
+- Manlands: `animateSelf` has `subtypes`, `colors` and `gives` (quoted ability, `flags.eotGrants`). Copies: `copyToken.except` (`copyExcept`, `exceptSf`).
+- `orPw` on combatDamage = "to a player or planeswalker". `atEndOf` = "at the beginning of your next end step". `parley` / `forEachParley`. "It gains haste" after a card comes back is about that card (`onCreated`).
+- Known gap: "any one color" lands and rocks can still mix colors when paying automatically (Astral Cornucopia, Coveted Jewel).
+
 ## v1.163: the 25 unread cards in the most Commander precons; skipped second halves
 - `cantAttackPlayers(c)` = the players a creature can't attack: attached `noAttackYou` (Vows, Assault Suit), a vow counter plus `flags.vowTo` (Promise of Loyalty), or its controller's `noAttackOn` (Orzhov Advokist; ends at that player's untap step). `player.mustAttackTurn` = Bident of Thassa. All saved.
 - Convoke: `executePayment` sets `player.lastConvoked`; `castSpell` keeps it as `card.flags.convokedBy` (ids), also on the permanent. Count "creature that convoked it", effects `connive who:'convoked'` and `countConvoked`.
