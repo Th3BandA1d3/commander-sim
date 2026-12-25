@@ -74,6 +74,7 @@ const num = (n) => (n == null || n === '' ? '' : n === 'a' || n === 'an' ? '1' :
 const many = (e) => (e.xCount ? `X (${countText(e.xCount)})` : num(e.n));
 // What X counts ("where X is …", "for each …").
 export function countText(x) {
+  if (/^@landHit:/.test(String(x || ''))) return `1, or 2 if that land is a ${x.slice(9)}`; // v1.170
   if (/^@devotion:/.test(String(x || ''))) return `your devotion to ${COLOR[x.slice(10)] || x.slice(10)}`;
   return {
     '@itsToughness': "that creature's toughness", '@itsPower': "that creature's power", '@doerPower': "that creature's power", '@doerToughness': "that creature's toughness", '@sacMv': "the sacrificed permanent's mana value", '@spellSpent': 'the mana spent on that spell', '@selfSpent': 'the mana spent to cast this', '@kicks': 'times it was kicked', '@exiledCreatures': 'creature cards exiled this way', '@destroyedCreatures': 'creatures destroyed this way', '@destroyedAll': 'permanents destroyed this way', '@lastCountersAll': 'the counters on this card', // v1.158
@@ -178,6 +179,10 @@ const E = {
   regrowMany: (e) => `return up to ${e.max} ${e.filter.split('|').join(' and/or ')} cards from your graveyard to your hand`,
   bounceTotalMv: (e) => `return any number of nonland permanents with total mana value ${e.max} or less to their owners' hands`,
   skipUntapPlayer: () => 'the target player skips their next untap step',
+  damageOrSac: (e) => `deal ${e.n} damage to the target opponent unless they sacrifice a creature`, thundermaw: () => 'deal 1 damage to each flying creature your opponents control and tap them',
+  oversimplify: () => 'exile all creatures; each player gets a Fractal with +1/+1 counters equal to the power they lost', endCounters: (e) => `put ${e.n} +1/+1 counters on it at the next end step`,
+  commandersInsight: () => 'the target player draws X cards, plus one for each time they cast a commander from the command zone', cutpurse: () => 'tokens your opponents would create this turn are created under your control instead',
+  plainToHand: () => 'return a creature card with no abilities from your graveyard to your hand', turnEmblem: (e) => `this turn: ${e.text}`,
   creaturesUncounter: () => "your creature spells can't be countered this turn", fightGrothama: () => 'you may have it fight Grothama', drawPerDamageToMe: () => 'each player draws cards equal to the damage their sources dealt to this turn',
   loamShuffle: () => 'shuffle any number of cards from that player\'s graveyard into their library', drawPerTheirs: () => 'draw a card for each creature the two target players control',
   dragonsIn: (e) => `exile all your creatures and create a ${e.token?.name} token for each`, dragonsOut: (e) => `sacrifice your ${e.sub}s and return the exiled cards`,
@@ -386,7 +391,7 @@ const E = {
   empowerJace: (e) => `put ${num(e.n)} loyalty counter(s) on your Jace token (first creating a blue Jace planeswalker token with "[-1]: Surveil 1" and "[-3]: Draw a card" if you have none)`,
   earthbend: (e) => `earthbend ${num(e.n)}: target land you control becomes a 0/0 creature with haste (still a land) with ${num(e.n)} +1/+1 counter(s); if it dies or is exiled it returns tapped`,
   handPick: (e) => `${e.who === 'that' ? 'that player' : e.who === 'eachOpponent' ? 'each opponent' : 'the target player'} reveals ${e.reveal != null ? num(e.reveal) + ' card(s) of their choice' : 'their hand'}; you ${e.may ? 'may ' : ''}choose a ${e.filter || 'any'} card${e.mv ? ` with mana value ${e.mv === '<=' ? '≤' : '≥'}${e.mvN}` : ''} from it${e.gy ? ' (or from their graveyard)' : ''} and they ${e.dest === 'exile' ? 'exile' : 'discard'} it`,
-  discardHandOpt: () => 'you may discard your hand', drawSpellColors: () => "if you did, draw a card for each of that spell's colors",
+  discardHandOpt: (e) => (e?.must ? 'discard your hand' : 'you may discard your hand'), drawSpellColors: () => "if you did, draw a card for each of that spell's colors",
   champion: (e) => `exile another ${e.filter} you control, or sacrifice this card if you can't (it comes back when this card leaves)`,
   tempTop: () => 'until end of turn, you may look at the top card of your library any time and play cards from it', tempTopCitadel: () => 'spells cast this way cost life equal to their mana value instead of mana', takeLooked: () => 'put any number of the looked-at cards of the chosen type into your hand',
   revealUntil: (e) => `reveal until a ${e.filter} card, put it ${e.dest === 'battlefield' ? 'onto the battlefield' : 'into your hand'}, the rest ${e.rest === 'graveyard' ? 'into your graveyard' : 'on the bottom'}`,
@@ -592,7 +597,7 @@ export const EVENTS = {
 
 
 
-  becameUntapped: 'becomes untapped', spellDmgPrevented: 'damage from your spell to an opponent is prevented', destroyedByOpp: "an opponent's spell or ability destroys it", exiledFromLG: 'one or more cards are exiled from your library or graveyard', // v1.169
+  fought: 'fights', becameUntapped: 'becomes untapped', spellDmgPrevented: 'damage from your spell to an opponent is prevented', destroyedByOpp: "an opponent's spell or ability destroys it", exiledFromLG: 'one or more cards are exiled from your library or graveyard', // v1.169
   cardToGy: 'a card is put into a graveyard from anywhere', abilityActivated: 'an ability (mana abilities too) is activated', discarded: 'a card is discarded', surveil: 'you surveil',
 };
 export function explainTrigger(t) {
@@ -618,6 +623,7 @@ export function explainStatic(st) {
     creatureSpellsHave: (s = {}) => `creature spells you cast have ${s.kw}`, attackedPump: () => 'your creatures get +1/+0 for each time they attacked this turn', playExiledAfterSac: () => 'on your turn, once you have sacrificed a nontoken permanent, you may play the cards this exiled', oppLandsLock: () => "a land an opponent taps for mana doesn't untap in their next untap step",
     proliferateTwice: () => 'when you proliferate, you do it twice', winAtCounters: (s = {}) => `with ${s.n} or more ${s.counter} counters on it, you win the game`,
     dmgToChosen: () => 'damage to the chosen player and their permanents is doubled', sidePump: (s = {}) => `creatures of players who chose ${s.side} get +${s.p}/+${s.t}`, attackDirection: () => 'each player can attack only the next opponent in the chosen direction', cheaperChosenColors: () => 'your spells cost {1} less for each of the two chosen colors they are',
+    boastLess: (s = {}) => `your boast abilities cost {1} less for each ${s.sub} you control`, esix: () => 'the first tokens you create each of your turns may be copies of another creature instead', plainAnthem: (s = {}) => `your creatures with no abilities get +${s.p}/+${s.t}`, plainUnblocked: () => 'your creatures with no abilities may deal combat damage as though unblocked',
     bello: () => 'during your turn, your artifacts and enchantments with mana value 4 or more (not Equipment or Auras) are 4/4 Elementals with indestructible and haste that draw a card when they hit', treasureCascade: () => 'your first spell each turn paid with Treasure mana has cascade',
     onlyKwAttack: (s = {}) => `creatures without ${(s.kws || []).join(' or ')} can't attack`, allBlockOrNone: () => "can't be blocked unless every creature the defending player controls blocks it",
     castersCantAttack: () => "opponents who cast a spell this turn can't attack", attackersCantCast: () => "opponents who attacked this turn can't cast spells", noCastCombat: () => "players can't cast spells during combat", colorCantBlock: () => "creatures of that color can't block",

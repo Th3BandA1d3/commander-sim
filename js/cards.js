@@ -520,6 +520,15 @@ rule(/^(?:you may )?gain 1 life for each of that spell's colors$/, () => ({ type
 rule(/^station ~$/, () => ({ type: 'station' }));
 // A first paragraph read as a whole, then the rest of the spell (null when the rest isn't understood).
 const withRest = (rest, first) => { const t = (rest || '').trim(); if (!t) return first; const r = parseEffectText(t); return r.effects.length && !r.unhandled.length ? [...first, ...r.effects] : null; };
+// ---- v1.170 (fifth part) ----
+rule(/^if a creature is dealt damage this way, it gets \+(\d+)\/\+(\d+) until end of turn$/, (m) => ({ type: 'pump', p: `+${m[1]}`, t: `+${m[2]}`, keywords: [], onPrev: true })); // Provoke the Trolls
+rule(/^until end of turn, ~ becomes a legendary (\d+\/\d+ .+? creature with .+)$/, (m) => parseOne(`until end of turn, ~ becomes a ${m[1]}`)); // Sarkhan, the Dragonspeaker
+rule(/^draw (one|two|three) additional cards?$/, (m) => ({ type: 'draw', n: m[1], who: 'you' }));
+rule(/^target player draws x cards plus an additional card for each time they've cast a commander from the command zone this game$/, () => ({ type: 'commandersInsight', n: 'x', target: { playersOnly: true, count: 1, types: [] } }));
+rule(/^each token that would be created under an opponent's control this turn is created under your control instead$/, () => ({ type: 'cutpurse' }));
+rule(/^double the number of ([a-z]+) counters on ~$/, (m) => ({ type: 'multCounters', mult: 2, kind: m[1], who: 'self' })); // Paradox Zone
+rule(/^return target creature card with no abilities from your graveyard to your hand$/, () => ({ type: 'plainToHand' })); // Ruxa
+rule(/^whenever a nontoken creature enters under an opponent's control this turn, (create a token that's a copy of that creature)$/, () => ({ type: 'turnEmblem', text: "Whenever a nontoken creature an opponent controls enters, create a token that's a copy of that creature." })); // Theoretical Duplication
 // ---- v1.170 (fourth part) ----
 rule(/^if that creature is an? ([a-z]+), it gets \+(\d+)\/\+(\d+) until end of turn$/, (m) => (isSubtype(m[1]) ? { type: 'pump', p: `+${m[2]}`, t: `+${m[3]}`, keywords: [], onPrev: true, cond: { k: 'prevSub', sub: m[1] } } : null)); // Kaseto
 rule(/^target player shuffles any number of target cards from their graveyard into their library$/, () => ({ type: 'loamShuffle', target: { playersOnly: true, count: 1, types: [] } })); // Loaming Shaman
@@ -710,7 +719,7 @@ rule(/^(?:you may )?cast (?:a|an) ([a-z]+(?: [a-z]+)?) spell from your hand with
 // Forgotten Ancient: "you may move any number of +1/+1 counters from ~ onto other creatures."
 rule(/^(?:you may )?move any number of \+1\/\+1 counters from ~ onto other creatures$/, () => ({ type: 'moveCountersFromSelf' }));
 // Moonveil Regent: "you may discard your hand. If you do, draw a card for each of that spell's colors."
-rule(/^(?:you may )?discard your hand$/, () => ({ type: 'discardHandOpt' }));
+rule(/^(you may )?discard your hand$/, (m) => ({ type: 'discardHandOpt', ...(m[1] ? {} : { must: true }) })); // v1.170: without "you may" it isn't a choice
 rule(/^(?:if you do, )?draw a card for each of that spell's colou?rs$/, () => ({ type: 'drawSpellColors' }));
 // Call the Spirit Dragons: one counter per color on a Dragon of that color; five different Dragons wins.
 rule(/^for each colou?r, put a \+1\/\+1 counter on an? ([a-z]+) you control of that colou?r$/, (m) => ({ type: 'counterPerColor', subtype: m[1] }));
@@ -1262,6 +1271,14 @@ const WHOLE = [
   [/^choose a player with the most life or tied for most life\. target creature can't be blocked by creatures that player controls this turn\.?$/i, () => [{ type: 'noBlockFrom', target: parseTarget('target creature') }]], // The Black Gate
   [/^each opponent draws a card\. you draw a card for each card drawn this way\.?$/i, () => [{ type: 'oppsDrawYou' }]], // Struggle for Project Purity
   [/^(?:you may )?return a nonland permanent you own to your hand\. if you do, draw a card\.?$/i, () => [{ type: 'returnOwnDraw' }]], // Phenomenon Investigators
+  // ---- v1.170 (fifth part) ----
+  [/^~ deals 1 damage to any target\. if that land is a ([a-z]+), ~ deals 2 damage instead\.?$/i, (m) => { const f = [parseOne('~ deals 1 damage to any target')].flat(); return f.length === 1 && f[0]?.type === 'damage' ? [{ ...f[0], n: 'x', xCount: `@landHit:${m[1].toLowerCase()}` }] : null; }], // Akoum Hellkite
+  [/^(?:it|~) deals (\d+) damage to target opponent unless that player sacrifices a creature\.?$/i, (m) => [{ type: 'damageOrSac', n: +m[1], target: { playersOnly: true, opponentOnly: true, count: 1, types: [] } }]], // Demanding Dragon
+  [/^choose target creature you control\. whenever that creature deals combat damage to a player or planeswalker this turn, draw that many cards\.?$/i, () => { const trigger = quotedTrigger('Whenever ~ deals combat damage to a player, draw that many cards'); return trigger ? [{ type: 'pump', p: '+0', t: '+0', keywords: [], target: parseTarget('target creature you control') }, { type: 'watchTrig', who: 'prev', trigger: { ...trigger, on: trigger.on.map((o) => ({ ...o, orPw: true })) } }] : null; }], // Hunter's Insight
+  [/^until end of turn, target creature gets \+(\d+)\/\+(\d+) and gains ([a-z ]+?) and "(whenever .+?)\.?"$/i, (m) => { const kw = kwList(m[3].toLowerCase()); const trigger = quotedTrigger(m[4]); return kw.length && trigger ? [{ type: 'pump', p: `+${m[1]}`, t: `+${m[2]}`, keywords: kw, target: parseTarget('target creature') }, { type: 'watchTrig', who: 'prev', trigger }] : null; }], // Hunter's Prowess
+  [/^it deals 1 damage to each creature with flying your opponents control\. tap those creatures\.?$/i, () => [{ type: 'thundermaw' }]], // Thundermaw Hellkite
+  [/^exile all creatures\. each player creates a 0\/0 green and blue fractal creature token and puts a number of \+1\/\+1 counters on it equal to the total power of creatures they controlled that were exiled this way\.?$/i, () => [{ type: 'oversimplify', token: [parseOne('create a 0/0 green and blue fractal creature token')].flat()[0] }]],
+  [/^create a 0\/0 green and blue fractal creature token\. put x \+1\/\+1 counters on it, where x is the number of ([a-z]+) counters removed this way\.?$/i, () => [[parseOne('create a 0/0 green and blue fractal creature token')].flat()[0], { type: 'counters', n: 'x', onPrev: true }]], // Geometric Nexus
   // ---- v1.170 (fourth part) ----
   [/^exile all creatures you control\. then create that many (.+? creature tokens(?: with [a-z, ]+)?)\.?$/i, (m) => { const f = [parseOne(`create x ${m[1].toLowerCase()}`)].flat(); return f.length === 1 && f[0]?.type === 'token' ? [{ type: 'dragonsIn', token: { ...f[0], n: 1 } }] : null; }], // Day of the Dragons
   [/^sacrifice all ([a-z]+?)s you control\. then return the exiled cards to the battlefield under your control\.?$/i, (m) => (isSubtype(m[1].toLowerCase()) ? [{ type: 'dragonsOut', sub: m[1].toLowerCase() }] : null)],
@@ -3997,6 +4014,8 @@ function parseTriggerWhole(p) {
   if ((m = /^whenever (?:a|an|another) ([a-z]+) deals damage, (.+)$/.exec(l)) && !TYPE_WORDS.includes(m[1])) return trig({ event: 'dealsDamage', subtype: m[1], scope: 'any' }, m[2]);
   if ((m = /^whenever ~ deals combat damage to a creature, (.+)$/.exec(l))) return trig({ event: 'combatDamageCreature', self: true }, m[1]);
   if ((m = /^whenever an opponent sacrifices (?:a|an) (nontoken )?(permanent|creature|artifact|land|enchantment), (.+)$/.exec(l))) return trig({ event: 'sacrificed', scope: 'opponent', nontoken: !!m[1], ...(m[2] === 'permanent' ? {} : { types: [m[2]] }) }, m[3]);
+  // ---- v1.170 (fifth part) ----
+  if ((m = /^whenever a creature you control fights, put (two|three|four|an?) \+1\/\+1 counters? on it at the beginning of the next end step$/.exec(l))) return { ...trig({ event: 'fought', scope: 'you', types: ['creature'] }, 'draw a card'), effects: [{ type: 'endCounters', n: wordToNum(m[1], 1) }] }; // Foe-Razer Regent
   // ---- v1.170 (third part) ----
   if ((m = /^whenever ~ attacks an opponent, you may put an? ([a-z, ]+?) creature card from your hand onto the battlefield tapped and attacking that opponent$/.exec(l))) { const subs = m[1].split(/,? or |, /).map((w) => w.trim()).filter(Boolean); return subs.every((w) => isSubtype(w)) ? { ...trig({ event: 'attacks', self: true }, 'draw a card'), effects: [{ type: 'kaalia', subs }] } : null; } // Kaalia of the Vast
   // ---- v1.170 (second part) ----
@@ -4597,6 +4616,11 @@ function parseStatic(l) {
   if ((m = /^(creatures with (?:flying|trample|haste)|creatures without (?:flying|defender)|creatures with power (?:\d+) or (?:greater|less)) can't attack you(?: or planeswalkers you control)?$/.exec(l))) { const f = parseGroup(m[1]); if (f) return { kind: 'groupNoAttackYou', filter: f }; } // v1.165: Sandwurm Convergence
   if ((m = /^creatures named ([a-z' ]+) can't attack you(?: or planeswalkers you control)?$/.exec(l))) return { kind: 'namedNoAttackYou', name: m[1] }; // v1.164: Rite of the Raging Storm
   if (/^if you would draw a card, you may instead choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind\. put that card into your hand and put all other cards revealed this way on the bottom of your library in any order$/.test(l)) return { kind: 'abundance' };
+  // ---- v1.170 (fifth part) ----
+  if ((m = /^boast abilities you activate cost \{1\} less to activate for each ([a-z]+) you control$/.exec(l)) && isSubtype(m[1])) return { kind: 'boastLess', sub: m[1] }; // Dragonkin Berserker
+  if (/^the first time you would create one or more tokens during each of your turns, you may instead choose a creature other than ~ and create that many tokens that are copies of that creature$/.test(l)) return { kind: 'esix' };
+  if ((m = /^creatures you control with no abilities get \+(\d+)\/\+(\d+)$/.exec(l))) return { kind: 'plainAnthem', p: +m[1], t: +m[2] }; // Ruxa
+  if (/^for each creature you control with no abilities, you may have that creature assign its combat damage as though it weren't blocked$/.test(l)) return { kind: 'plainUnblocked' };
   // ---- v1.170 (fourth part) ----
   if (/^during your turn, each non-equipment artifact and non-aura enchantment you control with mana value 4 or greater is a 4\/4 elemental creature in addition to its other types and has indestructible, haste, and "whenever (?:~|this creature) deals combat damage to a player, draw a card\.?"$/.test(l)) return { kind: 'bello', minMv: 4, pt: [4, 4] };
   if (/^other creatures have "whenever ~ attacks, you may have it fight ~\.?"$/.test(l)) return { kind: 'groupGrant', filter: { types: ['creature'], other: true }, grant: { triggers: [{ on: [{ event: 'attacks', self: true }], optional: false, oncePerTurn: false, effects: [{ type: 'fightGrothama' }], unhandled: [], text: 'Whenever this creature attacks, you may have it fight Grothama.' }], activated: [], mana: [], unhandled: [] } };
