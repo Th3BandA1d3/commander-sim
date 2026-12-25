@@ -129,7 +129,7 @@ export function explainCond(c) {
     oppExcess: "a creature or planeswalker an opponent controlled was dealt excess damage this turn", selfDealt: `this card has dealt ${c.min} or more damage this turn`,
     increment: 'the mana you spent on the spell is more than this creature\'s power or toughness (increment)', // v1.150 (nightly)
     evolve: 'the entering creature has more power or more toughness than this card (evolve)', training: 'it attacks with another creature with greater power (training)',
-    dethrone: 'it attacks the player with the most life or tied for most (dethrone)',
+    pairedSoulbond: 'it is paired with a creature that has soulbond', dethrone: 'it attacks the player with the most life or tied for most (dethrone)',
     vote: `${c.opt} gets more votes${c.orTie ? ' (or the vote is tied)' : ''}`, not: `not (${explainCond(c.c)})`, all: (c.of || []).map(explainCond).join(' and ') || 'all of these hold', cityBlessing: "you have the city's blessing (ascend)",
     leftGy: `a ${c.what ? c.what + ' ' : ''}card left your graveyard this turn`, crewedByName: `${c.name || 'a named creature'} crewed this Vehicle this turn`, controlNames: `you control ${(c.names || []).join(' and ')}`, exiledThisWay: `${c.min} or more permanents were exiled this way`, namedSelf: `you control ${c.min} or more ${c.what}s with this card's name`,
     countPhrase: c.max === 0 ? `there are no ${String(c.phrase).replace(/ on the battlefield$/, ' on the battlefield')}` : `there are ${c.min} or more ${c.phrase}`,
@@ -477,7 +477,9 @@ const E = {
   copyToken: (e) => `create a token copy of ${whoText(e)}${e.nonLegendary ? ' (not legendary)' : ''}`, copyForOthers: () => "each other player creates a token copy of it", shredderCopies: () => 'a tapped and attacking token copy of this card for each other opponent (sacrificed at end of combat)',
   tempCopy: (e) => `this card becomes a copy of ${e.fromFound ? 'the card found' : whoText(e)} until end of turn${e.addType ? ` (also an ${e.addType})` : ''}${e.keepName ? ', keeping its own name' : ''}${e.legendary ? ' and legendary' : ''}`, irmaCopy: (e) => `this card becomes a copy of ${whoText(e)} (keeping its name and this ability) and gets a +1/+1 counter`,
   tokenChoice: (e) => `create a ${(e.kinds || []).map(cap).join(' or ')} token (your choice)`, tokenPerOpp: (e) => `for each opponent, create a ${e.p}/${e.t} ${e.name} token${e.tapped ? ' tapped and attacking that player' : ''}`,
-  atEnd: (e) => `${e.act === 'exile' ? 'exile' : 'sacrifice'} it at the next end step`,
+  atEnd: (e) => `${e.act === 'exile' ? 'exile' : 'sacrifice'} it at ${e.eoc ? 'end of combat' : 'the next end step'}`,
+  // ---- v1.172 (fixer A) ----
+  soulbond: (e) => (e.entering ? 'you may pair the entering creature with this one while neither is paired' : 'you may pair it with another unpaired creature you control'), upkeepBack: () => 'you may have it return to the battlefield at the beginning of your next upkeep', phalanx: () => 'create a token copy of this creature with haste and without soulbond',
   preventNext: (e) => `prevent the next ${num(e.n)} damage to ${whoText(e)} this turn`,
   exileIfDies: () => 'if that creature would die this turn, exile it instead',
   // v1.133 (nightly)
@@ -653,6 +655,7 @@ export function explainStatic(st) {
   const bits = [pt, (st.keywords || []).map((k) => (k === 'goadedAura' ? 'goaded' : kwWords(k))).join(', ')].filter(Boolean).join(' and ');
   const cond = st.cond ? ` (only while ${explainCond(st.cond)})` : '';
   const S = {
+    pairGive: (s = {}) => `while it's paired, both creatures ${[s.p || s.t ? `get +${s.p}/+${s.t}` : '', s.keywords?.length ? `have ${s.keywords.filter((k) => !k.startsWith('prot:')).join(', ')}` : '', s.grant ? 'have the quoted ability' : ''].filter(Boolean).join(' and ')}`,
     abundance: () => 'instead of drawing, you may take the next land or the next nonland card from your library', extraVote: () => 'while voting, you get an additional vote', groupNoAttackYou: () => `${(st.text || 'those creatures').replace(/ can't attack.*$/i, '').toLowerCase()} can't attack you or your planeswalkers`, namedNoAttackYou: () => `creatures named ${cap(st.name)} can't attack you`, // v1.164
     creatureSpellsHave: (s = {}) => `creature spells you cast have ${s.kw}`, attackedPump: () => 'your creatures get +1/+0 for each time they attacked this turn', playExiledAfterSac: () => 'on your turn, once you have sacrificed a nontoken permanent, you may play the cards this exiled', oppLandsLock: () => "a land an opponent taps for mana doesn't untap in their next untap step",
     proliferateTwice: () => 'when you proliferate, you do it twice', winAtCounters: (s = {}) => `with ${s.n} or more ${s.counter} counters on it, you win the game`,

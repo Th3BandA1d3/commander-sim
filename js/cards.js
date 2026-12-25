@@ -520,6 +520,10 @@ rule(/^(?:you may )?gain 1 life for each of that spell's colors$/, () => ({ type
 rule(/^station ~$/, () => ({ type: 'station' }));
 // A first paragraph read as a whole, then the rest of the spell (null when the rest isn't understood).
 const withRest = (rest, first) => { const t = (rest || '').trim(); if (!t) return first; const r = parseEffectText(t); return r.effects.length && !r.unhandled.length ? [...first, ...r.effects] : null; };
+// ---- v1.172 (fixer A, part 1: Soulbond) ----
+rule(/^each opponent mills cards equal to (?:its|~'s) (toughness|power)$/, (m) => ({ type: 'mill', n: 'x', xCount: m[1] === 'power' ? '@selfPower' : '@selfToughness', who: 'eachOpponent' })); // Imperious Mindbreaker
+rule(/^(?:you may )?return it to the battlefield under its owner's control at the beginning of your next upkeep$/, () => ({ type: 'upkeepBack' })); // Breathkeeper Seraph
+rule(/^create a token that's a copy of ~, except it has haste and loses soulbond$/, () => ({ type: 'phalanx' })); // Mirage Phalanx
 // ---- v1.171 (eleventh part) ----
 rule(/^discard all the cards in your hand$/, () => ({ type: 'discardHandOpt', must: true })); // Path of the Pyromancer
 rule(/^add \{r\} for each card discarded this way, then draw that many cards plus one$/, () => ({ type: 'pyromancer' }));
@@ -941,7 +945,7 @@ rule(new RegExp(`^draw ${NUM} more cards?$`), (m) => ({ type: 'draw', n: m[1], w
 rule(/^(?:that token|those tokens|the token|the tokens) gains? ([a-z ,]+?)(?: until end of turn)?$/, (m) => (kwList(m[1]).length ? { type: 'pump', p: '+0', t: '+0', keywords: kwList(m[1]), onCreated: true } : null));
 rule(/^(sacrifice|exile) ~$/, (m) => ({ type: m[1] === 'exile' ? 'exileSelfNow' : 'sacSelfNow' }));
 rule(/^(sacrifice|exile) (?:it|that token|those tokens|them|the token|that creature) at the beginning of the next end step$/, (m) => ({ type: 'atEnd', act: m[1], onCreated: true }));
-rule(/^(sacrifice|exile) (?:it|that token|those tokens|them) at end of combat$/, (m) => ({ type: 'atEnd', act: m[1], onCreated: true }));
+rule(/^(sacrifice|exile) (?:it|that token|those tokens|them) at end of combat$/, (m) => ({ type: 'atEnd', act: m[1], onCreated: true, eoc: true }));
 rule(/^~ deals x damage to that player, where x is (\d+) minus the number of cards in their hand$/, (m) => ({ type: 'dmgMinusHand', k: +m[1] })); // v1.135: Rackling, Wheel of Torture, Storm World
 rule(/^return all cards exiled with (?:it|~) to the battlefield under their owners' control$/, () => ({ type: 'returnExiled' })); // v1.135: Helvault, Admonition Angel
 rule(/^return (?:that card|it|the exiled card|those cards|the exiled cards) to the battlefield under (?:its|their) owner'?s'? control( at the beginning of the next end step)?$/, (m) => (m[1] ? { type: 'delayedEnd', act: 'battlefield' } : { type: 'returnExiled' }));
@@ -2956,6 +2960,7 @@ function countCond(c) {
   return null;
 }
 export function parseCond(c) {
+  if (/^(?:it's|~'s|~ is) paired with a creature with soulbond$/.test(c)) return { k: 'pairedSoulbond' }; // v1.172 (fixer A): Flowering Lumberknot
   { const am = /^you don't control another (.+)$/.exec(c.trim()); if (am && countable(`other ${am[1]} you control`)) return { k: 'count', what: am[1], max: 0, other: true }; } // v1.162
   c = c.trim(); let m;
   if ((m = /^([a-z' ]+?) gets more votes( or the vote is tied)?$/.exec(c))) return { k: 'vote', opt: m[1], orTie: !!m[2] }; // v1.165: voting
@@ -3951,6 +3956,14 @@ export function parseAbilities(def) {
     if (/^reveal the player you chose: choose new targets for target spell or ability if it's controlled by the chosen player and if it targets you or a permanent you control\. activate only once\.?$/.test(lower)) { def.activated.push({ cost: parseActivatedCost('{0}'), effects: [{ type: 'grudges' }], unhandled: [], oncePerGame: true, text: raw }); continue; } // v1.170: Emissary of Grudges
     if ((m = /^((?:\{[^}]+\})+): put a \+1\/\+1 counter on ~, then you may reselect which player ~ is attacking\. only the player ~ is attacking may activate this ability and only during the declare attackers step\.?$/.exec(lower.replace(/\s*\([^)]*\)\s*$/, '')))) { def.activated.push({ cost: parseActivatedCost(m[1].toUpperCase()), effects: [{ type: 'counters', n: 1, who: 'self', kind: "p1p1" }, { type: 'capriMove' }, { type: 'anyPlayerMay' }], unhandled: [], onlyAttacked: true, text: raw }); continue; } // v1.171: Capricopian
     if ((m = /^~ enters (?:the battlefield )?with (\w+) \+1\/\+1 counters on it if you didn't cast it from your hand\.?$/.exec(lower))) { def.statics.push({ kind: 'etbCounters', n: String(wordToNum(m[1], 1)), counter: 'p1p1', cond: { k: 'not', c: { k: 'castFromHand' } }, text: raw }); continue; } // v1.171: Epochrasite
+    // v1.172 (fixer A): Soulbond (702.95) — two triggered abilities, alone or in a list ("Flying, soulbond").
+    if ((m = /^((?:[a-z ]+, )*)soulbond((?:, [a-z ]+)*)(?: \(.*\))?\.?$/.exec(lower)) && (m[1] + m[2]).split(/,\s*/).filter(Boolean).every((k) => KEYWORDS.includes(k.trim()))) {
+      for (const k of (m[1] + m[2]).split(/,\s*/).filter(Boolean)) kws.add(k.trim());
+      kws.add('soulbond');
+      def.triggers.push({ on: [{ event: 'etb', self: true, soulbond: true }], optional: false, oncePerTurn: false, effects: [{ type: 'soulbond' }], unhandled: [], text: 'Soulbond: when this enters, you may pair it with another unpaired creature you control.' });
+      def.triggers.push({ on: [{ event: 'etb', scope: 'you', types: ['creature'], other: true, soulbond: true }], optional: false, oncePerTurn: false, effects: [{ type: 'soulbond', entering: true }], unhandled: [], text: 'Soulbond: when another creature you control enters, you may pair it with this creature.' });
+      continue;
+    }
     if (/^affinity for artifact creatures(?: \(.*\))?\.?$/.test(lower)) { def.selfReduceArtCre = true; continue; } // v1.171: Urza, Chief Artificer
     if (/^~ enters with x \+1\/\+1 counters on it, where x is the total mana value of all cards revealed this way\.?$/.test(lower)) { def.statics.push({ kind: 'etbCounters', n: '@revealed', counter: 'p1p1', text: raw }); continue; }
     if ((m = /^pay (\d+) life: add \{c\}\. spend this mana only to cast a spell from your graveyard\.?$/.exec(lower))) { def.mana.push({ cost: parseActivatedCost(`Pay ${m[1]} life`), produce: [['C']], restrict: 'fromGy', text: raw }); continue; } // v1.171: Lord of the Forsaken
@@ -4290,6 +4303,8 @@ function parseTriggerWhole(p) {
   if ((m = /^whenever an opponent sacrifices (?:a|an) (nontoken )?(permanent|creature|artifact|land|enchantment), (.+)$/.exec(l))) return trig({ event: 'sacrificed', scope: 'opponent', nontoken: !!m[1], ...(m[2] === 'permanent' ? {} : { types: [m[2]] }) }, m[3]);
   // ---- v1.171 (seventh part) ----
   if (/^at the beginning of your end step, if you gained life this turn, you may cast ~ from your graveyard$/.test(l)) return { on: [{ event: 'endstep', scope: 'you', fromGy: true }], optional: false, oncePerTurn: false, effects: [{ type: 'trudge' }], unhandled: [], text: p }; // Sproutback Trudge
+  // ---- v1.172 (fixer A, part 1: Soulbond) ----
+  if ((m = /^whenever (~|donna) or a creature it's paired with is dealt damage, (?:~|donna) (deals .+)$/.exec(l))) return trig({ event: 'dealtDamage', self: true, orPaired: true }, `~ ${m[2]}`); // Donna Noble
   // ---- v1.171 (eleventh part) ----
   if ((m = /^whenever ~ or another creature you control dies, if it had a \+1\/\+1 counter on it, (.+)$/.exec(l))) return trig({ event: 'dies', scope: 'you', types: ['creature'], hadP1: true }, m[1]); // Slurrk
   // ---- v1.171 (tenth part) ----
@@ -4635,6 +4650,15 @@ function attachedClauses(l) {
   }
   return st.noAttackYou || st.noSac || st.p || st.t || st.keywords.length || st.addSub || st.loseKw || st.abilities || st.base ? st : null;
 }
+// v1.172 (fixer A): "+N/+N", "have flying", 'have "…"' — anything not fully understood returns null (Manual step).
+function pairGive(what) {
+  let m; const st = { kind: 'pairGive', p: 0, t: 0, keywords: [] };
+  if ((m = /^\+(\d+)\/\+(\d+)(?: and (have .+))?$/.exec(what))) { st.p = +m[1]; st.t = +m[2]; if (!m[3]) return st; what = m[3]; }
+  if ((m = /^have "(.+?)"$/.exec(what))) { const g = grantedAbilities(m[1]); return g && !g.statics?.length && !g.keywords?.length ? { ...st, grant: g } : null; }
+  if ((m = /^have protection from ([a-z]+)$/.exec(what)) && isSubtype(singularSub(m[1]))) return { ...st, keywords: ['protection', `prot:sub:${singularSub(m[1])}`] };
+  const g = /^have (.+)$/.exec(what) && parseGrant(what.slice(5)); return g && g.keywords.length && !g.choice && !g.protChoice && g.p === '+0' ? { ...st, keywords: g.keywords } : null;
+}
+function singularSub(w) { for (const s of [w, w.replace(/s$/, ''), w.replace(/ies$/, 'y'), w.replace(/ves$/, 'f'), w.replace(/men$/, 'man')]) if (isSubtype(s)) return s; return w; }
 function parseStatic(l) {
   l = l.replace(/\.$/, '');
   let m;
@@ -4933,6 +4957,8 @@ function parseStatic(l) {
   if ((m = /^(creatures with (?:flying|trample|haste)|creatures without (?:flying|defender)|creatures with power (?:\d+) or (?:greater|less)) can't attack you(?: or planeswalkers you control)?$/.exec(l))) { const f = parseGroup(m[1]); if (f) return { kind: 'groupNoAttackYou', filter: f }; } // v1.165: Sandwurm Convergence
   if ((m = /^creatures named ([a-z' ]+) can't attack you(?: or planeswalkers you control)?$/.exec(l))) return { kind: 'namedNoAttackYou', name: m[1] }; // v1.164: Rite of the Raging Storm
   if (/^if you would draw a card, you may instead choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind\. put that card into your hand and put all other cards revealed this way on the bottom of your library in any order$/.test(l)) return { kind: 'abundance' };
+  // ---- v1.172 (fixer A, part 1: Soulbond) ---- what both creatures of a pair get while they're paired (702.95)
+  if ((m = /^as long as ~ is paired with another creature, (?:each of those creatures|both creatures) (gets?|has|have) (.+?)\.?$/.exec(l))) return pairGive(/^get/.test(m[1]) ? m[2] : `have ${m[2]}`);
   // ---- v1.171 (eleventh part) ----
   if (/^creature spells you cast cost \{1\} less to cast for each creature you control with a \+1\/\+1 counter on it$/.test(l)) return { kind: 'costReduce', filter: 'creature', n: 1, perP1: true }; // Hamza
   if (/^if a creature you control with a \+1\/\+1 counter on it would deal damage to a permanent or player, it deals double that damage instead$/.test(l)) return { kind: 'dmgSwing', mine: true, p1: true }; // Uncivil Unrest

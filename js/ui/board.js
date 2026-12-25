@@ -357,7 +357,7 @@ export class GameView {
     const pt = cre ? `<span class="pt ${g.power(c) !== (parseInt(d.power, 10) || 0) || g.toughness(c) !== (parseInt(d.toughness, 10) || 0) ? 'mod' : ''}">${g.power(c)}/${g.toughness(c) - c.damage}</span>` : '';
     const ctr = Object.entries(c.counters).filter(([, v]) => v).map(([k, v]) => `<span class="ctr ctr-${k}">${k === 'p1p1' ? '+' : k === 'm1m1' ? '−' : k === 'loyalty' ? '◆' : ''}${v}</span>`).join('');
     const sick = c.zone === 'battlefield' && cre && c.sick && !g.hasKw(c, 'haste') && c.controller === g.activePlayer() ? '<span class="sick" title="Summoning sick">z</span>' : '';
-    const eq = (c.attachedTo ? '<span class="att" title="Attached">⛓</span>' : '') + (c.zone === 'battlefield' && c.flags?.ringBearer ? `<span class="ring" title="Ring-bearer — the Ring has ${c.controller?.ringLevel || 0} of 4 abilities">💍${c.controller?.ringLevel || ''}</span>` : '');
+    const eq = (c.attachedTo ? '<span class="att" title="Attached">⛓</span>' : '') + (c.flags?.pairedWith && this.game?.pairOf?.(c) ? `<span class="att" title="Paired with ${h(this.game.pairOf(c).def.name)} (soulbond)">⚭</span>` : '') + (c.zone === 'battlefield' && c.flags?.ringBearer ? `<span class="ring" title="Ring-bearer — the Ring has ${c.controller?.ringLevel || 0} of 4 abilities">💍${c.controller?.ringLevel || ''}</span>` : '');
     const mkw = c.zone === 'battlefield' && c.temp?.length ? g.manualKeywords(c) : [];
     const abt = mkw.length ? `<span class="abt" title="Ability tokens: ${h(mkw.map((x) => kwName(x.kw)).join(', '))}">✦${mkw.length > 1 ? mkw.length : ''}</span>` : '';
     const blk = m?.kind === 'block' && m.assign.has(c) ? `<span class="blk">blocks ${h(m.assign.get(c).def.name)}</span>` : '';
@@ -386,7 +386,7 @@ export class GameView {
     const fighting = new Set(g.combat ? g.combat.attackers.flatMap((a) => [a.attacker, ...a.blockers]) : []);
     const out = []; const groups = new Map();
     for (const c of cards) {
-      if (c.isToken && !Object.values(c.counters).some(Boolean) && !c.damage && !c.attachedTo && !attached.has(c) && !fighting.has(c)) {
+      if (c.isToken && !Object.values(c.counters).some(Boolean) && !c.damage && !c.attachedTo && !c.flags?.pairedWith && !attached.has(c) && !fighting.has(c)) {
         const k = [c.def.name, c.def.power, c.tapped, c.sick, g.isCreature(c) ? g.power(c) + '/' + g.toughness(c) : ''].join('|');
         if (groups.has(k)) { groups.get(k).n++; continue; }
         const e = { c, n: 1 }; groups.set(k, e); out.push(e);
@@ -894,6 +894,7 @@ export class GameView {
           ${fromOthers.length ? `<p class="kw from-others"><b>From other cards:</b><br>${fromOthers.map((x) => `${h(x.src.def.name)}${x.src.controller !== c.controller ? ` <small>(${h(x.src.controller === me ? 'you' : x.src.controller.name)})</small>` : ''}: ${manaSymbols(h(x.text))}`).join('<br>')}</p>` : ''}
           ${c.zone === 'command' ? `<p class="kw">Commander tax: +${g.commanderTax(c)}</p>` : ''}
           ${d.artist ? `<p class="artist">Illustrated by ${h(d.artist)}</p>` : ''}
+          ${onBf && g.pairOf?.(c) ? `<p class="kw">Paired with ${h(g.pairOf(c).def.name)} (soulbond)</p>` : ''}
           ${c.attachedTo ? `<p class="kw">Attached to ${h(c.attachedTo.def.name)}</p>` : ''}
           ${d.unhandledStatic?.length ? `<p class="warnline">Not automated: ${h(d.unhandledStatic.join(' ').slice(0, 220))}</p>` : ''}
         </div>
