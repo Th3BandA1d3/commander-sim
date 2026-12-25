@@ -77,7 +77,7 @@ export function countText(x) {
   if (/^@devotion:/.test(String(x || ''))) return `your devotion to ${COLOR[x.slice(10)] || x.slice(10)}`;
   return {
     '@itsToughness': "that creature's toughness", '@itsPower': "that creature's power", '@doerPower': "that creature's power", '@doerToughness': "that creature's toughness", '@sacMv': "the sacrificed permanent's mana value", '@spellSpent': 'the mana spent on that spell', '@selfSpent': 'the mana spent to cast this', '@kicks': 'times it was kicked', '@exiledCreatures': 'creature cards exiled this way', '@destroyedCreatures': 'creatures destroyed this way', '@destroyedAll': 'permanents destroyed this way', '@lastCountersAll': 'the counters on this card', // v1.158
-    '@dmgDealt': 'the damage dealt this way', '@excess': 'the excess damage', '@gainedTurn': 'the life you gained this turn', '@library': 'the number of cards in your library', '@lifePaidIn': 'the life paid as it entered', '@lastPower': 'its power when it left the battlefield', '@beforeCmc': "that permanent's mana value", '@attackersSharing': 'the other attacking creatures that share a creature type with it', '@sacPower': "the sacrificed creature's power", '@sacToughness': "the sacrificed creature's toughness", '@hand': 'cards in your hand', '@life': 'your life total', '@amount': 'that much', '@prevCmc': "its mana value",
+    '@dmgDealt': 'the damage dealt this way', '@excess': 'the excess damage', '@trampleHits': 'the combat damage your creatures with trample dealt to that player', '@gainedTurn': 'the life you gained this turn', '@library': 'the number of cards in your library', '@lifePaidIn': 'the life paid as it entered', '@lastPower': 'its power when it left the battlefield', '@beforeCmc': "that permanent's mana value", '@attackersSharing': 'the other attacking creatures that share a creature type with it', '@sacPower': "the sacrificed creature's power", '@sacToughness': "the sacrificed creature's toughness", '@hand': 'cards in your hand', '@life': 'your life total', '@amount': 'that much', '@prevCmc': "its mana value",
     '@emergeTough': "the toughness of the creature sacrificed for emerge", '@tappedN': 'creatures tapped this way', '@bounced': 'permanents returned to hand this way', '@energy': 'the energy you have', '@destroyedMine': 'nontoken creatures you controlled that were destroyed this way', '@discardedTypes': 'card types among cards discarded this way', // v1.160
     '@destroyed': 'creatures destroyed this way', '@selfP1P1': '+1/+1 counters on this card', '@damagedCount': 'creatures dealt damage this way',
     '@selfPowerToughness': 'its power plus its toughness', '@attackingSubtype': 'the attacking creatures of that type', '@spellColors': "that spell's colours", '@discardedMv': "the discarded card's mana value", '@prevMv': "its mana value", '@chosenTypeCount': 'your permanents of the chosen type', '@targetPower': "that creature's power", '@spellMv': "that spell's mana value", '@oppsAttacked': 'opponents you attacked this combat',
@@ -103,7 +103,7 @@ export function explainCond(c) {
     countersAmong: `there are ${c.min} or more counters among artifacts and creatures you control`,
     topIs: `the top card of your library is ${/^[aeiou]/.test(c.what || '') ? 'an' : 'a'} ${c.what}${/^(white|blue|black|red|green|colorless|multicolored)$/.test(c.what || '') ? '' : ' card'}`,
     noneAttackedYou: 'none of those creatures attacked you', spellMutate: 'it has mutate', // v1.162
-    story: 'you have an enduring story', subjectReal: "it isn't a token", myCombat: "it's your combat phase", thatOpp: 'that player is your opponent', subjStronger: 'it has more power than this', discardedNonland: 'you discarded a nonland card this way', myMain: "it's your main phase", enteredSelf: 'it entered this turn', attackedN: `${c.min} or more creatures attacked this turn`, creatureCardsToGy: `${c.min} or more creature cards went to graveyards this turn`, sourcesDealt: `${c.min} or more of your sources dealt damage this turn`, // v1.161
+    story: 'you have an enduring story', subjectReal: "it isn't a token", myCombat: "it's your combat phase", anyHand: `a player has ${c.max} or fewer cards in hand`, thatOpp: 'that player is your opponent', subjStronger: 'it has more power than this', discardedNonland: 'you discarded a nonland card this way', myMain: "it's your main phase", enteredSelf: 'it entered this turn', attackedN: `${c.min} or more creatures attacked this turn`, creatureCardsToGy: `${c.min} or more creature cards went to graveyards this turn`, sourcesDealt: `${c.min} or more of your sources dealt damage this turn`, // v1.161
     anyOf: (c.of || []).map((q) => explainCond(q)).join(' or ') || 'either condition is true',
     attackedWithSub: `you attacked with a ${c.sub || 'creature'} this turn`, enteredSub: `${c.min > 1 ? c.min + ' or more' : c.other ? 'another' : 'a'} ${c.sub || 'creature'} entered the battlefield under ${c.opp ? "an opponent's" : 'your'} control this turn`,
     commander: 'you control your commander', myTurn: "it's your turn", notMyTurn: "it's not your turn", kicked: 'it was kicked', notKicked: "it wasn't kicked", kickedWith: `it was kicked with its ${String(c.cost || '').toUpperCase()} kicker`, kickedTwice: 'it was kicked twice', oppDamagedTurn: 'an opponent was dealt damage this turn', castFromGy: 'it was cast from a graveyard', greatestPowerYours: 'you control the creature with the greatest power (or tied)', altPaid: `its ${c.mode} cost was paid`,
@@ -178,6 +178,23 @@ const E = {
   regrowMany: (e) => `return up to ${e.max} ${e.filter.split('|').join(' and/or ')} cards from your graveyard to your hand`,
   bounceTotalMv: (e) => `return any number of nonland permanents with total mana value ${e.max} or less to their owners' hands`,
   skipUntapPlayer: () => 'the target player skips their next untap step',
+  typeLoot: () => 'you may draw a card for each other creature you control that shares a creature type with this; if you do, discard a card',
+  landsBehind: (e) => `if an opponent has more lands than you, you may put a ${e.filter} card from your library onto the battlefield tapped (up to ${e.times} times)`,
+  castDiscarded: () => 'you may exile one of those nonland cards from your graveyard and cast it this turn',
+  spiritReturn: (e) => `return an artifact, creature or non-Aura enchantment card with mana value ${e.maxMv} or less from your graveyard to the battlefield as a 1/1 flying Spirit with a finality counter`,
+  castExiledWith: () => 'choose a card exiled with this; you may cast it this turn for free, then it goes to the bottom of its owner\'s library',
+  copyLeftGy: () => 'this may become a copy of an artifact or creature card that just left your graveyard, until end of turn',
+  votesMillBurn: (e) => `mill a card for each ${e.opt} vote, then deal damage to each opponent equal to the total mana value of those cards`,
+  flashNextType: () => 'you may cast your next spell of the chosen type this turn as though it had flash',
+  gySelfTop: () => 'put this card from your graveyard on top of your library',
+  exilePutWith: () => 'exile the creature this card put onto the battlefield',
+  exileItSelfHand: () => "exile that creature card, then return this to its owner's hand",
+  gyAllToHand: (e) => `return all ${e.filter} cards from your graveyard to your hand`,
+  destroySubject: () => 'destroy that creature',
+  countersForExiled: () => 'put a +1/+1 counter on target attacking creature for each nonland card exiled this way',
+  gyShuffleChosen: () => 'shuffle any number of cards from your graveyard into your library',
+  allHitSelf: () => 'each creature deals damage to itself equal to its power',
+  paragonDies: () => 'exile this and you gain 2 life',
   phaseOut: () => "the target permanent phases out (it's treated as though it doesn't exist until its controller's next untap step)",
   bounceSharedType: () => 'you may return another permanent you control that shares a card type with it to your hand',
   eotSubtype: (e) => `this card becomes a ${e.sub} until end of turn`,
@@ -242,7 +259,7 @@ const E = {
   destroy: (e) => `destroy ${whoText(e)}`, exile: (e) => `exile ${whoText(e)}`, bounce: (e) => `return ${whoText(e)} to its owner's hand`,
   counters: (e) => `put ${many(e)} ${e.kind === 'm1m1' ? '-1/-1' : '+1/+1'} counter(s) on ${e.who === 'targetPlayerGroup' ? `each of ${describeFilter(e.filter)} the target player controls` : e.who === 'group' ? `each of ${describeFilter(e.filter)}` : whoText(e)}`,
   sacUnlessBounce: (e) => `sacrifice this unless you return ${e.what} you control to its owner's hand`,
-  perOppAct: (e) => e.act === 'reanimate' ? "for each opponent, put up to one creature card from that player's graveyard onto the battlefield under your control" : `for each opponent, ${{ destroy: 'destroy', exile: 'exile', bounce: "return to its owner's hand", tap: 'tap', goad: 'goad', stealEOT: 'gain control (until end of turn) of', steal: 'gain control of', damage: `deal ${num(e.n)} damage to` }[e.act]} up to one ${describeFilter(e.filter).replace(/s$/, '')} that player controls`,
+  perOppAct: (e) => e.act === 'reanimate' ? "for each opponent, put up to one creature card from that player's graveyard onto the battlefield under your control" : `for each ${e.everyone ? 'player' : 'opponent'}, ${{ destroy: 'destroy', exile: 'exile', bounce: "return to its owner's hand", tap: 'tap', goad: 'goad', stealEOT: 'gain control (until end of turn) of', steal: 'gain control of', damage: `deal ${num(e.n)} damage to` }[e.act]} up to one ${describeFilter(e.filter).replace(/s$/, '')} that player controls${e.untilLeaves ? ', until this leaves the battlefield' : ''}`,
   untapUpTo: (e) => `untap up to ${num(e.n)} ${e.what}s`,
   tapOrUntap: (e) => `tap or untap ${whoText(e)} (your choice)`,
   exileNamed: (e) => `${e.may ? 'you may ' : ''}exile ${e.self ? 'this and ' : ''}${(e.names || []).join(', ')}${e.needAll ? ' (only if you control all of them)' : ''} (the next part only happens if you do)`,
@@ -542,6 +559,7 @@ export const EVENTS = {
 
 
 
+  destroyedByOpp: "an opponent's spell or ability destroys it", exiledFromLG: 'one or more cards are exiled from your library or graveyard', // v1.169
   cardToGy: 'a card is put into a graveyard from anywhere', abilityActivated: 'an ability (mana abilities too) is activated', discarded: 'a card is discarded', surveil: 'you surveil',
 };
 export function explainTrigger(t) {
@@ -567,6 +585,8 @@ export function explainStatic(st) {
     creatureSpellsHave: (s = {}) => `creature spells you cast have ${s.kw}`, attackedPump: () => 'your creatures get +1/+0 for each time they attacked this turn', playExiledAfterSac: () => 'on your turn, once you have sacrificed a nontoken permanent, you may play the cards this exiled', oppLandsLock: () => "a land an opponent taps for mana doesn't untap in their next untap step",
     proliferateTwice: () => 'when you proliferate, you do it twice', winAtCounters: (s = {}) => `with ${s.n} or more ${s.counter} counters on it, you win the game`,
     dmgToChosen: () => 'damage to the chosen player and their permanents is doubled', sidePump: (s = {}) => `creatures of players who chose ${s.side} get +${s.p}/+${s.t}`, attackDirection: () => 'each player can attack only the next opponent in the chosen direction', cheaperChosenColors: () => 'your spells cost {1} less for each of the two chosen colors they are',
+    dealtTwice: () => 'when a creature you control is dealt damage, your permanents\' triggers for it happen one more time',
+    gySacCast: (s = {}) => `you may cast this card from your graveyard for ${s.cost || 'another cost'}`,
     attackTwice: () => 'when a creature attacks, your permanents\' triggers for it happen one more time',
     chosenTwice: () => 'triggered abilities of your other creatures of the chosen type trigger one more time', topAbilities: (s = {}) => `while the top card of your library is a ${s.sub || 'matching'} card, this has its activated abilities`, drawDouble: () => 'you draw two cards instead of one, except for the first card of your draw step',
     grantEvoke: (s = {}) => `${s.sub || 'some'} permanent spells you cast from your hand have evoke ${String(s.cost || '').toUpperCase()}`, playEachTypeGy: () => 'on each of your turns, you may play a land and cast one permanent spell of each permanent type from your graveyard', // v1.167
@@ -587,7 +607,7 @@ export function explainStatic(st) {
     krarkThumb: () => 'when you flip a coin, you flip two and keep the better one', extraDie: () => 'when you roll dice, you roll one extra and ignore the lowest',
     selfAllColors: () => 'this card is all colors', playerHexproof: () => "you have hexproof (opponents' spells and abilities can't target you)",
     playerShroud: () => "you have shroud (no spell or ability can target you)", kira: () => 'the first time each turn one of your creatures becomes the target of a spell or ability, that spell or ability is countered',
-    castFromGyOnce: () => `once during each of your turns, you may cast a ${st.filter} spell from your graveyard`,
+    castFromGyOnce: () => `${st.land ? 'once during each of your turns, you may play a land from your graveyard, or: ' : ''}once during each of your turns, you may cast a ${st.filter} spell from your graveyard`,
     evadeGreater: () => "this creature can't be blocked by creatures with greater power",
     dmgToOppPlus: () => `${st.other ? 'other sources' : 'sources'} you control deal ${st.plus || 1} more damage to opponents and their permanents`,
     folkHero: () => 'your commander creatures draw you a card (once each turn) when you cast a spell that shares a creature type with them',

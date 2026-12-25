@@ -750,6 +750,17 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - New activation costs: "Discard a <type> card", "Reveal a <colour> card in your hand", "Return two <type>s you control".
 - Tests: tests/tokens.mjs "v1.156".
 
+## v1.169: six precon decks (Sliver Swarm, Token Triumph, Veloci-Ramp-Tor, Plunder the Graves, Call the Spirits, Lorehold Spirit)
+- 31 cards newly read, 1 back to Manual (Battle at the Helvault: it was read as one target instead of one per player). 23 of 184 precons fully automated.
+- "For each opponent, exile up to one target … until ~ leaves the battlefield" (Grasp of Fate, Bronzebeak Foragers) found no target before. It is now `perOppAct` with `untilLeaves`; "for each player" sets `everyone`. The generic "for each opponent" count refuses effects that say "that player controls".
+- `etbExtra` with "each other creature you control" was read as subtype "other", so Renata did nothing. `perCounter` = as many counters as the source has (Bloodspore Thrinax).
+- New alternative cost mode `gysac` (static `gySacCast`, Scourge of Nel Toth). `cost.sac.n === 'x'`: sacrifice X (Champion of Stray Souls); cards sacrificed for the cost can't be the ones returned.
+- Serra Paragon: `castFromGyOnce` with `land` and `paragon`; the card carries `flags.paragon` onto the battlefield, and `PARAGON_DIES` is added when it leaves.
+- Cards that left a graveyard, or were discarded, together share an array of ids: `card.leftGroup`, `card.discGroup`. New events: `destroyedByOpp`, `exiledFromLG`. `source.flags.putId` / `card.flags.putBy` link a card and the creature it returned.
+- `this.lastHits`: who dealt combat damage to whom in this damage step (Quartzwood Crasher, one token per player hit).
+- `exileGy` and `playerExile` now record `flags.exiledWith` / `memo.exiled`.
+- Known gap: Karmic Justice only sees its own destruction, not that of other permanents, when one spell destroys it together with them.
+
 ## v1.168: Goblin Storm and Federation Fleet; "As this enters" and "enters tapped unless"
 - 61 cards newly read. 16 of 184 precons fully automated. Two cards back to Manual that were silently skipped: Vesuvan Shapeshifter, Hollowmurk Siege.
 - Conditional tapped lands (137 cards, 80 in precons): `tapRule(line)` in js/cards.js gives `def.tapRule` (`unless` / `ifTrue` / `pay` / `reveal`), checked by `Game.entersUntapped` as the land enters. Before, "enters tapped unless …" and shock lands always came in untapped, and reveal lands always tapped.
