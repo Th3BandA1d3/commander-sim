@@ -1423,7 +1423,7 @@ export class Game {
     card.lastPower = had.power; card.lastToughness = had.tough; // v1.158
     // Ugin, the Ineffable: "When that token leaves the battlefield, put the exiled card into your hand."
     if (card.linkedExile) { const ex = card.linkedExile; card.linkedExile = null; if (ex.zone === 'exile') { this.remove(ex); this.put(ex, ex.owner, 'hand'); delete ex.flags.faceDown; this.log(`${ex.owner.name} puts the card exiled with ${card.def.name} into their hand.`); } }
-    if (had.flags?.animated) { const tgt = this.allPerms().find((q) => q.id === had.flags.animated); if (tgt) { this.log(`${tgt.def.name} is sacrificed (${card.def.name} left).`); await this.sacrifice(tgt); } }
+    if (had.flags?.raisedId) { const tgt = this.allPerms().find((q) => q.id === had.flags.raisedId); if (tgt) { this.log(`${tgt.def.name} is sacrificed (${card.def.name} left).`); await this.sacrifice(tgt); } }
     // Hofri Ghostforge: "When this creature leaves the battlefield, return the exiled card to its owner's graveyard."
     if (card.linkedExileGy) { const ex = card.linkedExileGy; card.linkedExileGy = null; if (ex.zone === 'exile') { this.remove(ex); this.put(ex, ex.owner, 'graveyard'); this.log(`${ex.def.name} returns to ${ex.owner.name}'s graveyard.`); } }
     await this.fireTriggers('leaves', { subject: card, player: controller, toZone: zone });
@@ -3183,7 +3183,7 @@ export class Game {
     const def = card.def;
     if (def.enchant && /in a graveyard/.test(def.enchant)) return this.alive.some((p) => p.graveyard.some((c) => c.def.isCreature));
     if (def.enchant && /^opponent$/.test(def.enchant)) return this.opponents(pl).length > 0; // v1.173
-    if (def.enchant && /creature/.test(def.enchant)) return this.allPerms().some((p) => this.isCreature(p) || (/\bor (?:land|planeswalker)|, land/.test(def.enchant) && (this.isLand(p) || p.def.types.includes('planeswalker'))));
+    if (def.enchant && !/player/.test(def.enchant)) return this.legalTargets(this.auraSpec(def), pl, card).length > 0; // v1.173
     const sp = this.spellFor(def, mode);
     if (!sp) return true;
     const effs = sp.effects;
@@ -3713,8 +3713,7 @@ export class Game {
     } else if (def.enchant && /in a graveyard/.test(def.enchant)) {
       // Animate Dead: the creature card is chosen when it enters.
     } else if (def.enchant) {
-      const wide = /, | or /.test(def.enchant) ? [...new Set(def.enchant.match(/\b(?:creature|land|planeswalker|artifact|enchantment)\b/g) || [])] : []; // v1.163: "Enchant creature, land, or planeswalker"
-      const spec = { types: wide.length > 1 ? wide : [/land/.test(def.enchant) ? 'land' : /artifact/.test(def.enchant) ? 'artifact' : /player/.test(def.enchant) ? 'none' : 'creature'], controller: /you control/.test(def.enchant) ? 'you' : null, count: 1 };
+      const spec = this.auraSpec(def); // v1.173: exactly what its text says ("Enchant Forest", "tapped creature", ...)
       const cands = this.legalTargets(spec, pl, card);
       if (cands.length) {
         const t = await pl.ctrl.chooseTargets(this, pl, spec, cands, { type: 'aura', negative: def.statics.some((s) => s.kind === 'transmute' || s.kind === 'pacifism' || s.kind === 'attachedNoUntap' || (s.kind === 'attached' && s.p < 0)) }, card);
@@ -5317,7 +5316,7 @@ export class Game {
         if (!c) return;
         this.log(`${pl.name} returns ${c.def.name} to the battlefield.`);
         await this.moveCard(c, 'battlefield', { controller: pl });
-        if (source?.zone === 'battlefield' && c.zone === 'battlefield') { source.attachedTo = c; source.flags.animated = c.id; }
+        if (source?.zone === 'battlefield' && c.zone === 'battlefield') { source.attachedTo = c; source.flags.raisedId = c.id; }
         return;
       }
       case 'gifted2': {

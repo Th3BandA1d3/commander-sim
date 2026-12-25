@@ -8762,6 +8762,15 @@ if (haveRD) {
     const us = inZone(g, a, R('Utopia Sprawl'), 'graveyard'); await g.moveCard(us, 'battlefield', { controller: a }); await run2(g); assert.ok(us.zone === 'battlefield' && us.attachedTo === f, 'returned: goes on the Forest'); us.flags.chosenColor = 'U'; f.tapped = false; for (const c of a.battlefield) if (c.def.name === 'Mountain') c.tapped = true; assert.ok(g.canAfford(a, parseCost('{G}{U}'))); assert.ok(!g.canAfford(a, parseCost('{G}{R}'))); await g.checkSBA(); assert.equal(us.zone, 'battlefield');
     const pc = inZone(g, a, R('Pacifism'), 'graveyard'); a.isAI = true; await g.moveCard(pc, 'battlefield', { controller: a }); await g.checkSBA(); const on = pc.attachedTo; assert.ok(on === c1 || on === c2); assert.deepEqual(names('Daybreak Coronet'), [on.def.name]);
   });
+
+  await test('v1.173 casting an Aura from hand follows its text (Utopia Sprawl, Chained to the Rocks, Daybreak Coronet); Animate Dead keeps its creature', async () => {
+    const [g, a, b] = start(); g.turn = 2; for (const q of g.players) for (const c of [...q.battlefield]) await g.moveCard(c, 'exile'); a.isAI = true; const c1 = await onField(g, a, bear('C1')); await onField(g, b, bear('C2'));
+    const us = inZone(g, a, R('Utopia Sprawl'), 'hand'); const dc = inZone(g, a, R('Daybreak Coronet'), 'hand'); assert.ok(!g.castHasTargets(a, us) && !g.castHasTargets(a, dc)); const f = await onField(g, a, R('Forest')); assert.ok(g.castHasTargets(a, us));
+    await g.castSpell(a, us, { free: true }); await run2(g); assert.ok(us.attachedTo === f); const ra = inZone(g, a, R('Rancor'), 'hand'); await g.castSpell(a, ra, { free: true }); await run2(g); assert.ok(ra.attachedTo === c1);
+    assert.ok(g.castHasTargets(a, dc)); await g.castSpell(a, dc, { free: true }); await run2(g); assert.ok(dc.attachedTo === c1);
+    const dead = inZone(g, a, bear('Dead', '5', '5'), 'graveyard'); const ad = inZone(g, a, R('Animate Dead'), 'hand'); await g.castSpell(a, ad, { free: true }); await run2(g); await g.checkSBA(); assert.ok(ad.zone === 'battlefield' && ad.attachedTo === dead && dead.zone === 'battlefield'); assert.equal(g.power(dead), 4); assert.ok(!g.isCreature(ad));
+    await g.moveCard(ad, 'graveyard'); await run2(g); assert.equal(dead.zone, 'graveyard');
+  });
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
