@@ -2386,7 +2386,7 @@ export class Game {
         }
         for (const p of [...this.allPerms()]) if (p.flags.controlEOT) this.changeControl(p, p.flags.controlEOT, {});
         for (const p of [...this.allPerms()]) if (p.flags.nabbed) { const nb = p.flags.nabbed; const me = this.players[nb.by]; if (this.activePlayer() === me && (me.turnsTaken || 0) >= nb.at) { delete p.flags.nabbed; const back = this.players[nb.back]; if (back && !back.lost && p.controller === me) this.changeControl(p, back, {}); } } // v1.171: Treasure Nabber
-        for (const p of this.allPerms()) { p.damage = 0; p.deathtouched = false; p.temp = p.temp.filter((t) => t.until); if (p.flags.animatedEOT) { p.flags.animated = !!p.flags.animPerm; delete p.flags.animatedEOT; } if (p.origDefTemp) { p.def = p.origDefTemp; delete p.origDefTemp; this.log(`${p.def.name} is itself again.`); } }
+        for (const p of this.allPerms()) { p.damage = 0; p.deathtouched = false; delete p.flags.eotSubtypes; p.temp = p.temp.filter((t) => t.until); if (p.flags.animatedEOT) { p.flags.animated = !!p.flags.animPerm; delete p.flags.animatedEOT; } if (p.origDefTemp) { p.def = p.origDefTemp; delete p.origDefTemp; this.log(`${p.def.name} is itself again.`); } }
         this.io.update();
       }
     }
