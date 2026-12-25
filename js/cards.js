@@ -520,6 +520,10 @@ rule(/^(?:you may )?gain 1 life for each of that spell's colors$/, () => ({ type
 rule(/^station ~$/, () => ({ type: 'station' }));
 // A first paragraph read as a whole, then the rest of the spell (null when the rest isn't understood).
 const withRest = (rest, first) => { const t = (rest || '').trim(); if (!t) return first; const r = parseEffectText(t); return r.effects.length && !r.unhandled.length ? [...first, ...r.effects] : null; };
+// ---- v1.171 (second part) ----
+rule(/^gain control of all creatures with power (\d+) or (greater|less) until end of turn$/, (m) => ({ type: 'mobRule', n: +m[1], less: m[2] === 'less' })); // Mob Rule
+rule(/^(?:you may )?tap any number of untapped ([a-z]+) creatures you control$/, (m) => ({ type: 'tapSubAny', sub: m[1] })); // Urge to Feed
+rule(/^(?:if you do, )?put a \+1\/\+1 counter on each of those vampires$/, () => ({ type: 'countersTapped' }));
 // ---- v1.171 (first part) ----
 rule(/^(?:you may )?copy ~( twice)?(?: and (?:you )?may choose (?:a new target|new targets) for the cop(?:y|ies))?$/, (m) => ({ type: 'copySpell', who: 'subject', n: m[1] ? 2 : 1 })); // Malicious Affliction, Bygone Marvels
 rule(/^sacrifice those creatures at the beginning of the next end step$/, () => ({ type: 'atEnd', act: 'sacrifice', onCreated: true })); // Wake the Dead
@@ -1294,6 +1298,18 @@ const WHOLE = [
   [/^choose a player with the most life or tied for most life\. target creature can't be blocked by creatures that player controls this turn\.?$/i, () => [{ type: 'noBlockFrom', target: parseTarget('target creature') }]], // The Black Gate
   [/^each opponent draws a card\. you draw a card for each card drawn this way\.?$/i, () => [{ type: 'oppsDrawYou' }]], // Struggle for Project Purity
   [/^(?:you may )?return a nonland permanent you own to your hand\. if you do, draw a card\.?$/i, () => [{ type: 'returnOwnDraw' }]], // Phenomenon Investigators
+  // ---- v1.171 (second part: Vampiric Bloodline, Enhanced Evolution) ----
+  [/^~ deals (\d+) damage divided as you choose among any number of targets\. if ~'s madness cost was paid, it deals x damage divided as you choose among those permanents and\/or players instead\.?$/i, (m) => { const f = [parseOne(`~ deals ${m[1]} damage divided as you choose among any number of targets`)].flat(); return f.length === 1 && f[0]?.divided ? [{ ...f[0], n: 'x', xCount: '@madnessX', base: +m[1], target: { ...f[0].target, count: '@madnessX', base: +m[1] } }] : null; }], // Avacyn's Judgment
+  [/^each player may discard their hand and draw cards equal to the greatest mana value of a commander they own on the battlefield or in the command zone\.?$/i, () => [{ type: 'grandeur' }]], // Imposing Grandeur
+  [/^destroy up to x target artifacts without mana abilities, where x is the number of vampires you control\.?$/i, () => [{ type: 'destroy', xCount: 'vampires you control', target: { types: ['artifact'], controller: null, count: 'x', upTo: true, noManaAb: true } }]], // Midnight Arsonist
+  [/^until end of turn, creatures you control gain menace and "whenever ~ deals combat damage to a player, exile the top card of that player's library face down\. you may look at and play that card for as long as it remains exiled, and you may spend mana as though it were mana of any color to cast that spell\.?"\.?$/i, () => [{ type: 'predHour' }]], // Predators' Hour
+  [/^exile the top card of that player's library face down\. you may look at and play that card for as long as it remains exiled, and you may spend mana as though it were mana of any color to cast that spell\.?$/i, () => [{ type: 'predExile' }]],
+  [/^choose three target creature cards in your graveyard\. return two of them at random to the battlefield and put the other on the bottom of your library\.?$/i, () => [{ type: 'sinisterWaltz' }]], // Sinister Waltz
+  [/^each opponent chooses a creature card in their graveyard\. put those cards onto the battlefield under your control\.?$/i, () => [{ type: 'dredgeMire' }]], // Dredge the Mire
+  [/^return each creature card exiled with ~ to the battlefield under its owner's control\.?$/i, () => [{ type: 'returnAllExiledWith', filter: 'creature' }]], // Endless Sands
+  [/^you may put two \+1\/\+1 counters on a creature you control\. then all creatures get -4\/-4 until end of turn\.?$/i, () => [{ type: 'finality' }]], // Finality
+  [/^look at the top card of your library\. if it's a land card or a creature card with mana value less than or equal to the number of loyalty counters on ~, you may put that card onto the battlefield\.?$/i, () => [{ type: 'nissaTop' }]], // Nissa, Steward of Elements
+  [/^untap up to two target lands you control\. they become 5\/5 elemental creatures with flying and haste until end of turn\. they're still lands\.?$/i, () => [{ type: 'untap', target: { types: ['land'], controller: 'you', count: 2, upTo: true } }, { type: 'nissaLands' }]],
   // ---- v1.171 (first part) ----
   [/^remove all counters from all permanents and exile all tokens\.?$/i, () => [{ type: 'aetherSnap' }]], // Aether Snap
   [/^choose an opponent\. you and that player each sacrifice a creature\. each player who sacrificed a creature this way draws two cards\.?$/i, () => [{ type: 'infernalOffer', part: 1 }]], // Infernal Offering
@@ -3760,6 +3776,7 @@ export function parseAbilities(def) {
     if (/^affinity for equipment(?: \(.*\))?\.?$/.test(lower)) { def.selfReduceSub = 'equipment'; continue; } // v1.170: Goldwardens' Gambit
     if (/^~ enters with a number of \+1\/\+1 counters on it equal to the amount of mana spent to cast it\.?$/.test(lower)) { def.statics.push({ kind: 'etbCounters', n: '@manaSpent', counter: 'p1p1', text: raw }); continue; } // v1.170: Gyrus
     if (/^reveal the player you chose: choose new targets for target spell or ability if it's controlled by the chosen player and if it targets you or a permanent you control\. activate only once\.?$/.test(lower)) { def.activated.push({ cost: parseActivatedCost('{0}'), effects: [{ type: 'grudges' }], unhandled: [], oncePerGame: true, text: raw }); continue; } // v1.170: Emissary of Grudges
+    if ((m = /^((?:\{[^}]+\})+): put a \+1\/\+1 counter on ~, then you may reselect which player ~ is attacking\. only the player ~ is attacking may activate this ability and only during the declare attackers step\.?$/.exec(lower.replace(/\s*\([^)]*\)\s*$/, '')))) { def.activated.push({ cost: parseActivatedCost(m[1].toUpperCase()), effects: [{ type: 'counters', n: 1, who: 'self', kind: "p1p1" }, { type: 'capriMove' }, { type: 'anyPlayerMay' }], unhandled: [], onlyAttacked: true, text: raw }); continue; } // v1.171: Capricopian
     // v1.170: Tiller Engine — "Whenever a land you control enters tapped, choose one — • Untap that land. • Tap target nonland permanent an opponent controls."
     if (/^whenever a land you control enters tapped, choose one —/.test(lower) && /untap that land/.test(lower) && /tap target nonland permanent an opponent controls/.test(lower)) { def.triggers.push({ on: [{ event: 'etb', scope: 'you', types: ['land'], enteredTapped: true }], optional: false, oncePerTurn: false, effects: [{ type: 'tiller' }], unhandled: [], text: raw }); continue; }
     // v1.170: the Traps — a cheaper cost when the condition holds (Cobra Trap, Nemesis Trap).
@@ -4696,6 +4713,15 @@ function parseStatic(l) {
   if ((m = /^(creatures with (?:flying|trample|haste)|creatures without (?:flying|defender)|creatures with power (?:\d+) or (?:greater|less)) can't attack you(?: or planeswalkers you control)?$/.exec(l))) { const f = parseGroup(m[1]); if (f) return { kind: 'groupNoAttackYou', filter: f }; } // v1.165: Sandwurm Convergence
   if ((m = /^creatures named ([a-z' ]+) can't attack you(?: or planeswalkers you control)?$/.exec(l))) return { kind: 'namedNoAttackYou', name: m[1] }; // v1.164: Rite of the Raging Storm
   if (/^if you would draw a card, you may instead choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind\. put that card into your hand and put all other cards revealed this way on the bottom of your library in any order$/.test(l)) return { kind: 'abundance' };
+  // ---- v1.171 (second part) ----
+  if (/^blood tokens you control are equipment in addition to their other types and have "equipped creature gets \+2\/\+0" and equip \{2\}$/.test(l)) return { kind: 'bloodEquip' }; // Arterial Alchemy
+  if (/^each vampire creature card you own that isn't on the battlefield has madness\. the madness cost is equal to its mana cost$/.test(l)) return { kind: 'vampMadness' }; // Falkenrath Gorger
+  if (/^~ has all activated abilities of all lands on the battlefield$/.test(l)) return { kind: 'allLandAbilities' }; // Manascape Refractor
+  if (/^you may spend mana as though it were mana of any color to pay the activation costs of ~'s abilities$/.test(l)) return { kind: 'anyColorAbilities' };
+  if ((m = /^enchanted creature gets ([+-]\d+)\/([+-]\d+), must be blocked if able, and is goaded$/.exec(l))) return { kind: 'attachedIf', p: +m[1], t: +m[2], keywords: ['mustbeblocked', 'goadedAura'] }; // Predatory Impetus
+  if (/^no more than one creature can attack each combat$/.test(l)) return { kind: 'oneAttacker' }; // Silent Arbiter
+  if (/^no more than one creature can block each combat$/.test(l)) return { kind: 'oneBlocker' };
+  if (/^any player may cast spells as though they had flash$/.test(l)) return { kind: 'flashFor', all: true, any: true }; // Tidal Barracuda
   // ---- v1.171 (first part) ----
   if (/^you can't win the game and your opponents can't lose the game$/.test(l)) return { kind: 'oppsCantLose' }; // Abyssal Persecutor
   if ((m = /^([a-z]+) and ([a-z]+) cards in your graveyard have retrace$/.exec(l))) return { kind: 'gyRetrace', subs: [m[1], m[2]].map((w) => PLURALS[w] || w.replace(/s$/, '')) }; // Deeproot Historian

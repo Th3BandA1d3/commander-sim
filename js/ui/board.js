@@ -329,6 +329,8 @@ export class GameView {
     return null;
   }
 
+  // v1.171: an emblem with an ability has no card to tap, so it gets a button.
+  emblemBtns(btn) { return (this._acts || []).filter((a) => a.perm?.isEmblem).map((a, i) => btn(`emblem${i}`, `✦ ${h(a.perm.def.name)}`, 'ghost')).join(''); }
   currentActs() {
     const m = this.mode;
     if (!m || (m.kind !== 'main' && m.kind !== 'instant')) return [];
@@ -497,9 +499,9 @@ export class GameView {
         const n = (this._acts || []).length;
         const cmdrOnly = n > 0 && this._acts.every((a) => a.card?.zone === 'command');
         const next = g.phase === 'main1' ? 'Go to combat' : 'End turn';
-        return `<div class="prompt"><p>${g.phase === 'main1' ? 'Your main phase' : 'Second main phase'}${cmdrOnly ? ' · <b>Your commander can be cast</b> — tap it in the Commander slot' : n ? ` · <b>${n}</b> play${n > 1 ? 's' : ''} available — tap or drag a glowing card` : ' · nothing to play — tap the gold button to move on'}</p><div class="btns">${this.canUndo() ? btn('undo', '↶ Undo', 'ghost') : ''}${this.coachOn() ? btn('hint', '💡 Hint', 'ghost') : ''}${g.phase === 'main1' ? btn('endturn', 'End turn', 'ghost') : ''}${btn('pass', next, 'go')}</div></div>`;
+        return `<div class="prompt"><p>${g.phase === 'main1' ? 'Your main phase' : 'Second main phase'}${cmdrOnly ? ' · <b>Your commander can be cast</b> — tap it in the Commander slot' : n ? ` · <b>${n}</b> play${n > 1 ? 's' : ''} available — tap or drag a glowing card` : ' · nothing to play — tap the gold button to move on'}</p><div class="btns">${this.emblemBtns(btn)}${this.canUndo() ? btn('undo', '↶ Undo', 'ghost') : ''}${this.coachOn() ? btn('hint', '💡 Hint', 'ghost') : ''}${g.phase === 'main1' ? btn('endturn', 'End turn', 'ghost') : ''}${btn('pass', next, 'go')}</div></div>`;
       }
-      case 'instant': return `<div class="prompt"><p>${h(m.msg)}</p><div class="btns">${btn('pass', 'Continue', 'go')}</div></div>`;
+      case 'instant': return `<div class="prompt"><p>${h(m.msg)}</p><div class="btns">${this.emblemBtns(btn)}${btn('pass', 'Continue', 'go')}</div></div>`;
       case 'attack': {
         const opps = g.opponents(me);
         const pws = opps.flatMap((o) => o.battlefield.filter((c) => c.def.types.includes('planeswalker') && !g.isCreature(c)));
@@ -828,6 +830,7 @@ export class GameView {
     // A fast double tap would otherwise answer the next prompt too (e.g. skip combat).
     if (['pass', 'endturn', 'attack', 'attackall', 'noattack', 'block', 'done', 'confirm', 'cancel'].includes(id) && performance.now() - (this.modeAt || 0) < 350) return;
     const done = (v) => { const r = m.resolve; this.mode = null; this.render(); r(v); };
+    if (/^emblem\d+$/.test(id) && m?.resolve) { const a = this.currentActs().filter((z) => z.perm?.isEmblem)[+id.slice(6)]; if (a) done(a); return; }
     switch (id) {
       case 'menu': return this.menuSheet();
       case 'unstick': return this.unstickSheet();
