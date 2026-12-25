@@ -8534,6 +8534,53 @@ if (haveRD) {
     const g9 = gameFromSnapshot(snapshot(g), { io: g.io, makeCtrl: () => null }); await g9.checkSBA(); assert.equal(g9.power(g9.players[0].battlefield.find((c) => c.def.name === 'Be')), 6); const k9 = g9.players[0].battlefield.find((c) => c.def.name === 'Tangletrove Kelp'); await g9.moveCard(k9, 'hand'); assert.ok(!k9.def.subtypes.includes('equipment') && !k9.def.sf.bloodBase);
     await g.moveCard(kp, 'hand'); assert.ok(!kp.def.subtypes.includes('equipment')); await g.moveCard(ap, 'graveyard'); await g.checkSBA(); assert.equal(g.power(be), 4); await g.moveCard(a2, 'graveyard'); await g.checkSBA(); assert.equal(g.power(be), 2); assert.ok(!ck.def.subtypes.includes('equipment') && !ck.attachedTo);
   });
+  // ---- v1.173 (fixer B, part 2: Peace Offering) ----
+  await test('v1.173 Bloodroot Apothecary, Jolly Gerbils, Kwain', async () => {
+    const [g, a, b] = start(); g.turn = 2; await enters(g, a, R('Bloodroot Apothecary'), [{ kind: 'player', player: b }]); assert.equal(count(a, 'Treasure'), 1); assert.equal(count(b, 'Treasure'), 1); const tr = b.battlefield.find((c) => c.isToken); await g.sacrifice(tr); await run2(g); assert.equal(b.poison, 2);
+    const ct = await g.createTokenFromSf(b, bear('Ct').sf); await g.sacrifice(ct); await g.sacrifice(await onField(g, b, card('Ar', 'Artifact', ''))); await g.sacrifice(a.battlefield.find((c) => c.isToken)); await run2(g); assert.equal(b.poison, 2, 'creature tokens, nontokens and your own do not count'); assert.equal(a.poison || 0, 0);
+    await onField(g, a, R('Jolly Gerbils')); const h = a.hand.length; await g.giveGift(b, 'food', a); await run2(g); assert.equal(a.hand.length, h + 1); await g.giveGift(a, 'food', b); await run2(g); assert.equal(a.hand.length, h + 1);
+    const kw = await onField(g, a, R('Kwain, Itinerant Meddler')); kw.sick = false; b.isAI = false; over(b, { yesNo: async (q, p, m, c) => { assert.ok(c === kw); return false; } }); const [la, lb, ha, hb] = [a.life, b.life, a.hand.length, b.hand.length]; await g.activate(a, kw, 0); await run2(g); assert.deepEqual([a.life, b.life, a.hand.length, b.hand.length], [la + 1, lb, ha + 1, hb]);
+  });
+  await test('v1.173 Mr. Foxglove: draws the difference, or puts a creature in', async () => {
+    const [g, a, b] = start(); g.turn = 2; a.hand.splice(0); b.hand.splice(0); const fx = await onField(g, a, R('Mr. Foxglove')); fx.sick = false; for (let i = 0; i < 4; i++) inZone(g, b, bear('H' + i), 'hand'); inZone(g, a, bear('Mine'), 'hand'); over(b, { declareBlockers: async () => [] }); over(a, { declareAttackers: async () => [{ attacker: fx, defender: b }] });
+    g.phase = 'combat'; await g.runPhase(a, 'combat'); await run2(g); assert.equal(a.hand.length, 4); assert.equal(count(a, 'Mine'), 0, 'cards were drawn'); fx.tapped = false; await g.runPhase(a, 'combat'); await run2(g); assert.equal(a.hand.length, 3); assert.equal(a.battlefield.length, 2);
+  });
+  await test('v1.173 Triskaidekaphile wins with exactly 13; Twenty-Toed Toad: hand size twenty, and it wins', async () => {
+    const mk = async (n, k) => { const [g, a, b] = start(); g.turn = 2; a.hand.splice(0); await onField(g, a, R(n)); for (let i = 0; i < k; i++) inZone(g, a, landT(), 'hand'); return [g, a, b]; };
+    for (const [k, w] of [[12, false], [13, true], [14, false]]) { const [g, a, b] = await mk('Triskaidekaphile', k); await g.runPhase(a, 'upkeep'); await run2(g); assert.equal(!!b.lost, w, `${k} cards`); }
+    { const [g, a, b] = await mk('Triskaidekaphile', 13); await g.runPhase(b, 'upkeep'); await run2(g); assert.ok(!b.lost, 'only your upkeep'); }
+    { const [g, a] = await mk('Twenty-Toed Toad', 22); await g.runPhase(a, 'cleanup'); assert.equal(a.hand.length, 20); }
+    for (const [k, c, w] of [[3, 20, true], [3, 5, false], [20, 0, true]]) { const [g, a, b] = await mk('Twenty-Toed Toad', k); const td = a.battlefield[0]; td.sick = false; if (c) td.counters.p1p1 = c; over(b, { declareBlockers: async () => [] }); b.life = 99; over(a, { declareAttackers: async () => [{ attacker: td, defender: b }] }); await g.runPhase(a, 'combat'); await run2(g); assert.equal(!!b.lost, w, `${k} cards, ${c} counters`); }
+  });
+  await test('v1.173 Tamiyo, Field Researcher and Omniscience', async () => {
+    const [g, a, b] = start(); g.turn = 2; const ty = await onField(g, a, R('Tamiyo, Field Researcher')); const at = await onField(g, b, bear('At', '3', '3')); const bl = await onField(g, a, bear('Bl', '1', '9')); at.sick = false; await g.runEffects(ty.def.loyaltyAbilities[0].effects, { source: ty, controller: a, targets: [[P(at), P(bl)]] });
+    const g9 = gameFromSnapshot(snapshot(g), { io: g.io, makeCtrl: () => null }); assert.deepEqual(g9.players[1].battlefield.find((c) => c.def.name === 'At').flags.watch, [0]);
+    g.active = 1; const h = a.hand.length; over(b, { declareAttackers: async () => [{ attacker: at, defender: a }] }); over(a, { declareBlockers: async () => [{ attacker: at, blocker: bl }] }); await g.runPhase(b, 'combat'); await run2(g); assert.equal(a.hand.length, h + 2, 'both dealt combat damage'); await g.runPhase(b, 'untap'); assert.equal(at.flags.watch.length, 1); await g.runPhase(a, 'untap'); assert.equal(at.flags.watch.length, 0);
+    g.active = 0; g.phase = 'main1'; const big = inZone(g, a, bear('Big', '9', '9', 'Creature — Bear', '', { mana_cost: '{9}', cmc: 9 }), 'hand'); assert.ok(!g.legalActions(a).some((x) => x.card === big)); await g.runEffects(ty.def.loyaltyAbilities[2].effects, { source: ty, controller: a, targets: [] }); const ac = g.legalActions(a).find((x) => x.card === big); assert.ok(ac); await g.perform(a, ac); await run2(g); assert.equal(big.zone, 'battlefield');
+    const [g2, a2] = start(); g2.turn = 2; await onField(g2, a2, R('Omniscience')); const s = inZone(g2, a2, bear('Sp', '9', '9', 'Creature — Bear', '', { mana_cost: '{9}', cmc: 9 }), 'hand'); assert.ok(g2.legalActions(a2).some((x) => x.card === s)); const cm = a2.command[0]; assert.ok(!g2.legalActions(a2).some((x) => x.card === cm), 'only from the hand');
+  });
+  await test('v1.173 Illusionist\'s Gambit: the attackers attack again, someone else', async () => {
+    const mk = (n) => new Game({ players: ['A', 'B', 'C'].slice(0, n).map((x) => mkP(x, monoDeck('Isamaru, Hound of Konda', 'W', ['Grizzly Bears']))), seed: 3, io: { assist: async () => {}, update: () => {}, pace: async () => {} } });
+    for (const n of [3, 2]) {
+      const g = mk(n); const [a, b, c] = g.players; g.active = 0; g.turn = 2; for (const q of g.players) q.hand.splice(0); const x1 = await onField(g, a, bear('X1', '3', '3')); x1.sick = false; const st = await onField(g, a, bear('St')); st.sick = false; await lands(g, b, 4, 'Island', 'U'); const gb = inZone(g, b, R("Illusionist's Gambit"), 'hand'); let first = 0; a.isAI = false;
+      g.phase = 'main1'; assert.ok(!g.legalActions(b, { instantOnly: true }).some((z) => z.card === gb)); over(a, { declareAttackers: async () => (first++ ? [] : [{ attacker: x1, defender: b }]) }); for (const q of g.players) over(q, { declareBlockers: async () => [], instantAction: async (g0, p, acts) => (p === b && acts.find((z) => z.card === gb)) || { type: 'pass' } });
+      g.phase = 'combat'; await g.runPhase(a, 'combat'); await run2(g); assert.equal(gb.zone, 'graveyard'); assert.equal(b.life, 40); assert.equal(first, 2, 'an additional combat phase'); if (c) assert.equal(c.life, 37, 'it has to attack the other player'); assert.ok(!x1.flags.gambit); assert.ok(!st.tapped, 'the others stay home');
+    }
+  });
+  await test('v1.173 Communal Brewing, Fisher\'s Talent', async () => {
+    const [g, a, b] = start(); g.turn = 2; const h = b.hand.length; const cb = await enters(g, a, R('Communal Brewing'), [{ kind: 'player', player: b }]); assert.equal(b.hand.length, h + 1); assert.equal(cb.counters.ingredient, 2); const cr = inZone(g, a, bear('Cr', '2', '2', 'Creature — Bear', '', { mana_cost: '{0}', cmc: 0 }), 'hand'); await g.castSpell(a, cr, {}); await run2(g); assert.equal(cr.counters.p1p1, 2);
+    const t2 = await onField(g, a, bear('Put')); assert.equal(t2.counters.p1p1 || 0, 0, 'only cast spells');
+    const [g2, a2] = start(); g2.turn = 2; a2.isAI = false; a2.library.splice(0); let asks = 0; over(a2, { yesNo: async (q, p, m, c) => { asks++; assert.ok(c.def.isLand); return true; } }); const ft = await onField(g2, a2, R("Fisher's Talent")); inZone(g2, a2, landT(), 'library'); for (let i = 0; i < 3; i++) inZone(g2, a2, landT(), 'library'); inZone(g2, a2, bear('No'), 'library'); const up = async () => { await g2.runPhase(a2, 'upkeep'); await run2(g2); };
+    await up(); assert.equal(asks, 0); assert.equal(count(a2, 'Fish'), 0); await up(); assert.equal(count(a2, 'Fish'), 1); await g2.runEffects([{ type: 'levelUp', to: 2 }], { source: ft, controller: a2, targets: [] }); await up(); assert.equal(count(a2, 'Shark'), 1); await g2.runEffects([{ type: 'levelUp', to: 3 }], { source: ft, controller: a2, targets: [] }); await up(); assert.equal(count(a2, 'Octopus'), 1); assert.equal(count(a2, 'Shark'), 1); assert.equal(count(a2, 'Fish'), 1); assert.equal(a2.hand.length, 4);
+    await g2.giveGift(a2, 'tapped fish', g2.players[1]); assert.equal(count(a2, 'Octopus'), 2); assert.ok(a2.battlefield.at(-1).tapped);
+  });
+  await test('v1.173 Tenuous Truce: on an opponent, both draw at their end step, any attack between you ends it', async () => {
+    for (const who of [0, 1]) {
+      const [g, a, b] = start(); g.turn = 2; for (let i = 0; i < 2; i++) await onField(g, a, reads(real('Plains'))); const tt = inZone(g, a, R('Tenuous Truce'), 'hand'); const ac = g.legalActions(a).find((x) => x.card === tt); assert.ok(ac); await g.perform(a, ac); await run2(g); assert.ok(tt.zone === 'battlefield' && tt.flags.enchantedPlayer === b.id);
+      const [ha, hb] = [a.hand.length, b.hand.length]; await g.runPhase(a, 'end'); await run2(g); assert.equal(a.hand.length, ha); g.active = 1; await g.runPhase(b, 'end'); await run2(g); assert.deepEqual([a.hand.length, b.hand.length], [ha + 1, hb + 1]);
+      const p = [a, b][who]; const o = [b, a][who]; const at = await onField(g, p, bear('At')); at.sick = false; g.active = who; over(p, { declareAttackers: async () => [{ attacker: at, defender: o }] }); over(o, { declareBlockers: async () => [] }); await g.runPhase(p, 'combat'); await run2(g); assert.equal(tt.zone, 'graveyard');
+    }
+  });
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

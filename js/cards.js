@@ -520,6 +520,11 @@ rule(/^(?:you may )?gain 1 life for each of that spell's colors$/, () => ({ type
 rule(/^station ~$/, () => ({ type: 'station' }));
 // A first paragraph read as a whole, then the rest of the spell (null when the rest isn't understood).
 const withRest = (rest, first) => { const t = (rest || '').trim(); if (!t) return first; const r = parseEffectText(t); return r.effects.length && !r.unhandled.length ? [...first, ...r.effects] : null; };
+// ---- v1.173 (fixer B, part 2: Peace Offering) ----
+rule(/^you and target opponent each ((?:create|draw|gain|lose|mill|discard) [^.]+)$/, (m) => { const a = parseOne(`target opponent ${m[1].replace(/^\w+/, (v) => `${v}s`)}`); const b = parseOne(m[1]); const c = [a, b].map((x) => x && [x].flat()); return c.every((x) => x?.length) ? c.flat() : null; }); // Bloodroot Apothecary
+rule(/^that creature enters with x additional \+1\/\+1 counters on it, where x is (?:its mana value minus (\d+)|the number of colors of mana spent to cast it)$/, (m) => ({ type: 'enterMore', ...(m[1] ? { mvMinus: +m[1] } : { colors: true }) })); // Runadi, Wildgrowth Archaic
+rule(/^you win the game if there are (\w+) or more counters on (?:it|~) or you have (\w+) or more cards in hand$/, (m) => ({ type: 'toadWin', n: wordToNum(m[1], 20), hand: wordToNum(m[2], 20) })); // Twenty-Toed Toad
+rule(/^you get an emblem with "you may cast spells from your hand without paying their mana costs\.?"$/, () => ({ type: 'emblem', emblem: 'freeHand', text: 'You may cast spells from your hand without paying their mana costs.' })); // Tamiyo, Field Researcher
 // ---- v1.173 (fixer B, part 1: Deep Clue Sea) ----
 rule(/^for as long as that card remains exiled, its owner may cast it$/, () => ({ type: 'ownerMayCast' })); // Aerial Extortionist
 rule(/^investigate an additional time$/, () => ({ type: 'token', n: 1, kind: 'clue', name: 'Clue', inv: true })); // Erdwal Illuminator
@@ -1412,6 +1417,14 @@ const WHOLE = [
   [/^choose a player with the most life or tied for most life\. target creature can't be blocked by creatures that player controls this turn\.?$/i, () => [{ type: 'noBlockFrom', target: parseTarget('target creature') }]], // The Black Gate
   [/^each opponent draws a card\. you draw a card for each card drawn this way\.?$/i, () => [{ type: 'oppsDrawYou' }]], // Struggle for Project Purity
   [/^(?:you may )?return a nonland permanent you own to your hand\. if you do, draw a card\.?$/i, () => [{ type: 'returnOwnDraw' }]], // Phenomenon Investigators
+  // ---- v1.173 (fixer B, part 2: Peace Offering) ----
+  [/^that creature enters with x additional \+1\/\+1 counters on it, where x is the number of ([a-z]+) counters on ~\.?$/i, (m) => [{ type: 'enterMore', per: m[1].toLowerCase() }]], // Communal Brewing
+  [/^each player may draw a card, then each player who drew a card this way gains (\d+) life\.?$/i, (m) => [{ type: 'kwain', life: +m[1] }]], // Kwain, Itinerant Meddler
+  [/^draw cards equal to the number of cards in defending player's hand minus the number of cards in your hand\. if you didn't draw cards this way, you may put a creature card from your hand onto the battlefield\.?$/i, () => [{ type: 'foxglove' }]], // Mr. Foxglove
+  [/^choose up to (\w+) target creatures\. until your next turn, whenever either of those creatures deals combat damage, you draw a card\.?$/i, (m) => [{ type: 'watchHits', target: { types: ['creature'], controller: null, count: wordToNum(m[1].toLowerCase(), 2), upTo: true } }]], // Tamiyo, Field Researcher
+  [/^remove all attacking creatures from combat and untap them\. after this phase, there is an additional combat phase\. each of those creatures attacks that combat if able\. they can't attack you or planeswalkers you control that combat\.?$/i, () => [{ type: 'gambit' }]], // Illusionist's Gambit
+  [/^any number of target opponents each draw a card\. put an? ([a-z]+) counter on ~, then put an? \1 counter on it for each card drawn this way\.?$/i, (m) => [{ type: 'brewDraw', kind: m[1].toLowerCase(), target: { playersOnly: true, opponentOnly: true, count: 9, upTo: true } }]], // Communal Brewing
+  [/^look at the top card of your library\. you may reveal it if it's a land card\. (create an? [^.]+? creature token) if you revealed it this way\. then draw a card\.?$/i, (m) => { const f = [parseOne(m[1].toLowerCase())].flat(); return f.length === 1 && f[0]?.type === 'token' ? [{ type: 'landReveal', token: f[0] }, { type: 'draw', n: 'a', who: 'you' }] : null; }], // Fisher's Talent
   // ---- v1.173 (fixer B, part 1: Deep Clue Sea) ----
   [/^target artifact becomes an artifact creature\. if it isn't a vehicle, it has base power and toughness (\d+)\/(\d+)\.?$/i, (m) => [{ type: 'artCreature', p: +m[1], t: +m[2], target: { types: ['artifact'], controller: null, count: 1, upTo: false } }]], // Tezzeret, Betrayer of Flesh
   [/^(?:you may )?untap all lands you control\. if you do, you can't cast spells until your next turn\.?$/i, () => [{ type: 'untapNoCast' }]], // Innocuous Researcher
@@ -3066,6 +3079,7 @@ export function parseCond(c) {
   // Mul Daya Channelers, Vampire Nocturnus: "the top card of your library is a creature card / is black" (v1.43).
   if ((m = /^the top card of your library is (?:an? )?([a-z ]+?)(?: card)?$/.exec(c))) return { k: 'topIs', what: m[1] };
   if ((m = /^you have (\d+) or less life$/.exec(c))) return { k: 'life', max: +m[1] };
+  if ((m = /^you have exactly (\w+) cards in (?:your )?hand$/.exec(c)) && (+m[1] || wordToNum(m[1], 0))) { const n = +m[1] || wordToNum(m[1], 0); return { k: 'hand', min: n, max: n }; } // v1.173: Triskaidekaphile
   if ((m = /^you have no cards in hand$/.exec(c))) return { k: 'hand', max: 0 };
   if ((m = /^you have (\w+) or more cards in (?:your )?hand$/.exec(c))) return { k: 'hand', min: wordToNum(m[1], 7) }; // v1.144 (nightly): Jushi Apprentice
   if ((m = /^there are (\w+) or more ([a-z]+) counters on ~$/.exec(c))) return { k: 'selfCounters', kind: m[2], min: wordToNum(m[1], 1) }; // v1.144 (nightly): Budoka Pupil
@@ -3766,7 +3780,7 @@ export function parseAbilities(def) {
     // v1.131: Borderposts — "You may pay {1} and return a basic land you control to its owner's hand rather than pay this spell's mana cost."
     if ((km = /^you may pay ((?:\{[^}]+\})+) and return a basic land you control to its owner's hand rather than pay (?:~'s|this spell's) mana cost$/.exec(lk))) { def.kw.borderpost = km[1]; continue; }
     // v1.131 (nightly): "Cast this spell only during the declare attackers step and only if you've been attacked this step." and other timing limits.
-    if ((km = /^cast ~ only (.+)$/.exec(lk))) { const map = { 'during the declare attackers step': 'attackersStep', "if you've been attacked this step": 'attackedMe', 'if a creature is attacking you': 'attackedMe', 'during combat': 'combat', "during combat on an opponent's turn": 'combatOpp', 'during combat before blockers are declared': 'beforeBlocks', 'during the declare blockers step': 'afterBlocks', 'during combat after blockers are declared': 'afterBlocks', "if you've cast another spell this turn": 'castOther', "during an opponent's turn": 'oppTurn', 'after combat': 'afterCombat', 'before the combat damage step': 'beforeDamage', 'before combat or during combat before blockers are declared': 'beforeBlocks2' };
+    if ((km = /^cast ~ only (.+)$/.exec(lk))) { const map = { 'during the declare attackers step': 'attackersStep', "if you've been attacked this step": 'attackedMe', 'if a creature is attacking you': 'attackedMe', 'during combat': 'combat', "during combat on an opponent's turn": 'combatOpp', 'during combat before blockers are declared': 'beforeBlocks', 'during the declare blockers step': 'afterBlocks', "during the declare blockers step on an opponent's turn": 'afterBlocksOpp', 'during combat after blockers are declared': 'afterBlocks', "if you've cast another spell this turn": 'castOther', "during an opponent's turn": 'oppTurn', 'after combat': 'afterCombat', 'before the combat damage step': 'beforeDamage', 'before combat or during combat before blockers are declared': 'beforeBlocks2' };
       const parts = km[1].split(/ and only /).map((z) => map[z.trim()]); if (parts.every(Boolean)) { def.castOnly = parts; continue; } }
     // v1.131: Fireblast, Crash — "You may sacrifice two Mountains rather than pay this spell's mana cost."
     if ((km = new RegExp(`^you may sacrifice ${NUM} (plains|island|swamp|mountain|forest)s? rather than pay (?:~'s|this spell's) mana cost$`).exec(lk))) { def.kw.sacAlt = { n: wordToNum(km[1], 1), sub: km[2] }; continue; }
@@ -4417,6 +4431,13 @@ function parseTriggerWhole(p) {
   if ((m = /^whenever an opponent sacrifices (?:a|an) (nontoken )?(permanent|creature|artifact|land|enchantment), (.+)$/.exec(l))) return trig({ event: 'sacrificed', scope: 'opponent', nontoken: !!m[1], ...(m[2] === 'permanent' ? {} : { types: [m[2]] }) }, m[3]);
   // ---- v1.171 (seventh part) ----
   if (/^at the beginning of your end step, if you gained life this turn, you may cast ~ from your graveyard$/.test(l)) return { on: [{ event: 'endstep', scope: 'you', fromGy: true }], optional: false, oncePerTurn: false, effects: [{ type: 'trudge' }], unhandled: [], text: p }; // Sproutback Trudge
+  // ---- v1.173 (fixer B, part 2: Peace Offering) ----
+  if ((m = /^whenever an opponent sacrifices a noncreature token, (.+)$/.exec(l))) return trig({ event: 'sacrificed', scope: 'opponent', token: true, wasNotCreature: true }, m[1]); // Bloodroot Apothecary
+  if ((m = /^whenever you give a gift, (.+)$/.exec(l))) return trig({ event: 'giftGiven', scope: 'you' }, m[1]); // Jolly Gerbils
+  if ((m = /^at the beginning of your upkeep, (if you have exactly (\w+) cards in (?:your )?hand), you win the game$/.exec(l))) { const c = parseCond(m[1].slice(3)); return c && trig({ event: 'upkeep', scope: 'you', while: c }, `${m[1]}, you win the game`); } // Triskaidekaphile: checked twice (603.4)
+  if ((m = /^at the beginning of enchanted (?:opponent|player)'s end step, (.+)$/.exec(l))) return trig({ event: 'endstep', enchantedP: true }, m[1]); // Tenuous Truce
+  if ((m = /^when you attack enchanted opponent or a planeswalker they control or when they attack you or a planeswalker you control, (.+)$/.exec(l))) return trig({ event: 'attackedN', truce: true }, m[1]); // Tenuous Truce
+  if ((m = /^whenever enchanted opponent draws a card, (.+)$/.exec(l))) return trig({ event: 'draw', enchantedP: true }, m[1]); // Psychic Possession
   // ---- v1.173 (fixer B, part 1: Deep Clue Sea) ----
   if ((m = /^whenever another player casts a spell from anywhere other than their hand, (.+)$/.exec(l))) return trig({ event: 'cast', scope: 'opponent', notFromHand: true }, m[1]); // Aerial Extortionist
   if ((m = /^whenever you investigate( for the first time each turn)?, (.+)$/.exec(l))) return trig({ event: 'investigated', scope: 'you', ...(m[1] ? { firstTime: true } : {}) }, m[2]); // Erdwal Illuminator
@@ -5083,6 +5104,9 @@ function parseStatic(l) {
   if ((m = /^(creatures with (?:flying|trample|haste)|creatures without (?:flying|defender)|creatures with power (?:\d+) or (?:greater|less)) can't attack you(?: or planeswalkers you control)?$/.exec(l))) { const f = parseGroup(m[1]); if (f) return { kind: 'groupNoAttackYou', filter: f }; } // v1.165: Sandwurm Convergence
   if ((m = /^creatures named ([a-z' ]+) can't attack you(?: or planeswalkers you control)?$/.exec(l))) return { kind: 'namedNoAttackYou', name: m[1] }; // v1.164: Rite of the Raging Storm
   if (/^if you would draw a card, you may instead choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind\. put that card into your hand and put all other cards revealed this way on the bottom of your library in any order$/.test(l)) return { kind: 'abundance' };
+  // ---- v1.173 (fixer B, part 2: Peace Offering) ----
+  if (/^you may cast spells from your hand without paying their mana costs$/.test(l)) return { kind: 'freeCastHand' }; // Omniscience
+  if ((m = /^if you would create an? ([a-z]+) token, (create an? .+? creature token) instead$/.exec(l)) && isSubtype(m[1])) { const e = [parseOne(m[2])].flat(); return e.length === 1 && e[0]?.type === 'token' ? { kind: 'tokenSwap', sub: m[1], token: e[0] } : null; } // Fisher's Talent
   // ---- v1.173 (fixer B, part 1: Deep Clue Sea) ----
   if ((m = /^the first activated ability of an artifact you activate each turn costs \{(\d+)\} less to activate$/.exec(l))) return { kind: 'firstArtActLess', n: +m[1] }; // Tezzeret, Betrayer of Flesh
   if ((m = /^as long as ([^,]+), ([a-z]+) you control can't be blocked$/.exec(l)) && isSubtype(singularSub(m[2]))) { const c = parseCond(m[1]); const f = parseGroup(`${m[2]} you control`); if (c && f) return { kind: 'anthem', filter: f, p: 0, t: 0, keywords: ['unblockable'], cond: c }; } // Detective of the Month
