@@ -533,6 +533,8 @@ rule(/^when target creature other than ~ dies this turn, return that card to the
 rule(/^sacrifice ~ unless you sacrifice an? ([a-z]+)$/, (m) => (isSubtype(m[1]) ? { type: 'sacUnless', filter: m[1], sub: true } : null)); // Sacred Mesa
 rule(/^(?:you may )?search your library for an? (land|artifact|creature) card, exile it, then shuffle$/, (m) => ({ type: 'searchExile', what: m[1] })); // Strata Scythe, Hoarding Dragon
 rule(/^return to your hand all cards in your graveyard that were put there from the battlefield this turn$/, () => ({ type: 'shepherd' })); // Twilight Shepherd
+// ---- v1.172 (fixer A, part 4) ----
+rule(/^the next ([a-z]+) spell you cast costs \{(\d+)\} less to cast$/, (m) => (isSubtype(m[1]) ? { type: 'nextSubLess', sub: m[1], n: +m[2] } : null)); // Stonehide Ancient // Warning Tremor
 // ---- v1.172 (fixer A, part 3: Living Energy) ----
 rule(/^(?:you may )?pay (one or more|any amount of) \{e\}$/, (m) => ({ type: 'payEnergy', n: 'any', min: m[1] === 'one or more' ? 1 : 0 })); // the amount paid is "that many", "that much" and X afterwards
 rule(/^(?:you may )?pay an amount of \{e\} equal to the marked permanent's mana value$/, () => ({ type: 'payEnergy', n: 'markMv' })); // Confiscation Coup

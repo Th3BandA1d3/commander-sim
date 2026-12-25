@@ -2497,6 +2497,7 @@ export class Game {
     for (const src of pl.battlefield) if (src.flags.twoColors && src.def.statics.some((st) => st.kind === 'cheaperChosenColors')) cost.generic = Math.max(0, cost.generic - src.flags.twoColors.filter((k) => (def.colors || []).includes(k)).length); // v1.168: Seal of the Guildpact
     for (const src of pl.battlefield) for (const st of src.def.statics) if (st.kind === 'costReduceColored' && src.flags.chosenType && this.defHasSubtype(def, src.flags.chosenType, pl)) for (const k of ['W', 'U', 'B', 'R', 'G']) if (cost[k] > 0) cost[k]--;
     if (def.revealOrPay && !pl.hand.some((c) => c !== card && (c.def.subtypes || []).includes(def.revealOrPay.sub))) reduce -= def.revealOrPay.n; // Thunderherd Migration (v1.128)
+    for (const z of pl.nextSub || []) if (this.defHasSubtype(def, z.sub, pl)) reduce += z.n; // v1.172 (fixer A)
     if (pl.nextLess?.turn === this.turn) reduce += pl.nextLess.per ? pl.battlefield.filter((q) => this.isType(q, pl.nextLess.per)).length : pl.nextLess.n; // v1.170: Mutated Cultist
     if (card.zone && card.zone !== 'hand') for (const q of pl.battlefield) for (const st of q.def.statics) if (st.kind === 'awayLess') reduce += st.n; // v1.171: Sage of the Beyond
     if (def.selfReduceLife) reduce += pl.lifeGainedTurn || 0; // v1.171
@@ -3660,6 +3661,7 @@ export class Game {
     if (altMode === 'foretell') { delete card.flags.foretold; delete card.flags.faceDown; delete card.flags.foretellCost; }
     if (castFrom === 'exile' && card.flags.exiledCastable) { delete card.flags.exiledCastable; for (const q of this.allPerms()) if (q.flags.ccFrom) { q.flags.ccFrom = q.flags.ccFrom.filter((i) => i !== card.id); if (!q.flags.ccFrom.length) delete q.flags.ccFrom; } }
     if (castFrom === 'exile') { delete card.flags.warped; delete card.flags.plotted; }
+    if (pl.nextSub?.length) pl.nextSub = pl.nextSub.filter((z) => !this.defHasSubtype(def, z.sub, pl)); // v1.172 (fixer A)
     if (pl.nextLess) pl.nextLess = null; // v1.170
     if (pl.nextConvoke) pl.nextConvoke = null; card.flags.hadConvoke = !!convoke; if (!opts.free) card.flags.desertMana = pl.lastDesert || 0; else card.flags.desertMana = 0; // v1.171
     if (def.statics.some((st) => st.kind === 'mustBePaid')) card.flags.wasPaid = !opts.free && (pl.lastSpent || []).length > 0;
@@ -5880,6 +5882,7 @@ export class Game {
           if (!pick) for (const o of withC) if (await pl.ctrl.yesNo(this, pl, `Remove all counters from ${o.name}? (${pc(o)})`, source)) { n0 = pc(o); for (const k of PC) if (o[k]) o[k] = 0; this.log(`${o.name} loses all counters (${n0}).`); break; } }
         if (pick) { n0 = tot(pick.counters); for (const k of Object.keys(pick.counters)) pick.counters[k] = 0; this.log(`All ${n0} counter(s) are removed from ${pick.def.name}.`); }
         if (ctx.memo) ctx.memo.stripped = n0; return; }
+      case 'nextSubLess': (pl.nextSub ||= []).push({ sub: e.sub, n: e.n }); this.log(`${pl.name}'s next ${e.sub} spell costs {${e.n}} less.`); return; // v1.172 (fixer A)
       case 'nextSpellLess': { const k = ctx.memo?.stripped || 0; if (k) { pl.nextLess = { turn: this.turn, n: k }; this.log(`${pl.name}'s next spell this turn costs {${k}} less.`); } return; }
       case 'processN': { // Ulamog's Nullifier
         const cs = this.players.filter((q) => q !== pl).flatMap((q) => q.exile).filter((c) => c.owner !== pl); if (cs.length < e.n) return 'stop'; if (!pl.isAI && !(await pl.ctrl.yesNo(this, pl, `Put ${e.n} cards your opponents own from exile into their graveyards?`, source))) return 'stop';
