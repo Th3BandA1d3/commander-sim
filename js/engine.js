@@ -2477,6 +2477,10 @@ export class Game {
     const s = String(arg || '').toLowerCase(); let m;
     return { mana: (s.match(/^(\{[^}]+\})+/) || [''])[0], life: (m = /pay (\d+) life/.exec(s)) ? +m[1] : 0, exileOthers: (m = /exile (\w+) other cards?/.exec(s)) ? wordToNum(m[1], 1) : 0, discard: /discard a card/.test(s) ? 1 : 0, sacCreatures: /sacrifice two creatures/.test(s) ? 2 : 0 };
   }
+  affinityFits(c, w) {
+    if (w === 'creatures') return this.isCreature(c); if (w === 'tokens') return !!c.isToken; if (w === 'enchantments' || w === 'planeswalkers') return this.isType(c, w.slice(0, -1));
+    const s = w === 'outlaws' ? 'assassin|mercenary|pirate|rogue|warlock' : { elves: 'elf', allies: 'ally', plains: 'plains' }[w] || w.replace(/s$/, ''); return this.hasSubtype(c, s);
+  }
   castCost(card, { flashback = false, alt = null } = {}) {
     this._ccZone = card.zone || this._ccZone; this._ccCard = card; // v1.171
     const def = card.def; const pl = card.owner;
@@ -2525,6 +2529,7 @@ export class Game {
     if (def.selfReduceSub) reduce += pl.battlefield.filter((p) => this.hasSubtype(p, def.selfReduceSub)).length; // v1.170
     if (def.selfReduceGreatest) reduce += Math.max(0, ...pl.battlefield.filter((p) => this.isCreature(p)).map((p) => this.power(p))); // The Great Henge (v1.128)
     if (def.selfReducePower) reduce += pl.battlefield.filter((p) => this.isCreature(p)).reduce((s, p) => s + Math.max(0, this.power(p)), 0);
+    for (const k of Object.keys(def.kw || {})) if (k.startsWith('affinity for ') && k !== 'affinity for artifacts') reduce += pl.battlefield.filter((c) => this.affinityFits(c, k.slice(13))).length; // v1.173: Foods, creatures, Islands… (702.41)
     if (def.kw?.['affinity for artifacts']) reduce += pl.battlefield.filter((c) => c.def.types.includes('artifact')).length;
     for (const src of [...pl.battlefield, ...pl.command]) for (const st of src.def.statics) if (st.kind === 'costReduce' && !st.all && (src.zone === 'battlefield' || st.eminence) && !(st.other && src === card) && this.reduceMatches(st, src, card)) reduce += st.perP1 ? pl.battlefield.filter((q) => this.isCreature(q) && q.counters.p1p1 > 0).length : st.perLife ? pl.lifeGainedTurn || 0 : st.n * (st.perCounter ? src.counters?.[st.perCounter] || 0 : 1);
     // Helm of Awakening (v1.71): "Spells cost {1} less to cast." — everyone's spells.
