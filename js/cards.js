@@ -520,6 +520,12 @@ rule(/^(?:you may )?gain 1 life for each of that spell's colors$/, () => ({ type
 rule(/^station ~$/, () => ({ type: 'station' }));
 // A first paragraph read as a whole, then the rest of the spell (null when the rest isn't understood).
 const withRest = (rest, first) => { const t = (rest || '').trim(); if (!t) return first; const r = parseEffectText(t); return r.effects.length && !r.unhandled.length ? [...first, ...r.effects] : null; };
+// ---- v1.171 (tenth part) ----
+rule(/^(?:if you do, )?its controller gains control of ~$/, () => ({ type: 'authority' })); // Act of Authority
+rule(/^(?:if you do, )?put a \+1\/\+1 counter on target creature for each 1 life you gained$/, () => ({ type: 'counters', n: 'x', xCount: '@amount', kind: "p1p1", target: { types: ['creature'], controller: null, count: 1 } })); // Cradle of Vitality
+rule(/^whenever you gain life this turn, each opponent loses that much life$/, () => ({ type: 'turnEmblem', text: 'Whenever you gain life, each opponent loses that much life.' })); // Vizkopa Guildmage
+rule(/^(?:if you do, )?create a tapped token that's a copy of that card, except it's a 4\/4 black zombie$/, () => ({ type: 'zomCopy', from: 'subject', tapped: true })); // Hashaton
+rule(/^create a 2\/2 black zombie token with decayed for each corpse counter on ~$/, () => ({ type: 'token', n: 'x', xCount: '@corpses', p: '2', t: '2', colors: ['B'], name: 'Zombie', subtypes: ['zombie'], keywords: ['decayed'], text: '' })); // Crowded Crypt
 // ---- v1.171 (ninth part) ----
 rule(/^you gain (\d+) life for each foretold card you own in exile$/, (m) => ({ type: 'gainLife', n: 'x', xCount: '@foretold', xTimes: +m[1] })); // Niko Defies Destiny
 rule(/^return target card with foretell from your graveyard to your hand$/, () => ({ type: 'nikoBack' }));
@@ -1351,6 +1357,16 @@ const WHOLE = [
   [/^choose a player with the most life or tied for most life\. target creature can't be blocked by creatures that player controls this turn\.?$/i, () => [{ type: 'noBlockFrom', target: parseTarget('target creature') }]], // The Black Gate
   [/^each opponent draws a card\. you draw a card for each card drawn this way\.?$/i, () => [{ type: 'oppsDrawYou' }]], // Struggle for Project Purity
   [/^(?:you may )?return a nonland permanent you own to your hand\. if you do, draw a card\.?$/i, () => [{ type: 'returnOwnDraw' }]], // Phenomenon Investigators
+  // ---- v1.171 (tenth part: Eternal Bargain, Eternal Might) ----
+  [/^choose left or right\. starting with you and proceeding in the chosen direction, each player chooses a creature controlled by the next player in that direction\. each player gains control of the creature they chose\.?$/i, () => [{ type: 'succession' }]], // Order of Succession
+  [/^exchange its power and the power of target creature it's blocking until end of combat\.?$/i, () => [{ type: 'serene' }]], // Serene Master
+  [/^you gain (\d+) life\. then if you have more life than an opponent, draw a card\.?$/i, (m) => [{ type: 'gainLife', n: +m[1] }, { type: 'cacheDraw' }]], // Survival Cache
+  [/^(?:tempting offer — )?return a creature card from your graveyard to the battlefield\. each opponent may return a creature card from their graveyard to the battlefield\. for each opponent who does, return a creature card from your graveyard to the battlefield\.?$/i, () => [{ type: 'temptDead' }]], // Tempt with Immortality
+  [/^you may discard all the cards in your hand\. if you do, draw that many cards\.?$/i, () => [{ type: 'forgotten' }]], // Forgotten Creation
+  [/^exile target creature card from a graveyard\. create a token that's a copy of it, except it's a 4\/4 black zombie\.?$/i, () => [{ type: 'zomCopy', from: 'any' }]], // The Scarab God
+  [/^you may exile a creature card from your graveyard\. if you do, create a token that's a copy of that card, except it's a 4\/4 black zombie\. it gains haste until end of turn\.?$/i, () => [{ type: 'zomCopy', from: 'you', may: true, haste: true }]], // God-Pharaoh's Gift
+  [/^for each token you control of the chosen type that entered this turn, create a token that's a copy of it\.?$/i, () => [{ type: 'solidarity' }]], // Renewed Solidarity
+  [/^search your graveyard, hand, and\/or library for a card named (.+?) and put it onto the battlefield\.(?: if you search your library this way, shuffle\.?)?$/i, (m) => [{ type: 'gateSearch', name: m[1] }]], // Gate to the Afterlife
   // ---- v1.171 (ninth part: Phantom Premonition, Mishra's Burnished Banner) ----
   [/^target player draws a card, then exiles a card from their hand\. if a creature card is exiled this way, that player creates a token that's a copy of that card\.?$/i, () => [{ type: 'artisan', target: { playersOnly: true, count: 1, types: [] } }]], // Arcane Artisan
   [/^exile all tokens created with (?:it|~) at the beginning of the next end step\.?$/i, () => [{ type: 'artisanEnd' }]],
@@ -3932,6 +3948,8 @@ export function parseAbilities(def) {
     if (/^at the beginning of your end step, if you gained life this turn, you may cast ~ from your graveyard\.?$/.test(lower)) { def.triggers.push({ on: [{ event: 'endstep', scope: 'you', fromGy: true }], optional: false, oncePerTurn: false, effects: [{ type: 'trudge' }], unhandled: [], text: raw }); continue; } // v1.171: Sproutback Trudge
     if (/^artifact offering(?: \(.*\))?\.?$/.test(lower)) { def.kw.emerge = `from artifact ${def.sf?.mana_cost || def.manaCostStr || ''}`; def.flags.offering = true; continue; } // v1.171: Blast-Furnace Hellkite
     if (/^you may have ~ enter as a copy of any creature on the battlefield, except it's an artifact and it has "\{t\}: add \{u\}\.?"\.?(?: \(.*\))?\.?$/.test(lower)) { def.statics.push({ kind: 'cloneEnter', what: 'creature', effigy: true, text: raw }); continue; } // v1.171: Machine God's Effigy
+    if (/^you may have ~ enter as a copy of any creature on the battlefield, except if ~ was embalmed, the token has no mana cost, it's white, and it's a zombie in addition to its other types\.?$/.test(lower)) { def.statics.push({ kind: 'cloneEnter', what: 'creature', vizier: true, addType: null, text: raw }); continue; } // v1.171: Vizier of Many Faces
+    if ((m = /^at the beginning of your upkeep, if ~ is in the command zone, (.+)$/.exec(lower))) { const f = parseEffectText(m[1][0].toUpperCase() + m[1].slice(1)); if (f.effects.length && !f.unhandled.length) { def.triggers.push({ on: [{ event: 'upkeep', scope: 'you', eminence: true, onlyCmd: true }], optional: false, oncePerTurn: false, effects: f.effects, unhandled: [], text: raw }); continue; } } // v1.171: Oloro
     // v1.170: Tiller Engine — "Whenever a land you control enters tapped, choose one — • Untap that land. • Tap target nonland permanent an opponent controls."
     if (/^whenever a land you control enters tapped, choose one —/.test(lower) && /untap that land/.test(lower) && /tap target nonland permanent an opponent controls/.test(lower)) { def.triggers.push({ on: [{ event: 'etb', scope: 'you', types: ['land'], enteredTapped: true }], optional: false, oncePerTurn: false, effects: [{ type: 'tiller' }], unhandled: [], text: raw }); continue; }
     // v1.170: the Traps — a cheaper cost when the condition holds (Cobra Trap, Nemesis Trap).
@@ -4261,6 +4279,9 @@ function parseTriggerWhole(p) {
   if ((m = /^whenever an opponent sacrifices (?:a|an) (nontoken )?(permanent|creature|artifact|land|enchantment), (.+)$/.exec(l))) return trig({ event: 'sacrificed', scope: 'opponent', nontoken: !!m[1], ...(m[2] === 'permanent' ? {} : { types: [m[2]] }) }, m[3]);
   // ---- v1.171 (seventh part) ----
   if (/^at the beginning of your end step, if you gained life this turn, you may cast ~ from your graveyard$/.test(l)) return { on: [{ event: 'endstep', scope: 'you', fromGy: true }], optional: false, oncePerTurn: false, effects: [{ type: 'trudge' }], unhandled: [], text: p }; // Sproutback Trudge
+  // ---- v1.171 (tenth part) ----
+  if ((m = /^at the beginning of your upkeep, if ~ is in the command zone, (.+)$/.exec(l))) return trig({ event: 'upkeep', scope: 'you', eminence: true, onlyCmd: true }, m[1]); // Oloro
+  if ((m = /^whenever an opponent activates an ability of a permanent that isn't a mana ability, (.+?)(\. this ability triggers only once each turn)?$/.exec(l))) { const r = trig({ event: 'abilityActivated', scope: 'opponent', notMana: true }, m[1].replace(/^you create /, 'create ')); return r && m[2] ? { ...r, oncePerTurn: true } : r; } // Wizened Mentor
   // ---- v1.171 (ninth part) ----
   if ((m = /^whenever a creature is exiled from the battlefield, (.+)$/.exec(l))) return trig({ event: 'creExiled', scope: 'any' }, m[1]); // Soulherder
   if ((m = /^whenever one or more cards are put into exile from your hand or a spell or ability you control exiles one or more permanents from the battlefield, put that many \+1\/\+1 counters on ~$/.exec(l))) return { on: [{ event: 'bretExile', scope: 'you' }], optional: false, oncePerTurn: false, effects: [{ type: 'counters', n: 'x', xCount: '@amount', who: 'self', kind: "p1p1" }], unhandled: [], text: p }; // Hero of Bretagard
@@ -4899,6 +4920,11 @@ function parseStatic(l) {
   if ((m = /^(creatures with (?:flying|trample|haste)|creatures without (?:flying|defender)|creatures with power (?:\d+) or (?:greater|less)) can't attack you(?: or planeswalkers you control)?$/.exec(l))) { const f = parseGroup(m[1]); if (f) return { kind: 'groupNoAttackYou', filter: f }; } // v1.165: Sandwurm Convergence
   if ((m = /^creatures named ([a-z' ]+) can't attack you(?: or planeswalkers you control)?$/.exec(l))) return { kind: 'namedNoAttackYou', name: m[1] }; // v1.164: Rite of the Raging Storm
   if (/^if you would draw a card, you may instead choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind\. put that card into your hand and put all other cards revealed this way on the bottom of your library in any order$/.test(l)) return { kind: 'abundance' };
+  // ---- v1.171 (tenth part) ----
+  if (/^no more than two creatures can attack you each combat$/.test(l)) return { kind: 'crawlspace' }; // Crawlspace
+  if (/^~ can't be blocked as long as defending player controls the most creatures or is tied for the most$/.test(l)) return { kind: 'hooded' }; // Hooded Horror
+  if ((m = /^each creature card in your hand has cycling ((?:\{[^}]+\})+)$/.exec(l))) return { kind: 'handCycling', cost: m[1] }; // Rhet-Tomb Mystic
+  if (/^creatures you control that are zombies and\/or tokens get \+1\/\+1 and have flying$/.test(l)) return { kind: 'wingsOfGold' }; // On Wings of Gold
   // ---- v1.171 (ninth part) ----
   if ((m = /^as long as ~ has (five|ten) or more counters on it, it has (flying|indestructible) and is an? ([a-z]+) in addition to its other types$/.exec(l))) return { kind: 'bret', n: wordToNum(m[1], 5), kw: m[2], sub: m[3] }; // Hero of Bretagard
   if ((m = /^spells you cast from anywhere other than your hand cost \{(\d+)\} less to cast$/.exec(l))) return { kind: 'awayLess', n: +m[1] }; // Sage of the Beyond

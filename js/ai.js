@@ -379,6 +379,7 @@ export class AIController {
     }
     if (a.type === 'handExile') return g.activePlayer() === pl && !g.stack.length && !g.canAfford(pl, a.card.def.cost) && !pl.battlefield.some((q) => q.flags.ccFrom?.length) ? 2 + rnd : -1; // v1.161: Emrakul, the Exigent Doom — a land that taps for two
     if (a.type === 'handPut') return pl.landsPlayed >= (g.landCap ? g.landCap(pl) : pl.landLimit) && g.activePlayer() === pl ? 0.6 + rnd : -1; // v1.122: Talon Gates — after the land drop
+    if (a.type === 'handCycle') return !g.canAfford(pl, a.card.def.cost) && g.phase === 'main2' ? 0.6 + rnd : -1; // v1.171
     if (a.type === 'foretell' || a.type === 'plot') return !g.canAfford(pl, a.card.def.cost) ? 1 + rnd : -1; // v1.156: when it can't cast the card this turn anyway
     if (a.type === 'suspend') {
       // Suspend when the card is too expensive to hard-cast soon (the free cast comes in a few turns).
