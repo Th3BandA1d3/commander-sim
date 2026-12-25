@@ -520,6 +520,20 @@ rule(/^(?:you may )?gain 1 life for each of that spell's colors$/, () => ({ type
 rule(/^station ~$/, () => ({ type: 'station' }));
 // A first paragraph read as a whole, then the rest of the spell (null when the rest isn't understood).
 const withRest = (rest, first) => { const t = (rest || '').trim(); if (!t) return first; const r = parseEffectText(t); return r.effects.length && !r.unhandled.length ? [...first, ...r.effects] : null; };
+// ---- v1.171 (third part) ----
+rule(/^exile it with (\w+) time counters on it and it gains suspend$/, (m) => ({ type: 'dieSuspend', n: wordToNum(m[1], 3) })); // Epochrasite
+rule(/^target permanent becomes an artifact in addition to its other types until end of turn$/, () => ({ type: 'liquimetal', target: { types: ['permanent'], controller: null, count: 1 } })); // Liquimetal Coating
+rule(/^the next spell you cast this turn has affinity for artifacts$/, () => ({ type: 'nextAffinity' })); // Saheeli, the Gifted
+rule(/^if ~ is untapped, that player adds \{c\} for each artifact they control$/, () => ({ type: 'urn' })); // Blinkmoth Urn
+rule(/^(?:you )?create a token that's a copy of that artifact$/, () => parseOne("create a token that's a copy of that permanent")); // Mirrorworks
+rule(/^copy target activated or triggered ability you control from an artifact source$/, () => ({ type: 'copyAbility', artifact: true })); // Tawnos
+rule(/^creatures your opponents control lose all abilities and have base power and toughness (\d+)\/(\d+) until end of turn$/, (m) => ({ type: 'humiliate', p: +m[1], t: +m[2] })); // Vedalken Humiliator
+rule(/^untap it and all ([a-z]+) you control$/, (m) => ({ type: 'untapSelfAnd', sub: m[1] })); // Godo
+rule(/^return all creatures blocking or blocked by target creature to their owner's hand$/, () => ({ type: 'trialBounce', target: { types: ['creature'], controller: null, count: 1 } })); // Trial
+rule(/^(?:you may )?attach any number of target equipment to it$/, () => ({ type: 'armory' })); // Armory Automaton
+rule(/^(?:then )?exile all other tokens created with ~$/, () => ({ type: 'exileOtherMade' })); // Faerie Artisans
+rule(/^you gain x life and draw x cards, where x is the number of spite counters on ~$/, () => [{ type: 'gainLife', n: 'x', xCount: '@spite' }, { type: 'draw', n: 'x', who: 'you', xCount: '@spite' }]); // Curse of Vengeance
+rule(/^gain control of that artifact until the end of your next turn$/, () => ({ type: 'nab' })); // Treasure Nabber
 // ---- v1.171 (second part) ----
 rule(/^gain control of all creatures with power (\d+) or (greater|less) until end of turn$/, (m) => ({ type: 'mobRule', n: +m[1], less: m[2] === 'less' })); // Mob Rule
 rule(/^(?:you may )?tap any number of untapped ([a-z]+) creatures you control$/, (m) => ({ type: 'tapSubAny', sub: m[1] })); // Urge to Feed
@@ -954,7 +968,7 @@ rule(/^([a-z]+?)s you control get ([+-]\d+|[+-]x)\/([+-]\d+|[+-]x)(?: and gain (
 rule(/^creatures (you control )?of the chosen type get ([+-]\d+)\/([+-]\d+)(?: and gain ([a-z ,]+?))? until end of turn$/, (m) => ({ type: 'pumpChosen', p: m[2], t: m[3], keywords: kwList(m[4]), ...(m[1] ? {} : { all: true }) }));
 // v1.144 (nightly): Defensive Maneuvers, Tribal Unity — "Creatures of the creature type of your choice get +0/+4 until end of turn." (everyone's)
 rule(/^creatures of the creature type of your choice get ([+-](?:\d+|x))\/([+-](?:\d+|x))(?: and gain ([a-z ,]+?))? until end of turn$/, (m) => [{ type: 'chooseType' }, { type: 'pumpChosen', p: m[1], t: m[2], keywords: kwList(m[3]), all: true }]);
-rule(/^(?:you )?create a token that's a copy of (it|that creature|that permanent|~|target .+?|equipped creature|enchanted (?:creature|artifact|permanent))(?:,? except (?:it isn't legendary|the (?:copy|token) isn't legendary(?: if (?:that [a-z]+|equipped creature) is legendary)?|it's an artifact[^,]*|it has haste)[^.]*)?(?:\. (?:that token|it) gains haste[^.]*)?$/, (m) => ({ type: 'copyToken', ...(m[1] === '~' ? { who: 'self' } : /^(equipped|enchanted) /.test(m[1]) ? { onAttached: true } : /^(it|that)/.test(m[1]) ? { who: 'subject' } : { target: parseTarget(m[1]) }), nonLegendary: /legendary/.test(m[0]), haste: /haste/.test(m[0]) }));
+rule(/^(?:you )?create a token that's a copy of (it|that creature|that permanent|~|target .+?|equipped creature|enchanted (?:creature|artifact|permanent))(?:,? except (?:it isn't legendary|the (?:copy|token) isn't legendary(?: if (?:that [a-z]+|equipped creature) is legendary)?|it's an artifact[^,]*|it has haste)[^.]*)?(?:\. (?:that token|it) gains haste[^.]*)?$/, (m) => ({ type: 'copyToken', ...(m[1] === '~' ? { who: 'self' } : /^(equipped|enchanted) /.test(m[1]) ? { onAttached: true } : /^(it|that)/.test(m[1]) ? { who: 'subject' } : { target: parseTarget(m[1]) }), nonLegendary: /legendary/.test(m[0]), haste: /haste/.test(m[0]), ...(/it's an artifact/.test(m[0]) ? { addType: 'Artifact' } : {}) })); // v1.171: the copy really is an artifact too
 rule(/^(?:you )?create (?:a|an|one|two|three|\d+) .+ tokens?.*$/, () => null);
 rule(/^you create (.+)$/, (m) => parseOne('create ' + m[1]));
 rule(/^(?:that creature|target creature you control|it) explores$/, (m) => ({ type: 'explore', ...(/target/.test(m[0]) ? { target: parseTarget('target creature you control') } : { who: 'subject' }) }));
@@ -1298,6 +1312,17 @@ const WHOLE = [
   [/^choose a player with the most life or tied for most life\. target creature can't be blocked by creatures that player controls this turn\.?$/i, () => [{ type: 'noBlockFrom', target: parseTarget('target creature') }]], // The Black Gate
   [/^each opponent draws a card\. you draw a card for each card drawn this way\.?$/i, () => [{ type: 'oppsDrawYou' }]], // Struggle for Project Purity
   [/^(?:you may )?return a nonland permanent you own to your hand\. if you do, draw a card\.?$/i, () => [{ type: 'returnOwnDraw' }]], // Phenomenon Investigators
+  // ---- v1.171 (third part: Built from Scratch, Exquisite Invention, Invent Superiority) ----
+  [/^choose target artifact a player controls and target artifact card in that player's graveyard\. if both targets are still legal as this ability resolves, that player simultaneously sacrifices the artifact and returns the artifact card to the battlefield\.?$/i, () => [{ type: 'welder', target: { types: ['artifact'], controller: null, count: 1, gyArtifact: true } }]], // Goblin Welder
+  [/^~ deals x damage divided as you choose among any number of target creatures, where x is the greatest amount of damage dealt by a source to a permanent or player this turn\.?$/i, () => { const f = [parseOne('~ deals x damage divided as you choose among any number of target creatures')].flat(); return f.length === 1 && f[0]?.divided ? [{ ...f[0], xCount: '@maxHit', target: { ...f[0].target, count: '@maxHit' } }] : null; }], // Impact Resonance
+  [/^for each player, ~ deals damage to that player and each creature that player controls equal to the number of creatures they control\.?$/i, () => [{ type: 'inciteRebellion' }]], // Incite Rebellion
+  [/^each player exiles all artifact cards from their graveyard, then sacrifices all artifacts they control, then puts all cards they exiled this way onto the battlefield\.?$/i, () => [{ type: 'livingDeath', what: 'artifact' }]], // Scrap Mastery
+  [/^create ~ the returned, a legendary (\d+)\/(\d+) colorless goblin golem artifact creature token\.?$/i, (m) => { const f = [parseOne(`create a ${m[1]}/${m[2]} colorless goblin golem artifact creature token`)].flat(); return f.length === 1 && f[0]?.type === 'token' ? [{ ...f[0], name: 'Tuktuk the Returned', legendary: true }] : null; }], // Tuktuk the Explorer
+  [/^target enchantment deals damage equal to its mana value to its controller unless that player sacrifices it\.?$/i, () => [{ type: 'enchBane', target: { types: ['enchantment'], controller: null, count: 1 } }]], // Enchanter's Bane
+  [/^create a token that's a copy of the exiled card\. x is the mana value of that card\.?$/i, () => [{ type: 'copyToken', who: 'imprinted', xImprint: true }]], // Prototype Portal
+  [/^draw x cards\. for each card drawn this way, discard a card unless you sacrifice a permanent\.?$/i, () => [{ type: 'readRunes' }]], // Read the Runes
+  [/^you draw x cards and you lose x life, where x is the number of counters on that creature\.?$/i, () => [{ type: 'draw', n: 'x', who: 'you', xCount: '@goneCounters' }, { type: 'loseLife', n: 'x', who: 'you', xCount: '@goneCounters' }]],
+  [/^destroy target creature\. you draw x cards and you lose x life, where x is the number of counters on that creature\.?$/i, () => [{ type: 'destroy', target: { types: ['creature'], controller: null, count: 1 } }, { type: 'draw', n: 'x', who: 'you', xCount: '@goneCounters' }, { type: 'loseLife', n: 'x', who: 'you', xCount: '@goneCounters' }]], // Parting Thoughts
   // ---- v1.171 (second part: Vampiric Bloodline, Enhanced Evolution) ----
   [/^~ deals (\d+) damage divided as you choose among any number of targets\. if ~'s madness cost was paid, it deals x damage divided as you choose among those permanents and\/or players instead\.?$/i, (m) => { const f = [parseOne(`~ deals ${m[1]} damage divided as you choose among any number of targets`)].flat(); return f.length === 1 && f[0]?.divided ? [{ ...f[0], n: 'x', xCount: '@madnessX', base: +m[1], target: { ...f[0].target, count: '@madnessX', base: +m[1] } }] : null; }], // Avacyn's Judgment
   [/^each player may discard their hand and draw cards equal to the greatest mana value of a commander they own on the battlefield or in the command zone\.?$/i, () => [{ type: 'grandeur' }]], // Imposing Grandeur
@@ -3777,6 +3802,7 @@ export function parseAbilities(def) {
     if (/^~ enters with a number of \+1\/\+1 counters on it equal to the amount of mana spent to cast it\.?$/.test(lower)) { def.statics.push({ kind: 'etbCounters', n: '@manaSpent', counter: 'p1p1', text: raw }); continue; } // v1.170: Gyrus
     if (/^reveal the player you chose: choose new targets for target spell or ability if it's controlled by the chosen player and if it targets you or a permanent you control\. activate only once\.?$/.test(lower)) { def.activated.push({ cost: parseActivatedCost('{0}'), effects: [{ type: 'grudges' }], unhandled: [], oncePerGame: true, text: raw }); continue; } // v1.170: Emissary of Grudges
     if ((m = /^((?:\{[^}]+\})+): put a \+1\/\+1 counter on ~, then you may reselect which player ~ is attacking\. only the player ~ is attacking may activate this ability and only during the declare attackers step\.?$/.exec(lower.replace(/\s*\([^)]*\)\s*$/, '')))) { def.activated.push({ cost: parseActivatedCost(m[1].toUpperCase()), effects: [{ type: 'counters', n: 1, who: 'self', kind: "p1p1" }, { type: 'capriMove' }, { type: 'anyPlayerMay' }], unhandled: [], onlyAttacked: true, text: raw }); continue; } // v1.171: Capricopian
+    if ((m = /^~ enters (?:the battlefield )?with (\w+) \+1\/\+1 counters on it if you didn't cast it from your hand\.?$/.exec(lower))) { def.statics.push({ kind: 'etbCounters', n: String(wordToNum(m[1], 1)), counter: 'p1p1', cond: { k: 'not', c: { k: 'castFromHand' } }, text: raw }); continue; } // v1.171: Epochrasite
     // v1.170: Tiller Engine — "Whenever a land you control enters tapped, choose one — • Untap that land. • Tap target nonland permanent an opponent controls."
     if (/^whenever a land you control enters tapped, choose one —/.test(lower) && /untap that land/.test(lower) && /tap target nonland permanent an opponent controls/.test(lower)) { def.triggers.push({ on: [{ event: 'etb', scope: 'you', types: ['land'], enteredTapped: true }], optional: false, oncePerTurn: false, effects: [{ type: 'tiller' }], unhandled: [], text: raw }); continue; }
     // v1.170: the Traps — a cheaper cost when the condition holds (Cobra Trap, Nemesis Trap).
@@ -4101,6 +4127,10 @@ function parseTriggerWhole(p) {
   if ((m = /^whenever (?:a|an|another) ([a-z]+) deals damage, (.+)$/.exec(l)) && !TYPE_WORDS.includes(m[1])) return trig({ event: 'dealsDamage', subtype: m[1], scope: 'any' }, m[2]);
   if ((m = /^whenever ~ deals combat damage to a creature, (.+)$/.exec(l))) return trig({ event: 'combatDamageCreature', self: true }, m[1]);
   if ((m = /^whenever an opponent sacrifices (?:a|an) (nontoken )?(permanent|creature|artifact|land|enchantment), (.+)$/.exec(l))) return trig({ event: 'sacrificed', scope: 'opponent', nontoken: !!m[1], ...(m[2] === 'permanent' ? {} : { types: [m[2]] }) }, m[3]);
+  // ---- v1.171 (third part) ----
+  if ((m = /^whenever an opponent taps an artifact for mana, (.+)$/.exec(l))) return trig({ event: 'artifactMana', scope: 'opponent' }, m[1]); // Treasure Nabber
+  if ((m = /^whenever enchanted player casts a spell, (.+)$/.exec(l))) return trig({ event: 'cast', enchantedP: true }, m[1]); // Curse of Vengeance
+  if ((m = /^when enchanted player loses the game, (.+)$/.exec(l))) return trig({ event: 'enchantedLost', self: true }, m[1]);
   // ---- v1.171 (first part) ----
   if ((m = /^whenever a creature you control explores an? (land|nonland) card, (.+)$/.exec(l))) return trig({ event: 'explored', scope: 'you', exploreLand: m[1] === 'land' }, m[2]); // Nicanzil
   // ---- v1.170 (eighth part) ----
@@ -4713,6 +4743,11 @@ function parseStatic(l) {
   if ((m = /^(creatures with (?:flying|trample|haste)|creatures without (?:flying|defender)|creatures with power (?:\d+) or (?:greater|less)) can't attack you(?: or planeswalkers you control)?$/.exec(l))) { const f = parseGroup(m[1]); if (f) return { kind: 'groupNoAttackYou', filter: f }; } // v1.165: Sandwurm Convergence
   if ((m = /^creatures named ([a-z' ]+) can't attack you(?: or planeswalkers you control)?$/.exec(l))) return { kind: 'namedNoAttackYou', name: m[1] }; // v1.164: Rite of the Raging Storm
   if (/^if you would draw a card, you may instead choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind\. put that card into your hand and put all other cards revealed this way on the bottom of your library in any order$/.test(l)) return { kind: 'abundance' };
+  // ---- v1.171 (third part) ----
+  if (/^if a source controlled by one of the chosen players would deal damage to the other chosen player or a permanent that player controls, that source deals double that damage to that player or permanent instead$/.test(l)) return { kind: 'dmgSwing', feud: true }; // Bitter Feud
+  if (/^whenever a land's ability causes you to add one or more mana of the chosen color, add an additional one mana of that color$/.test(l)) return { kind: 'cagedSun' }; // Caged Sun
+  if (/^survivors your opponents control can't block, and they can't attack you or planeswalkers you control$/.test(l)) return { kind: 'subLock', sub: 'survivor' }; // Varchild
+  if (/^artifact spells you cast have convoke$/.test(l)) return { kind: 'artifactConvoke' }; // Chief Engineer
   // ---- v1.171 (second part) ----
   if (/^blood tokens you control are equipment in addition to their other types and have "equipped creature gets \+2\/\+0" and equip \{2\}$/.test(l)) return { kind: 'bloodEquip' }; // Arterial Alchemy
   if (/^each vampire creature card you own that isn't on the battlefield has madness\. the madness cost is equal to its mana cost$/.test(l)) return { kind: 'vampMadness' }; // Falkenrath Gorger

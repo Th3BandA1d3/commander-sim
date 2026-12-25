@@ -100,6 +100,7 @@ export function manaSources(game, player, opts = {}) {
     if (best.a.cost.tap && monuments && best.units.some((u) => u.length === 1 && u[0] === 'C')) best = { ...best, units: [...best.units, ...Array.from({ length: monuments }, () => ['C'])] };
     if (anyColor && game.isLand(p)) best = { ...best, units: best.units.map(() => COLORS) };
     if (allType.length && game.isLand(p) && best.a.cost.tap && best.units.length === 1) { const add = allType.map((t) => ({ swamp: 'B', forest: 'G', island: 'U', mountain: 'R', plains: 'W' })[t.sub]); best = { ...best, units: [[...new Set([...best.units[0], ...add])]] }; }
+    if (best.a.cost.tap && game.isLand(p)) for (const q of player.battlefield) if (q.flags?.chosenColor && q.def.statics.some((s) => s.kind === 'cagedSun') && best.units.length && best.units.some((u) => u.length === 1 && u[0] === q.flags.chosenColor)) best = { ...best, units: [...best.units, [q.flags.chosenColor]] }; // v1.171: Caged Sun
     if (extraLand.length && best.a.cost.tap && game.isLand(p)) for (const x of extraLand) if (game.hasSubtype(p, x.sub)) best = { ...best, units: [...best.units, [x.color]] };
     if (best.a.cost.tap && game.isLand(p)) for (const a of auras) if (a.attachedTo === p) for (const s of a.def.statics) if (s.kind === 'attachedMana') best = { ...best, units: [...best.units, ...Array.from({ length: s.n }, () => (s.color ? [s.color] : COLORS))] };
     // Infinite colorless mana: a permanent that taps for more {C} than it costs to untap itself
@@ -317,7 +318,7 @@ export async function executePayment(game, player, plan) {
   for (const s of plan.sources) {
     const c = s.ability.cost;
     if (s.infinite) continue; // looped as often as needed and left untapped
-    if (c.tap) { s.perm.tapped = true; game.queueEvent?.('tapped', { subject: s.perm, player }); if (!s.convoke && game.isLand(s.perm)) game.landTappedForMana?.(player, s.perm); }
+    if (c.tap) { s.perm.tapped = true; game.queueEvent?.('tapped', { subject: s.perm, player }); if (!s.convoke && game.isLand(s.perm)) game.landTappedForMana?.(player, s.perm); if (!s.convoke && s.perm.def.types.includes('artifact')) game.queueEvent?.('artifactMana', { subject: s.perm, player }); }
     if (!s.convoke && !s.channel) game.abilityActivated?.(player, s.perm, true); // v1.115: a mana ability was activated (Elrond, Moon-Reader)
     if (c.life) game.loseLife(player, c.life, null, true);
     payCounterCost(game, s.perm, s.ability);
