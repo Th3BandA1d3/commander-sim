@@ -310,7 +310,7 @@ export class AIController {
     const rnd = (Math.random() - 0.5) * 2 * this.profile.randomness * 3;
     if (a.type === 'land') return 100;
     if (a.type === 'cast') {
-      const d = a.card.def;
+      const d = a.flashback === 'omen' ? a.card.def.omen : a.card.def; // v1.172 (fixer A)
       const sp = d.halves ? g.spellFor(d, a.flashback) : d.spell; // split cards: the half (or both halves) being cast
       let v;
       if (sp) {

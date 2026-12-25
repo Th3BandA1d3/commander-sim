@@ -3510,6 +3510,8 @@ export function makeDef(sf, opts = {}) {
       const sp = makeDef({ ...sf, layout: 'normal', card_faces: undefined, name: f1.name, oracle_id: (sf.oracle_id || sf.name) + ':prep', type_line: f1.type_line, mana_cost: f1.mana_cost || '', oracle_text: f1.oracle_text || '', cmc: costTotal(parseCost(f1.mana_cost || '')), power: undefined, toughness: undefined, image: f1.image || sf.image }, { noOverride: true });
       def.preparedSpell = sp; const u = unhandledOf(sp); if (u.length) def.unhandledOther = [...new Set([...(def.unhandledOther || []), ...u])];
     } }
+  // v1.172 (fixer A): Omen (720) — the second face is another way to cast the card.
+  { const f1 = sf.card_faces?.[1]; if (face0 && f1?.name && /\b(?:Instant|Sorcery)\b.*\bOmen\b/i.test(f1.type_line || '')) def.omen = makeDef({ ...sf, layout: 'normal', card_faces: undefined, name: f1.name, oracle_id: (sf.oracle_id || sf.name) + ':omen', type_line: f1.type_line, mana_cost: f1.mana_cost || '', oracle_text: f1.oracle_text || '', cmc: costTotal(parseCost(f1.mana_cost || '')), colors: f1.colors?.length ? f1.colors : [...new Set((f1.mana_cost || '').match(/[WUBRG]/g) || [])], keywords: [], power: undefined, toughness: undefined, image: f1.image || sf.image }, { noOverride: true }); }
   // v1.161: a Case's solve condition, and its Solved part, count as its text too.
   if (def.isCase) {
     def.solveCond = def.toSolve ? parseCond(def.toSolve.replace(/\s*\([^)]*\)\s*$/, '').replace(/\.$/, '').toLowerCase()) : null;
@@ -3531,6 +3533,7 @@ export function unhandledOf(d) {
   // An ability's own leftovers plus those inside its modes ("Choose two — • …").
   const un = (a) => [...(a?.unhandled || []), ...(a?.effects || []).flatMap((e) => (e.type === 'modal' ? e.modes.flatMap((md) => md.unhandled || []) : []))];
   const grants = (d.statics || []).flatMap((s) => (s.grant ? [...(s.grant.triggers || []), ...(s.grant.activated || [])].flatMap(un).concat(s.grant.unhandled || []) : []));
+  if (d.omen) d = { ...d, unhandledOther: [...(d.unhandledOther || []), ...unhandledOf(d.omen)] }; // v1.172 (fixer A)
   const spells = d.halves ? d.halves.flatMap((x) => un(x.spell)) : un(d.spell);
   return [...new Set([...spells, ...(d.unhandledStatic || []), ...(d.triggers || []).flatMap(un),
     ...(d.activated || []).flatMap(un), ...(d.activated || []).filter((a) => a.cost?.unhandled && a.text).map((a) => `Cost: ${a.cost.raw}`) /* v1.170: an ability nobody can pay for isn't automated */, ...(d.loyaltyAbilities || []).flatMap(un), ...(d.unhandledOther || []), ...grants])];
@@ -4097,6 +4100,7 @@ export function parseAbilities(def) {
   for (const a of def.activated) if (a.cost?.fromGraveyard) a.fromGy = true;
   for (const a of def.activated) if (a.cost?.more?.some((x) => x.pay === 'discardSelf' || x.pay === 'revealSelf')) a.fromHand = true; // v1.170: Channel, Bloodrush, Forecast
   // v1.170: "Whenever …, you may discard your hand. If you do, …": the step itself asks, and stops the rest when the answer is no.
+  for (const t of def.triggers) if (t.optional && t.effects[0]?.type === 'payEnergy') t.optional = false; // v1.172 (fixer A): "how much energy?" is the only question
   for (const t of def.triggers) if (t.optional && t.effects[0]?.type === 'discardHandOpt') { t.optional = false; t.effects[0] = { type: 'discardHandOpt', asked: true }; }
   for (const t of def.triggers) for (const o of t.on || []) if (/^(?:desert|gate|cave|locus|lair|sphere|plains|island|swamp|mountain|forest)$/.test(o.subtype || '') && o.types?.length === 1 && o.types[0] === 'creature') o.types = ['land']; // v1.171: Hazezon — a Desert is a land
   if (def.triggers.some((t) => t.effects.some((e) => e.entersRevealed))) def.statics.push({ kind: 'etbCounters', n: '@revealed', counter: 'p1p1', text: 'Enters with X +1/+1 counters.' }); // v1.171: Naya Soulbeast

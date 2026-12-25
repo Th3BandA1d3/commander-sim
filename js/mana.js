@@ -198,7 +198,7 @@ export function paySources(game, player, req) {
 // The cost as {2}{G}{G} text.
 export function costLabel(req) {
   const c = req?.cost || {}; let out = '';
-  const gen = (c.generic || 0) + (c.X || 0) * (req?.x || 0) + (req?.extraGeneric || 0);
+  const gen = (c.generic || 0) + (c.X || 0) * (req?.x || 0) - Math.min(c.xLess || 0, (c.X || 0) * (req?.x || 0)) + (req?.extraGeneric || 0);
   if (gen) out += `{${gen}}`;
   for (const h of c.hybrid || []) out += `{${h.join('/')}}`;
   for (const p of c.phyrexian || []) out += `{${p}/P}`;
@@ -242,7 +242,7 @@ function planOnce(game, player, cost, x, extraGeneric, opts, sources) {
   if (cost.B && player.battlefield.some((c) => c.def.statics.some((s) => s.kind === 'blackForLife'))) cost = { ...cost, phyrexian: [...(cost.phyrexian || []), ...Array.from({ length: cost.B }, () => 'B')], B: 0 };
   const reqs = [];
   for (const c of [...COLORS, 'C']) for (let i = 0; i < (cost[c] || 0); i++) reqs.push([c]);
-  let generic = (cost.generic || 0) + (cost.X || 0) * x + extraGeneric;
+  let generic = (cost.generic || 0) + (cost.X || 0) * x - Math.min(cost.xLess || 0, (cost.X || 0) * x) /* v1.172 (fixer A): harmonize */ + extraGeneric;
   let lifePaid = 0;
   // Phyrexian mana: pay with mana while there is enough of that colour (beyond the coloured costs), the rest with 2 life each.
   const spare = {};
@@ -345,7 +345,7 @@ export async function executePayment(game, player, plan) {
 // Largest X the player could pay for a cost.
 export function maxX(game, player, cost) {
   if (!cost.X) return 0;
-  let lo = 0; let hi = totalAvailable(game, player);
+  let lo = 0; let hi = totalAvailable(game, player) + (cost.xLess || 0);
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2);
     if (planPayment(game, player, cost, mid)) lo = mid; else hi = mid - 1;

@@ -5,7 +5,7 @@
 // state-based actions, triggered/activated/loyalty abilities and a large set of common Oracle effects.
 // Text the parser does not understand is passed to io.assist() so the player can resolve it by hand.
 import { uid, shuffle, makeRng, wordToNum, sum, maxBy, minBy } from './util.js';
-import { makeDef, emblemDef, emblemActDef, grantedAbilities, parseCost, costTotal, BASIC_COLOR, parseAbilities, partnerInfo, pairProblem, parseEffectText, canLeadDeck, keywordTrigger, levelerText, stationDef, anchorDef } from './cards.js';
+import { makeDef, emblemDef, emblemActDef, grantedAbilities, parseCost, costTotal, BASIC_COLOR, parseAbilities, partnerInfo, pairProblem, parseEffectText, canLeadDeck, unhandledOf, keywordTrigger, levelerText, stationDef, anchorDef } from './cards.js';
 import { planPayment, executePayment, maxX, totalAvailable } from './mana.js';
 import { PREDEFINED, PHYREXIAN, ROLES } from './tokens.js';
 import { countRule } from './counts.js';
@@ -406,6 +406,15 @@ export class Game {
   }
   // The AI gives up its least useful creature, and never one worth more than the spell.
   emergeAiPick(pl, card) { const worth = (q) => (q.isToken ? 0 : q.def.cmc || 0) + (this.isCreature(q) ? this.power(q) : 0) * 0.5 + (q.isCommander ? 50 : 0); const best = this.emergePool(pl, card).sort((a, b) => worth(a) - worth(b))[0]; return best && worth(best) < (card.def.cmc || 0) * 1.1 ? best : null; }
+  // ---- v1.172 (fixer A, part 4) ---- Harmonize (702.180): the creatures (or null: none) with which the harmonize cost can be paid now.
+  harmPool(pl, card) {
+    const d = card.def; const was = this._harmTap; const out = [];
+    try { for (const q of [null, ...pl.battlefield.filter((c) => this.isCreature(c) && !c.tapped && this.power(c) > 0)]) {
+      this._harmTap = q; const c = this.castCost(card, { flashback: 'harmonize' }); if (q) q.tapped = true;
+      try { if (planPayment(this, pl, c.cost, 0, c.extra, { convoke: c.convoke, artifact: false, subtypes: d.subtypes, supertypes: d.supertypes, colors: d.colors, creature: false, types: d.types })) out.push(q); } finally { if (q) q.tapped = false; }
+    } } finally { this._harmTap = was; }
+    return out;
+  }
   altCostStr(pl, def, mode) {
     if (mode === 'blitz') return this.blitzCost(pl, def);
     if (mode === 'gysac') return def.statics?.find((st) => st.kind === 'gySacCast')?.cost || null; // v1.169
@@ -2465,6 +2474,7 @@ export class Game {
     if (mode === 'emerge') cost = parseCost(this.emergeOf(pl, def)?.cost || '');
     if (mode === 'half2' && def.halves) cost = def.halves[1].cost;
     if (mode === 'fuse' && def.halves) cost = sumCost(def.halves[0].cost, def.halves[1].cost);
+    if (mode === 'harmonize') cost = parseCost(def.kw?.harmonize || ''); // v1.172 (fixer A)
     if (mode === 'monolith' || mode === 'citadel' || mode === 'freeType' || mode === 'lifeAlt' || mode === 'pitch') cost = parseCost('');
     if (mode === 'plot') cost = parseCost(''); // v1.157: a plotted card is cast without paying its mana cost
     if (['surge', 'spectacle', 'freerunning', 'borderpost', 'evoke', 'dash', 'warp'].includes(mode) || (mode === 'prowl' && typeof def.kw?.prowl === 'string')) cost = parseCost(def.kw?.[mode] || (mode === 'evoke' && this.grantedEvoke(pl, card)) || ''); // v1.131 (nightly)
@@ -2508,6 +2518,7 @@ export class Game {
     for (const src of pl.battlefield) for (const st of src.def.statics) if (st.kind === 'costTaxYou' && this.castFilterMatches(st.filter, card)) cost[st.sym] = (cost[st.sym] || 0) + 1; // v1.150: Derelor
     if (def.flashTax && !mode && !this.canSorcery(pl)) reduce -= def.flashTax; // v1.130: Ghitu Fire — "as though it had flash if you pay {2} more"
     cost.generic = Math.max(0, cost.generic - reduce);
+    if (mode === 'harmonize' && this._harmTap) { const k = Math.max(0, this.power(this._harmTap)); const g = Math.min(k, cost.generic); cost.generic -= g; if (cost.X) cost.xLess = k - g; } // the rest comes off the mana for X
     // v1.164: "you may spend mana as though it were mana of any color to cast that spell" (Grenzo, Hostage Taker).
     if (card.zone === 'exile' && card.flags?.playBy && card.flags.anyMana) { for (const k of ['W', 'U', 'B', 'R', 'G', ...(card.flags.anyMana === 'type' ? ['C'] : [])]) { cost.generic += cost[k] || 0; cost[k] = 0; } cost.generic += (cost.hybrid || []).length; cost.hybrid = []; }
     let delve = 0;
@@ -2678,6 +2689,7 @@ export class Game {
       for (const c of pl.graveyard) if (c.def.types.includes('instant') || c.def.types.includes('sorcery')) { if (lier) { if (c.flags.castFromGyTurn !== this.turn) { c.flags.castFromGyTurn = c.flags.fbTurn = c.flags.lier = this.turn; } } else if (c.flags.lier === this.turn) { delete c.flags.castFromGyTurn; delete c.flags.fbTurn; delete c.flags.lier; } } }
     for (const c of pl.graveyard) if (!c.def.isLand) {
       if (c.def.kw?.flashback) castable.push([c, 'flashback']);
+      else if (typeof c.def.kw?.harmonize === 'string') { if (this.harmPool(pl, c).length) castable.push([c, 'harmonize']); } // v1.172 (fixer A)
       else if (c.def.kw?.mayhem && [...this.th.toGy].reverse().find((r) => r.c.id === c.id)?.from === 'hand') castable.push([c, 'mayhem']); // v1.115: Mayhem (702.187) — discarded this turn
       else if (this.altCostStr(pl, c.def, 'escape') && pl.graveyard.length - 1 >= (this.altExtras(this.altCostStr(pl, c.def, 'escape')).exileOthers || 0)) castable.push([c, 'escape']);
       else if (c.owner === pl && this.gyMany(pl, c)) castable.push([c, false]); // v1.170
@@ -2774,13 +2786,22 @@ export class Game {
       if (c.def.castOnly && !this.castOnlyOk(pl, c.def.castOnly)) continue; // v1.131: "Cast this spell only during …"
       if (!(sorc || fast)) continue;
       const { cost, extra, convoke } = this.castCost(c, { flashback: fb });
-      const ok = (xv) => (!xv && !fb && this.energyAlt(pl, c) && (c.zone !== 'command' || this.canAfford(pl, parseCost(''), extra))) /* v1.172 (fixer A): Nissa */ || (pl.lifeCast === this.turn && !xv && !fb && pl.life > (c.def.cmc || 0) + (pl.isAI ? 8 : 0)) /* v1.171: Marshland Bloodcaster */ || !!planPayment(this, pl, cost, xv, extra, { convoke, artifact: c.def.types.includes('artifact'), subtypes: c.def.subtypes, supertypes: c.def.supertypes, colors: c.def.colors, creature: c.def.isCreature, types: c.def.types });
+      const ok = (xv) => fb === 'harmonize' /* checked with each creature above */ || (!xv && !fb && this.energyAlt(pl, c) && (c.zone !== 'command' || this.canAfford(pl, parseCost(''), extra))) /* v1.172 (fixer A): Nissa */ || (pl.lifeCast === this.turn && !xv && !fb && pl.life > (c.def.cmc || 0) + (pl.isAI ? 8 : 0)) /* v1.171: Marshland Bloodcaster */ || !!planPayment(this, pl, cost, xv, extra, { convoke, artifact: c.def.types.includes('artifact'), subtypes: c.def.subtypes, supertypes: c.def.supertypes, colors: c.def.colors, creature: c.def.isCreature, types: c.def.types });
       if (!ok(cost.X ? 1 : 0) && !(cost.X && ok(0))) continue;
       if (!this.castHasTargets(pl, c, fb) || !this.canPayAddCost(pl, c, cost, cost.X ? 1 : 0, extra)) continue;
-      const verb = fb === 'plot' ? `Cast ${c.def.name} free (plotted)` : fb === 'morph' ? `Cast ${c.def.name} face down for {3} (${this.faceKw(c.def)})` : ['prowl', 'surge', 'spectacle', 'freerunning', 'awaken', 'evoke', 'dash', 'bestow', 'foretell', 'warp', 'blitz', 'emerge', 'mutate', 'impending'].includes(fb) ? `Cast ${c.def.name} for its ${fb} cost` : fb === 'sacAlt' ? `Cast ${c.def.name} by sacrificing ${c.def.kw.sacAlt.n} ${c.def.kw.sacAlt.sub}${c.def.kw.sacAlt.n > 1 ? 's' : ''}` : fb === 'borderpost' ? `Cast ${c.def.name} for ${c.def.kw.borderpost.toUpperCase()} and a basic land` : fb === 'pitch' ? `Cast ${c.def.name} by exiling a card from your hand` : fb === 'lifeAlt' ? `Cast ${c.def.name} for ${c.def.altLife.n} life` : fb === 'freeType' ? `Cast ${c.def.name} for free` : fb === 'citadel' ? `Cast ${c.def.name} for ${c.def.cmc} life` : fb === 'monolith' ? `Cast ${c.def.name} for {0} (Darksteel Monolith)` : fb === 'fist' ? `Cast ${c.def.name} for ${c.def.altMana || '{W}{U}{B}{R}{G}'}` : fb === 'half2' ? `Cast ${c.def.halves[1].name}` : fb === 'fuse' ? `Fuse ${c.def.name}` : c.def.halves && !fb ? `Cast ${c.def.halves[0].name}` : `${fb ? fb[0].toUpperCase() + fb.slice(1) : 'Cast'} ${c.def.name}`;
+      const verb = fb === 'plot' ? `Cast ${c.def.name} free (plotted)` : fb === 'morph' ? `Cast ${c.def.name} face down for {3} (${this.faceKw(c.def)})` : ['prowl', 'surge', 'spectacle', 'freerunning', 'awaken', 'evoke', 'dash', 'bestow', 'foretell', 'warp', 'blitz', 'emerge', 'mutate', 'impending', 'harmonize'].includes(fb) ? `Cast ${c.def.name} for its ${fb} cost` : fb === 'sacAlt' ? `Cast ${c.def.name} by sacrificing ${c.def.kw.sacAlt.n} ${c.def.kw.sacAlt.sub}${c.def.kw.sacAlt.n > 1 ? 's' : ''}` : fb === 'borderpost' ? `Cast ${c.def.name} for ${c.def.kw.borderpost.toUpperCase()} and a basic land` : fb === 'pitch' ? `Cast ${c.def.name} by exiling a card from your hand` : fb === 'lifeAlt' ? `Cast ${c.def.name} for ${c.def.altLife.n} life` : fb === 'freeType' ? `Cast ${c.def.name} for free` : fb === 'citadel' ? `Cast ${c.def.name} for ${c.def.cmc} life` : fb === 'monolith' ? `Cast ${c.def.name} for {0} (Darksteel Monolith)` : fb === 'fist' ? `Cast ${c.def.name} for ${c.def.altMana || '{W}{U}{B}{R}{G}'}` : fb === 'half2' ? `Cast ${c.def.halves[1].name}` : fb === 'fuse' ? `Fuse ${c.def.name}` : c.def.halves && !fb ? `Cast ${c.def.halves[0].name}` : `${fb ? fb[0].toUpperCase() + fb.slice(1) : 'Cast'} ${c.def.name}`;
       const verb2 = c.zone === 'library' ? `Cast from library: ${c.def.name}${fb === 'citadel' ? ` (pay ${c.def.cmc} life)` : ''}` : verb;
       acts.push({ type: 'cast', card: c, flashback: fb, label: `${verb2}${extra ? ` (+${extra} tax)` : ''}${c.zone === 'exile' ? ' (from exile)' : ''}` });
       if (!fb && c.def.kw?.overload && c.zone === 'hand' && c.def.overloadSpell && !c.def.overloadSpell.unhandled.length) { const oc = this.castCost(c, { alt: 'overload' }); if (planPayment(this, pl, oc.cost, 0, oc.extra)) acts.push({ type: 'cast', card: c, flashback: 'overload', label: `Overload ${c.def.name}` }); }
+    }
+    if (!silenced && !noHand) for (const c of [...pl.hand, ...pl.command]) if (c.def.omen && !unhandledOf(c.def.omen).length) { // v1.172 (fixer A): the Omen half
+      const real = c.def; const o = c.def = real.omen;
+      try {
+        if (!(sorc || o.types.includes('instant') || this.flashGranted(pl, o)) || pl.spellsDone === this.turn) continue;
+        const { cost, extra, convoke } = this.castCost(c, {}); const opt = { convoke, artifact: false, subtypes: o.subtypes, supertypes: o.supertypes, colors: o.colors, creature: false, types: o.types };
+        if (!planPayment(this, pl, cost, cost.X ? 1 : 0, extra, opt) || !this.castHasTargets(pl, c)) continue;
+        acts.push({ type: 'cast', card: c, flashback: 'omen', label: `Cast ${o.name} (Omen of ${real.frontName || real.name})` });
+      } finally { c.def = real; }
     }
     // v1.156: Foretell (702.143) — during your turn, pay {2} and exile the card face down.
     if (this.activePlayer() === pl && !this.stack.length) for (const c of pl.hand) if (typeof c.def.kw?.foretell === 'string' && this.canAfford(pl, parseCost('{2}'))) acts.push({ type: 'foretell', card: c, label: `Foretell ${c.def.name} ({2}; cast it on a later turn for ${c.def.kw.foretell.toUpperCase()})` });
@@ -3384,6 +3405,22 @@ export class Game {
       if (!r && card.permDef === real) { card.def = real; delete card.permDef; }
       return r;
     }
+    // v1.172 (fixer A): Harmonize — you may tap one untapped creature you control first (it sets the price).
+    if (opts.flashback === 'harmonize' && !opts.harmDone) {
+      const pool = this.harmPool(pl, card); if (!pool.length) return false; const cs = pool.filter(Boolean); const none = pool.includes(null); let q = null;
+      if (cs.length) q = pl.isAI ? (parseCost(card.def.kw.harmonize).X ? [...cs].sort((a, b) => this.power(b) - this.power(a))[0] : none ? null : [...cs].sort((a, b) => this.power(a) - this.power(b))[0])
+        : (await pl.ctrl.chooseCards(this, pl, { title: `Harmonize ${card.def.name}: tap a creature? The spell costs less by its power.${none ? ' (Choose none to pay the full cost.)' : ''}`, cards: cs, min: 0, max: 1, purpose: 'tapCost', source: card }))?.[0] || null;
+      if (!q && !none) return false;
+      const was = this._harmTap; this._harmTap = q; if (q) q.tapped = true;
+      try { const r = await this.castSpell(pl, card, { ...opts, harmDone: true }); if (q && !r) q.tapped = false; else if (q) { this.log(`${pl.name} taps ${q.def.name} for harmonize.`); } return r; } finally { this._harmTap = was; }
+    }
+    // v1.172 (fixer A): Omen (720) — the card is cast as its Omen half; it's shuffled into its owner's library as it resolves.
+    if (opts.flashback === 'omen' && !opts.omen) {
+      const real = card.def; if (!real.omen) return false; card.permDef = real; card.def = real.omen;
+      const r = await this.castSpell(pl, card, { ...opts, flashback: undefined, omen: true });
+      if (!r && card.permDef === real) { card.def = real; delete card.permDef; }
+      return r;
+    }
     // v1.161: Emerge — choose the creature first (it sets the price); it's sacrificed while paying.
     if (opts.flashback === 'emerge' && !opts.emergeSac) {
       const pool = this.emergePool(pl, card); if (!pool.length) return false;
@@ -3648,10 +3685,12 @@ export class Game {
     if (altMode === 'lifeAlt' && def.altLife) { this.loseLife(pl, def.altLife.n, card, true); this.log(`${pl.name} pays ${def.altLife.n} life for ${def.name} instead of its mana cost.`); }
     card.flags.altPaid = altMode || null; // v1.131: "if its surge/prowl/spectacle cost was paid"
     if (altMode === 'warp') castRec.warp = true; // v1.158: Void
-    if (altMode && ['surge', 'spectacle', 'prowl', 'freerunning', 'awaken', 'evoke', 'dash', 'bestow', 'foretell', 'madness', 'miracle', 'warp', 'blitz', 'emerge', 'mutate', 'impending'].includes(altMode)) this.log(`${pl.name} casts ${def.name} for its ${altMode} cost.`);
+    if (altMode && ['surge', 'spectacle', 'prowl', 'freerunning', 'awaken', 'evoke', 'dash', 'bestow', 'foretell', 'madness', 'miracle', 'warp', 'blitz', 'emerge', 'mutate', 'impending', 'harmonize'].includes(altMode)) this.log(`${pl.name} casts ${def.name} for its ${altMode} cost.`);
     if (altMode === 'sacAlt' && def.kw?.sacAlt) { const { n: k, sub } = def.kw.sacAlt; const cands = pl.battlefield.filter((q) => this.hasSubtype(q, sub)); const picks = pl.isAI || cands.length === k ? [...cands].sort((x1, x2) => x2.tapped - x1.tapped).slice(0, k) : await pl.ctrl.chooseCards(this, pl, { title: `Sacrifice ${k} ${sub}${k > 1 ? 's' : ''} to cast ${def.name}`, cards: cands, min: k, max: k, purpose: 'sacrifice' }); for (const q of picks) await this.sacrifice(q); this.log(`${pl.name} sacrifices ${picks.map((q) => q.def.name).join(', ')} to cast ${def.name}.`); }
     if (altMode === 'borderpost') { const bl = pl.battlefield.filter((q) => q.def.isLand && (q.def.supertypes || []).includes('basic')); const pick = pl.isAI ? [...bl].sort((x1, x2) => x2.tapped - x1.tapped)[0] : (bl.length === 1 ? bl[0] : (await pl.ctrl.chooseCards(this, pl, { title: 'Return a basic land you control to your hand', cards: bl, min: 1, max: 1 }))[0]); if (pick) { await this.moveCard(pick, 'hand'); this.log(`${pl.name} returns ${pick.def.name} to hand to cast ${def.name}.`); } }
     if (altMode === 'monolith') { pl.monolithTurn = this.turn; this.log(`${pl.name} pays {0} for ${def.name} (Darksteel Monolith).`); }
+    if (altMode === 'harmonize') { item.flashback = true; if (this._harmTap) this.queueEvent('tapped', { subject: this._harmTap, player: pl }); } // v1.172 (fixer A): exiled as it leaves the stack
+    if (opts.omen) item.omen = true;
     if (altMode === 'jumpstart') item.flashback = true; // exiled as it resolves or leaves the stack
     if (altMode === 'half2' && def.aftermath) item.flashback = true; // aftermath: exiled afterwards
     if (card.isCopy && (card.preparedFrom || card.cipherCopy || card.castCopy)) item.isCopy = true; // v1.150: a cast copy (Psionic Ritual) // v1.125: a prepared spell is a copy — it ceases to exist afterwards
@@ -3883,7 +3922,7 @@ export class Game {
     if (anyTargeted && stillLegal.every((t) => !t.length) && item.chosen.effects.every((e) => e.target || e.type === 'counter')) {
       this.log(`${def.name} fizzles (no legal targets).`);
     } else {
-      this.log(`${def.name} resolves.`);
+      this.log(`${def.name} resolves.`); if (item.omen) item.shuffleBack = true;
       if (item.gift) await this.giveGift(item.gift, def.kw.gift, pl);
       await this.runEffects(item.chosen.effects, { source: card, controller: pl, targets: stillLegal, x: item.x, item });
       if (spell.unhandled.length) await this.assist(pl, card, spell.unhandled);
@@ -4248,7 +4287,7 @@ export class Game {
     const subj = ctx.subject;
     if (src.wasFaceDown && src === subj && src.zone !== 'battlefield' && ['dies', 'leaves', 'toGy'].includes(ev)) return false; // v1.156
     // Boneyard Scourge: works only from its owner's graveyard; nothing else triggers from a graveyard.
-    if (on.fromGy) { if (src.zone !== 'graveyard') return false; } else if (src.zone === 'graveyard' && subj !== src) return false;
+    if (on.fromGy) { if (src.zone !== 'graveyard') return false; } else if (src.zone === 'graveyard' && subj !== src && !ctx.leftCtl) return false;
     if (on.enchanted) return src.zone === 'battlefield' && !!ctx.defender && src.flags.enchantedPlayer === ctx.defender.id;
     if (on.enchantedP) return src.zone === 'battlefield' && !!ctx.player && src.flags.enchantedPlayer === ctx.player.id; // v1.114: "whenever enchanted player draws a card"
     if (on.countSubtype && !(this.combat?.attackers || []).some((a) => a.attacker.controller === src.controller && this.hasSubtype(a.attacker, on.countSubtype))) return false;
