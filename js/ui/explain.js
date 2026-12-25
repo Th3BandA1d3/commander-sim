@@ -343,7 +343,7 @@ const E = {
   pump: (e) => {
     const bits = [];
     if (e.p !== '+0' || e.t !== '+0') bits.push(`${e.p}/${e.t}`);
-    const kws = (e.keywords || []).map((k) => (k.startsWith('prot:') ? `protection from ${PROT[k.slice(5)]}` : k === 'cantblock' ? "can't block" : k === 'unblockable' ? "can't be blocked" : k === 'noabilities' ? 'loses all abilities' : k.replace(/^annihilator:/, 'annihilator ')));
+    const kws = (e.keywords || []).map((k) => (k.startsWith('prot:') ? `protection from ${k.startsWith('prot:sub:') ? `${k.slice(9)}s` : PROT[k.slice(5)]}` : k === 'cantblock' ? "can't block" : k === 'unblockable' ? "can't be blocked" : k === 'noabilities' ? 'loses all abilities' : k.replace(/^annihilator:/, 'annihilator ')));
     if (kws.length) bits.push(kws.map(kwWords).join(', '));
     if (e.kwSrc) bits.push(e.kwSrc === 'mustblock' ? 'blocks this card this turn if able' : "can't block this card this turn");
     if (e.choice) bits.push(`one of ${e.choice.join(' / ')} (chosen on resolution)`);
