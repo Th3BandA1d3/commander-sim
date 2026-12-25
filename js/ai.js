@@ -531,7 +531,7 @@ export class AIController {
     const defenders = sortedMine.filter((p) => !g.hasKw(p, 'vigilance'));
     const reserved = new Set(keepBack ? defenders.slice(-keepBack) : []);
     for (const p of mine) {
-      if (g.mustAttackEach(p) || g.goader(p)) { const gb = g.goader(p); const opts = g.opponents(pl).filter((o) => o.id !== gb); const o = opts.length ? opts.sort((a, b) => a.life - b.life)[0] : this.mostThreatening(g, pl); if (o) { out.push({ attacker: p, defender: o }); continue; } }
+      if (g.mustAttackEach(p) || g.goader(p)) { const gb = g.goader(p); const opts = g.opponents(pl).filter((o) => o.id !== gb); const o = g.mustAttackP(p) || (opts.length ? opts.sort((a, b) => a.life - b.life)[0] : this.mostThreatening(g, pl)); if (o) { out.push({ attacker: p, defender: o }); continue; } }
       if (reserved.has(p)) continue;
       if (g.power(p) <= 0) continue;
       // Pick the opponent where this creature is safest / most useful.

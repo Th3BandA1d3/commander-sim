@@ -750,6 +750,17 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - New activation costs: "Discard a <type> card", "Reveal a <colour> card in your hand", "Return two <type>s you control".
 - Tests: tests/tokens.mjs "v1.156".
 
+## v1.166: 25 more precon cards; "any one color" mana; skipped text on precon cards
+- 34 cards newly read, 0 lost, 10 corrected (`tools/compare.mjs`).
+- js/mana.js: a source whose text says "any one color" / "choose a color. Add … of that color" gets `same: n` (its first n units share a color; Mana Flare units added to them follow, others don't). `planPayment1` first plans with every color free (cheap "no"), then tries a color per source, the cost's colors first (at most 4 sources branch), and `planOnce` does the old matching. Leftover mana floats in that color; for a generic-only cost it is the color your hand needs most.
+- Group attack event `attackedN {defender, amount}` (Mangara); `dmgPrevented {player, amount}` from `dealDamage` (Selfless Squire); `oppSpell` on `becameTargetSpell` (NOT `byOpp`: discard triggers use that with `ctx.by`).
+- `copyAbility {trig: true}` (Strionic Resonator, Kirol): only offered in `abilityWindow` for triggers; the copy is put in the trigger list right after the original (`isCopy`) so it keeps everything it knows about the event.
+- `spellTriggersTwice` (Veyran), `tempt {effects}` ("Tempting offer — …"), `temptLands`, `tokensAtEach` + `flags.attackP` (tokens that must attack one opponent), `swapArmies`, `destroyRest`, `peekExile`, `ricochet`, `tokensBecome`, `castEachGy`, `secretOpp` + limit `secretCtl`.
+- `memo.prev` holds the CURRENT effect's own targets while its amount is worked out. For "that permanent's mana value" from the step before use `@beforeCmc` (Orim's Thunder); cards picked from a graveyard are in `memo.gyPicked` (Pyretic Rebirth).
+- `def.isInstant` / `def.isSorcery` don't exist: use `def.types.includes('instant')`.
+- Token text: "with flying if …" is a condition, not a keyword (Descend upon the Sinful made its Angel without delirium and without flying).
+- For precon-only checks, filter allcards.json by the .dck files in Forge's quest/commanderprecons (184 decks, ~6,500 cards). `/tmp/realdata/precons.json` is only a small sample.
+
 ## v1.164: 25 more precon cards; limits on targets and groups that used to be ignored
 - **Limits.** `LIMITS` / `takeLimits(p, f)` in js/cards.js read what a target or an "all …" may be ("nonartifact", "that dealt damage this turn", "with mana value X", "that aren't of the chosen type") into `f.lim = [{ k, … }]`; `Game.limitFits` checks them; `describeLimit` (js/ui/explain.js) puts them in words. A new limit needs all three (a test checks). Words after the noun that nothing understands (`TAIL_OK`, `f.bad`) make the sentence a Manual step: never ignore them.
 - `groupOf(text)`: "all lands target player controls" gives `of: 'target'` / `'that'` on destroyAll, exileAll and bounceAll (they used to hit everyone). `pickColor`, `untilLeaves` too. `limX` = the X being paid or counted (null = not known yet, so any value fits).
@@ -759,7 +770,6 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - Emblems with triggers: `{ type: 'emblem', emblem: 'trig', text }`; `emblemDef(text)` reads it like a card, `emblemCards()` gives stand-in cards (zone 'emblem') to `fireTriggers`. Emblems with always-on text are still Manual unless they had their own rule.
 - Manlands: `animateSelf` has `subtypes`, `colors` and `gives` (quoted ability, `flags.eotGrants`). Copies: `copyToken.except` (`copyExcept`, `exceptSf`).
 - `orPw` on combatDamage = "to a player or planeswalker". `atEndOf` = "at the beginning of your next end step". `parley` / `forEachParley`. "It gains haste" after a card comes back is about that card (`onCreated`).
-- Known gap: "any one color" lands and rocks can still mix colors when paying automatically (Astral Cornucopia, Coveted Jewel).
 
 ## v1.163: the 25 unread cards in the most Commander precons; skipped second halves
 - `cantAttackPlayers(c)` = the players a creature can't attack: attached `noAttackYou` (Vows, Assault Suit), a vow counter plus `flags.vowTo` (Promise of Loyalty), or its controller's `noAttackOn` (Orzhov Advokist; ends at that player's untap step). `player.mustAttackTurn` = Bident of Thassa. All saved.

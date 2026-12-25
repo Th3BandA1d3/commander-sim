@@ -88,7 +88,9 @@ export function manaSources(game, player, opts = {}) {
       if (net <= 0) continue;
       const units = produce.slice(produce.length - net).map((u) => (u.includes('CI') ? (p.flags?.chosenColor && /of the chosen colou?r/i.test(a.text || '') ? [...new Set([...u.filter((k) => k !== 'CI'), p.flags.chosenColor])] : ci) : u)); // v1.155: the chosen colour
       const score = units.length * 10 + new Set(units.flat()).size;
-      if (!best || score > best.score) best = { a, units, score };
+      // v1.166: "three mana of any one color" — these units must all be the same color (planPayment1 picks which).
+      const same = units.length > 1 && /\bany one colou?r\b|choose a colou?r\. add/i.test(a.text || '') ? units.length : 0;
+      if (!best || score > best.score) best = { a, units, score, same };
     }
     if (!best) continue;
     // Forsaken Monument: "Whenever you tap a permanent for {C}, add an additional {C}."
@@ -119,9 +121,9 @@ export function manaSources(game, player, opts = {}) {
     // Gauntlet of Might: a Mountain tapped for mana adds an additional {R}.
     if (player.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'whiteAsRed'))) best = { ...best, units: best.units.map((u) => (u.includes('W') && !u.includes('R') ? [...u, 'R'] : u)) };
     if (best.a.cost.tap && game.isLand(p)) { const all = game.allPerms().flatMap((q) => q.def.statics);
-      if (all.some((st) => st.kind === 'manaFlare') && best.units.length) best = { ...best, units: [...best.units, ...all.filter((st) => st.kind === 'manaFlare').map(() => best.units[0])] };
+      if (all.some((st) => st.kind === 'manaFlare') && best.units.length) best = { ...best, same: best.same && best.same + all.filter((st) => st.kind === 'manaFlare').length, units: [...best.units, ...all.filter((st) => st.kind === 'manaFlare').map(() => best.units[0])] };
       // v1.154: Mirari's Wake, Zendikar Resurgent — your lands only, one more mana of any type the land made.
-      for (const q of player.battlefield) for (const st of q.def.statics) if (st.kind === 'yourManaFlare' && best.units.length) best = { ...best, units: [...best.units, [...new Set(best.units.flat())]] };
+      for (const q of player.battlefield) for (const st of q.def.statics) if (st.kind === 'yourManaFlare' && best.units.length) best = { ...best, same: best.same === best.units.length && best.same ? best.same + 1 : best.same, units: [...best.units, [...new Set(best.units.flat())]] };
       for (const st of all) if (st.kind === 'extraLandManaAll' && game.hasSubtype(p, st.sub)) best = { ...best, units: [...best.units, [st.color]] }; }
     // Conversion / Evil Presence-style (v1.122): "All Mountains are Plains" — those lands tap for the new type's color instead.
     if (best.a.cost.tap && game.isLand(p)) for (const q of game.allPerms()) for (const st of q.def.statics) if (st.kind === 'landBecomes' && game.hasSubtype(p, st.from)) best = { ...best, units: best.units.map(() => [st.color]) };
@@ -133,7 +135,7 @@ export function manaSources(game, player, opts = {}) {
     if (best.a.cost.tap && game.isLand(p) && game.monarch === player) for (const q of player.battlefield) for (const st of q.def.statics) if (st.kind === 'monarchMana') best = { ...best, units: [...best.units, COLORS] };
     // Infernal Darkness (v1.122): "If a land is tapped for mana, it produces {B} instead of any other type."
     if (best.a.cost.tap && game.isLand(p) && game.allPerms().some((q) => q.def.statics.some((st) => st.kind === 'landsMakeB'))) { best.units = best.units.map(() => ['B']); flex = 1; }
-    out.push({ perm: p, ability: best.a, units: best.units, pref, flex });
+    out.push({ perm: p, ability: best.a, units: best.units, pref, flex, ...(best.same > 1 ? { same: best.same } : {}) });
   }
   // Channel (v1.122): until end of turn, pay 1 life for {C} any time (kept to 20 and to your life minus 1; used last).
   if (player.channelTurn === game.turn) { const k = Math.min(20, Math.max(0, player.life - 1)); const ch = { def: { name: 'Channel', statics: [], activated: [], types: [] }, counters: {}, flags: {}, zone: 'channel' };
@@ -196,8 +198,25 @@ export function costLabel(req) {
   for (const k of [...COLORS, 'C']) for (let i = 0; i < (c[k] || 0); i++) out += `{${k}}`;
   return out || '{0}';
 }
+// v1.166: a source that makes several mana "of any one color" (Gilded Lotus, Coveted Jewel) gives every unit the same color.
+// Try a color for each such source, starting with the colors this cost needs most, until the cost can be paid.
+const oneColor = (s, c) => ({ ...s, same: 0, units: s.units.map((u, i) => (i < s.same && u.includes(c) ? [c] : u)) });
 function planPayment1(game, player, cost, x = 0, extraGeneric = 0, opts = {}) {
   const sources = manaSources(game, player, opts);
+  const free = planOnce(game, player, cost, x, extraGeneric, opts, sources);
+  if (!free || !sources.some((s) => s.same > 1)) return free; // not payable even with every color free: no need to try each color
+  const need = {}; for (const c of COLORS) need[c] = (cost[c] || 0) + (cost.hybrid || []).filter((h) => h.includes(c)).length + (cost.phyrexian || []).filter((h) => h === c).length;
+  const wanted = COLORS.filter((c) => need[c]).sort((a, b) => need[b] - need[a]); if (!wanted.length) { const pips = (c) => player.hand.reduce((n, h) => n + (String(h.def?.manaCostStr || '').toUpperCase().split(c).length - 1), 0); wanted.push([...COLORS].sort((a, b) => pips(b) - pips(a))[0]); } // what is left over is the color the hand needs most
+  const at = sources.map((s, i) => i).filter((i) => sources[i].same > 1); const tryAt = at.slice(0, 4); // enough combinations for any real board
+  const base = sources.map((s, i) => (at.includes(i) ? oneColor(s, wanted[0]) : s));
+  const walk = (k, list) => {
+    if (k === tryAt.length) return planOnce(game, player, cost, x, extraGeneric, opts, list);
+    for (const c of wanted) { const l2 = [...list]; l2[tryAt[k]] = oneColor(sources[tryAt[k]], c); const p = walk(k + 1, l2); if (p) return p; }
+    return null;
+  };
+  return walk(0, base);
+}
+function planOnce(game, player, cost, x, extraGeneric, opts, sources) {
   const units = [];
   player.pool.forEach((c, i) => units.push({ opts: [c], src: null, poolIdx: i, pref: -1 }));
   // Restricted mana (Klauth: spells only; Sarkhan, Fireblood: Dragon spells only). opts.types is set only when casting a spell.
