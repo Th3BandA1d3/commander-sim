@@ -69,6 +69,8 @@ const who3 = (w) => (/^you/.test(w) ? 'you' : /opponent/.test(w) ? 'opponent' : 
 const cardIs = (w) => { const f = (w || '').trim(); if (!f) return {}; return CARD_WORDS.includes(f) ? { cardIs: [f] } : null; };
 const withCards = (base, w) => { const c = cardIs(w); return c && [{ ...base, ...c }]; };
 const PLAYER = [
+  [/^you activate ~'s outlast ability$/, () => [{ event: 'outlasted', self: true }]], // v1.161: Herald of Anafenza
+  [/^you sacrifice ~ while casting a spell with emerge$/, () => [{ event: 'emergeSac', self: true }]], // Foul Emissary
   [/^you scry$/, () => [{ event: 'scried', scope: 'you' }]],
   [/^you surveil$/, () => [{ event: 'surveil', scope: 'you' }]],
   [/^you scry or surveil$/, () => [{ event: 'scried', scope: 'you' }, { event: 'surveil', scope: 'you' }]],
@@ -170,6 +172,11 @@ export function whenFits(on, body) {
 
 // ---------- IF ----------
 const IFS = [
+  // v1.161: what Cases ask for
+  [/^three or more creatures attacked this turn$/, () => ({ k: 'attackedN', min: 3 })],
+  [/^there are five colors among permanents you control$/, () => ({ k: 'count', what: 'colors among permanents', min: 5 })],
+  [/^three or more creature cards were put into graveyards from anywhere this turn$/, () => ({ k: 'creatureCardsToGy', min: 3 })],
+  [/^three or more sources you controlled dealt damage this turn$/, () => ({ k: 'sourcesDealt', min: 3 })],
   [/^tribute wasn't paid$/, () => ({ k: 'not', c: { k: 'tributePaid' } })],
   [/^you attacked with creatures with total power (\d+) or greater this combat$/, (m) => ({ k: 'attackPower', min: +m[1] })],
   [/^this is the (second|third|fourth) time this ability has resolved this turn$/, (m) => ({ k: 'resolvedNth', n: { second: 2, third: 3, fourth: 4 }[m[1]] })],

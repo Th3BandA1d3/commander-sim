@@ -750,6 +750,18 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - New activation costs: "Discard a <type> card", "Reveal a <colour> card in your hand", "Return two <type>s you control".
 - Tests: tests/tokens.mjs "v1.156".
 
+## v1.161: Emerge, Amplify, Outlast, Blitz; Splice, Cases, Storied; the owner's decks are fully read
+- Blitz (702.152): cast mode 'blitz' (hand, command zone; graveyard with `def.blitzGy`). `blitzCost` = its own cost or one from static 'grantBlitz' (Henzie); 'blitzLess' cuts it. `flags.blitzed` = haste + BLITZ_DIES (read from `card.lastBlitzed` once it has left).
+- Emerge (702.119): cast mode 'emerge'. `emergePool` = creatures (or artifacts) that make it affordable; the pick is `_emergeSac` while castSpell runs, so castCost knows the price. `flags.emergeTough`, event 'emergeSac'.
+- Amplify (702.38) in enterBattlefield. Outlast (702.107) is an activated ability with `outlast: true` (event 'outlasted'), also given by groupGrant.
+- Splice (702.47): `def.splice = { onto, cost }`; castSpell adds the cost and appends the card's effects and targets to `chosen`. Mana costs only; not offered on a spell cast free. Splice costs that aren't mana stay a Manual step.
+- Cases: `caseText` hides the Solved part until `def.caseSolved`; `caseDef` swaps the definition (key ':solved', so saves keep it) at the controller's end step when `def.solveCond` holds.
+- Storied: `checkStory` sets `pl.story` for the rest of the game (saved, like the city's blessing now); condition 'story'.
+- Ulalek: 'copyAllMine' copies your spells on the stack and the entries still waiting in `trigWait` (it is moved first in the list).
+- WHOLE (above parseEffectText): sentences that only make sense together. `manifestCard(owner, card)` manifests from anywhere. `def.handExile` / action 'handExile': Emrakul, the Exigent Doom.
+- Fixed: cards with no mana cost could be cast for free (Evermind, Ancestral Vision); a Class kept its level after leaving; "instant and sorcery spells you've cast" conditions never matched.
+- Tests: tests/tokens.mjs "v1.161".
+
 ## v1.160: Reconfigure, Fading, Casualty; counts that were always 0
 - Fading (702.32): `counters.fade` on entering, one removed in the upkeep loop beside Vanishing; sacrificed when there is none to remove (one upkeep later than Vanishing).
 - Reconfigure (702.151): an `equip` ability with `reconfigure: true` (`orEnergy` for Razorfield Ripper). `reconfigured(p)` = attached; `isCreature`, `hasSubtype` and `lookOf` read it. Action `{ type: 'equip', unattach: true }` takes it off. Equip cost cuts and instant-speed equip don't apply.

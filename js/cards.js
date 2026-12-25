@@ -12,7 +12,7 @@ const COLORS = ['W', 'U', 'B', 'R', 'G'];
 const MAIN_TYPES = ['land', 'creature', 'artifact', 'enchantment', 'planeswalker', 'instant', 'sorcery', 'battle', 'kindred', 'tribal'];
 const PREDEF_KINDS = ['treasure', 'food', 'clue', 'map', 'blood', 'gold', 'powerstone', 'junk', 'lander', 'mutagen', 'shard', 'vibranium'];
 const NUM = '(a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|x|\\d+)';
-const KEYWORDS = ['nonbasic landwalk', 'swampwalk', 'islandwalk', 'forestwalk', 'mountainwalk', 'plainswalk', 'flying', 'reach', 'trample', 'deathtouch', 'lifelink', 'vigilance', 'haste', 'first strike', 'double strike', 'menace', 'defender', 'hexproof', 'indestructible', 'flash', 'shroud', 'ward', 'infect', 'protection', 'prowess', 'unblockable', 'fear', 'intimidate', 'skulk', 'wither', 'undying', 'persist', 'exalted', 'changeling', 'devoid', 'partner', 'cascade', 'convoke', 'improvise', 'storm', 'rebound', 'split second', 'horsemanship', 'shadow', 'flanking', 'banding', 'living weapon', 'myriad', 'melee', 'battle cry', 'extort', 'training', 'riot', 'unleash', 'ascend', 'evolve', 'mentor', 'dethrone', 'decayed', 'ravenous', 'backup', 'offspring', 'gift', 'umbra armor', 'totem armor', 'for mirrodin!', 'job select', 'delve', 'undaunted', 'demonstrate'];
+const KEYWORDS = ['storied', 'nonbasic landwalk', 'swampwalk', 'islandwalk', 'forestwalk', 'mountainwalk', 'plainswalk', 'flying', 'reach', 'trample', 'deathtouch', 'lifelink', 'vigilance', 'haste', 'first strike', 'double strike', 'menace', 'defender', 'hexproof', 'indestructible', 'flash', 'shroud', 'ward', 'infect', 'protection', 'prowess', 'unblockable', 'fear', 'intimidate', 'skulk', 'wither', 'undying', 'persist', 'exalted', 'changeling', 'devoid', 'partner', 'cascade', 'convoke', 'improvise', 'storm', 'rebound', 'split second', 'horsemanship', 'shadow', 'flanking', 'banding', 'living weapon', 'myriad', 'melee', 'battle cry', 'extort', 'training', 'riot', 'unleash', 'ascend', 'evolve', 'mentor', 'dethrone', 'decayed', 'ravenous', 'backup', 'offspring', 'gift', 'umbra armor', 'totem armor', 'for mirrodin!', 'job select', 'delve', 'undaunted', 'demonstrate'];
 // Keyword abilities with a cost or number ("Cycling {2}", "Crew 3", "Flashback {1}{R}", "Toxic 2").
 const COST_KW = /^(replicate|transmute|cycling|basic landcycling|(?:plains|island|swamp|mountain|forest|wastes)cycling|landcycling|typecycling|[a-z]+cycling|flashback|crew|kicker|multikicker|evoke|encore|morph|megamorph|disguise|mutate|squad|toxic|annihilator|afflict|bushido|rampage|ninjutsu|unearth|embalm|eternalize|escape|foretell|blitz|dash|madness|miracle|emerge|bestow|level up|reconfigure|equip|station|hideaway|bloodthirst|fabricate|modular|graft|amplify|tribute|outlast|scavenge|adapt|craft|plot|spree|bargain|casualty|ward|affinity for artifacts|affinity for [a-z]+s|partner with [^,]+|choose a background|friends forever|doctor's companion|companion|saddle|exhaust|harmonize|warp|impending|buyback|offspring|surge|spectacle|prowl|freerunning)\b ?(.*)$/;
 
@@ -958,7 +958,18 @@ rule(/^(?:you may )?search your library for (?:a|up to \w+) cards? named ~, reve
 // Ingest (and Ulamog's Crusher-likes): "Exile the top card of that player's library" / "That player exiles the top card …".
 rule(new RegExp(`^exile the top (?:${NUM} )?cards? of (that player's|target player's|target opponent's|each opponent's|defending player's) library$`), (m) => { const w = m[2].replace(/'s$/, ''); const e = { type: 'exileTopOf', n: m[1] || 1, who: EXILE_TOP_WHO[w] }; if (e.who === 'target') e.target = { playersOnly: true, count: 1, ...(w === 'target opponent' ? { opponentOnly: true } : {}) }; return e; });
 
+const WHOLE = [
+  [/^for each opponent, choose a creature that player controls\. create a token that's a copy of one of those creatures, except its power is equal to the total power of those creatures, its toughness is equal to the total toughness of those creatures, and it's a colorless eldrazi creature\.?$/i, () => [{ type: 'benthicToken' }]],
+  [/^that player exiles cards from the top of their library until they exile a nonland card\. you may cast that card by paying life equal to that spell's mana value rather than paying its mana cost\.?$/i, () => [{ type: 'exileCastForLife' }]],
+  [/^if you control equipment named ~, sword of kaldra, and shield of kaldra, create kaldra, a legendary 4\/4 colorless avatar creature token\. attach those equipment to it\.?$/i, () => [{ type: 'makeKaldra' }]],
+  [/^up to two target players each manifest two cards from their hands\. for each card manifested this way, you draw a card\.?$/i, () => [{ type: 'manifestHands', n: 2, target: { playersOnly: true, count: 2, upTo: true } }]],
+  [/^you may exile your hand\. if you do, draw three cards\.?$/i, () => [{ type: 'exileHandDraw', n: 3 }]],
+  [/^create a 2\/2 white alien creature token\. if ~'s emerge cost was paid, instead create x of those tokens, where x is the sacrificed creature's toughness\.?$/i, () => { const t = parseEffectText('Create a 2/2 white Alien creature token.').effects[0]; return [{ ...t, cond: { k: 'not', c: { k: 'altPaid', mode: 'emerge' } } }, { ...t, n: 'x', xCount: '@emergeTough', cond: { k: 'altPaid', mode: 'emerge' } }]; }],
+  [/^target opponent reveals their hand\. you choose from it a nonland card with mana value 3 or less and a card with mana value 4 or greater\. that player discards those cards\.?$/i, () => [{ type: 'mindbend', target: { playersOnly: true, opponentOnly: true, count: 1 } }]],
+];
 export function parseEffectText(text, depth = 0) {
+  // v1.161: sentences that only make sense together (the owner's Eldrazi and Kaldra cards, and the emerge/blitz creatures).
+  { const whole = WHOLE.find(([re]) => re.test(text.trim())); if (whole) return { effects: whole[1](), unhandled: [] }; }
   // v1.160: Grisly Sigil, Saproling Burst — sentences that only make sense together.
   { const sg = /^choose target creature or planeswalker\. if it was dealt noncombat damage this turn, ~ deals 3 damage to it and you gain 3 life\. otherwise, ~ deals 1 damage to it and you gain 1 life\.?$/i.exec(text.trim()); if (sg) return { effects: [{ type: 'grislySigil', target: parseTarget('target creature or planeswalker') }], unhandled: [] }; }
   if (/^copy that spell for each other creature you control that the spell could target\. each copy targets a different one of those creatures\.?$/i.test(text.trim())) return { effects: [{ type: 'zadaCopy' }], unhandled: [] }; // Zada
@@ -1253,6 +1264,8 @@ export function parseEffectText(text, depth = 0) {
     const ic = ins[0].cond;
     for (let j = prevAt; j < at; j++) { const pv = effects[j]; pv.cond = pv.cond ? { k: 'all', of: [pv.cond, { k: 'not', c: ic }] } : { k: 'not', c: ic }; }
   }
+  // v1.161: "Draw X cards, where X is … . ~ deals X damage …": the same X in the sentences after it (Balin, Loremaster).
+  { const wx = /\bwhere X is\b/i.test(t) && (t.match(/\bwhere X is\b/gi) || []).length === 1 ? effects.findIndex((e) => e?.xCount) : -1; if (wx >= 0 && !effects[wx].xFor && !effects[wx].target) for (const e of effects.slice(wx + 1)) if (e.n === 'x' && !e.xCount && ['damage', 'gainLife', 'loseLife', 'draw', 'mill'].includes(e.type)) Object.assign(e, { xCount: effects[wx].xCount, ...(effects[wx].xTimes ? { xTimes: effects[wx].xTimes } : {}) }); }
   fixCounts(effects, unhandled);
   return { effects, unhandled };
 }
@@ -2230,7 +2243,7 @@ export function parseCond(c) {
   if (/^it's your turn$/.test(c)) return { k: 'myTurn' };
   if (/^it's not your turn$/.test(c)) return { k: 'notMyTurn' };
   if (/^(?:~|it|he|she|this spell) was kicked$/.test(c)) return { k: 'kicked' };
-  if ((m = /^(?:its|~'s|this spell's) (surge|spectacle|prowl|freerunning|awaken|dash|blitz|sneak|madness|bestow|evoke) cost was paid$/.exec(c))) return { k: 'altPaid', mode: m[1] }; // v1.131
+  if ((m = /^(?:its|~'s|this spell's) (surge|spectacle|prowl|freerunning|awaken|dash|blitz|sneak|madness|bestow|evoke|emerge) cost was paid$/.exec(c))) return { k: 'altPaid', mode: m[1] }; // v1.131
   if (/^(?:~|it|he|she|this spell) wasn't kicked$/.test(c)) return { k: 'notKicked' };
   if ((m = /^(?:~|it|this spell) was kicked with its ((?:\{[^}]+\})+) kicker$/.exec(c))) return { k: 'kickedWith', cost: m[1] }; // v1.154: Kicker A and/or B
   if (/^(?:~|it|this spell) was foretold$/.test(c)) return { k: 'altPaid', mode: 'foretell' }; // v1.156
@@ -2248,7 +2261,7 @@ export function parseCond(c) {
   if ((m = /^you have (\w+) or more cards in (?:your )?hand$/.exec(c))) return { k: 'hand', min: wordToNum(m[1], 7) }; // v1.144 (nightly): Jushi Apprentice
   if ((m = /^there are (\w+) or more ([a-z]+) counters on ~$/.exec(c))) return { k: 'selfCounters', kind: m[2], min: wordToNum(m[1], 1) }; // v1.144 (nightly): Budoka Pupil
   { const cc = countCond(c); if (cc) return cc; } // v1.160
-  if ((m = /^there are (one|two|three|four|five|six|seven|\d+) or more (.+) in your graveyard$/.exec(c)) && countable(`${m[2]} in your graveyard`)) return { k: 'gy', what: m[2], min: wordToNum(m[1], 1) };
+  if ((m = /^there are (one|two|three|four|five|six|seven|\d+) or more (.+) in your graveyard$/.exec(c.replace(/^there are (?:ten|eleven|twelve|thirteen|fifteen|twenty)\b/, (z) => `there are ${{ ten: 10, eleven: 11, twelve: 12, thirteen: 13, fifteen: 15, twenty: 20 }[z.slice(10)]}`).replace(/^there are (\d+)/, 'there are $1'))) && countable(`${m[2]} in your graveyard`)) return { k: 'gy', what: m[2], min: wordToNum(m[1], 1) };
   // Padeem: "you control the artifact with the highest mana value or tied for the highest mana value"
   if (/^you control the artifact with the highest mana value or tied for the highest mana value$/.test(c)) return { k: 'highestArtifact' };
   // Y'shtola: "a player lost 4 or more life this turn"; Surrak: "creatures you control have total power 8 or greater".
@@ -2309,6 +2322,8 @@ export function parseCond(c) {
   // The Book of Vile Darkness: "if you lost 2 or more life this turn"
   if ((m = /^you lost (\w+) or more life this turn$/.exec(c))) return { k: 'lostLife', min: wordToNum(m[1], 1) };
   if (/^you lost life this turn$/.test(c)) return { k: 'lostLife', min: 1 };
+  if (/^you have an enduring story$/.test(c)) return { k: 'story' }; // v1.161
+  if (/^(?:it|~) entered this turn$/.test(c)) return { k: 'enteredSelf' };
   if (/^you have the city's blessing$/.test(c)) return { k: 'cityBlessing' };
   if (/^you don't have the city's blessing$/.test(c)) return { k: 'not', c: { k: 'cityBlessing' } };
   if ((m = /^~ has (\w+) or more ([a-z]+) counters on it$/.exec(c))) return { k: 'selfCounters', kind: m[2], min: wordToNum(m[1], 1) };
@@ -2608,6 +2623,7 @@ export function makeDef(sf, opts = {}) {
   def.isClass = /\bClass\b/.test(def.typeLine || '') && /:\s*Level \d/i.test(def.oracle || '');
   def.isLeveler = /^LEVEL \d+(?:-\d+|\+)\s*$/m.test(def.oracle || ''); // v1.125: level up (Rise of the Eldrazi)
   if (def.isLeveler && def.level) { const pt = levelerText(def.oracle, def.level).pt; if (pt) { def.power = pt[0]; def.toughness = pt[1]; } }
+  if (def.subtypes.includes('case') && /^To solve — /m.test(def.oracle)) { def.isCase = true; def.caseSolved = /:solved$/.test(sf.oracle_id || ''); } // v1.161
   { const lv = /:L(\d+)$/.exec(sf.oracle_id || ''); if (lv && def.isClass) def.classLevel = +lv[1]; }
   parseAbilities(def);
   // v1.125: Prepared (Secrets of Strixhaven) — the card's second face is "its spell": while the permanent is prepared you may
@@ -2617,6 +2633,13 @@ export function makeDef(sf, opts = {}) {
       const sp = makeDef({ ...sf, layout: 'normal', card_faces: undefined, name: f1.name, oracle_id: (sf.oracle_id || sf.name) + ':prep', type_line: f1.type_line, mana_cost: f1.mana_cost || '', oracle_text: f1.oracle_text || '', cmc: costTotal(parseCost(f1.mana_cost || '')), power: undefined, toughness: undefined, image: f1.image || sf.image }, { noOverride: true });
       def.preparedSpell = sp; const u = unhandledOf(sp); if (u.length) def.unhandledOther = [...new Set([...(def.unhandledOther || []), ...u])];
     } }
+  // v1.161: a Case's solve condition, and its Solved part, count as its text too.
+  if (def.isCase) {
+    def.solveCond = def.toSolve ? parseCond(def.toSolve.replace(/\s*\([^)]*\)\s*$/, '').replace(/\.$/, '').toLowerCase()) : null;
+    const extra = def.solveCond ? [] : [`To solve — ${def.toSolve}`];
+    if (!def.caseSolved && !opts.noCaseScan) extra.push(...unhandledOf(makeDef({ ...sf, oracle_id: `${sf.oracle_id || sf.name}:solved` }, { ...opts, noCaseScan: true })));
+    if (extra.length) def.unhandledOther = [...new Set([...(def.unhandledOther || []), ...extra])];
+  }
   // A leveler's higher LEVEL bands count as its text too: their leftovers show as not automated.
   if (def.isLeveler && !def.level && !opts.noLevelScan) {
     const extra = []; for (const m of def.oracle.matchAll(/^LEVEL (\d+)/gm)) { const d = makeDef(sf, { ...opts, noLevelScan: true }); d.level = +m[1]; parseAbilities(d); extra.push(...unhandledOf(d)); }
@@ -2670,6 +2693,14 @@ export function levelerText(oracle, level) {
 }
 
 // Class enchantments: the text a Class has at a given level (the next level-up line stays so it can level again).
+// v1.161: Cases (702.169) — the "Solved" part only counts once it's solved; "To solve" is checked at your end step.
+function caseText(def) {
+  return def.oracle.replace(/\bthis Case\b/gi, def.frontName).split('\n').map((l) => {
+    let m; if ((m = /^To solve — (.+)$/.exec(l))) { def.toSolve = m[1]; return ''; }
+    if ((m = /^Solved — (.+)$/.exec(l))) return def.caseSolved ? m[1] : '';
+    return l;
+  }).filter(Boolean).join('\n');
+}
 export function classText(oracle, level) {
   const out = [];
   for (const line of String(oracle || '').split('\n')) {
@@ -2767,7 +2798,7 @@ export function keywordTrigger(kw) {
 export function parseAbilities(def) {
   const name = def.frontName;
   const kws = new Set();
-  const text = selfRefText(def.isClass ? classText(def.oracle, def.classLevel || 1) : def.isLeveler ? levelerText(def.oracle, def.level || 0).text : def.oracle, name);
+  const text = selfRefText(def.isCase ? caseText(def) : def.isClass ? classText(def.oracle, def.classLevel || 1) : def.isLeveler ? levelerText(def.oracle, def.level || 0).text : def.oracle, name);
   def.mana = []; def.triggers = []; def.activated = []; def.statics = []; def.loyaltyAbilities = [];
   def.spell = null; def.entersTapped = false; def.unhandledStatic = [];
   def.etbCounters = 0; def.kw = {}; def.flags = {};
@@ -2838,6 +2869,15 @@ export function parseAbilities(def) {
     // v1.159: cards that give dredge or miracle to other cards (The Necrobloom, Lorehold, Molecule Man, Aminatou).
     if ((km = /^(land|creature|nonland|instant and sorcery|[a-z]+) cards in your graveyard have dredge (\d+)$/.exec(lk))) { def.statics.push({ kind: 'grantDredge', filter: km[1], n: +km[2], text: raw }); continue; }
     if ((km = /^(?:each )?(nonland|land|instant and sorcery|creature|artifact|enchantment|instant|sorcery) cards? in your hand ha(?:s|ve) miracle(?: ((?:\{[^}]+\})+)|\. its miracle cost is equal to its mana cost reduced by \{(\d+)\})$/.exec(lk))) { def.statics.push({ kind: 'grantMiracle', filter: km[1], cost: km[2] || null, reduce: +(km[3] || 0), text: raw }); continue; }
+    // v1.161: Blitz and Emerge given to your spells (Henzie, Herigast); Blitz with more than mana (Tenacious Underdog, Sabin); Splice.
+    if ((km = /^each creature spell you cast with mana value (\d+) or greater has blitz\. the blitz cost is equal to its mana cost$/.exec(lk))) { def.statics.push({ kind: 'grantBlitz', minMv: +km[1], text: raw }); continue; }
+    if ((km = /^blitz costs you pay cost \{(\d+)\} less for each time you've cast your commander from the command zone this game$/.exec(lk))) { def.statics.push({ kind: 'blitzLess', n: +km[1], text: raw }); continue; }
+    if (/^each creature spell you cast has emerge\. the emerge cost is equal to its mana cost$/.test(lk)) { def.statics.push({ kind: 'grantEmerge', text: raw }); continue; }
+    if ((km = /^blitz—((?:\{[^}]+\})+(?:, (?:pay \d+ life|discard a card))+)$/.exec(lk))) { def.kw.blitz = km[1]; continue; }
+    if (/^you may cast ~ from your graveyard using its blitz ability$/.test(lk)) { def.blitzGy = true; continue; }
+    if ((km = /^splice onto (arcane|instant or sorcery) ((?:\{[^}]+\})+)$/.exec(lk))) { def.splice = { onto: km[1], cost: km[2] }; continue; }
+    // Emrakul, the Exigent Doom: exile it from your hand; a land taps for {C}{C} until it's cast.
+    if ((km = /^((?:\{[^}]+\})+), exile ~ from your hand: target land gains "\{t\}: add \{c\}\{c\}" until ~ is cast from exile\. you may cast ~ for as long as it remains exiled$/.exec(lk))) { def.handExile = km[1]; continue; }
     // v1.160: cards that give casualty to your spells (Anhelo, Ashad, Silverquill).
     if ((km = /^(?:(the first)|each) (instant or sorcery|instant and sorcery|nonlegendary artifact) spell you cast( each turn)? has casualty (\d+)$/.exec(lk)) && !!km[1] === !!km[3]) { def.statics.push({ kind: 'grantCasualty', filter: km[2], first: !!km[1], n: +km[4], text: raw }); continue; }
     if ((km = /^(vanishing|backup|dredge|fading|devour) (\d+)((?:, backup \d+)*)$/.exec(lk))) {
@@ -2856,6 +2896,8 @@ export function parseAbilities(def) {
           def.kw[name.replace(/^(plains|island|swamp|mountain|forest|wastes)cycling$/, (x) => x)] = arg || true;
           if (name === 'ward') kws.add('ward');
           if (name === 'equip') def.activated.push(equipAbility(arg, raw));
+          // v1.161: Outlast (702.107) — "{cost}, {T}: Put a +1/+1 counter on ~. Activate only as a sorcery."
+          if (name === 'outlast' && typeof def.kw.outlast === 'string') { const g1 = outlastAbility(def.kw.outlast); if (g1) def.activated.push({ ...g1, text: raw }); }
           // v1.160: Reconfigure (702.151) — attach it to another creature you control, or unattach it; not a creature while attached.
           if (name === 'reconfigure') { const en = /pay (\{[^}]+\}) or ((?:\{e\})+)/i.exec(raw); def.activated.push({ ...equipAbility(en ? en[1] : arg, raw), reconfigure: true, ...(en ? { orEnergy: en[2].length / 3 } : {}) }); }
         } else if (/walk$/.test(k)) kws.add(k);
@@ -3569,6 +3611,7 @@ function trigger112(l) {
 // The abilities inside quotes in "Sliver creatures you control have '{T}: Add one mana of any color.'", parsed as if
 // printed on the creature that gets them. null if any part isn't understood.
 const grantCache = new Map();
+export const outlastAbility = (cost) => { const g = grantedAbilities(`${cost.toUpperCase()}, {T}: Put a +1/+1 counter on ~. Activate only as a sorcery.`); return g?.activated[0] ? { ...g.activated[0], outlast: true } : null; };
 export function grantedAbilities(text) {
   const t = text.replace(/\bthis (?:creature|permanent|artifact|token)\b/g, '~').replace(/^(.)/, (c) => c.toUpperCase());
   if (grantCache.has(t)) return grantCache.get(t);
@@ -3695,6 +3738,9 @@ function parseStatic(l) {
   // ---- Captain America, Team Leader deck (v1.110) ----
   // Spider-Woman: "Artifacts and creatures your opponents control enter tapped."
   if (/^artifacts and creatures your opponents control enter tapped$/.test(l)) return { kind: 'oppEnterTapped', what: ['artifact', 'creature'] };
+  // v1.161: Outlast given to others (Enduring Sliver, Arcus Acolyte); Kíli's first equip each turn is free.
+  if ((m = /^(each other creature|other [a-z]+ creatures) you control( without a \+1\/\+1 counter on it)? (?:has|have) outlast ((?:\{[^}]+\})+)$/.exec(l))) { const f = parseGroup(`${m[1].replace(/^each other creature$/, 'other creatures')} you control`); const ab = f && outlastAbility(m[3]); if (ab) return { kind: 'groupGrant', filter: { ...f, ...(m[2] ? { noP1p1: true } : {}) }, grant: { triggers: [], activated: [ab], mana: [], keywords: [] } }; }
+  if (/^as long as you have an enduring story, you may pay \{0\} rather than pay the equip cost of the first equip ability you activate each turn$/.test(l)) return { kind: 'equipFreeFirst', anyTurn: true, cond: { k: 'story' } };
   // v1.126: Shield of Kaldra — "Equipment named Sword of Kaldra, ~, and Helm of Kaldra have indestructible."
   if ((m = /^(equipment) named (.+?) have ([a-z ,]+)$/.exec(l))) { const g = parseGrant(m[3]); if (g && g.keywords.length && !g.choice && !g.protChoice) return { kind: 'namedKw', sub: m[1].replace(/s$/, ''), names: m[2].split(/,? and |, /).map((x) => x.trim()), keywords: g.keywords }; }
   // v1.126: any list — Authority of the Consuls "Creatures your opponents control enter tapped", Kismet "Artifacts, creatures, and lands …".
@@ -4463,3 +4509,10 @@ rule(/^it deals (\d+) damage to defending player$/, (m) => ({ type: 'dmgDefendin
 rule(/^(?:you )?get \{e\} ?, then it gets \+x\/\+x until end of turn, where x is the amount of \{e\} you have$/, () => [{ type: 'energy', n: 1 }, { type: 'pump', p: '+x', t: '+x', keywords: [], xCount: '@energy', onPrev: true }]);
 rule(/^exile any number of other nonland permanents you control until ~ leaves the battlefield$/, () => ({ type: 'exileOwnUntil' })); // Abdel Adrian
 rule(/^tap any number of untapped creatures you control$/, () => ({ type: 'tapOwnAny' })); // Devout Invocation
+
+// ---------- v1.161: Emerge, Amplify, Outlast, Blitz; Splice, Cases, Storied; the owner's last unread cards ----------
+rule(/^copy all spells you control, then copy all other activated and triggered abilities you control$/, () => ({ type: 'copyAllMine' })); // Ulalek
+rule(/^creature cards in your graveyard gain "you may cast (?:~|this card) from your graveyard" until end of turn$/, () => ({ type: 'gyCastCreatures' }));
+rule(/^it gains haste and "when ~ dies, draw a card\.?"$/, () => ({ type: 'blitzGrant', onCreated: true })); // Jaxis
+rule(/^create a tapped and attacking (\d+\/\d+ .+? creature token)( with .+)?$/, (m) => parseOne(`create a ${m[1]} that's tapped and attacking`)?.map((e) => { if (!m[2]) return e; const w = parseOne(`create a ${m[1]}${m[2]}`)?.[0]; return w && { ...w, tapped: true, attacking: true }; }) || null); // Pugnacious Pugilist
+rule(/^return each non-([a-z]+) creature to its owner's hand$/, (m) => (isSubtype(m[1]) ? { type: 'bounceAll', filter: { types: ['creature'], notSubtype: m[1] } } : null)); // Cresting Mosasaurus

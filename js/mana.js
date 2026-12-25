@@ -59,6 +59,7 @@ export function manaSources(game, player, opts = {}) {
       if ((p.counters?.[c.removeCounter.kind] || 0) < Math.max(1, c.removeCounter.n)) return;
       abilities = [...abilities, { cost: { removeCounter: c.removeCounter }, produce: ef[0].symbols.map((k) => [k]), actIdx: idx, oncePerTurn: ab.oncePerTurn }];
     });
+    if (p.flags?.ccFrom?.length && game.isLand(p)) abilities = [...abilities, { cost: { tap: true }, produce: [['C'], ['C']] }]; // v1.161: Emrakul, the Exigent Doom
     if (player.rainTurn === game.turn && game.isLand(p)) abilities = [...abilities, { cost: { sacSelf: true }, produce: [['B']] }]; // v1.122: Rain of Filth
     if (emblemMana.length && game.isLand(p)) for (const z of emblemMana) if (z.sub === 'land' || game.hasSubtype(p, z.sub)) abilities = [...abilities, { cost: { tap: true }, produce: z.symbols.map((k) => [k]) }];
     if (grant.length && game.isCreature(p) && Object.values(p.counters).some((v) => v > 0)) abilities = [...abilities, ...grant.map((g) => ({ cost: { tap: true }, produce: [g.color ? [g.color] : COLORS] }))];
