@@ -40,6 +40,7 @@ export function selfRefText(text, name) {
   const w3 = (name || '').split(',')[0].split(' '); // "Captain Kathryn Janeway" → "Captain Janeway"; "Gríma" → "Grima"
   const names = [name, name.split(',')[0], name.replace(/^A-/, ''), name.split(',')[0].normalize('NFD').replace(/[\u0300-\u036f]/g, ''), w3.length === 3 && /^[A-Z][a-z]+$/.test(w3[2]) && !/^(?:Of|The|And)$/i.test(w3[1]) ? `${w3[0]} ${w3[2]}` : null, name.split(' // ')[0], short].filter((n) => n && n.length > 2);
   for (const n of [...new Set(names)].sort((a, b) => b.length - a.length)) t = t.split(n).join('~');
+  { const f1 = /^([A-Z][a-z]{2,}) /.exec(name || '')?.[1]; if (f1 && !isSubtype(f1.toLowerCase())) t = t.replace(new RegExp(`\\bother than ${f1}\\b`, 'g'), 'other than ~'); } // v1.173: "other than Rosie"
   // Two-letter short names ("Ao, the Dawn Sky" → "When Ao dies"): whole words only.
   const tiny = (name || '').split(',')[0];
   if (/,/.test(name || '') && /^[A-Z][a-z]$/.test(tiny)) t = t.replace(new RegExp(`\\b${tiny}\\b`, 'g'), '~');
@@ -520,8 +521,14 @@ rule(/^(?:you may )?gain 1 life for each of that spell's colors$/, () => ({ type
 rule(/^station ~$/, () => ({ type: 'station' }));
 // A first paragraph read as a whole, then the rest of the spell (null when the rest isn't understood).
 const withRest = (rest, first) => { const t = (rest || '').trim(); if (!t) return first; const r = parseEffectText(t); return r.effects.length && !r.unhandled.length ? [...first, ...r.effects] : null; };
+// ---- v1.173 (fixer B, part 3: Food and Fellowship) ----
+rule(/^the player to your (right|left) gains control of ~$/, (m) => ({ type: 'passSide', side: m[1] })); // Hithlain Rope
+rule(/^put a \+1\/\+1 counter on target creature you control other than ~$/, () => parseOne('put a +1/+1 counter on another target creature you control')); // Rosie Cotton
+rule(/^put that many \+1\/\+1 counters on (target .+)$/, (m) => { const e = [parseOne(`put two +1/+1 counters on ${m[1]}`)].flat(); return e.length === 1 && e[0]?.type === 'counters' && e[0].target ? { ...e[0], n: 'x', xCount: '@amount' } : null; }); // Treebeard
+rule(/^look at the top card of each opponent's library and exile those cards face down$/, () => ({ type: 'lobeliaExile' })); // Lobelia
+rule(/^until end of turn, you may play a card exiled with ~ without paying its mana cost$/, () => ({ type: 'playOneExiled' })); // Lobelia
 // ---- v1.173 (fixer B, part 2: Peace Offering) ----
-rule(/^you and target opponent each ((?:create|draw|gain|lose|mill|discard) [^.]+)$/, (m) => { const a = parseOne(`target opponent ${m[1].replace(/^\w+/, (v) => `${v}s`)}`); const b = parseOne(m[1]); const c = [a, b].map((x) => x && [x].flat()); return c.every((x) => x?.length) ? c.flat() : null; }); // Bloodroot Apothecary
+rule(/^you and target opponent each ((?:create|draw|gain|lose|mill|discard) [^.]+)$/, (m) => { const a = parseOne(m[1]); const b = parseOne(`target opponent ${m[1].replace(/^\w+/, (v) => `${v}s`)}`); const c = [a, b].map((x) => x && [x].flat()); return c.every((x) => x?.length) ? c.flat() : null; }); // Bloodroot Apothecary
 rule(/^that creature enters with x additional \+1\/\+1 counters on it, where x is (?:its mana value minus (\d+)|the number of colors of mana spent to cast it)$/, (m) => ({ type: 'enterMore', ...(m[1] ? { mvMinus: +m[1] } : { colors: true }) })); // Runadi, Wildgrowth Archaic
 rule(/^you win the game if there are (\w+) or more counters on (?:it|~) or you have (\w+) or more cards in hand$/, (m) => ({ type: 'toadWin', n: wordToNum(m[1], 20), hand: wordToNum(m[2], 20) })); // Twenty-Toed Toad
 rule(/^you get an emblem with "you may cast spells from your hand without paying their mana costs\.?"$/, () => ({ type: 'emblem', emblem: 'freeHand', text: 'You may cast spells from your hand without paying their mana costs.' })); // Tamiyo, Field Researcher
@@ -1417,6 +1424,11 @@ const WHOLE = [
   [/^choose a player with the most life or tied for most life\. target creature can't be blocked by creatures that player controls this turn\.?$/i, () => [{ type: 'noBlockFrom', target: parseTarget('target creature') }]], // The Black Gate
   [/^each opponent draws a card\. you draw a card for each card drawn this way\.?$/i, () => [{ type: 'oppsDrawYou' }]], // Struggle for Project Purity
   [/^(?:you may )?return a nonland permanent you own to your hand\. if you do, draw a card\.?$/i, () => [{ type: 'returnOwnDraw' }]], // Phenomenon Investigators
+  // ---- v1.173 (fixer B, part 3: Food and Fellowship) ----
+  [/^(put that many ([a-z]+) counters on ~)\. then if there are (\w+) or more \2 counters on ~, remove those counters and untap it\.?$/i, (m) => { const a = parseEffectText(`${m[1]}.`); return a.effects.length && !a.unhandled.length ? [...a.effects, { type: 'countersUntap', n: wordToNum(m[3].toLowerCase(), 3), kind: m[2].toLowerCase() }] : null; }], // Prize Pig
+  [/^(create [^.]+? tokens?(?:, where x is [^.]+)?)\. put an? ([a-z ]+) counter on each of them\.?$/i, (m) => { if (!KEYWORDS.includes(m[2].toLowerCase())) return null; const r = parseEffectText(`${m[1]}.`); return r.effects.length === 1 && r.effects[0].type === 'token' && !r.unhandled.length ? [r.effects[0], { type: 'newCounters', kw: m[2].toLowerCase() }] : null; }], // Assemble the Entmoot
+  [/^~ gets \+x\/\+x until end of turn, where x is the amount of life you gained\.?$/i, () => [{ type: 'pump', p: '+x', t: '+x', keywords: [], who: 'self', n: 'x', xCount: '@amount' }]], // Field-Tested Frying Pan
+  [/^attacking creatures get \+(\d+)\/\+(\d+) until end of turn\. if an? ([a-z]+) entered under your control this turn, untap those creatures and they get an additional \+(\d+)\/\+(\d+) until end of turn\.?$/i, (m) => { const a = parseEffectText(`Attacking creatures get +${m[1]}/+${m[2]} until end of turn.`); const c = parseCond(`a ${m[3].toLowerCase()} entered under your control this turn`); return a.effects.length === 1 && !a.unhandled.length && c ? [...a.effects, { type: 'attackersMore', p: +m[4], t: +m[5], cond: c }] : null; }], // Motivated Pony
   // ---- v1.173 (fixer B, part 2: Peace Offering) ----
   [/^that creature enters with x additional \+1\/\+1 counters on it, where x is the number of ([a-z]+) counters on ~\.?$/i, (m) => [{ type: 'enterMore', per: m[1].toLowerCase() }]], // Communal Brewing
   [/^each player may draw a card, then each player who drew a card this way gains (\d+) life\.?$/i, (m) => [{ type: 'kwain', life: +m[1] }]], // Kwain, Itinerant Meddler
@@ -3812,6 +3824,7 @@ export function parseAbilities(def) {
     if ((km = /^((?:\{[^}]+\})+), exile ~ from your hand: target land gains "\{t\}: add \{c\}\{c\}" until ~ is cast from exile\. you may cast ~ for as long as it remains exiled$/.exec(lk))) { def.handExile = km[1]; continue; }
     // v1.160: cards that give casualty to your spells (Anhelo, Ashad, Silverquill).
     if ((km = /^(?:(the first)|each) (instant or sorcery|instant and sorcery|nonlegendary artifact) spell you cast( each turn)? has casualty (\d+)$/.exec(lk)) && !!km[1] === !!km[3]) { def.statics.push({ kind: 'grantCasualty', filter: km[2], first: !!km[1], n: +km[4], text: raw }); continue; }
+    if ((km = /^devour (food|clue|treasure|artifact|land|[a-z]+) (\d+)$/.exec(lk)) && (isSubtype(km[1]) || ['artifact', 'land'].includes(km[1]))) { def.kw.devour = +km[2]; def.kw.devourOf = km[1]; continue; } // v1.173: Feasting Hobbit, Caprichrome
     if ((km = /^(vanishing|backup|dredge|fading|devour) (\d+)((?:, backup \d+)*)$/.exec(lk))) {
       def.kw[km[1]] = +km[2];
       if (km[1] === 'backup') for (let i = 0; i < (km[3] || '').split('backup').length; i++) def.triggers.push({ on: [{ event: 'etb', self: true }], effects: [{ type: 'counters', n: +km[2], target: parseTarget('target creature') }, { type: 'backupGrant' }], unhandled: [], text: raw }); // v1.157: the second part (another creature gets the abilities below)
@@ -4084,6 +4097,7 @@ export function parseAbilities(def) {
       continue;
     }
     if (/^affinity for artifact creatures(?: \(.*\))?\.?$/.test(lower)) { def.selfReduceArtCre = true; continue; } // v1.171: Urza, Chief Artificer
+    if (/^~ enters with twice x \+1\/\+1 counters on it\.?$/.test(lower)) { def.statics.push({ kind: 'etbCounters', n: '@twiceX', counter: 'p1p1', text: raw }); continue; } // v1.173: Banquet Guests
     if (/^~ enters with x \+1\/\+1 counters on it, where x is the total mana value of all cards revealed this way\.?$/.test(lower)) { def.statics.push({ kind: 'etbCounters', n: '@revealed', counter: 'p1p1', text: raw }); continue; }
     if ((m = /^pay (\d+) life: add \{c\}\. spend this mana only to cast a spell from your graveyard\.?$/.exec(lower))) { def.mana.push({ cost: parseActivatedCost(`Pay ${m[1]} life`), produce: [['C']], restrict: 'fromGy', text: raw }); continue; } // v1.171: Lord of the Forsaken
     if (/^as an additional cost to cast (?:~|this spell), discard a land card\.?$/.test(lower)) { def.addCost = 'discard a land card'; continue; } // v1.171: Magmatic Insight
@@ -4431,6 +4445,8 @@ function parseTriggerWhole(p) {
   if ((m = /^whenever an opponent sacrifices (?:a|an) (nontoken )?(permanent|creature|artifact|land|enchantment), (.+)$/.exec(l))) return trig({ event: 'sacrificed', scope: 'opponent', nontoken: !!m[1], ...(m[2] === 'permanent' ? {} : { types: [m[2]] }) }, m[3]);
   // ---- v1.171 (seventh part) ----
   if (/^at the beginning of your end step, if you gained life this turn, you may cast ~ from your graveyard$/.test(l)) return { on: [{ event: 'endstep', scope: 'you', fromGy: true }], optional: false, oncePerTurn: false, effects: [{ type: 'trudge' }], unhandled: [], text: p }; // Sproutback Trudge
+  // ---- v1.173 (fixer B, part 3: Food and Fellowship) ----
+  if ((m = /^whenever (two|three|four|five) or more creatures you control attack a player, (.+)$/.exec(l))) return trig({ event: 'attackedN', mineMin: wordToNum(m[1], 2) }, m[2]); // Landroval
   // ---- v1.173 (fixer B, part 2: Peace Offering) ----
   if ((m = /^whenever an opponent sacrifices a noncreature token, (.+)$/.exec(l))) return trig({ event: 'sacrificed', scope: 'opponent', token: true, wasNotCreature: true }, m[1]); // Bloodroot Apothecary
   if ((m = /^whenever you give a gift, (.+)$/.exec(l))) return trig({ event: 'giftGiven', scope: 'you' }, m[1]); // Jolly Gerbils
@@ -5104,6 +5120,8 @@ function parseStatic(l) {
   if ((m = /^(creatures with (?:flying|trample|haste)|creatures without (?:flying|defender)|creatures with power (?:\d+) or (?:greater|less)) can't attack you(?: or planeswalkers you control)?$/.exec(l))) { const f = parseGroup(m[1]); if (f) return { kind: 'groupNoAttackYou', filter: f }; } // v1.165: Sandwurm Convergence
   if ((m = /^creatures named ([a-z' ]+) can't attack you(?: or planeswalkers you control)?$/.exec(l))) return { kind: 'namedNoAttackYou', name: m[1] }; // v1.164: Rite of the Raging Storm
   if (/^if you would draw a card, you may instead choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind\. put that card into your hand and put all other cards revealed this way on the bottom of your library in any order$/.test(l)) return { kind: 'abundance' };
+  // ---- v1.173 (fixer B, part 3: Food and Fellowship) ----
+  if (/^~ can't be sacrificed$/.test(l)) return { kind: 'selfNoSac' }; // Hithlain Rope
   // ---- v1.173 (fixer B, part 2: Peace Offering) ----
   if (/^you may cast spells from your hand without paying their mana costs$/.test(l)) return { kind: 'freeCastHand' }; // Omniscience
   if ((m = /^if you would create an? ([a-z]+) token, (create an? .+? creature token) instead$/.exec(l)) && isSubtype(m[1])) { const e = [parseOne(m[2])].flat(); return e.length === 1 && e[0]?.type === 'token' ? { kind: 'tokenSwap', sub: m[1], token: e[0] } : null; } // Fisher's Talent
