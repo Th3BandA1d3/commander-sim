@@ -1993,10 +1993,10 @@ export class HumanController {
     });
   }
 
-  async chooseX(g, pl, card, max) {
+  async chooseX(g, pl, card, max, opts = {}) {
     if (this.view.dead) return new Promise(() => {});
     return new Promise((resolve) => {
-      const s = sheet(`<h3>${h(card.def.name)}: choose X</h3>${this.askCard(card)}<div class="xrow"><input type="range" min="0" max="${max}" value="${max}"><b>${max}</b></div><div class="acts"><button class="btn go">Cast with X = <span>${max}</span></button></div>`, { dismissable: false });
+      const s = sheet(`<h3>${opts.title ? h(opts.title) : `${h(card.def.name)}: choose X`}</h3>${this.askCard(card)}<div class="xrow"><input type="range" min="0" max="${max}" value="${max}"><b>${max}</b></div><div class="acts"><button class="btn go">${opts.verb ? h(opts.verb) : 'Cast with X ='} <span>${max}</span></button></div>`, { dismissable: false });
       s.el.querySelector('.askcard')?.addEventListener('click', () => this.view.showPeek(card));
       const r = s.el.querySelector('input');
       r.addEventListener('input', () => { s.el.querySelector('.xrow b').textContent = r.value; s.el.querySelector('.btn span').textContent = r.value; });

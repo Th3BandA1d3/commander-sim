@@ -533,6 +533,19 @@ rule(/^when target creature other than ~ dies this turn, return that card to the
 rule(/^sacrifice ~ unless you sacrifice an? ([a-z]+)$/, (m) => (isSubtype(m[1]) ? { type: 'sacUnless', filter: m[1], sub: true } : null)); // Sacred Mesa
 rule(/^(?:you may )?search your library for an? (land|artifact|creature) card, exile it, then shuffle$/, (m) => ({ type: 'searchExile', what: m[1] })); // Strata Scythe, Hoarding Dragon
 rule(/^return to your hand all cards in your graveyard that were put there from the battlefield this turn$/, () => ({ type: 'shepherd' })); // Twilight Shepherd
+// ---- v1.172 (fixer A, part 3: Living Energy) ----
+rule(/^(?:you may )?pay (one or more|any amount of) \{e\}$/, (m) => ({ type: 'payEnergy', n: 'any', min: m[1] === 'one or more' ? 1 : 0 })); // the amount paid is "that many", "that much" and X afterwards
+rule(/^(?:you may )?pay an amount of \{e\} equal to the marked permanent's mana value$/, () => ({ type: 'payEnergy', n: 'markMv' })); // Confiscation Coup
+rule(/^mark (target .+)$/, (m) => { const t = parseTarget(m[1]); return t && { type: 'markTarget', target: t }; });
+rule(/^gain control of the marked permanent$/, () => ({ type: 'markedAct', act: 'control' }));
+rule(/^~ deals that much damage to the marked permanent$/, () => ({ type: 'markedAct', act: 'damage' })); // Harnessed Lightning, Galvanic Discharge
+rule(/^the marked permanent gets -1\/-1 until end of turn for each \{e\} paid this way$/, () => ({ type: 'markedAct', act: 'shrink' })); // Die Young
+rule(/^~ deals that much damage to each other creature$/, () => ({ type: 'damage', n: 'x', xCount: '@amount', who: 'all', filter: { types: ['creature'], other: true }, players: false })); // Territorial Aetherkite
+rule(/^create an x\/x colorless vehicle artifact token named ([a-z' ]+?) with ([a-z ]+?) and crew (\d+), where x is the amount of \{e\} (?:spent|paid) this way$/, (m) => (KEYWORDS.includes(m[2]) ? { type: 'gearToken', name: m[1].replace(/\b[a-z]/g, (z) => z.toUpperCase()), text: `${m[2][0].toUpperCase()}${m[2].slice(1)}\nCrew ${m[3]}`, typeLine: 'Token Artifact — Vehicle', pt: true, n: 'x', xCount: '@amount' } : null)); // Pia Nalaar
+rule(/^(create an x\/x [a-z]+ [a-z]+ creature token), where x is the amount of \{e\} (?:spent|paid) this way$/, (m) => { const e = [parseOne(m[1])].flat(); return e.length === 1 && e[0]?.type === 'token' ? { ...e[0], xCount: '@amount' } : null; }); // Aether Refinery
+rule(/^(?:you )?get an amount of \{e\} +equal to the amount of mana spent to cast that spell$/, () => ({ type: 'energy', n: 'x', xCount: '@spentOnThat' })); // Aetherflux Conduit
+rule(/^(?:you may )?cast any number of spells from your hand without paying their mana costs$/, () => ({ type: 'castHandFree' }));
+rule(/^double the number of each kind of counter you have$/, () => ({ type: 'doubleMine' })); // Aetheric Amplifier
 // ---- v1.171 (eleventh part) ----
 rule(/^discard all the cards in your hand$/, () => ({ type: 'discardHandOpt', must: true })); // Path of the Pyromancer
 rule(/^add \{r\} for each card discarded this way, then draw that many cards plus one$/, () => ({ type: 'pyromancer' }));
@@ -1377,6 +1390,9 @@ const WHOLE = [
   [/^choose a player with the most life or tied for most life\. target creature can't be blocked by creatures that player controls this turn\.?$/i, () => [{ type: 'noBlockFrom', target: parseTarget('target creature') }]], // The Black Gate
   [/^each opponent draws a card\. you draw a card for each card drawn this way\.?$/i, () => [{ type: 'oppsDrawYou' }]], // Struggle for Project Purity
   [/^(?:you may )?return a nonland permanent you own to your hand\. if you do, draw a card\.?$/i, () => [{ type: 'returnOwnDraw' }]], // Phenomenon Investigators
+  // ---- v1.172 (fixer A, part 3: Living Energy) ----
+  [/^look at the top (\w+) cards of your library\. you may cast a spell from among them without paying its mana cost\. put the rest on the bottom of your library in a random order\.?$/i, (m) => [{ type: 'castFromTop', n: wordToNum(m[1], 6), cap: 'any' }]], // Aetherworks Marvel
+  [/^starting with you, each player may choose an artifact or enchantment you don't control\. destroy each permanent chosen this way\.?$/i, () => [{ type: 'druidPurge' }]], // Druid of Purification
   // ---- v1.172 (fixer A, part 2: Forged in Stone) ----
   [/^create a colorless equipment artifact token named ([a-z' ]+)\. it has ([a-z ]+), "([^"]+?),?" and equip (\{\d+\})\.?$/i, (m) => { const kws = m[2].split(/, /); if (!kws.every((k) => KEYWORDS.includes(k.toLowerCase()))) return null; const line = m[3].replace(/^./, (z) => z.toUpperCase()).replace(/\.?$/, '.'); const text = `${kws.map((k) => k[0].toUpperCase() + k.slice(1)).join(', ')}\n${line}\nEquip ${m[4]}`; const name = m[1].replace(/\b[a-z]/g, (z) => z.toUpperCase());
     const d = makeDef({ name, type_line: 'Token Artifact — Equipment', oracle_text: text, mana_cost: '', cmc: 0, colors: [], color_identity: [], keywords: [], oracle_id: `token:${name}` }); return unhandledOf(d).length ? null : [{ type: 'gearToken', name, text, typeLine: 'Token Artifact — Equipment' }]; }], // Nahiri, the Lithomancer
@@ -1656,7 +1672,18 @@ const WHOLE = [
   [/^create a 2\/2 white alien creature token\. if ~'s emerge cost was paid, instead create x of those tokens, where x is the sacrificed creature's toughness\.?$/i, () => { const t = parseEffectText('Create a 2/2 white Alien creature token.').effects[0]; return [{ ...t, cond: { k: 'not', c: { k: 'altPaid', mode: 'emerge' } } }, { ...t, n: 'x', xCount: '@emergeTough', cond: { k: 'altPaid', mode: 'emerge' } }]; }],
   [/^target opponent reveals their hand\. you choose from it a nonland card with mana value 3 or less and a card with mana value 4 or greater\. that player discards those cards\.?$/i, () => [{ type: 'mindbend', target: { playersOnly: true, opponentOnly: true, count: 1 } }]],
 ];
+// v1.172 (fixer A): one wording for every "then you may pay … {E}" (Living Energy). "Choose target X. You get {E}…" marks the target, so the
+// later "it" / "that creature" can only mean the marked permanent.
+function energyWords(text) {
+  if (!/\{e\}/i.test(text) || !/\bpay (?:one or more|any amount of|an amount of|[a-z]+) \{e\}/i.test(text)) return text;
+  let t = stripReminder(text).replace(/\s+([,.])/g, '$1').replace(/(?:,|\.) then you may pay /i, '. You may pay ').replace(/\bIf you pay, /i, 'If you do, ');
+  t = t.replace(/\byou may pay (two|three|four|five|six|seven|eight|nine|ten) \{E\}/i, (z, w) => `You may pay ${'{E}'.repeat(wordToNum(w, 1))}`);
+  const m = /^choose target ([^.]+)\. (you get .+)$/i.exec(t);
+  if (m) t = `Mark target ${m[1]}. ${m[2].replace(/that (?:permanent|creature|card)'s/gi, "the marked permanent's").replace(/damage to that (?:permanent|creature)/gi, 'damage to the marked permanent').replace(/gain control of it/gi, 'gain control of the marked permanent').replace(/\bthe creature gets/gi, 'The marked permanent gets')}`;
+  return t;
+}
 export function parseEffectText(text, depth = 0) {
+  text = energyWords(text);
   // v1.161: sentences that only make sense together (the owner's Eldrazi and Kaldra cards, and the emerge/blitz creatures).
   for (const [re, fn] of WHOLE) { const wm = re.exec(stripReminder(text).trim()); const we = wm && fn(wm); if (we) return { effects: we, unhandled: [] }; }
   // v1.160: Grisly Sigil, Saproling Burst — sentences that only make sense together.
@@ -2061,7 +2088,7 @@ function byAmount(s) {
 }
 
 // Effects that record whether they happened (Game.lastDid), so a following "If you do, …" can depend on them.
-const DID_SETTERS = new Set(['handToBottom', 'forage', 'sacOrDiscard', 'exert', 'bounceOwn', 'sacOwn', 'exileOwnGy', 'removeCounterFrom', 'kinship', 'blight', 'processExile', 'exileNamed', 'exileSelfGy', 'behold']);
+const DID_SETTERS = new Set(['payEnergy', 'handToBottom', 'forage', 'sacOrDiscard', 'exert', 'bounceOwn', 'sacOwn', 'exileOwnGy', 'removeCounterFrom', 'kinship', 'blight', 'processExile', 'exileNamed', 'exileSelfGy', 'behold']);
 
 // "<effect> for each <thing>": multiply a one-off effect by a count.
 // Counts the engine knows how to compute (Game.countFor).
@@ -3291,7 +3318,7 @@ function parseActivatedCost(costStr) {
   let m2;
   // v1.170: costs paid with something other than mana, life or a sacrifice (Game.canMore / payMore). Before, an ability with such a
   // cost counted as read but was never offered.
-  const more = (x) => { (c.more ||= []).push(x); return true; }; const NW = '(x|an?|one|two|three|four|five|six|seven|eight|nine|ten|thirteen|fifteen|\\d+)'; const num = (w) => (/^x$/i.test(w) ? 'x' : /^thirteen$/i.test(w) ? 13 : /^fifteen$/i.test(w) ? 15 : wordToNum(w.toLowerCase(), 1));
+  const more = (x) => { (c.more ||= []).push(x); return true; }; const NW = '(x|an?|one|two|three|four|five|six|seven|eight|nine|ten|thirteen|fifteen|fifty|\\d+)'; const num = (w) => (/^x$/i.test(w) ? 'x' : /^thirteen$/i.test(w) ? 13 : /^fifteen$/i.test(w) ? 15 : /^fifty$/i.test(w) ? 50 : wordToNum(w.toLowerCase(), 1));
   const CK = { '+1/+1': 'p1p1', '-1/-1': 'm1m1' }; const thing = (w) => w.toLowerCase().replace(/ and\/or | and | or /g, ' or ').replace(/s\b/g, '').trim();
   const extra = (p) => { let q;
     if ((q = /^pay ((?:\{e\})+)$/i.exec(p))) return more({ pay: 'energy', n: q[1].length / 3 });
@@ -4317,6 +4344,7 @@ function parseTriggerWhole(p) {
   // ---- v1.171 (seventh part) ----
   if (/^at the beginning of your end step, if you gained life this turn, you may cast ~ from your graveyard$/.test(l)) return { on: [{ event: 'endstep', scope: 'you', fromGy: true }], optional: false, oncePerTurn: false, effects: [{ type: 'trudge' }], unhandled: [], text: p }; // Sproutback Trudge
   // ---- v1.172 (fixer A, part 1: Soulbond) ----
+  if ((m = /^whenever (an? [a-z ]+?) you control is put into a graveyard, (.+)$/.exec(l))) return parseTriggerWhole(`whenever ${m[1]} you control is put into a graveyard from the battlefield, ${m[2]}`); // Aetherworks Marvel
   if ((m = /^whenever (~|donna) or a creature it's paired with is dealt damage, (?:~|donna) (deals .+)$/.exec(l))) return trig({ event: 'dealtDamage', self: true, orPaired: true }, `~ ${m[2]}`); // Donna Noble
   // ---- v1.171 (eleventh part) ----
   if ((m = /^whenever ~ or another creature you control dies, if it had a \+1\/\+1 counter on it, (.+)$/.exec(l))) return trig({ event: 'dies', scope: 'you', types: ['creature'], hadP1: true }, m[1]); // Slurrk
@@ -4971,6 +4999,9 @@ function parseStatic(l) {
   if ((m = /^creatures named ([a-z' ]+) can't attack you(?: or planeswalkers you control)?$/.exec(l))) return { kind: 'namedNoAttackYou', name: m[1] }; // v1.164: Rite of the Raging Storm
   if (/^if you would draw a card, you may instead choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind\. put that card into your hand and put all other cards revealed this way on the bottom of your library in any order$/.test(l)) return { kind: 'abundance' };
   // ---- v1.172 (fixer A, part 1: Soulbond) ---- what both creatures of a pair get while they're paired (702.95)
+  if ((m = /^you may pay (\w+) \{e\} rather than pay the mana cost for permanent spells you cast$/.exec(l))) return { kind: 'energyAlt', n: wordToNum(m[1], 8) }; // Nissa, Worldsoul Speaker
+  if (/^if you would get one or more \{e\}, you get twice that many \{e\} instead$/.test(l)) return { kind: 'energyTwice' }; // Aether Refinery
+  if ((m = /^if one or more artifact tokens would be created under your control, those tokens plus an additional (.+? tokens?(?: with .+)?) are created instead$/.exec(l))) { const e = [parseOne(`create a ${m[1]}`)].flat(); return e.length === 1 && e[0]?.type === 'token' ? { kind: 'plusArtTokens', token: e[0] } : null; } // Stridehangar Automaton
   if (/^if a nontoken creature would enter and it wasn't cast, exile it instead$/.test(l)) return { kind: 'containPriest' }; // Containment Priest
   if (/^during your turn, your opponents can't cast spells or activate abilities of artifacts, creatures, or enchantments$/.test(l)) return [{ kind: 'noOppCastMyTurn' }, { kind: 'abolisher' }]; // Grand Abolisher
   if ((m = /^equipped creature gets \+(\d+)\/\+(\d+) for each land on the battlefield with the same name as the exiled card$/.exec(l))) return { kind: 'attached', p: 0, t: 0, keywords: [], perEach: { p: +m[1], t: +m[2], count: '@exiledTwins' } }; // Strata Scythe

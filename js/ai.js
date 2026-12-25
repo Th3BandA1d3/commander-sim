@@ -120,6 +120,11 @@ export class AIController {
         case 'tap': v += combat ? 1.5 : 0.2; break;
         case 'fight': case 'bite': v += this.bestTargetScore(g, me, { ...e, type: 'destroy' }, source).score * 0.7; break;
         case 'proliferate': v += 1; break;
+        case 'doubleMine': v += (me.energy || 0) * 0.4 + (me.experience || 0) - (me.poison || 0) * 5; break; // v1.172 (fixer A)
+        case 'markTarget': v += this.bestTargetScore(g, me, { ...e, type: 'destroy' }, source).score * 0.6; break;
+        case 'castHandFree': v += me.hand.filter((c) => !c.def.isLand).reduce((s, c) => s + (c.def.cmc || 0), 0) * 0.8; break;
+        case 'castFromTop': v += e.cap === 'any' ? 5 : 0; break;
+        case 'comeuppance': v += combat ? (g.combat?.attackers || []).filter((a) => a.defender === me && !(a.blockers || []).length).reduce((s, a) => s + g.power(a.attacker), 0) * 0.8 : 0; break;
         case 'manual': v += 1; break;
         case 'modal': v += Math.max(0, ...e.modes.map((m) => this.effectsValue(g, me, m.effects, source))); break;
         default: break;
@@ -135,7 +140,7 @@ export class AIController {
     return v;
   }
 
-  isNegative(e) { return ['commit', 'damage', 'destroy', 'exile', 'bounce', 'tap', 'loseLife', 'discard', 'mill', 'edict', 'fight', 'bite', 'counter', 'exileWholeGy', 'subjectDealsAmount', 'setColor', 'lookHand', 'manaShort', 'loseKw', 'skipNextUntap', 'lookTopOf', 'forceAttack', 'millHalf', 'buryFromLib', 'drawOrMillDamage'].includes(e.type) || (e.type === 'aura' && e.negative) || (e.type === 'pump' && (String(e.p).startsWith('-'))) || (e.type === 'counters' && e.kind === 'm1m1'); }
+  isNegative(e) { return ['commit', 'markTarget', 'damage', 'destroy', 'exile', 'bounce', 'tap', 'loseLife', 'discard', 'mill', 'edict', 'fight', 'bite', 'counter', 'exileWholeGy', 'subjectDealsAmount', 'setColor', 'lookHand', 'manaShort', 'loseKw', 'skipNextUntap', 'lookTopOf', 'forceAttack', 'millHalf', 'buryFromLib', 'drawOrMillDamage'].includes(e.type) || (e.type === 'aura' && e.negative) || (e.type === 'pump' && (String(e.p).startsWith('-'))) || (e.type === 'counters' && e.kind === 'm1m1'); }
 
   bestTargetScore(g, me, e, source) {
     const cands = g.legalTargets(e.target, me, source);
