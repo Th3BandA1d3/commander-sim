@@ -1376,7 +1376,7 @@ export class GameView {
       ['⚔ 8', 'Most damage that player has taken from one commander. 21 knocks them out.'],
       ['☣', 'Poison counters. 10 knocks a player out.'],
       ['Card fan · 📚', 'Cards in that player\'s hand · library (draw pile).'],
-      ['GY · Exile', 'Graveyard (used and destroyed cards) · exile (removed from the game). They glow gold, like your hand, when a card in them can be played.'],
+      ['GY · Exile', 'Graveyard (used and destroyed cards) · exile (removed from the game). They glow like your hand when a card in them can be played.'],
       ['⛓', 'Attached to another card (Equipment or Aura).'],
       ['Phase bar', 'Upkeep → Draw → Main 1 (play cards) → Combat (attack) → Main 2 → End. The gold one is now.'],
     ];
