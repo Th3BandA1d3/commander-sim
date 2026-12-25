@@ -1376,7 +1376,7 @@ export class Game {
       if (toCz) dest = 'command';
     }
     // Reset object state when it changes zones.
-    if (onBf) { card.lastCounters = { ...card.counters }; card.leftTurn = this.turn; card.diedTurn = zone === 'graveyard' ? this.turn : null; }
+    if (onBf) { card.lastObjId = card.flags.objId; card.lastCounters = { ...card.counters }; card.leftTurn = this.turn; card.diedTurn = zone === 'graveyard' ? this.turn : null; }
     const keepFlags = onBf && zone === 'graveyard' && card.flags.returnOnDeath === this.turn;
     if (onBf && zone !== 'battlefield' && card.frontDef) { card.def = card.frontDef; delete card.frontDef; }
     if (onBf && zone !== 'battlefield' && card.def.caseSolved) card.def = card.def.caseBase || makeDef({ ...card.def.sf, oracle_id: String(card.def.sf.oracle_id).replace(/:solved$/, '') }); // v1.161: a Case starts over
@@ -3430,11 +3430,16 @@ export class Game {
   // v1.170: any number of matching spells from your graveyard — Haakon (while on the battlefield), Liliana, Untouched by Death (this turn).
   gyMany(pl, card) { const ok = (f) => this.defHasSubtype(card.def, f, pl); return (pl.gyMany?.turn === this.turn && ok(pl.gyMany.filter)) || pl.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'castGyMany' && ok(st.filter))); }
   paragonLand(pl) { return this.activePlayer() === pl && pl.gyOnceTurn !== this.turn && pl.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'castFromGyOnce' && st.land)); }
+  // v1.173: "you may play a card exiled with ~": one card for each permission; two activations let you play two.
+  usedOneOf(card) {
+    const id = card.flags.oneOf; if (!id) return; const left = (card.flags.oneLeft || 1) - 1; delete card.flags.oneOf; delete card.flags.oneLeft;
+    for (const c of this.players.flatMap((q) => q.exile)) if (c !== card && c.flags.oneOf === id) { if (left > 0) c.flags.oneLeft = left; else for (const k of ['playBy', 'playUntil', 'playOnlyTurn', 'castOnly', 'playFree', 'oneOf', 'oneLeft']) delete c.flags[k]; }
+  }
   async playLand(pl, card, back = false) {
     if (card.zone === 'library') { const tp = this.topPermFor(pl, card); if (tp?.st.once) (pl.topOnce ||= {})[tp.src?.id || 'temp'] = this.turn; }
     if (back && card.def.backLand) { card.def = card.def.backLand; }
     if (card.zone === 'graveyard' && card.flags.castFromGyTurn !== this.turn && pl.yawgTurn !== this.turn && !this.gyLandOk(pl, card)) { if (this.milledOk(pl, card, 'land')) pl.milledLand = this.turn; else if (this.paragonLand(pl) && !this.gyTypesLeft(pl, card.def).length) { pl.gyOnceTurn = this.turn; card.flags.paragon = true; } else await this.useGyType(pl, card); }
-    pl.landsPlayed++; if (card.flags.oneOf) { for (const c of this.players.flatMap((q) => q.exile)) if (c !== card && c.flags.oneOf === card.flags.oneOf) for (const k of ['playBy', 'playUntil', 'playOnlyTurn', 'playFree', 'oneOf']) delete c.flags[k]; } // v1.173: only one of them (Lobelia)
+    pl.landsPlayed++; this.usedOneOf(card); // v1.173: only one of them (Lobelia)
     this.log(`${pl.name} plays ${card.def.name}.`);
     await this.moveCard(card, 'battlefield', { controller: pl, ...(card.flags.paragon ? { flags: { paragon: true } } : {}) });
     await this.fireTriggers('landPlayed', { subject: card, player: pl });
@@ -3743,7 +3748,7 @@ export class Game {
     if (def.isCreature && !opts.free && pl.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'payForCounters'))) { // v1.170: Chorus of the Conclave
       const src = pl.battlefield.find((q) => q.def.statics.some((st) => st.kind === 'payForCounters')); const mx = maxX(this, pl, parseCost('{X}')); const k = !mx ? 0 : pl.isAI ? mx : Math.max(0, Math.min(mx, (await pl.ctrl.chooseX(this, pl, src, mx)) || 0));
       if (k) { await executePayment(this, pl, planPayment(this, pl, parseCost('{X}'), k), k); card.flags.chorus = k; this.log(`${pl.name} pays {${k}} more: ${def.name} enters with ${k} more +1/+1 counter(s).`); } }
-    if (card.flags.oneOf) { for (const c of this.players.flatMap((q) => q.exile)) if (c !== card && c.flags.oneOf === card.flags.oneOf) for (const k of ['playBy', 'playUntil', 'playOnlyTurn', 'castOnly', 'playFree', 'oneOf']) delete c.flags[k]; delete card.flags.oneOf; } // v1.170: only one of them (Serpent's Soul-Jar)
+    this.usedOneOf(card); // v1.170: only one of them (Serpent's Soul-Jar)
     if (card.flags.lichBy) { const li = this.allPerms().find((q) => q.id === card.flags.lichBy.id); if (li && card.flags.lichBy.turn === this.turn && !opts.free) for (const a of def.activated || []) if (a.text) li.temp.push({ p: 0, t: 0, gives: a.text }); delete card.flags.lichBy; } // v1.170: Havengul Lich
     if (pl.flashNext && this.defHasSubtype(def, pl.flashNext.sub, pl)) pl.flashNext = null; // v1.169: only the next one
     if (def.room) card.castHalf = opts.flashback === 'half2'; // v1.172: which door opens (a copy of the spell opens the same one)
@@ -5605,10 +5610,13 @@ export class Game {
       case 'newCounters': for (const c of ctx.memo?.created || []) if (c.zone === 'battlefield') this.addCounters(c, `kw:${e.kw}`, 1, { quiet: true }); return;
       case 'attackersMore': for (const a of this.combat?.attackers || []) if (a.attacker.zone === 'battlefield') { a.attacker.tapped = false; a.attacker.temp.push({ p: e.p, t: e.t }); } this.log(`Attacking creatures untap and get +${e.p}/+${e.t} more.`); return;
       case 'lobeliaExile': {
-        const got = []; for (const o of this.opponents(pl)) { const c = o.library[o.library.length - 1]; if (!c) continue; await this.moveCard(c, 'exile'); if (c.zone === 'exile') { c.flags.faceDown = true; if (source?.id) c.flags.exiledWith = source.id; got.push(c); } }
+        const got = []; for (const o of this.opponents(pl)) { const c = o.library[o.library.length - 1]; if (!c) continue; await this.moveCard(c, 'exile'); if (c.zone === 'exile') { c.flags.faceDown = true; if (source?.id) { c.flags.exiledWith = source.id; c.flags.exiledObj = source.zone === 'battlefield' ? (source.flags.objId ||= ++this.ts) : source.lastObjId ?? -1; } /* a Lobelia that comes back is a new object (400.7) */ got.push(c); } }
         if (got.length) this.log(`${pl.name} looks at the top card of each opponent's library and exiles ${got.length} card(s) face down.`); if (got.length && !pl.isAI) await pl.ctrl.chooseCards(this, pl, { title: 'These cards are exiled face down', cards: got, min: 0, max: 0, purpose: 'look', source }); return;
       }
-      case 'playOneExiled': { const id = uid('o'); const cs = this.exiledWith(source); for (const c of cs) Object.assign(c.flags, { playBy: pl, playUntil: 1e9, playOnlyTurn: this.turn, playFree: true, oneOf: id }); this.log(cs.length ? `${pl.name} may play one card exiled with ${source.def.name} this turn without paying its mana cost.` : 'There is no card to play.'); return; }
+      case 'playOneExiled': {
+        const obj = source?.zone === 'battlefield' ? source.flags.objId : source?.lastObjId; const cs = this.exiledWith(source).filter((c) => c.flags.exiledObj === obj); const id = `one:${source?.id}:${obj}:${pl.index}:${this.turn}`; const had = cs.find((c) => c.flags.oneOf === id)?.flags.oneLeft || 0;
+        for (const c of cs) Object.assign(c.flags, { playBy: pl, playUntil: 1e9, playOnlyTurn: this.turn, playFree: true, oneOf: id, oneLeft: had + 1 }); this.log(cs.length ? `${pl.name} may play ${had ? `${had + 1} cards` : 'one card'} exiled with ${source.def.name} this turn without paying ${had ? 'their mana costs' : 'its mana cost'}.` : 'There is no card to play.'); return;
+      }
       // ---- v1.173 (fixer B, part 2: Peace Offering) ----
       case 'enterMore': { const c = ctx.subject; if (!c || c.def.types.includes('land')) return; const k = e.per ? (source?.zone === 'battlefield' ? source.counters : source?.lastCounters || {})?.[e.per] || 0 : e.colors ? new Set((this.stack.find((it) => it.card === c)?.spent || []).filter((z) => 'WUBRG'.includes(z?.color || z))).size : Math.max(0, (c.def.cmc || 0) + 0 - e.mvMinus); if (k > 0) { c.flags.chorus = (c.flags.chorus || 0) + k; this.log(`${c.def.name} will enter with ${k} more +1/+1 counter${k === 1 ? '' : 's'}.`); } return; }
       case 'toadWin': { const cs = source?.zone === 'battlefield' ? source.counters : source?.lastCounters || {}; if (Object.values(cs || {}).reduce((s, v) => s + (v > 0 ? v : 0), 0) >= e.n || pl.hand.length >= e.hand) return this.runEffect({ type: 'winGame' }, ctx); return; }
