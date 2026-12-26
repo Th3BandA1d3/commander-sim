@@ -15,7 +15,8 @@ const PREDEF_KINDS = ['treasure', 'food', 'clue', 'map', 'blood', 'gold', 'power
 const NUM = '(a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|x|\\d+)';
 const KEYWORDS = ['gravestorm', 'storied', 'nonbasic landwalk', 'swampwalk', 'islandwalk', 'forestwalk', 'mountainwalk', 'plainswalk', 'flying', 'reach', 'trample', 'deathtouch', 'lifelink', 'vigilance', 'haste', 'first strike', 'double strike', 'menace', 'defender', 'hexproof', 'indestructible', 'flash', 'shroud', 'ward', 'infect', 'protection', 'prowess', 'unblockable', 'fear', 'intimidate', 'skulk', 'wither', 'undying', 'persist', 'exalted', 'changeling', 'devoid', 'partner', 'cascade', 'convoke', 'improvise', 'storm', 'rebound', 'split second', 'horsemanship', 'shadow', 'flanking', 'banding', 'living weapon', 'myriad', 'melee', 'battle cry', 'extort', 'training', 'riot', 'unleash', 'ascend', 'evolve', 'mentor', 'dethrone', 'decayed', 'ravenous', 'backup', 'offspring', 'gift', 'umbra armor', 'totem armor', 'for mirrodin!', 'job select', 'delve', 'undaunted', 'demonstrate'];
 // Keyword abilities with a cost or number ("Cycling {2}", "Crew 3", "Flashback {1}{R}", "Toxic 2").
-const COST_KW = /^(replicate|transmute|cycling|basic landcycling|(?:plains|island|swamp|mountain|forest|wastes)cycling|landcycling|typecycling|[a-z]+cycling|flashback|crew|kicker|multikicker|evoke|encore|morph|megamorph|disguise|mutate|squad|toxic|annihilator|afflict|bushido|rampage|ninjutsu|unearth|embalm|eternalize|escape|foretell|blitz|dash|madness|miracle|emerge|bestow|level up|reconfigure|equip|station|hideaway|bloodthirst|fabricate|modular|graft|amplify|tribute|outlast|scavenge|adapt|craft|plot|spree|bargain|casualty|ward|affinity for artifacts|affinity for [a-z]+s|partner with [^,]+|choose a background|friends forever|doctor's companion|companion|saddle|exhaust|harmonize|warp|impending|buyback|offspring|surge|spectacle|prowl|freerunning)\b ?(.*)$/;
+let lm177 = null; // v1.177 (fixer A)
+const COST_KW = /^(replicate|transmute|cycling|basic landcycling|artifact landcycling|(?:plains|island|swamp|mountain|forest|wastes)cycling|landcycling|typecycling|[a-z]+cycling|flashback|crew|kicker|multikicker|evoke|encore|morph|megamorph|disguise|mutate|squad|toxic|annihilator|afflict|bushido|rampage|ninjutsu|unearth|embalm|eternalize|escape|foretell|blitz|dash|madness|miracle|emerge|bestow|level up|reconfigure|equip|station|hideaway|bloodthirst|fabricate|modular|graft|amplify|tribute|outlast|scavenge|adapt|craft|plot|spree|bargain|casualty|ward|affinity for artifacts|affinity for [a-z]+s|partner with [^,]+|choose a background|friends forever|doctor's companion|companion|saddle|exhaust|harmonize|warp|impending|buyback|offspring|surge|spectacle|prowl|freerunning)\b ?(.*)$/;
 
 export function parseCost(str) {
   const c = { generic: 0, W: 0, U: 0, B: 0, R: 0, G: 0, C: 0, X: 0, hybrid: [], phyrexian: [] };
@@ -105,6 +106,7 @@ export function parseTarget(phrase) {
   if (/^(?:other )?targets? (?:[^,]*? )?cards?\b(?! named)/.test(p) || / and (?:put|create|draw|scry|investigate|discard|mill|sacrifice|you|~|it|its|that|each|target|proliferate|tap|untap|exile|destroy|return|gain control|gain \d|gain x|lose|loses|goad|attach|transform|copy|regenerate|remove|prevent|surveil|amass|search|shuffle|add|this|then) /.test(p) || / (?:for as long as|until (?:the end of )?your next turn)\b|, (?:untap|tap|put|then|and it) /.test(p)) return null;
   p = p.replace(/^(other )?targets? /, '');
   if (/^(?:player|opponent)s? (?:who|previously|chosen|if|unless)\b/.test(p)) return null; // v1.164
+  if (/^opponent, battle, or planeswalker$/.test(p)) return { ...spec, types: ['battle', 'planeswalker'], players: true, opponentOnly: true }; // Jeska and Kamahl
   if ((m = /^(?:battle or (player|opponent)|(player|opponent) or battle)$/.exec(p))) return { ...spec, types: ['battle'], players: true, ...((m[1] || m[2]) === 'opponent' ? { opponentOnly: true } : {}) }; // v1.177 (fixer A): Invasion of Regatha, Onakke Javelineer
   if (/^player or planeswalker$/.test(p)) return { ...spec, types: ['planeswalker'], players: true }; // v1.174: Skullcrack
   if ((m = /^(player|opponent)s? or planeswalkers?$/.exec(p))) return { ...spec, types: ['planeswalker'], players: true, ...(m[1] === 'opponent' ? { opponentOnly: true } : {}) }; // v1.174 (fixer C): the planeswalker is a legal target too
@@ -298,8 +300,10 @@ rule(/^equipped creature or a creature you control named (~|[a-z ,'-]+?) gets ([
 rule(/^put (?:it|~) on the bottom of its owner's library$/, () => ({ type: 'selfToBottom' }));
 // Imp's Mischief
 rule(/^change the target of target spell with a single target$/, () => ({ type: 'redirect' }));
+rule(/^change the target of target spell or ability with a single target$/, () => ({ type: 'redirect', orAbility: true })); // v1.177 (fixer A): Willbender, Bolt Bend
+rule(/^change a target of target spell or ability to ~$/, () => ({ type: 'redirect', orAbility: true, toSelf: true })); // Spellskite
 // v1.153 Deflecting Swat: "You may choose new targets for target spell or ability." (here: a spell with one target, like Imp's Mischief)
-rule(/^(?:you may )?choose new targets for target spell or ability$/, () => ({ type: 'redirect' }));
+rule(/^(?:you may )?choose new targets for target spell or ability$/, () => ({ type: 'redirect', orAbility: true }));
 rule(/^(?:you )?lose life equal to that spell's mana value$/, () => ({ type: 'loseLife', n: 'x', who: 'you', xCount: '@targetSpellMv' }));
 // Bubbling Muck: "Until end of turn, whenever a player taps a Swamp for mana, that player adds an additional {B}."
 rule(/^until end of turn, whenever a player taps an? (swamp|forest|island|mountain|plains) for mana, that player adds an additional \{([wubrg])\}$/, (m) => ({ type: 'extraLandManaEot', sub: m[1], color: m[2].toUpperCase() }));
@@ -1026,6 +1030,14 @@ rule(/^you gain control of that creature for as long as it has a shield counter 
 rule(/^destroy target planeswalker that was activated this turn or tapped creature$/, () => ({ type: 'destroy', target: { types: ['creature', 'planeswalker'], controller: null, count: 1, cutShort: true } })); // Cut Short
 rule(/^the next spell you cast this turn has convoke$/, () => ({ type: 'nextConvoke' })); // Flockchaser Phantom, Wand of the Worldsoul
 rule(/^~ deals (\d+) damage to each opponent and each battle they protect$/, (m) => [{ type: 'damage', n: +m[1], who: 'eachOpponent' }, { type: 'hitGuarded', n: +m[1] }]); // Joyful Stormsculptor; v1.177: the battles too
+// ---- v1.177 (fixer A, part 4) ----
+rule(/^until end of turn, if a creature would enter and it wasn't cast, exile it instead$/, () => ({ type: 'moonlight' }));
+rule(/^(?:then )?if you have the city's blessing, for each token you control that entered this turn, create a token that's a copy of it$/, () => ({ type: 'copyFresh' })); // Ocelot Pride
+rule(/^(?:then )?if your life total is less than or equal to half your starting life total, untap ~ and transform it$/, () => ({ type: 'halfLifeTurn' })); // Cecil, Dark Knight
+rule(/^put a \+1\/\+1 counter on target creature you control other than that creature$/, () => ({ type: 'counters', n: 1, target: { types: ['creature'], controller: 'you', count: 1, upTo: false, notSubject: true } })); // Pawpatch Recruit
+rule(/^return from your graveyard to the battlefield any number of target creature cards that each have a different mana value x or less$/, () => ({ type: 'ladderRaise' })); // Agadeem's Awakening
+rule(/^if you put an? ([a-z]+) onto the battlefield this way, (you gain \d+ life|draw a card)$/, (m) => { const r = isSubtype(m[1]) && parseOne(m[2]); return r ? [r].flat().map((e) => ({ ...e, cond: { k: 'putSub', sub: m[1] } })) : null; }); // Spelunking
+rule(/^return one or two target creatures and\/or enchantments you own to your hand$/, () => ({ type: 'bounce', target: { types: ['creature', 'enchantment'], controller: null, own: true, count: 2, min: 1, upTo: true } })); // Get Out
 // ---- v1.177 (fixer A, part 3) ----
 rule(/^create a token that's a copy of a permanent you control$/, () => ({ type: 'copyMine' }));
 rule(/^distribute three \+1\/\+1 counters among one, two, or three creatures you control$/, () => ({ type: 'spreadMine', n: 3 }));
@@ -1895,6 +1907,17 @@ const WHOLE = [
   [/^creatures you control gain first strike and trample until end of turn and can't be blocked by creature tokens this turn\.?$/i, () => [{ type: 'pump', p: '+0', t: '+0', keywords: ['first strike', 'trample', 'notokenblock'], who: 'group', filter: { types: ['creature'], controller: 'you' } }]], // Legion Loyalist
   // "You gain 5 life. You gain 10 life instead if …" is "You gain 5 life. If …, you gain 10 life instead."
   [/^([^.]+)\.\s*(?:ferocious — )?(you gain|draw|~ deals) ([^.]+?) instead if ([^.]+)\.?$/i, (m) => { const r = parseEffectText(`${m[1]}. If ${m[4]}, ${m[2].toLowerCase()} ${m[3]} instead.`); return r.unhandled.length || !r.effects.some((e) => e.insteadOfPrev) ? null : r.effects; }], // Feed the Clan
+  // ---- v1.177 (fixer A, part 4) ---- popular cards
+  [/^destroy all battles\.?$/i, () => [{ type: 'destroyAll', filter: { types: ['battle'] } }]], // Final Act
+  [/^exile up to one target creature card from a graveyard\. if a card is put into exile this way, look at the top three cards of your library, then put one of those cards into your hand and the rest into your graveyard\.?$/i, () => [{ type: 'exileGy', n: 1, upTo: true, filter: 'creature', opp: false }, { type: 'dig', n: 3, take: 1, filter: '', dest: 'hand', rest: 'graveyard', cond: { k: 'exiledSome' } }]], // Corpse Appraiser
+  [/^draw two cards\. then discard two cards unless you discard an instant or sorcery card or a creature card with flying\.?$/i, () => [{ type: 'draw', n: 'two', who: 'you' }, { type: 'discardUnless', n: 2, filter: 'instant or sorcery or flying creature' }]], // Steamcore Scholar
+  [/^put a creature card exiled with ~ onto the battlefield under your control with a finality counter on it\. it gains haste\. sacrifice it at the beginning of the next end step\.?$/i, () => [{ type: 'boneRise' }]], // Emperor of Bones
+  [/^draw a card\. if it entered from your library or was cast from your library, draw two cards instead\.?$/i, () => [{ type: 'draw', n: 'a', who: 'you' }, { type: 'draw', n: 'a', who: 'you', cond: { k: 'fromLibrary' } }]], // Fblthp, the Lost
+  [/^(?:if you control a creature, )?look at the top (\w+) cards of your library\. then you may sacrifice a creature\. if you do, you may put a creature card with mana value x or less from among those cards onto the battlefield, where x is 1 plus the sacrificed creature's mana value\. put the rest on the bottom of your library in a random order\.?$/i, (m) => [{ type: 'birthRite', n: wordToNum(m[1].toLowerCase(), 7) }]], // Birthing Ritual
+  [/^put each card exiled with ~ into its owner's graveyard, then create a 2\/2 colorless robot artifact creature token for each card put into a graveyard this way\. sacrifice ~\.?$/i, () => [{ type: 'cageRobots' }, { type: 'sacSelfNow' }]], // Pinnacle Starcage
+  [/^prevent all combat damage that would be dealt to you this turn\. for each 1 damage prevented this way, create a 2\/1 white and black inkling creature token with flying\.?$/i, () => [{ type: 'fogMe', ink: true }]], // Inkshield
+  [/^exile target enchantment\. if the exiled card is a god card, search its controller's graveyard, hand, and library for any number of cards with the same name as that card and exile them\. then that player shuffles\.?$/i, () => [{ type: 'exile', target: { types: ['enchantment'], controller: null, count: 1, upTo: false } }, { type: 'godPurge' }]], // Deicide
+  [/^until end of turn, if a creature would enter and it wasn't cast, exile it instead\. draw a card\.?$/i, () => [{ type: 'moonlight' }, { type: 'draw', n: 'a', who: 'you' }]], // Hallowed Moonlight
   // ---- v1.177 (fixer A, part 3) ---- the battles' own wordings
   [/^exile cards from the top of your library until you exile two nonland cards with mana value (\d+) or less\. you may cast one of those two cards without paying its mana cost\. put one of them into your hand\. then put the other cards exiled this way on the bottom of your library in a random order\.?$/i, (m) => [{ type: 'alaraDig', max: +m[1] }]], // Invasion of Alara
   [/^search your library, graveyard, and\/or outside the game for an? ([a-z ]+) card you own, reveal it, and put it into your hand\. if you search your library this way, shuffle\.?$/i, (m) => [{ type: 'tutorGy', filter: m[1].toLowerCase(), maxMv: null, dest: 'hand', tapped: false }]], // Invasion of Arcavios (no cards outside the game in Commander)
@@ -2538,6 +2561,7 @@ function parseEffectText0(text, depth = 0) {
     else if ((mx = /,? where x is (?:~|this creature)'s toughness$/.exec(s))) { xCount = '@selfToughness'; s = s.slice(0, mx.index); }
     else if ((mx = /,? where x is that spell's mana value$/.exec(s))) { xCount = '@spellMv'; s = s.slice(0, mx.index); }
     else if ((mx = /,? where x is that (?:creature|enchantment|artifact|permanent|card|land)'s mana value$/.exec(s))) { xCount = '@prevMv'; s = s.slice(0, mx.index); } // v1.112: Aura Mutation, Hoard-Smelter Dragon
+    else if ((mx = /,? where x is the greatest number of creatures you control that have a creature type in common$/.exec(s)) && /damage to any target/.test(s)) { xCount = '@mostShared'; s = s.slice(0, mx.index); } // v1.177 (fixer A): Basalt Ravager
     else if ((mx = /,? where x is the number of opponents you attacked this turn$/.exec(s))) { xCount = '@oppsAttacked'; s = s.slice(0, mx.index); }
     else if ((mx = /,? where x is the discarded card's mana value$/.exec(s))) { xCount = '@discardedMv'; s = s.slice(0, mx.index); }
     else if ((mx = /,? where x is the mana value of the permanent exiled this way$/.exec(s))) { xCount = '@exiledPermMv'; s = s.slice(0, mx.index); } // v1.171: Ruinous Intrusion
@@ -3740,6 +3764,7 @@ export function parseCond(c) {
   if (/^that player attacked you during their last turn$/.test(c)) return { k: 'thatAttackedYou' };
   if ((m = /^you revealed an? (\w+) card or controlled an? (\w+) as you cast (?:~|this spell)$/.exec(c))) return { k: 'kindredAtCast', subtype: m[1] };
   if (/^(?:the player|that player|they) can't$/.test(c)) return { k: 'notDid' };
+  { const am = /^you had an? ([a-z]+) or ([a-z]+) enter the battlefield under your control this turn$/.exec(c); if (am && isSubtype(am[1]) && isSubtype(am[2])) return { k: 'enteredAny', subs: [am[1], am[2]] }; } // v1.177 (fixer A): Cleaving Reaper
   if (/^you haven't been dealt combat damage since your last turn$/.test(c)) return { k: 'unhitSince' }; // v1.177 (fixer A): Marchesa, Resolute Monarch
   if (/^~ attacked this turn$/.test(c)) return { k: 'selfAttacked' };
   if (/^you have a full party$/.test(c)) return { k: 'fullParty' };
@@ -4435,6 +4460,8 @@ export function parseAbilities(def) {
   }
   for (let para of paras) {
     const raw = para;
+    const hm177 = /^((?:[a-z ]+, )*)hexproof from (planeswalkers|monocolored|multicolored|white|blue|black|red|green|instants|artifacts)\.?$/i.exec(stripReminder(para)); // v1.177 (fixer A): Eradicator Valkyrie, General Ferrous Rokiric
+    if (hm177) { (def.hexFrom ||= []).push(hm177[2].toLowerCase().replace(/s$/, '')); const kk = hm177[1].toLowerCase().split(', ').map((z) => z.trim()).filter(Boolean); if (kk.every((k) => KEYWORDS.includes(k))) { kk.forEach((k) => kws.add(k)); continue; } }
     para = stripAbilityWord(para);
     let lower = stripReminder(para).toLowerCase();
     // Keyword lines whose cost contains commas ("Flashback—{1}{R}, Pay 3 life").
@@ -4616,6 +4643,7 @@ export function parseAbilities(def) {
     if (/^you may have ~ enter as a copy of any creature card in your graveyard that was put there from the battlefield this turn, except (?:her|his|its) name is ~ and (?:she's|he's|it's) a legendary trill in addition to (?:her|his|its) other types\.?$/.test(lower)) { def.statics.push({ kind: 'cloneEnter', what: 'gyDied', except: { legendary: true, subs: ['Trill'], keepName: true }, text: raw }); continue; } // Ezri Dax
     if (/^as ~ enters, you may have it become a copy of any creature on the battlefield until end of turn, except it has haste\.?$/.test(lower)) { def.statics.push({ kind: 'cloneEnter', what: 'creature', eot: true, except: { kws: ['haste'] }, text: raw }); continue; } // Cursed Mirror
     if (/^as ~ enters, you may exile two creature cards from graveyards\. if you do, it enters as a copy of one of those cards with a number of additional \+1\/\+1 counters on it equal to the power of the other card\.?$/.test(lower)) { def.statics.push({ kind: 'cloneEnter', what: 'mimeoplasm', text: raw }); continue; }
+    if (/^whenever a land you control enters, if ~ is in your graveyard and it's your turn, you may cast it from your graveyard this turn\.?$/.test(lower.replace(/^landfall — /, ''))) { def.triggers.push({ on: [{ event: 'etb', scope: 'you', types: ['land'], fromGy: true }], optional: false, oncePerTurn: false, effects: [{ type: 'gyCastNow' }], unhandled: [], text: raw }); continue; } // Skyclave Shade
     if (/^as long as ~ is on the battlefield, it's a land in addition to its other types\.?$/.test(lower)) { def.landOnBf = true; continue; } // v1.177 (fixer A): Awakened Skyclave
     if (/^as ~ enters, remove all counters from all permanents\. ~ enters with a \+1\/\+1 counter on it for each counter removed this way\.?$/.test(lower)) { def.flags.eatCounters = true; continue; } // Thief of Blood
     if (/^as ~ enters, roll x (?:d6|six-sided dice)\. (?:it|~) enters with a number of \+1\/\+1 counters on it equal to the total of those results\.?$/.test(lower)) { def.flags.rollXd6 = true; continue; } // Neverwinter Hydra
@@ -4893,6 +4921,7 @@ export function parseAbilities(def) {
   if (def.loseNextEnd && def.spell) def.spell.effects.unshift({ type: 'loseNextEnd' }); // before "End the turn" (which stops the rest)
   // Scryfall keyword list covers abilities we did not see in text (e.g. granted by type).
   for (const k of (def.scryKeywords || [])) if (KEYWORDS.includes(k)) kws.add(k);
+  if (def.hexFrom && !/(?:^|\n|, )hexproof(?! from)/i.test(text)) kws.delete('hexproof'); // v1.177 (fixer A): "hexproof from …" isn't hexproof
   def.keywords = kws;
   if (def.kw.overload && def.spell) {
     const lines = selfRefText(stripReminder(def.oracle || ''), def.name).split('\n').filter((x) => !/^overload/i.test(x.trim()));
@@ -5124,6 +5153,7 @@ function parseTriggerWhole(p) {
   if ((m = new RegExp(`^whenever ${SELF} (blocks or becomes blocked by a creature|becomes blocked by a creature), (.+)$`).exec(l))) { const tr = trig(m[1].startsWith('blocks or') ? [{ event: 'blocks', self: true }, { event: 'blockedBy', self: true }] : { event: 'blockedBy', self: true }, m[2]); for (const e of tr.effects || []) { if (e.type === 'damage' && e.who === 'subject') e.who = 'thatPerm'; if (e.who === 'prevController') e.who = 'thatPermCtl'; } if (!(tr.effects || []).some((e) => e.who === 'subject' || e.onPrev)) return tr; }
   if ((m = new RegExp(`^whenever ${SELF} (blocks or becomes blocked|blocks(?: a creature)?|becomes blocked(?: by a creature)?), (.+)$`).exec(l))) return trig(m[1].startsWith('blocks or') ? [{ event: 'blocks', self: true }, { event: 'blocked', self: true }] : m[1].startsWith('blocks') ? { event: 'blocks', self: true } : { event: 'blocked', self: true }, m[2]);
   if ((m = new RegExp(`^whenever ${SELF} attacks(?: or blocks)?, (.+)$`).exec(l))) return trig({ event: 'attacks', self: true }, m[1]);
+  if ((m = /^whenever ~ and at least one other creature token attack, (.+)$/.exec(l))) return trig({ event: 'attacks', self: true, withToken: true }, m[1]); // v1.177 (fixer A): Valor's Reach Tag Team
   if ((m = new RegExp(`^whenever ${SELF} deals? combat damage to a player or battle, (.+)$`).exec(l))) return trig({ event: 'combatDamage', self: true, orBattle: true }, m[1]); // v1.177 (fixer A)
   if ((m = new RegExp(`^whenever ${SELF} deals? combat damage to a player(?: or battle)?, (.+)$`).exec(l))) return trig({ event: 'combatDamage', self: true }, m[1]);
   // ---- Captain America, Team Leader deck (v1.110) ----
@@ -6278,6 +6308,7 @@ function parseStatic(l) {
   if (/^spells your opponents cast that target you or a permanent you control cost \{2\} more to cast$/.test(l)) return { kind: 'targetSpellTax', n: 2, all: true }; // Monastery Siege
   if (/^~ has protection from the chosen colou?r$/.test(l)) return { kind: 'selfKeyword', keywords: ['prot:@chosen'] }; // Voice of All
   if (/^~ has protection from the chosen player$/.test(l)) return { kind: 'selfKeyword', keywords: ['prot:@player'] }; // True-Name Nemesis
+  if ((lm177 = /^if an ability of an? ([a-z]+) or another ([a-z]+) you control triggers, that ability triggers an additional time$/.exec(l)) && isSubtype(lm177[1]) && isSubtype(lm177[2])) return { kind: 'subsTwice', sub: lm177[1], other: lm177[2] }; // v1.177 (fixer A): Harmonic Prodigy
   if (/^if a triggered ability of another creature you control of the chosen type triggers, it triggers an additional time$/.test(l)) return { kind: 'chosenTwice' }; // v1.168: Roaming Throne
   if ((m = /^as long as the top card of your library is an? ([a-z]+) card, ~ has all activated abilities of that card$/.exec(l)) && isSubtype(m[1])) return { kind: 'topAbilities', sub: m[1] }; // Conspicuous Snoop
   if (/^if you would draw a card except the first one you draw in each of your draw steps, draw two cards instead$/.test(l)) return { kind: 'drawDouble' }; // Alhammarret's Archive
