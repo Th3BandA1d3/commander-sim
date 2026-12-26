@@ -132,6 +132,8 @@ export function manaSources(game, player, opts = {}) {
       // v1.154: Mirari's Wake, Zendikar Resurgent — your lands only, one more mana of any type the land made.
       for (const q of player.battlefield) for (const st of q.def.statics) if (st.kind === 'yourManaFlare' && best.units.length) best = { ...best, same: best.same === best.units.length && best.same ? best.same + 1 : best.same, units: [...best.units, [...new Set(best.units.flat())]] };
       for (const st of all) if (st.kind === 'extraLandManaAll' && game.hasSubtype(p, st.sub)) best = { ...best, units: [...best.units, [st.color]] }; }
+    if (best.a.cost.tap && best.units.length && !game.isLand(p)) for (const q of player.battlefield) for (const st of q.def.statics) if (st.kind === 'nonlandFlare') best = { ...best, units: [...best.units, [...new Set(best.units.flat())]] }; // v1.174: Kinnan
+    if (best.a.cost.tap && best.units.length && player.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'creatureMana')) && game.isCreature(p)) for (const q of player.battlefield) for (const st of q.def.statics) if (st.kind === 'creatureMana') best = { ...best, units: [...best.units, [st.color]] }; // v1.174: Badgermole Cub
     // Conversion / Evil Presence-style (v1.122): "All Mountains are Plains" — those lands tap for the new type's color instead.
     if (best.a.cost.tap && game.isLand(p)) for (const q of game.allPerms()) for (const st of q.def.statics) if (st.kind === 'landBecomes' && game.hasSubtype(p, st.from)) best = { ...best, units: best.units.map(() => [st.color]) };
     // Evil Presence / Phantasmal Terrain (v1.123): the enchanted land taps for its new type's color.
