@@ -10147,6 +10147,12 @@ if (haveRD) {
     [g, a, b] = start(); const it = (d) => ({ kind: 'spell', controller: b, card: g.makeCard(d, b), chosen: { effects: [], targets: [] } }); assert.ok(!g.uncounterable(it(bear('C')))); await onField(g, a, R("Gaea's Herald")); assert.ok(g.uncounterable(it(bear('C')))); assert.ok(!g.uncounterable(it(R('Lightning Bolt'))));
     [g, a, b] = start(); for (let i = 0; i < 9; i++) inZone(g, a, R('Forest'), 'library'); const cm = [...a.command, ...a.battlefield].find((c) => c.isCommander); assert.ok(cm); l = a.life; await eff(g, a, null, R('Stinging Study').spell.effects); assert.equal(a.hand.length, cm.def.cmc); assert.equal(a.life, l - cm.def.cmc);
   });
+  // ---- v1.177 (supervisor: the joined code) ----
+  await test("v1.177 joined: attacking a Battle is never taxed by its protector's Norn's Annex or Propaganda; two cards stay Manual", async () => {
+    for (const siege of [true, false]) { const [g, a, b] = start(); g.turn = 3; a.isAI = true; a.life = 40; const s = await onField(g, a, R('Invasion of Belenon')); s.flags.protector = g.players.indexOf(b); await onField(g, b, R('Propaganda')); await onField(g, b, R("Norn's Annex")); const c = await onField(g, a, bear('C', '3', '3')); c.sick = false; for (const q of [...a.battlefield]) if (q.def.isLand) q.tapped = true;
+      if (siege) assert.equal(g.guardOf(s), b); const l = a.life; const d0 = s.counters.defense; over(a, { attackers: async () => [{ attacker: c, defender: b, pw: siege ? s : null }], declareAttackers: async () => [{ attacker: c, defender: b, pw: siege ? s : null }], chooseAttackers: async () => [{ attacker: c, defender: b, pw: siege ? s : null }] }); g.active = g.players.indexOf(a); const lb = b.life; await g.combatPhase(a); assert.equal(a.life, l); assert.equal(b.life, lb); assert.equal(s.counters.defense, siege ? d0 - 3 : d0); }
+    for (const n of ['Phyrexian Totem', 'Dwalin, Weaponmaster']) assert.equal(unhandledOf(real(n)).length, 1);
+  });
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

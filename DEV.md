@@ -750,6 +750,15 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - New activation costs: "Discard a <type> card", "Reveal a <colour> card in your hand", "Return two <type>s you control".
 - Tests: tests/tokens.mjs "v1.156".
 
+## v1.177: Battles, every Class level, popular cards (fifth agent-team round)
+- Battles (310): `counters.defense`, `flags.protector` (index in g.players), `guardOf(p)` = who defends a permanent (the protector for a battle, else its controller), `chooseProtector`. In combat a battle is `a.pw`, so check `a.pw.def.types.includes('battle')` where only planeswalkers are meant. Attack taxes, "attacks a player" triggers and Hellrider-style damage skip battles. At 0 defense the back is cast for free.
+- Card data: `defense` comes from Scryfall; tools/forge_import.mjs writes it too; a fallback table covers decks saved earlier.
+- Classes: an unread line at any level counts as unread. 32 of the 33 paper Classes play right at every level; Ninja Teen's level 3 stays Manual.
+- LOST 2 against v1.176 (Ninja Teen, Advanced Floral Invocations) is that honest count.
+- Read but Manual: Phyrexian Totem, Dwalin, Weaponmaster (list in makeDef, "v1.177").
+- Known gaps: The Battle of Dragon Brothers stays Manual (two-sided Saga); Willbender and Mizzium Meddler aren't offered against abilities; Battles weren't tried in an online game; Rukh Egg's delayed token isn't saved in the middle of a turn.
+- Checked in a real browser at phone size: the Battle shows its defense and protector, and can be picked as the attack target.
+
 ## v1.176: popular one-sentence cards and two-sided cards with an unread back (fourth agent-team round)
 - Two fixers and two testers, split by the 5-hour usage limit into two parts. The list: Commander-legal cards with one unread sentence, ranked by Forge's deck lists and reprints; then backs with an unread line.
 - Built for every card that uses them: Craft (it was stored but never offered), printed Rebound, [-X] loyalty abilities ask for X, "when this dies" on a back face.

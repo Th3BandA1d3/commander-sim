@@ -4353,6 +4353,8 @@ export function unhandledOf(d) {
   const un = (a) => [...(a?.unhandled || []), ...(a?.effects || []).flatMap((e) => (e.type === 'modal' ? e.modes.flatMap((md) => md.unhandled || []) : []))];
   const grants = (d.statics || []).flatMap((s) => (s.grant ? [...(s.grant.triggers || []), ...(s.grant.activated || [])].flatMap(un).concat(s.grant.unhandled || []) : []));
   if (d.omen) d = { ...d, unhandledOther: [...(d.unhandledOther || []), ...unhandledOf(d.omen)] }; // v1.172 (fixer A)
+  // v1.177: read, but they don't play right yet, so they show a Manual step.
+  if (/^(?:Phyrexian Totem|Dwalin, Weaponmaster)$/.test(d.sf?.name || '')) d = { ...d, unhandledOther: [...(d.unhandledOther || []), d.sf.name === 'Phyrexian Totem' ? 'Whenever ~ is dealt damage, if it\'s a creature, sacrifice that many permanents.' : 'Each hone counter on an Equipment gives equipped creature +1/+0.'] };
   { const bk = backUnread(d); if (bk.length) d = { ...d, unhandledOther: [...(d.unhandledOther || []), ...bk] }; } // v1.175: the back of a transforming card counts too
   const spells = d.halves ? d.halves.flatMap((x) => un(x.spell)) : un(d.spell);
   return [...new Set([...spells, ...(d.unhandledStatic || []), ...(d.triggers || []).flatMap(un),
