@@ -4189,6 +4189,12 @@ export function makeDef(sf, opts = {}) {
     const extra = []; for (const m of def.oracle.matchAll(/^LEVEL (\d+)/gm)) { const d = makeDef(sf, { ...opts, noLevelScan: true }); d.level = +m[1]; parseAbilities(d); extra.push(...unhandledOf(d)); }
     if (extra.length) def.unhandledOther = [...new Set([...(def.unhandledOther || []), ...extra])];
   }
+  // ---- v1.177 (fixer B, part 1) ---- a Class's higher levels count as its text too: what isn't read there shows as not automated.
+  if (def.isClass && !def.classLevel && !opts.noLevelScan) {
+    const top = Math.max(...[...def.oracle.matchAll(/^\{[^:]+\}:\s*level (\d+)\s*$/gim)].map((m) => +m[1]), 1);
+    const extra = unhandledOf(makeDef({ ...sf, oracle_id: `${sf.oracle_id || sf.name}:L${top}` }, { ...opts, noLevelScan: true })); const own = unhandledOf(def); const more = extra.filter((u) => !own.includes(u));
+    if (more.length) def.unhandledOther = [...new Set([...(def.unhandledOther || []), ...more])];
+  }
   { const ep = /^evoke\s*[—-]\s*exile an? (white|blue|black|red|green) card from your hand/im.exec(def.oracle || ''); if (ep) def.evokePitch = COLOR_WORDS[ep[1].toLowerCase()]; } // v1.174: Solitude, Fury, Grief
   return def;
 }

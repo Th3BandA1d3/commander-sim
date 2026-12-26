@@ -9893,6 +9893,20 @@ if (haveRD) {
     const sa = inZone(g, a, R('Sleeper Agent'), 'hand'); await g.moveCard(sa, 'battlefield', { controller: a }); await run2(g); assert.notEqual(sa.controller, a);
     const dd = inZone(g, a, bear('DD'), 'graveyard'); await eff(g, a, null, R('Call a Surprise Witness').spell.effects, []); const w = a.battlefield.find((q) => q.def.name === 'DD'); assert.ok(w); assert.ok(g.hasKw(w, 'flying') && g.hasSubtype(w, 'spirit') && g.hasSubtype(w, 'bear'));
   });
+  // ---- v1.177 (fixer B) ----
+  await test('v1.177 B batch 1: a Class counts as read only when every level is read', async () => {
+    const C = (text) => makeDef({ name: 'Zed Class', oracle_id: 'zc' + text.length, type_line: 'Enchantment — Class', mana_cost: '{1}', oracle_text: text, keywords: [] });
+    assert.deepEqual(unhandledOf(C('You have no maximum hand size.\n{1}: Level 2\nCreatures you control get +1/+1.\n{2}: Level 3\nCreatures you control have haste.')), []);
+    assert.equal(unhandledOf(C('You have no maximum hand size.\n{1}: Level 2\nZorble the frobnicator.\n{2}: Level 3\nCreatures you control have haste.')).length, 1, 'level 2');
+    assert.equal(unhandledOf(C('You have no maximum hand size.\n{1}: Level 2\nCreatures you control have haste.\n{2}: Level 3\nZorble the frobnicator.')).length, 1, 'level 3');
+  });
+  // ---- v1.177 (fixer B) ----
+  await test('v1.177 B batch 1: a Class counts as read only when every level is read', async () => {
+    const C = (text) => makeDef({ name: 'Zed Class', oracle_id: 'zc' + text, type_line: 'Enchantment — Class', mana_cost: '{1}', oracle_text: text, keywords: [] });
+    assert.deepEqual(unhandledOf(C('You have no maximum hand size.\n{1}: Level 2\nCreatures you control get +1/+1.\n{2}: Level 3\nCreatures you control have haste.')), []);
+    assert.equal(unhandledOf(C('You have no maximum hand size.\n{1}: Level 2\nZorble the frobnicator.\n{2}: Level 3\nCreatures you control have haste.')).length, 1, 'level 2');
+    assert.equal(unhandledOf(C('You have no maximum hand size.\n{1}: Level 2\nCreatures you control have haste.\n{2}: Level 3\nZorble the frobnicator.')).length, 1, 'level 3');
+  });
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
