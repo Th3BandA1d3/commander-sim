@@ -2544,6 +2544,7 @@ function parseEffectText0(text, depth = 0) {
   // v1.122: Necrodominance / Dauthi Voidwalker.
   if (/^you may pay any amount of life\. if you do, draw that many cards\.?$/i.test(t)) return { effects: [{ type: 'payLifeDraw' }], unhandled: [] };
   if (/^choose an exiled card an opponent owns with a void counter on it\. you may play it this turn without paying its mana cost\.?$/i.test(t)) return { effects: [{ type: 'dauthiPlay' }], unhandled: [] };
+  { const cd = /^if ([^,.]+), (look at the top [a-z]+ cards of your library\..+)$/is.exec(t); const c0 = cd && parseCond(cd[1].toLowerCase()); const d0 = c0 && parseDig(cd[2]); if (d0) return { effects: [{ ...d0, cond: c0 }], unhandled: [] }; } // v1.180 (fixer B): Sigarda, Champion of Light
   const dig = parseDig(t);
   let fm;
   if (dig) return { effects: [dig], unhandled: [] };
@@ -3277,6 +3278,8 @@ rule(/^~ deals damage equal to that creature's toughness to the creature's contr
 rule(/^~ deals damage to that player equal to the number of (swamp|forest|island|mountain|plains)s? they control$/, (m) => ({ type: 'dmgThatPlayerCount', what: m[1] }));
 rule(/^~ deals (\d+) damage to you unless you pay ((?:\{[^}]+\})+)$/, (m) => ({ type: 'unlessPayDmg', n: +m[1], cost: m[2] }));
 rule(/^unless you pay ((?:\{[^}]+\})+), tap ~ and sacrifice a land of an opponent's choice$/, (m) => ({ type: 'unlessPayHordes', cost: m[1] }));
+rule(/^at the beginning of the next end step, destroy that creature if it attacked this turn$/, () => ({ type: 'atEnd', act: 'destroy', onPrev: true, ifAttacked: true })); // v1.180 (fixer B): Berserk
+rule(/^players can't search libraries this turn$/, () => ({ type: 'noSearchTurn' })); // v1.180 (fixer B): Shadow of Doubt
 rule(/^destroy that creature at the beginning of the next end step$/, () => ({ type: 'atEnd', act: 'destroy', onPrev: true }));
 rule(/^~ becomes an? (\d+)\/(\d+) [a-z]+ artifact creature until end of combat$/, (m) => ({ type: 'animateSelfEOC', p: +m[1], t: +m[2] }));
 rule(/^prevent the next (\d+) damage that would be dealt to you this turn$/, (m) => ({ type: 'preventNextYou', n: +m[1] }));
@@ -4689,7 +4692,7 @@ export const KW_EXPAND = [
   [/^provoke$/, () => '', 'provoke is ignored'],
   [/^sunburst$/, () => '~ enters with a +1/+1 counter or charge counter for each color of mana spent to cast it.'],
   [/^read ahead$/, () => '', 'Sagas start at chapter I'],
-  [/^enlist$/, () => '', 'enlist is ignored'],
+  [/^enlist$/, () => '', 'enlist: as it attacks you may tap another creature to add its power'],
   [/^living metal$/, () => '', 'living metal is ignored'],
   // v1.179 (fixer B): cumulative upkeep {1} (Mystic Remora), {U} (Illusions of Grandeur), {S} (Glacial Plating) is charged: see 'cumUpkeep'
   // v1.125: Firebending N (Avatar): mana on attack. Mana empties when the combat phase ends, which is "until end of combat".
@@ -5016,6 +5019,7 @@ export function parseAbilities(def) {
     if ((m = /^as an additional cost to cast (?:~|this spell), (tap an untapped [a-z]+ you control)\.?$/.exec(lower))) { def.addCost = m[1]; continue; } // v1.170: New Blood
     if ((m = /^as an additional cost to cast (?:~|this spell), (sacrifice a creature with power \d+ or greater|discard a card or pay \d+ life|(?:sacrifice a creature|discard a card) or pay (?:\{[0-9wubrgc]\})+|discard (?:a|one|two) cards?|sacrifice (?:a|an|another) [a-z ]+|sacrifice (?:two|three|four|five) (?:creatures|artifacts|lands|permanents)|pay (\d+|x) life|reveal (?:a|an) [a-z ]+ card from your hand|discard x cards|sacrifice x creatures|discard a card at random|exile x cards from your graveyard|exile (?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|\d+) (?:[a-z]+ )?cards? from your graveyard)\.?$/.exec(lower))) { def.addCost = m[1]; continue; } // v1.129: discard X; exile a creature card from your graveyard
     if (/^(?:~|this spell) can't be countered\.?$/.test(lower)) { def.flags.uncounterable = true; continue; }
+    { const sm = /^as long as ~ is on the stack, spells that target it cost \{(\d+)\} more to cast\.?$/.exec(lower); if (sm) { def.flags.stackTax = +sm[1]; continue; } } // v1.180 (fixer B): Kaervek's Torch
     if (/^(?:~ can be your commander|partner with .*|you have no maximum hand size)\.?$/.test(lower)) { if (/no maximum/.test(lower)) def.flags.noMaxHand = true; continue; }
     if (/^~ attacks each (combat|turn) if able\.?$/.test(lower)) { def.flags.mustAttack = true; continue; }
     if (/^each player may play an additional land on each of their turns\.?$/.test(lower)) { def.statics.push({ kind: 'extraLand', each: true, text: raw }); continue; } // v1.165: Rites of Flourishing, Dictate of the Twin Gods style
@@ -5587,6 +5591,9 @@ function parseTriggerWhole(p) {
   // ---- Captain America, Team Leader deck (v1.110) ----
   if ((m = new RegExp(`^whenever ${SELF} is dealt damage for the first time each turn, (.+)$`).exec(l))) return trig({ event: 'dealtDamage', self: true, firstTime: true }, m[1]);
   if ((m = /^whenever your commander deals combat damage to a player, (.+)$/.exec(l))) return trig({ event: 'combatDamage', scope: 'you', commander: true }, m[1]);
+  // ---- v1.180 (fixer B, part 2) ----
+  if ((m = /^whenever ~ enlists a creature, (.+)$/.exec(l))) return trig({ event: 'enlists', self: true }, m[1]); // Guardian of New Benalia
+  if ((m = /^whenever a creature or planeswalker an opponent controls is dealt excess damage, if an? ([a-z]+), ([a-z]+), or spell you controlled dealt damage to it this turn, (.+)$/.exec(l))) { const r = trig({ event: 'excessDealt', scope: 'opponent', types: ['creature', 'planeswalker'] }, m[3]); return { ...r, effects: r.effects.map((e) => ({ ...e, cond: { k: 'giantWizardHit', subs: [m[1], m[2]] } })) }; } // Aegar, the Freezing Flame
   // Jocasta: returns from the graveyard tapped and attacking when your commander attacks.
   if ((m = /^whenever you attack with your commander, if ~ is in your graveyard, (?:you may )?return (?:it|~) to the battlefield tapped and attacking$/.exec(l))) return { on: [{ event: 'attacks', scope: 'you', commander: true, fromGy: true }], optional: true, oncePerTurn: false, effects: [{ type: 'returnSelfAttacking' }], unhandled: [] };
   if ((m = /^whenever an opponent draws their second card each turn, (.+)$/.exec(l))) return trig({ event: 'draw', scope: 'opponent', nth: 2 }, m[1]);
@@ -6232,6 +6239,11 @@ function parseStatic(l) {
   // ---- v1.180 (fixer B, part 1) ----
   if (/^if an opponent would put one or more counters on a permanent or player, they put half that many of each of those kinds of counters on that permanent or player instead, rounded down$/.test(l)) return { kind: 'counterHalf' }; // Vorinclex, Monstrous Raider
   { const am = /^players can't search libraries\. any player may pay \{(\d+)\} for that player to ignore this effect until end of turn$/.exec(l); if (am) return { kind: 'searchTax', n: +am[1] }; } // Leonin Arbiter
+  // ---- v1.180 (fixer B, part 2) ----
+  if (/^enchanted creature can't be blocked except by creatures with flying or reach$/.test(l)) return { kind: 'attached', p: 0, t: 0, keywords: ['evadeOnly:flyreach'] }; // Canopy Cover
+  if (/^~ can attack players who attacked you during their last turn as though it didn't have defender$/.test(l)) return { kind: 'grudgeAttack' }; // Weathered Sentinels
+  if (/^enchanted (?:creature|permanent) doesn't untap during its controller's untap step if it attacked during its controller's last turn$/.test(l)) return { kind: 'attachedNoUntap', ifAttacked: true }; // Tangle Kelp
+  if (/^(?:as long as enchanted creature is face down, it|enchanted creature) can't be turned face up$/.test(l)) return { kind: 'noFaceUp' }; // Unable to Scream
   if (/^creatures your opponents control can be the targets of spells and abilities as though they didn't have hexproof\. ward abilities of those creatures don't trigger$/.test(l)) return { kind: 'hexWardOff' }; // Nowhere to Run
   if (/^if you would put one or more counters on a permanent or player, put twice that many of each of those kinds of counters on that permanent or player instead$/.test(l)) return { kind: 'counterMult', mult: 2, any: true, global: true, byYou: true }; // Innkeeper's Talent
   if (/^you may play cards exiled with ~, and you may spend mana as though it were mana of any colou?r to cast those spells$/.test(l)) return { kind: 'playExiledWith' }; // Rogue Class
