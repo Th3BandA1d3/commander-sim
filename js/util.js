@@ -52,3 +52,6 @@ export function normName(n) {
 export function escapeHtml(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
+
+// Counters nobody wants on their own permanents or on themselves (#158).
+export const badCounter = (k) => ['m1m1', 'stun', 'age', 'bounty', 'doom', 'blight', 'poison', 'rad'].includes(k);
