@@ -750,6 +750,12 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - New activation costs: "Discard a <type> card", "Reveal a <colour> card in your hand", "Return two <type>s you control".
 - Tests: tests/tokens.mjs "v1.156".
 
+## v1.174: 626 popular cards with one unread sentence, the computer's Auras (third agent-team round)
+- Order of work: one unread sentence first, ranked by how often a card is in Forge's deck lists, Commander decks and reprints (three fixers with separate lists, three testers, one supervisor). NEW 626, LOST 3 (Augmenter Pugilist, Extus, Selfless Glyphweaver: their back face was never castable, honest Manual now), CHANGED 205.
+- `auraBad(def)` decides whether an Aura hurts or steals what it enchants; the computer uses it for casting, choosing a host and returning Auras, and keeps an Aura in hand when there is no good place.
+- General: "player or planeswalker" can target planeswalkers; "costs {N} less if ..." is applied; `evokePitch` (Solitude, Fury, Grief); `altPitch` with life (Force of Will); legendary sorceries need a legendary creature or planeswalker; `cardMatchesText` understands every "non..." word; Auras and equip count as targeting; instant and sorcery backs of modal cards can be cast.
+- Known gaps: 13 modal cards with a permanent on the back (Birgi, Halvar ...) count as automated but that back can't be cast from hand; about 32 "Max speed" cards count as automated but speed is ignored; "costs less if it targets ..." still charges full price without saying so; no untap event (Mesmeric Orb); modes after another effect stay Manual (Common Black Removal).
+
 ## v1.173: Adventures, four precon decks (second agent-team round)
 - Adventures (715) share the Omen code: `def.omen` holds the second half for both, `def.subtypes` says which ('adventure' or 'omen'). `flags.onAdventure` = who may cast the permanent half from exile. `opts.halfOk` in castSpell: free casts (cascade, discover, freeCast ...) ask which half. Rarer free casts (suspend, Rashmi, Scarlet Witch) still offer only the permanent half.
 - `secondHalf(d)` in board.js shows the second half's name, cost, type and text on the card screen.

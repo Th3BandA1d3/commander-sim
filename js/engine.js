@@ -5297,7 +5297,7 @@ export class Game {
     if (!e.searchSeen && SEARCHES.includes(e.type) && !e.forTarget && !e.forPrevCtl && !e.target) {
       const foes = this.allPerms().filter((q) => q.controller !== pl); const four = foes.some((q) => q.def.statics.some((st) => st.kind === 'searchTop4')); const seen = foes.some((q) => q.def.triggers.some((t2) => t2.on?.some((o) => o.event === 'searched')));
       if (four || seen) { const hid = four ? pl.library.splice(0, Math.max(0, pl.library.length - 4)) : []; const sc = this.shuffleCount || 0;
-        try { await this.runEffect({ ...e, searchSeen: true }, ctx); } finally { if (hid.length) { const topC = e.dest === 'top' && (this.shuffleCount || 0) > sc ? pl.library.pop() : null; pl.library.unshift(...hid); if ((this.shuffleCount || 0) > sc) shuffle(pl.library, this.rng); if (topC) pl.library.push(topC); } }
+        try { await this.runEffect({ ...e, searchSeen: true }, ctx); } finally { if (hid.length) { const topC = e.dest === 'top' && (this.shuffleCount || 0) > sc ? pl.library.pop() : null; pl.library.unshift(...hid); if ((this.shuffleCount || 0) > sc) this.shuffleLibrary(pl); if (topC) pl.library.push(topC); } }
         if (seen) this.queueEvent('searched', { player: pl, that: pl }); return; }
     }
     // v1.114: Curses — "that attacking player may …": the attacking player does it (a person is asked; the AI accepts).

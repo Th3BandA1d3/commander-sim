@@ -9278,9 +9278,14 @@ if (haveRD) {
     const sol = inZone(g, a, R('Solitude'), 'hand'); a.isAI = false; const ev = () => g.legalActions(a).find((x) => x.card === sol && x.flashback === 'evoke'); assert.ok(!ev(), 'no other white card'); const wc = inZone(g, a, R('Serra Angel'), 'hand'); const act = ev(); assert.ok(act); a.isAI = true; await g.castSpell(a, sol, { flashback: 'evoke' }); await run2(g); assert.equal(wc.zone, 'exile'); assert.equal(sol.zone, 'graveyard'); assert.ok(t1.zone === 'exile' || f.zone === 'exile');
     const pg = inZone(g, a, R("Primevals' Glorious Rebirth"), 'hand'); for (let i = 0; i < 4; i++) { await onField(g, a, R('Plains')); await onField(g, a, R('Swamp')); } const can = () => g.legalActions(a).some((x) => x.card === pg); assert.ok(!can()); const kin = await onField(g, a, R('Kinnan, Bonder Prodigy')); assert.ok(can()); await g.moveCard(kin, 'exile');
     const cc = inZone(g, a, R('Creeping Chill'), 'library'); if (a.library[a.library.length - 1] !== cc) { a.library.splice(a.library.indexOf(cc), 1); a.library.push(cc); } const l0 = b.life; await g.millNow(a, 1); await run2(g); assert.equal(b.life, l0 - 3); assert.equal(cc.zone, 'exile');
-    const v = await onField(g, b, bear('Victim', '6', '6')); const cb = inZone(g, a, R('Common Black Removal'), 'hand'); await g.castSpell(a, cb, { free: true }); await run2(g); assert.equal(v.zone, 'graveyard');
+    assert.ok(unhandledOf(real('Common Black Removal')).length > 0);
     assert.ok(unhandledOf(real('Price of Betrayal')).length > 0); const bk = R('Basri Ket').loyaltyAbilities[1].effects[0]; const td = makeDef({ name: 'E', type_line: 'Enchantment', oracle_text: bk.text, mana_cost: '', cmc: 0, colors: [] }); assert.equal(td.triggers[0].on[0].event, 'youAttack'); assert.ok(td.triggers[0].effects[0].countAtk);
     g.combat = { attackers: [{ attacker: m1, defender: b, blockers: [] }] }; const n0 = a.battlefield.length; await g.runEffects(td.triggers[0].effects, { source: m1, controller: a, targets: [] }); assert.equal(a.battlefield.length, n0 + 1); g.combat = null;
+  });
+
+  await test('v1.174 Blood Moon: nonbasic lands make only red while it is in play, and are normal again when it leaves', async () => {
+    const [g, a, b] = start(); g.turn = 2; for (const q of g.players) for (const c of [...q.battlefield]) await g.moveCard(c, 'exile'); await onField(g, a, R('Hallowed Fountain')); await onField(g, a, R('Forest')); const pay = (c) => g.canAfford(a, parseCost(c));
+    for (const l of a.battlefield) l.tapped = false; assert.ok(pay('{U}') && !pay('{R}')); const bm = await onField(g, b, R('Blood Moon')); await g.checkSBA(); assert.ok(pay('{R}') && !pay('{U}') && pay('{G}')); await g.destroy(bm); await run2(g); await g.checkSBA(); assert.ok(pay('{U}') && !pay('{R}'));
   });
 }
 

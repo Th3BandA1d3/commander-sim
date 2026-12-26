@@ -2181,7 +2181,7 @@ function parseEffectText0(text, depth = 0) {
       const modes = lines.map((x) => { const mm = /^\+ ?((?:\{[^}]+\})+) — (.+)$/.exec(x); return { text: `${mm[1]} — ${mm[2]}`, cost: mm[1], ...parseEffectText(mm[2], depth + 1) }; });
       return { effects: [{ type: 'modal', modes, pick: -1, spree: true }], unhandled: [] };
     } }
-  { const cb = /^choose one\. ([^•]+?), then —\s*(•[\s\S]+)$/i.exec(t.trim()); if (cb) { const x = parseEffectText(cb[1] + '.'), y = parseEffectText('Choose one — ' + cb[2]); return { effects: [...x.effects, ...y.effects], unhandled: [...x.unhandled, ...y.unhandled] }; } } // v1.174: Common Black Removal
+  if (/^choose one\. [^•]+?, then —/i.test(t.trim())) return { effects: [], unhandled: [t.trim()] }; // v1.174: Common Black Removal: modes after another effect aren't supported
   if (/choose (one|two|three|one or more|one or both|any number)\b[^•]*•/i.test(t)) {
     const [head, ...rest] = t.split('•').map((s) => s.trim());
     // Named modes ("• Jump Kick — Destroy target artifact."): the name is flavour, the rules text follows the dash.
