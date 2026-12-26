@@ -524,6 +524,13 @@ rule(/^(?:you may )?gain 1 life for each of that spell's colors$/, () => ({ type
 rule(/^station ~$/, () => ({ type: 'station' }));
 // A first paragraph read as a whole, then the rest of the spell (null when the rest isn't understood).
 const withRest = (rest, first) => { const t = (rest || '').trim(); if (!t) return first; const r = parseEffectText(t); return r.effects.length && !r.unhandled.length ? [...first, ...r.effects] : null; };
+// ---- v1.177 (fixer B, part 5) ----
+// ---- v1.177 (fixer B, part 4) ----
+rule(/^each opponent sacrifices a creature or planeswalker with the greatest mana value among creatures and planeswalkers they control$/, () => ({ type: 'edict', who: 'opponents', filter: { types: ['creature', 'planeswalker'] }, greatestMv: true })); // Flare of Malice
+rule(/^(?:you may )?exile any number of non-([a-z]+) creatures you control until ~ leaves the battlefield$/, (m) => (isSubtype(m[1]) ? { type: 'exileOwnUntil', creNot: m[1] } : null)); // Glorious Protector
+rule(/^enchanted player mills x cards, where x is the number of cards put into their graveyard from anywhere this turn$/, () => ({ type: 'fraySanity' })); // Fraying Sanity
+rule(/^(?:you may )?put an? ([a-z]+)(?: or ([a-z]+))? card from your graveyard onto the battlefield$/, (m) => { const of = [m[1], m[2]].filter(Boolean); return of.every((w) => isSubtype(w) || w === 'tyvar' || ['creature', 'artifact', 'enchantment', 'land', 'planeswalker'].includes(w)) ? { type: 'raiseOne', of } : null; }); // Harald Unites the Elves
+rule(/^(?:you may )?change ~'s base power to 1 plus the greatest power among other creatures you control until end of turn$/, () => ({ type: 'arniPower' })); // Arni Brokenbrow
 // ---- v1.177 (fixer B, part 3) ----
 rule(/^when it deals excess damage this way, destroy target artifact or enchantment an opponent controls with mana value less than or equal to that amount of excess damage$/, () => ({ type: 'infernoExcess' })); // Unleash the Inferno
 rule(/^you get an emblem with "if a source would deal damage to you or a planeswalker you control, prevent all but 1 of that damage\.?"$/, () => ({ type: 'emblem', emblem: 'steadfast', text: 'If a source would deal damage to you or a planeswalker you control, prevent all but 1 of that damage.' })); // Ajani Steadfast
@@ -542,7 +549,7 @@ rule(/^each player creates (an? (?:food|treasure|clue|blood|map|junk) token)$/, 
 rule(/^(up to one target creature|target creature) blocks it this combat if able$/, (m) => ({ type: 'blockSubject', target: parseTarget(m[1]) })); // Fighter Class
 rule(/^that spell deals damage to each opponent equal to the number of instant and sorcery spells you've cast this turn$/, () => ({ type: 'spellBurst' })); // Sorcerer Class
 rule(/^if mana from a treasure was spent to cast it, ~ deals damage equal to that spell's mana value to each opponent$/, () => ({ type: 'damage', n: 'x', who: 'eachOpponent', xCount: '@castMv', cond: { k: 'castTreasure' } })); // Alchemist's Talent
-rule(/^create a colorless equipment artifact token named ([a-z' ]+) with "(equipped creature [^"]+?)\.?" and equip (\{\d+\})$/, (m) => { const name = m[1].replace(/\b[a-z]/g, (z) => z.toUpperCase()); return { type: 'namedGear', name, text: `${m[2][0].toUpperCase()}${m[2].slice(1)}.\nEquip ${m[3]}` }; }); // Blacksmith's Talent
+rule(/^create a colorless equipment artifact token named ([a-z' ]+) with "(equipped creature [^"]+?)\.?" and equip (\{\d+\})$/, (m) => { const name = m[1].replace(/\b[a-z]/g, (z) => z.toUpperCase()); const text = `${m[2][0].toUpperCase()}${m[2].slice(1)}.\nEquip ${m[3]}`; let d = null; try { d = makeDef({ name, type_line: 'Token Artifact — Equipment', oracle_text: text, mana_cost: '', cmc: 0, colors: [], color_identity: [], keywords: ['Equip'], oracle_id: `gear?:${name}` }, { noOverride: true }); } catch { return null; } return unhandledOf(d).length ? null : { type: 'namedGear', name, text }; }); // Blacksmith's Talent
 // ---- v1.176 (fixer A, part 6) ---- more backs
 rule(/^(?:then )?if there are (\w+) or more ([a-z]+) counters on it, enchanted player loses the game$/, (m) => ({ type: 'curseLoss', n: wordToNum(m[1], 3), kind: m[2] })); // Sinner's Judgment
 rule(/^if ~ didn't attack this turn, tap ~, then transform it$/, () => { const cond = { k: 'not', c: { k: 'selfAttacked' } }; return [{ type: 'tapAndTurn', cond }]; }); // Homicidal Brute
@@ -1828,6 +1835,10 @@ rule(/^(?:you may )?search your library for (?:a|up to \w+) cards? named ~, reve
 rule(new RegExp(`^exile the top (?:${NUM} )?cards? of (that player's|target player's|target opponent's|each opponent's|defending player's) library$`), (m) => { const w = m[2].replace(/'s$/, ''); const e = { type: 'exileTopOf', n: m[1] || 1, who: EXILE_TOP_WHO[w] }; if (e.who === 'target') e.target = { playersOnly: true, count: 1, ...(w === 'target opponent' ? { opponentOnly: true } : {}) }; return e; });
 
 const WHOLE = [
+  [/^you draw x cards and you lose x life, where x is the mana value of a commander you own on the battlefield or in the command zone\.?$/i, () => [{ type: 'stingingStudy' }]], // v1.177 (fixer B, part 5): Stinging Study
+  // ---- v1.177 (fixer B, part 4) ----
+  [/^exile the top card of that player's library\. you may play that card for as long as it remains exiled, and you may spend mana as though it were mana of any color to cast it\.?$/i, () => [{ type: 'predExile', open: true }]], // Cunning Rhetoric
+  [/^enchanted player mills x cards, where x is the number of cards put into their graveyard from anywhere this turn\.?$/i, () => [{ type: 'fraySanity' }]], // Fraying Sanity
   // ---- v1.177 (fixer B, part 3) ----
   [/^(?:you may )?search your library for up to two artifact, creature, and\/or enchantment cards with mana value (\d+) or less, reveal them, put them into your hand, then shuffle\.?$/i, (m) => [{ type: 'gearSearch', n: 2, maxMv: +m[1], types: ['artifact', 'creature', 'enchantment'] }]], // Brightglass Gearhulk
   // ---- v1.177 (fixer B, part 2) ----
@@ -4723,6 +4734,8 @@ export function parseAbilities(def) {
     if ((m = /^creature spells you cast of the chosen type cost \{(\d+)\} less to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costReduce', filter: '@chosen', n: +m[1], text: raw }); continue; }
     // v1.71: Cloud Key, Semblance Anvil, Helm of Awakening.
     if ((m = /^spells you cast of the chosen type cost \{(\d+)\} less to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costReduce', filter: '@chosenCardType', n: +m[1], text: raw }); continue; }
+    // ---- v1.177 (fixer B, part 4) ----
+    if ((m = /^you may pay ((?:\{[wubrgc0-9]\})+) rather than pay (?:~|this spell)'s mana cost if there are (\w+) or more creatures on the battlefield\.?$/.exec(lower)) && wordToNum(m[2], 0)) { def.altMana = m[1].toUpperCase(); def.altManaIf = { k: 'creOnBf', min: wordToNum(m[2], 13) }; continue; } // Blasphemous Edict
     // ---- v1.177 (fixer B, part 3) ----
     if (/^(?:~|this spell) costs \{x\} less to cast, where x is the total amount of noncombat damage dealt to your opponents this turn\.?$/.test(lower)) { def.selfReduce = { per: '@noncombatToOpps', n: 1 }; continue; } // Chandra's Incinerator
     if (/^if damage would be dealt to ~, prevent that damage\. when damage is prevented this way, ~ deals that much damage to any other target\.?$/.test(lower)) { def.statics.push({ kind: 'dmgRule', op: 'prevent', to: 'self', tell: true, text: raw }); def.triggers.push({ ...parseTrigger('When damage is prevented this way, ~ deals that much damage to any other target.'), text: raw }); continue; } // Phyrexian Vindicator
@@ -5082,6 +5095,13 @@ function parseTriggerWhole(p) {
   let l = p.toLowerCase().replace(/\.$/, '');
   let m;
   if ((m = /^whenever one or more creatures you control (?:each )?with power greater than its base power deals? combat damage to a player, (.+)$/.exec(l))) return trig({ event: 'combatDamageOnce', scope: 'you', types: ['creature'], pumped: true }, m[1]); // v1.177 (fixer B): Kutzil
+  // ---- v1.177 (fixer B, part 5) ----
+  if ((m = /^whenever one or more other creatures you control leave the battlefield without dying, (.+)$/.exec(l))) return trig({ event: 'leaves', scope: 'you', types: ['creature'], other: true, batch: true, toZones: ['hand', 'exile', 'library', 'command'] }, m[1]); // Dour Port-Mage
+  // ---- v1.177 (fixer B, part 4) ----
+  if ((m = /^whenever a creature dealt damage by (?:enchanted|equipped) creature this turn dies, put a \+1\/\+1 counter on that creature$/.exec(l))) return { ...trig({ event: 'dies', types: ['creature'], dmgByHost: true }, 'draw a card'), effects: [{ type: 'counters', n: 'a', who: 'attached' }] }; // Vampiric Embrace
+  if ((m = /^whenever an opponent attacks a planeswalker you control with one or more creatures, (.+)$/.exec(l))) return trig({ event: 'pwAttacked' }, m[1]); // Oath of Kaya
+  if ((m = /^whenever an opponent attacks you and\/or one or more planeswalkers you control, (.+)$/.exec(l))) return trig({ event: 'attackedN', min: 1 }, m[1]); // Cunning Rhetoric
+  if ((m = /^whenever an opponent attacks you with two or more creatures, draws their second card each turn, or casts their second spell each turn, (.+)$/.exec(l))) { const c = parseTrigger('whenever an opponent casts their second spell each turn, draw a card'); const r = c && trig([{ event: 'attackedN', min: 2, meOnly: true }, { event: 'draw', scope: 'opponent', nth: 2 }, ...c.on], m[1]); return r || null; } // Trouble in Pairs
   // ---- v1.177 (fixer B, part 3) ----
   if ((m = /^whenever a creature you control or a creature spell you control becomes the target of a spell or ability an opponent controls, (.+)$/.exec(l))) return trig([{ event: 'becameTarget', scope: 'you', types: ['creature'] }, { event: 'creSpellTargeted', scope: 'you' }], m[1]); // Surrak, Elusive Hunter
   if ((m = /^whenever ~ or an instant or sorcery spell you control deals damage to a player, (.+)$/.exec(l))) return trig([{ event: 'playerDamaged', scope: 'any', srcSelf: true }, { event: 'playerDamaged', scope: 'any', srcCtl: 'you', srcIs: 'spell' }], m[1]); // Syr Carah
@@ -5692,6 +5712,9 @@ function parseStatic(l) {
   if ((m = /^creatures without (flying|first strike|trample|haste) can't attack$/.exec(l))) return { kind: 'onlyKwAttack', kws: [m[1]] }; // Moat
   if ((m = /^if an? (?:([a-z]+) )?source you control would deal damage to a permanent or player, it deals (double|triple) that damage(?: to that permanent or player)? instead$/.exec(l)) && (!m[1] || isSubtype(m[1]))) return { kind: 'dmgRule', op: 'mult', k: m[2] === 'triple' ? 3 : 2, by: 'you', ...(m[1] ? { sub: m[1] } : {}), to: 'any' }; // Calamity Bearer, City on Fire
   if ((m = /^if a (white|blue|black|red|green) or artifact source you control would deal damage to an opponent or a permanent an opponent controls, it deals that much damage plus (\d+) instead$/.exec(l))) return { kind: 'dmgRule', op: 'plus', k: +m[2], by: 'you', color: COLOR_WORDS[m[1]], orArt: true, to: 'oppAll' }; // Mechanized Warfare
+  // ---- v1.177 (fixer B, part 5) ----
+  if (/^if a source you control would deal noncombat damage to an opponent or a permanent an opponent controls, it deals double that damage to that player or permanent instead$/.test(l)) return { kind: 'dmgRule', op: 'mult', k: 2, by: 'you', to: 'oppAll', noncombat: true }; // Solphim
+  if (/^creature spells can't be countered$/.test(l)) return { kind: 'creSpellsSafe' }; // Gaea's Herald
   // ---- v1.177 (fixer B, part 3) ----
   if (/^if a spell or ability would cause its controller to gain life, that player loses that much life instead$/.test(l)) return { kind: 'rainOfGore' }; // Rain of Gore
   if (/^creatures can't attack you or planeswalkers you control unless their controller pays \{w\/p\} for each of those creatures$/.test(l)) return { kind: 'attackTax', n: 0, phy: 'W' }; // Norn's Annex
