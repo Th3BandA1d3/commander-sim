@@ -51,6 +51,7 @@ export function manaSources(game, player, opts = {}) {
     let allType = p.flags?.flooded && p.counters?.flood > 0 ? [...allType0, { sub: 'island' }] : allType0; // v1.171: Xolatoyac
     if (landAuras.length) for (const au of landAuras) if (au.attachedTo === p) allType = [...allType, ...au.def.statics.flatMap((s) => (s.kind === 'attached' && s.addSub ? s.addSub.filter((z) => /^(?:plains|island|swamp|mountain|forest)$/.test(z)).map((sub) => ({ sub })) : []))]; // v1.175 (fixer A): Nylea's Presence
     if (opts.only && !opts.only.has(p)) continue;
+    if (opts.not === p) continue; // v1.179 (fixer B): "{1}{S}, {T}:" — the permanent itself can't make the mana
     if (game.karnLocked?.(player, p)) continue;
     if (abo && game.abolished(p)) continue; // v1.172 (fixer A): Grand Abolisher
     if (game.hasKw?.(p, 'noactivate')) continue; // v1.127: Arrest — no activated abilities, mana abilities included // v1.122: Karn — opponents' artifact mana abilities can't be activated
@@ -85,6 +86,7 @@ export function manaSources(game, player, opts = {}) {
       if (a.restrictSubs && !a.restrictSubs.some((k) => (opts.subtypes || []).includes(k) || (opts.types || []).includes(k))) continue; // v1.153: either type (Moon Palace, Command Center)
       if (a.cost.tap && (p.tapped || (p.sick && game.isCreature(p) && !game.hasKw(p, 'haste') && !game.abilityHaste?.(p)))) continue;
       if (a.cost.life && player.life <= a.cost.life) continue;
+      if (a.cost.tap && a.cost.removeCounter && !a.removeAll && (opts.noCtr || (p.counters?.[a.cost.removeCounter.kind] || 0) < Math.max(1, +a.cost.removeCounter.n || 1))) continue; // v1.179 (fixer B): Vivid Crag, Peat Bog — no counter left, no mana
       // Bloom Tender: one mana of each colour among permanents you control.
       const colOf = (q) => (game.colorsOf ? game.colorsOf(q) : q.def.colors || []);
       const legCols = (cp) => COLORS.filter((k) => player.battlefield.some((q) => q.def.isLegendary && (!cp || game.isCreature(q) || q.def.types.includes('planeswalker')) && colOf(q).includes(k)));
@@ -106,6 +108,7 @@ export function manaSources(game, player, opts = {}) {
     }
     if (!best) continue;
     if (times.length && best.a.cost.tap && best.units.length) { const f = times.reduce((n, st) => (st.basic && !(game.isLand(p) && p.def.supertypes?.includes('basic')) ? n : n * st.k), 1); if (f > 1) { const add = (best.units.length + (best.a.cost.mana ? costTotal(best.a.cost.mana) : 0)) * (f - 1); const units = [...best.units, ...Array.from({ length: Math.min(add, 400) }, (_, i) => best.units[i % best.units.length])]; best = { ...best, units, same: best.same ? units.length : best.same }; } } // v1.178 (fixer B): Mana Reflection, Nyxbloom Ancient, Virtue of Strength
+    const snowN = p.def.supertypes?.includes('snow') ? best.units.length : 0; // v1.179 (fixer B): the first units are made by this permanent itself; what Auras and other cards add below isn't snow mana
     // Forsaken Monument: "Whenever you tap a permanent for {C}, add an additional {C}."
     if (best.a.cost.tap && monuments && best.units.some((u) => u.length === 1 && u[0] === 'C')) best = { ...best, units: [...best.units, ...Array.from({ length: monuments }, () => ['C'])] };
     if (anyColor && game.isLand(p)) best = { ...best, units: best.units.map(() => COLORS) };
@@ -153,7 +156,7 @@ export function manaSources(game, player, opts = {}) {
     if (best.a.cost.tap && game.isLand(p) && game.monarch === player) for (const q of player.battlefield) for (const st of q.def.statics) if (st.kind === 'monarchMana') best = { ...best, units: [...best.units, COLORS] };
     // Infernal Darkness (v1.122): "If a land is tapped for mana, it produces {B} instead of any other type."
     if (best.a.cost.tap && game.isLand(p) && game.allPerms().some((q) => q.def.statics.some((st) => st.kind === 'landsMakeB'))) { best.units = best.units.map(() => ['B']); flex = 1; }
-    out.push({ perm: p, ability: best.a, units: best.units, pref, flex, ...(best.same > 1 ? { same: best.same } : {}) });
+    out.push({ perm: p, ability: best.a, units: best.units, pref, flex, ...(snowN ? { snowN } : {}), ...(best.same > 1 ? { same: best.same } : {}) });
   }
   // Channel (v1.122): until end of turn, pay 1 life for {C} any time (kept to 20 and to your life minus 1; used last).
   if (player.channelTurn === game.turn) { const k = Math.min(20, Math.max(0, player.life - 1)); const ch = { def: { name: 'Channel', statics: [], activated: [], types: [] }, counters: {}, flags: {}, zone: 'channel' };
@@ -190,7 +193,10 @@ export function colorsAvailable(game, player) {
 // Returns a payment plan or null. cost: parsed cost object. x: value chosen for X.
 export function planPayment(game, player, cost, x = 0, extraGeneric = 0, opts = {}) {
   // With Phyrexian mana, try paying as much as possible with mana, then fall back to more life.
+  if (opts.types && !opts.snowWish && game._ccCard && /\{s\} (?:spent|was spent)|amount of \{s\}/i.test(game._ccCard.def?.sf?.oracle_text || '')) opts = { ...opts, snowWish: true }; // v1.179 (fixer B): "for each {S} spent to cast this spell"
   const req = { cost, x, extraGeneric, opts };
+  // v1.179 (fixer B): the counters of Vivid Crag, Peat Bog are spent only when nothing else pays.
+  if (!opts.noCtr && player.battlefield.some((c) => !c.tapped && c.def.mana?.some((m) => m.cost?.tap && m.cost.removeCounter && !m.removeAll))) { const p0 = planPayment1(game, player, cost, x, extraGeneric, { ...opts, noCtr: true }); if (p0) return { ...p0, req }; }
   const plan = planPayment1(game, player, cost, x, extraGeneric, opts);
   if (plan || opts.phyMax !== undefined) return plan && { ...plan, req };
   const k = (cost.phyrexian || []).length + (cost.B && player.battlefield.some((c) => c.def.statics.some((s) => s.kind === 'blackForLife')) ? cost.B : 0);
@@ -211,6 +217,7 @@ export function costLabel(req) {
   const c = req?.cost || {}; let out = '';
   const gen = (c.generic || 0) + (c.X || 0) * (req?.x || 0) - Math.min(c.xLess || 0, (c.X || 0) * (req?.x || 0)) + (req?.extraGeneric || 0);
   if (gen) out += `{${gen}}`;
+  for (let i = 0; i < (c.snow || 0); i++) out += '{S}'; // v1.179
   for (const h of c.hybrid || []) out += `{${h.join('/')}}`;
   for (const p of c.phyrexian || []) out += `{${p}/P}`;
   for (const k of [...COLORS, 'C']) for (let i = 0; i < (c[k] || 0); i++) out += `{${k}}`;
@@ -234,12 +241,22 @@ function planPayment1(game, player, cost, x = 0, extraGeneric = 0, opts = {}) {
   };
   return walk(0, base);
 }
+// ---- v1.179 (fixer B, part 1) ---- {S}: one mana from a snow source. Does this player have a card with {S} (in play, in hand or in the command zone)?
+const SNOW = ['S'];
+const snowCard = new WeakMap();
+const usesSnow = (d) => { if (!d) return false; let v = snowCard.get(d); if (v === undefined) { v = !!(d.cost?.snow || /\{s\}/i.test(d.sf?.oracle_text || '')); snowCard.set(d, v); } return v; };
+const wantsSnow = (player) => player.battlefield.some((c) => usesSnow(c.def)) || player.hand.some((c) => usesSnow(c.def)) || player.command.some((c) => usesSnow(c.def));
 function planOnce(game, player, cost, x, extraGeneric, opts, sources) {
   const units = [];
-  player.pool.forEach((c, i) => units.push({ opts: [c], src: null, poolIdx: i, pref: -1 }));
+  const ps = player.poolSnow?.length ? [...player.poolSnow] : null; // v1.179 (fixer B): which floating mana came from a snow source
+  player.pool.forEach((c, i) => { const k = ps ? ps.indexOf(c) : -1; if (k >= 0) ps.splice(k, 1); units.push({ opts: [c], src: null, poolIdx: i, pref: -1, snow: k >= 0 }); });
   // Restricted mana (Klauth: spells only; Sarkhan, Fireblood: Dragon spells only). opts.types is set only when casting a spell.
-  (player.poolR || []).forEach((m, i) => { if (opts.types && (m.only === null || (m.only === 'foretell' && (opts.types.includes('foretell') || typeof game._ccCard?.def?.kw?.foretell === 'string')) || m.only === 'spell' || (opts.subtypes || []).includes(m.only) || (opts.types || []).includes(m.only))) units.push({ opts: [m.c], src: null, poolRIdx: i, pref: -2 }); });
-  sources.forEach((s, si) => s.units.forEach((u) => units.push({ opts: u, src: si, pref: s.pref })));
+  (player.poolR || []).forEach((m, i) => { if ((m.only === null && !m.haste) || (opts.types && (m.only === null || (m.only === 'foretell' && (opts.types.includes('foretell') || typeof game._ccCard?.def?.kw?.foretell === 'string')) || m.only === 'spell' || (opts.subtypes || []).includes(m.only) || (opts.types || []).includes(m.only)))) units.push({ opts: [m.c], src: null, poolRIdx: i, pref: -2, snow: !!m.snow }); });
+  sources.forEach((s, si) => s.units.forEach((u, k) => units.push({ opts: u, src: si, pref: s.pref, snow: k < (s.snowN || 0) })));
+  // ---- v1.179 (fixer B, part 1) ---- Snow mana: a spell that counts {S} takes it first; anything else leaves it for the {S} costs you still have.
+  if (units.some((u) => u.snow)) {
+    if (opts.snowWish) { for (const u of units) if (u.snow && u.pref < 5) u.pref -= 10; } else if (units.some((u) => !u.snow) && wantsSnow(player)) for (const u of units) if (u.snow) u.pref += 0.4;
+  } else if (cost.snow) return null;
   units.sort((a, b) => a.pref - b.pref || a.opts.length - b.opts.length);
   // Chromatic Orrery ("as though it were mana of any color"), Vizier of the Menagerie ("… of any type to cast creature spells").
   const spendSt = player.battlefield.flatMap((c) => c.def.statics.filter((s) => s.kind === 'spendAny' && (!s.spells || (s.spells === 'creature' ? opts.creature : (opts.types || []).includes(s.spells)))));
@@ -255,6 +272,7 @@ function planOnce(game, player, cost, x, extraGeneric, opts, sources) {
   if (cost.B && player.battlefield.some((c) => c.def.statics.some((s) => s.kind === 'blackForLife'))) cost = { ...cost, phyrexian: [...(cost.phyrexian || []), ...Array.from({ length: cost.B }, () => 'B')], B: 0 };
   const reqs = [];
   for (const c of [...COLORS, 'C']) for (let i = 0; i < (cost[c] || 0); i++) reqs.push([c]);
+  for (let i = 0; i < (cost.snow || 0); i++) reqs.push(SNOW);
   let generic = (cost.generic || 0) + (cost.X || 0) * x - Math.min(cost.xLess || 0, (cost.X || 0) * x) /* v1.172 (fixer A): harmonize */ + extraGeneric;
   let lifePaid = 0;
   // Phyrexian mana: pay with mana while there is enough of that colour (beyond the coloured costs), the rest with 2 life each.
@@ -276,14 +294,14 @@ function planOnce(game, player, cost, x, extraGeneric, opts, sources) {
   const match = new Array(units.length).fill(-1);
   const tryReq = (ri, seen) => {
     for (let ui = 0; ui < units.length; ui++) {
-      if (seen[ui] || !units[ui].opts.some((c) => reqs[ri].includes(c))) continue;
+      if (seen[ui] || !(reqs[ri] === SNOW ? units[ui].snow : units[ui].opts.some((c) => reqs[ri].includes(c)))) continue;
       seen[ui] = true;
       if (match[ui] === -1 || tryReq(match[ui], seen)) { match[ui] = ri; return true; }
     }
     return false;
   };
   // Hardest requirements first.
-  const order = reqs.map((r, i) => [i, units.filter((u) => u.opts.some((c) => r.includes(c))).length]).sort((a, b) => a[1] - b[1]).map((a) => a[0]);
+  const order = reqs.map((r, i) => [i, units.filter((u) => (r === SNOW ? u.snow : u.opts.some((c) => r.includes(c)))).length]).sort((a, b) => a[1] - b[1]).map((a) => a[0]);
   for (const ri of order) if (!tryReq(ri, new Array(units.length).fill(false))) return null;
 
   const used = new Set(match.map((m, i) => (m >= 0 ? i : -1)).filter((i) => i >= 0));
@@ -315,12 +333,12 @@ function planOnce(game, player, cost, x, extraGeneric, opts, sources) {
   const poolUsed = [...used].filter((i) => units[i].src === null && units[i].poolIdx != null).map((i) => units[i].poolIdx);
   const poolRUsed = [...used].filter((i) => units[i].poolRIdx != null).map((i) => units[i].poolRIdx);
   // Units of tapped sources that were not needed float in the mana pool.
-  const floating = [];
+  const floating = []; const snowUsed = [...used].filter((i) => units[i].snow); const snowCols = [...used].map((i, k) => (units[i].snow ? spent[k] : null)).filter(Boolean); const poolSnowUsed = snowUsed.filter((i) => units[i].poolIdx != null).map((i) => player.pool[units[i].poolIdx]); const floatingSnow = []; // v1.179
   for (const si of srcIdx) if (!sources[si].infinite) sources[si].units.forEach((u, k) => {
     const idx = units.findIndex((x, j) => x.src === si && !used.has(j) && x.opts === u);
-    if (idx >= 0) { floating.push(u[0]); used.add(idx); }
+    if (idx >= 0) { floating.push(u[0]); if (units[idx].snow) floatingSnow.push(u[0]); used.add(idx); }
   });
-  return { sources: srcIdx.map((i) => sources[i]), poolUsed, poolRUsed, floating, lifePaid, spent };
+  return { sources: srcIdx.map((i) => sources[i]), poolUsed, poolRUsed, floating, lifePaid, spent, snowCols, poolSnowUsed, floatingSnow };
 }
 
 export async function executePayment(game, player, plan) {
@@ -338,14 +356,16 @@ export async function executePayment(game, player, plan) {
     if (!s.convoke && !s.channel) game.abilityActivated?.(player, s.perm, true); // v1.115: a mana ability was activated (Elrond, Moon-Reader)
     if (c.life) game.loseLife(player, c.life, null, true);
     payCounterCost(game, s.perm, s.ability);
-    afterMana(game, s.perm, s.ability);
+    if (afterMana(game, s.perm, s.ability)) await game.sacrifice(s.perm);
     if (c.sacSelf) await game.sacrifice(s.perm);
   }
   if (plan.lifePaid) game.loseLife(player, plan.lifePaid, null, true);
-  player.lastSpent = plan.spent || []; player.lastDesert = (plan.sources || []).filter((s) => s.perm && game.hasSubtype?.(s.perm, 'desert')).length; player.lastSnow = (plan.sources || []).filter((s) => s.perm && (s.perm.def.supertypes || []).includes('snow')).length; player.lastTreasure = (plan.sources || []).some((s) => s.perm?.def?.subtypes?.includes('treasure')); // v1.170: Rain of Riches
+  player.lastSpent = plan.spent || []; player.lastDesert = (plan.sources || []).filter((s) => s.perm && game.hasSubtype?.(s.perm, 'desert')).length; player.lastSnow = (plan.snowCols || []).length; player.lastSnowCols = plan.snowCols || []; /* v1.179: each snow mana spent */ player.lastTreasure = (plan.sources || []).some((s) => s.perm?.def?.subtypes?.includes('treasure')); // v1.170: Rain of Riches
   // v1.158: expend (700.14) — "when you spend your Nth total mana in a turn".
   if (player.lastSpent.length) { const was = player.spentTurn?.turn === game.turn ? player.spentTurn.n : 0; const now = was + player.lastSpent.length; player.spentTurn = { turn: game.turn, n: now }; for (let i = was + 1; i <= Math.min(now, 20); i++) game.queueEvent?.('expend', { player, n: i }); }
   player.pool.push(...plan.floating);
+  if (plan.poolSnowUsed?.length) for (const c of plan.poolSnowUsed) { const i = (player.poolSnow || []).indexOf(c); if (i >= 0) player.poolSnow.splice(i, 1); }
+  if (plan.floatingSnow?.length) (player.poolSnow ||= []).push(...plan.floatingSnow); // v1.179
   // Coin of Mastery: remember how much of this payment came from artifact sources.
   player.lastConvoked = plan.sources.filter((s) => s.convoke).map((s) => s.perm.id); // v1.163: "each creature that convoked ~"
   player.lastArtifactMana = plan.sources.filter((s) => !s.convoke && s.perm.def.types.includes('artifact')).reduce((n, s) => n + s.units.length, 0)
@@ -356,19 +376,19 @@ export async function executePayment(game, player, plan) {
 }
 
 // Largest X the player could pay for a cost.
-export function maxX(game, player, cost) {
+export function maxX(game, player, cost, opts = {}) { // v1.179: opts as in planPayment
   if (!cost.X) return 0;
   let lo = 0; let hi = totalAvailable(game, player) + (cost.xLess || 0);
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2);
-    if (planPayment(game, player, cost, mid)) lo = mid; else hi = mid - 1;
+    if (planPayment(game, player, cost, mid, 0, opts)) lo = mid; else hi = mid - 1;
   }
   return lo;
 }
 
 // Tap a single source manually for mana (from the UI).
 export async function tapForMana(game, player, perm, color) {
-  const src = manaSources(game, player).find((s) => s.perm === perm);
+  const src = (color && manaSources(game, player, { noCtr: true }).find((s) => s.perm === perm && s.units.some((u) => u.includes(color)))) || manaSources(game, player).find((s) => s.perm === perm); // v1.179: Vivid Crag's own color costs no counter
   if (!src) return false;
   const c = src.ability.cost;
   if (c.tap) { perm.tapped = true; game.queueEvent?.('tapped', { subject: perm, player }); game.tappedForMana?.(player, perm); }
@@ -377,8 +397,8 @@ export async function tapForMana(game, player, perm, color) {
   payCounterCost(game, perm, src.ability);
   // Mana from artifacts sits at the front of the pool count so Coin of Mastery can see it.
   if (perm.def.types.includes('artifact')) player.poolArtifact = (player.poolArtifact || 0) + src.units.length;
-  for (const u of src.units) player.pool.push(color && u.includes(color) ? color : u[0]);
-  afterMana(game, perm, src.ability);
+  src.units.forEach((u, i) => { const k = color && u.includes(color) ? color : u[0]; player.pool.push(k); if (i < (src.snowN || 0)) (player.poolSnow ||= []).push(k); }); // v1.179: snow
+  if (afterMana(game, perm, src.ability)) await game.sacrifice(perm);
   if (c.sacSelf) await game.sacrifice(perm);
   await game.flushEvents?.();
   return true;
@@ -394,7 +414,9 @@ function payCounterCost(game, perm, ability) {
 
 // "{T}: Add one mana of any color. Put a pressure counter on this artifact." (Exploding Barrel)
 function afterMana(game, perm, ability) {
+  if (ability?.text?.length > 70 && /if you control a god, a demigod, or a legendary enchantment, you gain 1 life/i.test(ability.text)) { const pl = perm.controller; if (pl?.battlefield.some((q) => game.hasSubtype(q, 'god') || game.hasSubtype(q, 'demigod') || (game.isLegend(q) && game.isType(q, 'enchantment')))) game.gainLife(pl, 1); } // v1.179 (fixer B): Altar of the Pantheon
   if (ability?.afterCounter && perm.zone === 'battlefield') game.addCounters(perm, ability.afterCounter, 1, { quiet: true });
   // Mage-Ring Network: "Remove any number of storage counters" — all of them are removed (the extra mana floats).
   if (ability?.removeAll && perm.zone === 'battlefield') perm.counters[ability.dynamic] = 0;
+  const dep = ability?.cost?.removeCounter?.kind; return !!dep && perm.zone === 'battlefield' && !(perm.counters[dep] > 0) && /if there are no [a-z]+ counters on ~, sacrifice it/i.test(ability.text || ''); // v1.179 (fixer B): Peat Bog
 }

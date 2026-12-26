@@ -28,11 +28,11 @@ export function parseCost(str) {
     else if (/^[WUBRG]\/P$/.test(s)) c.phyrexian.push(s[0]);
     else if (/^2\/[WUBRG]$/.test(s)) c.hybrid.push(['2', s[2]]);
     else if (/^[WUBRGC]\/[WUBRG]$/.test(s)) c.hybrid.push([s[0], s[2]]);
-    else if (s === 'S') c.generic += 1;
+    else if (s === 'S') c.snow = (c.snow || 0) + 1; // v1.179 (fixer B): snow mana (107.4h); the key is there only when the cost has {S}
   }
   return c;
 }
-export const costTotal = (c, x = 0) => c.generic + c.W + c.U + c.B + c.R + c.G + c.C + c.X * x + c.hybrid.length + c.phyrexian.length;
+export const costTotal = (c, x = 0) => c.generic + c.W + c.U + c.B + c.R + c.G + c.C + c.X * x + c.hybrid.length + c.phyrexian.length + (c.snow || 0);
 
 function stripReminder(t) { return t.replace(/\([^)]*\)/g, '').replace(/\s+\./g, '.').trim(); }
 
@@ -529,6 +529,28 @@ rule(/^(?:you may )?gain 1 life for each of that spell's colors$/, () => ({ type
 rule(/^station ~$/, () => ({ type: 'station' }));
 // A first paragraph read as a whole, then the rest of the spell (null when the rest isn't understood).
 const withRest = (rest, first) => { const t = (rest || '').trim(); if (!t) return first; const r = parseEffectText(t); return r.effects.length && !r.unhandled.length ? [...first, ...r.effects] : null; };
+// ---- v1.179 (fixer B, part 4) ----
+rule(/^if ~ would deal damage to a creature, that damage can't be prevented or dealt instead to another permanent or player$/, () => ({ type: 'sureMark' })); // Lava Burst
+rule(/^when you lose control of the creature, tap it$/, () => ({ type: 'tapWhenLost' })); // Ray of Command
+rule(/^(?:you )?lose (\d+) life unless you sacrifice ~$/, (m) => ({ type: 'loseUnlessSac', n: +m[1] })); // Withercrown
+rule(/^when its power becomes (\d+) this way, it deals (\d+) damage to any target$/, (m) => ({ type: 'powerHits', at: +m[1], n: +m[2] })); // Inferno of the Star Mounts
+rule(/^(?:you may )?move any number of \+1\/\+1 counters from ~ onto another target creature$/, () => ({ type: 'movePlusTo', target: { ...parseTarget('target creature'), other: true } })); // Scrounging Bandar
+// ---- v1.179 (fixer B, part 3) ----
+rule(/^(?:you may )?play (?:that card|it) until you exile another card with ~$/, () => ({ type: 'impulseNextMark' })); // Furious Rise
+rule(/^~ has base power and toughness x\/x$/, () => ({ type: 'selfBaseX', n: 'x' })); // Gigantoplasm
+rule(/^(?:you may )?have ~'s base power become equal to that creature's power until end of turn$/, () => ({ type: 'baseAsSubj' })); // Belligerent Yearling
+rule(/^if a source you control would deal damage to an opponent this turn, it deals double that damage to that player instead$/, () => ({ type: 'dblToFoes' })); // Goblin Goliath
+rule(/^(?:you may )?destroy (target [a-z -]*creature) whose power and toughness aren't equal$/, (m) => { const t = parseTarget(m[1]); return t ? { type: 'destroy', target: { ...t, uneven: true } } : null; }); // Gilt-Leaf Winnower
+rule(/^each of that player's opponents may draw a card$/, () => ({ type: 'foesMayDraw' })); // Heartwood Storyteller
+rule(/^(?:you may )?put an aura or equipment card from your hand or graveyard onto the battlefield attached to ~$/, () => ({ type: 'gearToMe' })); // Danitha, Benalia's Hope
+rule(/^(?:you may )?exchange control of target creature you control and target creature an opponent controls$/, () => [{ type: 'swapMine', target: parseTarget('target creature you control') }, { type: 'swapTheirs', target: parseTarget('target creature an opponent controls') }]); // Chromeshell Crab
+rule(/^(?:you may )?have target creature block ~ this turn if able$/, () => parseOne('target creature blocks ~ this turn if able')); // Turntimber Basilisk
+// ---- v1.179 (fixer B, part 2) ----
+rule(/^each creature you control that's an? ([a-z]+) or an? ([a-z]+) gets \+(\d+)\/\+(\d+) until end of turn$/, (m) => (isSubtype(m[1]) && isSubtype(m[2]) ? { type: 'pumpSubs', subs: [m[1], m[2]], p: +m[3], t: +m[4] } : null)); // Pallid Mycoderm
+rule(/^(?:you )?untap up to (six|seven|eight|ten|\d+) lands$/, (m) => ({ type: 'untapUpTo', n: m[1], what: 'land' })); // Time Spiral
+rule(/^your life total becomes half your starting life total, rounded up$/, () => ({ type: 'lifeHalfStart' })); // The Endstone
+rule(/^(?:then )?each other player draws (a|two|three) cards?$/, (m) => ({ type: 'draw', n: m[1], who: 'eachOpponent' })); // Words of Wisdom
+rule(/^you gain protection from the color of your choice until end of turn$/, () => ({ type: 'youProtColor' })); // Seht's Tiger
 // ---- v1.178 (fixer B, part 6) ----
 rule(/^tap all lands target player controls$/, () => ({ type: 'tapLandsOf', target: { playersOnly: true, count: 1, types: [] } })); // Mistbind Clique
 // ---- v1.178 (fixer B, part 5) ----
@@ -4516,6 +4538,12 @@ rule(/^add \{c\} for each \{s\} spent to cast ~$/, () => ({ type: 'addMana', n: 
 rule(/^(?:then )?return a creature or planeswalker card with mana value x or less from your graveyard to the battlefield, where x is the amount of \{s\} spent to cast ~$/, () => ({ type: 'reanimate', filter: 'creature or planeswalker', maxCmc: 'x', n: 'x', xCount: '@snowSpent', dest: 'battlefield', from: 'you', noTarget: true })); // Blood on the Snow
 rule(/^return one or two target creature and\/or planeswalker cards from your graveyard to your hand$/, () => ({ type: 'reanimate', count: 'two', filter: 'creature or planeswalker', dest: 'hand', from: 'you' })); // Archenemy's Charm
 rule(/^search your library for a card named ([^~]+?),( reveal it,)? put it (onto the battlefield|into your hand)( tapped)?, then shuffle$/, (m) => ({ type: 'tutor', filter: '', cardName: m[1], dest: m[3] === 'into your hand' ? 'hand' : 'battlefield', ...(m[4] ? { tapped: true } : {}) })); // Nissa Revane
+// ---- v1.179 (fixer B, part 3) ----
+WHOLE.push([/^exile the top card of your library\. you may play (?:that card|it) until you exile another card with ~\.?$/i, () => [{ type: 'impulseNext' }]]); // Furious Rise, Unstable Amulet
+WHOLE.push([/^look at the top card of your library\. if it's a land card, you may put it onto the battlefield tapped\. otherwise, put it into your hand\.?$/i, () => [{ type: 'topLandOrHand' }]]); // Fecund Greenshell
+WHOLE.push([/^you may remove an? ([a-z]+) counter from it\. when you do, (.+)$/i, (m) => { const r = parseEffectText(`Remove a ${m[1]} counter from ~. When you do, ${m[2]}`); return r.unhandled.length ? null : r.effects; }]); // Kappa Tech-Wrecker
+// ---- v1.179 (fixer B, part 2) ----
+WHOLE.push([/^the next time a source of your choice would deal damage to you this turn, prevent that damage\. you gain life equal to the damage prevented this way\.?$/i, () => [{ type: 'copShield', color: 'any', gain: true }]]); // Reverse Damage
 WHOLE.push([/^return target creature card from your graveyard to the battlefield\. if \{([wubrg])\} was spent to cast ~, that creature enters with an additional \+1\/\+1 counter on it\.?$/i, (m) => { const cond = { k: 'spentAtLeast', n: 1, color: m[1].toUpperCase() }; const e = { type: 'reanimate', filter: 'creature', dest: 'battlefield', from: 'you' }; return [{ ...e, withCounter: 'p1p1', cond }, { ...e, cond: { k: 'not', c: cond } }]; }], // Vigor Mortis
   [/^you may exile it\. if you do, create a token that's a copy of that creature, except it's (?:a )?(\d+)\/(\d+) and it's an? ([a-z]+) in addition to its other types\.?$/i, (m) => (isSubtype(m[3].toLowerCase()) ? [{ type: 'nightShepherd', pt: [m[1], m[2]], subs: [m[3][0].toUpperCase() + m[3].slice(1).toLowerCase()] }] : null)], // Nightmare Shepherd
   [/^create an? (.+? creature token)( with .+?)?\. if ~ was foretold, create x of those tokens instead\.?$/i, (m) => { const r = parseEffectText(`Create a ${m[1]}${m[2] || ''}.`); if (r.unhandled.length || r.effects.length !== 1) return null; const c = { k: 'altPaid', mode: 'foretell' }; return [{ ...r.effects[0], n: 1, cond: { k: 'not', c } }, { ...r.effects[0], n: 'x', cond: c }]; }], // Starnheim Unleashed
@@ -4663,7 +4691,7 @@ export const KW_EXPAND = [
   [/^read ahead$/, () => '', 'Sagas start at chapter I'],
   [/^enlist$/, () => '', 'enlist is ignored'],
   [/^living metal$/, () => '', 'living metal is ignored'],
-  [/^cumulative upkeep \{([^}]+)\}$/, () => '', 'the upkeep cost is not charged'],
+  // v1.179 (fixer B): cumulative upkeep {1} (Mystic Remora), {U} (Illusions of Grandeur), {S} (Glacial Plating) is charged: see 'cumUpkeep'
   // v1.125: Firebending N (Avatar): mana on attack. Mana empties when the combat phase ends, which is "until end of combat".
   [/^firebending (\d+)$/, (m) => `Whenever ~ attacks, add ${'{R}'.repeat(+m[1])}.`],
   // v1.125: Assist lets another player help pay; opponents here never do, so the card is cast as normal.
@@ -4845,6 +4873,7 @@ export function parseAbilities(def) {
       if (produce && !cost.unhandled && !cost.exertSelf && !cost.more && cost.sac?.n !== 'x') { const rs = /spend this mana only to cast (?:an? )?([a-z]+)(?: creature)? spells?/i.exec(raw); const rs2 = /spend this mana only to cast an? ([a-z]+) or ([a-z]+) spell/i.exec(raw); /* v1.153: "a Monster or Zord spell" (Moon Palace), "a Ranger or Zord spell" (Command Center) */ def.mana.push({ cost, produce, dynamic: produce.dynamic, removeAll: produce.removeAll, plus: produce.plus, text: raw, afterCounter: (/\. put an? ([a-z]+) counter on (?:~|this [a-z]+)\.?$/i.exec(raw) || [])[1]?.toLowerCase(), restrict: /can't be spent to cast (?:a )?nonartifact/i.test(raw) ? 'artifact' : null, ...(/spend this mana only to cast a creature spell of the chosen type/i.test(raw) ? { restrictChosen: / or activate /i.test(raw) ? 'both' : 'cast' } : {}), restrictSub: rs && !rs2 && !['creature', 'artifact', 'instant', 'sorcery'].includes(rs[1].toLowerCase()) ? rs[1].toLowerCase() : null, ...(rs2 ? { restrictSubs: [rs2[1].toLowerCase(), rs2[2].toLowerCase(), ...(/ or to gain a class level/i.test(raw) ? ['@classlevel'] : [])] /* v1.177 (fixer B) */ } : {}) }); continue; }
     }
     if (!lower.replace(/[.\s]/g, '')) continue; // reminder text only
+    { const m = /^~ enters tapped with (\w+) ([a-z]+|[+-]1\/[+-]1) counters? on it\.?(?: \(.*\)\.?)?$/.exec(lower); if (m && wordToNum(m[1], 0)) { def.entersTapped = true; def.statics.push({ kind: 'etbCounters', n: String(wordToNum(m[1], 1)), counter: { '+1/+1': 'p1p1', '-1/-1': 'm1m1' }[m[2]] || m[2], text: raw }); continue; } } // v1.179 (fixer B): the Vivid lands, Peat Bog, Arixmethes: the counters were left out
     if (/enters (the battlefield )?tapped/.test(lower) && !/unless|if you control|if it's not your turn|you may pay|creatures? (your opponents|you don't|an opponent)|tokens?/.test(lower)) {
       def.entersTapped = true;
       if (/^~ enters (the battlefield )?tapped\.?$/.test(lower)) continue;
@@ -5015,6 +5044,22 @@ export function parseAbilities(def) {
     if ((m = /^creature spells you cast of the chosen type cost \{(\d+)\} less to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costReduce', filter: '@chosen', n: +m[1], text: raw }); continue; }
     // v1.71: Cloud Key, Semblance Anvil, Helm of Awakening.
     if ((m = /^spells you cast of the chosen type cost \{(\d+)\} less to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costReduce', filter: '@chosenCardType', n: +m[1], text: raw }); continue; }
+    // ---- v1.179 (fixer B, part 4) ----
+    if (/^as long as ~ has a slumber counter on it, it's a land\.?(?: \(.*\)\.?)?$/.test(lower)) { (def.flags ||= {}).slumber = true; continue; } // Arixmethes
+    // ---- v1.179 (fixer B, part 3) ----
+    if (/^(?:~|this spell) costs \{x\} less to cast, where x is the number of cards in your graveyard that are instant cards, sorcery cards, and\/or have an adventure\.?$/.test(lower)) { def.selfReduceGyAdv = true; continue; } // Hearth Elemental
+    if (/^you may have ~ enter as a copy of an enchantment you control, except it has "at the beginning of your upkeep, you may exile ~\. if you do, return it to the battlefield under its owner's control\.?"\.?$/.test(lower)) { def.statics.push({ kind: 'cloneEnter', kinds: ['enchantment'], own: true, except: { text: "At the beginning of your upkeep, you may exile ~. If you do, return it to the battlefield under its owner's control." }, text: raw }); continue; } // Estrid's Invocation
+    if (/^you may have ~ enter as a copy of any creature on the battlefield, except it has "\{x\}: ~ has base power and toughness x\/x\.?"\.?$/.test(lower)) { def.statics.push({ kind: 'cloneEnter', kinds: ['creature'], except: { text: '{X}: ~ has base power and toughness X/X.' }, text: raw }); continue; } // Gigantoplasm
+    // ---- v1.179 (fixer B, part 2) ----
+    if (/^you may cast (?:~|this spell) as though it had flash if it targets a commander\.?$/.test(lower) && /\baura\b/i.test(def.typeLine || base.type_line || '')) { def.flashTgt = 'commander'; continue; } // Timely Ward
+    if ((m = /^you may cast (?:~|this spell) as though it had flash if x is (\d+) or less\.?$/.exec(lower))) { def.flashMaxX = +m[1]; continue; } // Silver Scrutiny
+    if (/^you control enchanted enchantment\.?$/.test(lower)) { def.statics.push({ kind: 'auraControl', text: raw }); continue; } // Steal Enchantment
+    if ((m = /^you may pay (\d+) life and sacrifice (\w+) (white|blue|black|red|green) creatures rather than pay (?:~|this spell)'s mana cost\.?$/.exec(lower)) && wordToNum(m[2], 0)) { def.kw.sacAlt = { n: wordToNum(m[2], 1), sub: `${m[3]} creature`, color: COLOR_WORDS[m[3]], tokenOk: true, life: +m[1] }; continue; } // Demon of Death's Gate
+    if ((m = /^you may exile (two|three) (white|blue|black|red|green) cards from your hand rather than pay (?:~|this spell)'s mana cost\.?$/.exec(lower))) { def.altPitch = { color: COLOR_WORDS[m[2]], n: wordToNum(m[1], 2) }; continue; } // Allosaurus Rider and the others of Coldsnap
+    if ((m = /^you may pay ((?:\{[wubrgc0-9]\})+) and exile a creature card from your graveyard rather than pay (?:~|this spell)'s mana cost\.?$/.exec(lower))) { def.altGy = { cost: m[1].toUpperCase() }; continue; } // Stalwart Valkyrie
+    if ((m = /^when you control no other (creature|artifact|enchantment|land)s, sacrifice ~\.?$/.exec(lower))) { def.statics.push({ kind: 'sacWhen', cond: { k: 'noOthers', what: m[1] }, text: raw }); continue; } // Emperor Crocodile, Synod Centurion
+    if ((m = /^(?:~|this spell) costs \{x\} less to cast, where x is your devotion to (white|blue|black|red|green)\.?(?: \(.*\))?$/.exec(lower))) { def.selfReduceDev = COLOR_WORDS[m[1]]; continue; } // Drag to the Underworld
+    if (/^you may have ~ enter as a copy of a creature an opponent controls, except it's a faerie shapeshifter in addition to its other types and it has flying\.?$/.test(lower)) { def.statics.push({ kind: 'cloneEnter', kinds: ['creature'], opp: true, except: { subs: ['Faerie', 'Shapeshifter'], kws: ['flying'] }, text: raw }); continue; } // Malleable Impostor
     // ---- v1.178 (fixer B, part 5) ----
     if (/^(?:~|this creature) can block only creatures with flying\.?$/.test(lower)) { def.statics.push({ kind: 'flyersOnly', text: raw }); continue; } // it was read, and ignored
     if ((m = /^you may cast ~ from your graveyard by paying ((?:\{[wubrgc0-9]\})+) rather than paying its mana cost\.?$/.exec(lower))) { def.kw.escape = m[1].toUpperCase(); continue; } // Raffine's Guidance
@@ -5416,6 +5461,17 @@ function parseTriggerWhole(p) {
   let l = p.toLowerCase().replace(/\.$/, '');
   let m;
   if ((m = /^whenever one or more creatures you control (?:each )?with power greater than its base power deals? combat damage to a player, (.+)$/.exec(l))) return trig({ event: 'combatDamageOnce', scope: 'you', types: ['creature'], pumped: true }, m[1]); // v1.177 (fixer B): Kutzil
+  // ---- v1.179 (fixer B, part 4) ----
+  if ((m = /^whenever a nontoken creature enchanted player controls dies, exile it and you (.+)$/.exec(l))) { const t = trig({ event: 'dies', types: ['creature'], nontoken: true, enchantedP: true }, m[1]); return t && { ...t, effects: [{ type: 'exileSubjectGy' }, ...t.effects] }; } // Curse of Clinging Webs
+  if (/^whenever ~ becomes blocked by a nonartifact, non-dragon creature, that creature gets -x\/-0 until end of turn, where x is half the creature's power, rounded down$/.test(l)) return { ...trig({ event: 'blockedBy', self: true }, 'draw a card'), effects: [{ type: 'halvePower', not: 'dragon' }] }; // Catacomb Dragon
+  // ---- v1.179 (fixer B, part 3) ----
+  if ((m = /^whenever ~ deals (\d+) or more damage to an opponent, (.+)$/.exec(l))) { const t = parseTrigger(`whenever ~ deals damage to an opponent, ${m[2]}`); if (t?.on) for (const o of t.on) o.minAmount = +m[1]; return t; } // Deus of Calamity
+  if ((m = /^whenever you play a land from exile or cast a spell from exile, (.+)$/.exec(l))) return trig([{ event: 'landPlayed', scope: 'you', fromEx: true }, { event: 'cast', scope: 'you', fromEx: true }], m[1]); // Pia Nalaar
+  if ((m = /^whenever ~ or another creature you control with toughness greater than its power enters, (.+)$/.exec(l))) return trig([{ event: 'etb', self: true }, { event: 'etb', scope: 'you', types: ['creature'], other: true, toughOver: true }], m[1]); // Fecund Greenshell
+  // ---- v1.179 (fixer B, part 2) ----
+  if ((m = /^(whenever a player .+), each other player draws a card$/.exec(l))) { const t = parseTrigger(`${m[1]}, draw a card`); return t && { ...t, effects: [{ type: 'othersDraw', n: 1 }] }; } // Zenith Chronicler: other than the player who cast it
+  if ((m = /^when ~ becomes renowned, (.+)$/.exec(l))) return trig({ event: 'renownNow', self: true }, m[1]); // Relic Seeker
+  if ((m = /^whenever a creature you control with a \+1\/\+1 counter on it becomes the target of a spell an opponent controls, (.+)$/.exec(l))) return trig({ event: 'becameTargetSpell', scope: 'you', types: ['creature'], withP1P1: true, oppSpell: true }, m[1]); // Swarm Shambler
   // ---- v1.178 (fixer B, part 6) ----
   if ((m = /^when an? ([a-z]+) is championed with ~, (.+)$/.exec(l)) && isSubtype(m[1])) return trig({ event: 'championed', self: true, thatSub: m[1] }, m[2]); // Mistbind Clique
   // ---- v1.178 (fixer B, part 5) ----
@@ -6059,6 +6115,37 @@ function parseStatic(l) {
   if ((m = /^creatures without (flying|first strike|trample|haste) can't attack$/.exec(l))) return { kind: 'onlyKwAttack', kws: [m[1]] }; // Moat
   if ((m = /^if an? (?:([a-z]+) )?source you control would deal damage to a permanent or player, it deals (double|triple) that damage(?: to that permanent or player)? instead$/.exec(l)) && (!m[1] || isSubtype(m[1]))) return { kind: 'dmgRule', op: 'mult', k: m[2] === 'triple' ? 3 : 2, by: 'you', ...(m[1] ? { sub: m[1] } : {}), to: 'any' }; // Calamity Bearer, City on Fire
   if ((m = /^if a (white|blue|black|red|green) or artifact source you control would deal damage to an opponent or a permanent an opponent controls, it deals that much damage plus (\d+) instead$/.exec(l))) return { kind: 'dmgRule', op: 'plus', k: +m[2], by: 'you', color: COLOR_WORDS[m[1]], orArt: true, to: 'oppAll' }; // Mechanized Warfare
+  // ---- v1.179 (fixer B, part 4) ----
+  if (/^whenever a time counter is removed from ~ while it's exiled, draw a card$/.test(l)) return { kind: 'timeOffDraw' }; // Aeon Chronicler
+  if (/^at the beginning of enchanted player's first upkeep each turn, that player gets an additional upkeep step after this step$/.test(l)) return { kind: 'extraUpkeep' }; // Paradox Haze
+  if ((m = /^creatures you control with \+1\/\+1 counters on them have base power and toughness (\d+)\/(\d+), have ([a-z]+), and are ([a-z]+?)s in addition to their other types$/.exec(l)) && isSubtype(m[4]) && kwList(m[3]).length) return [{ kind: 'groupBase', base: [+m[1], +m[2]], addSub: m[4], withP1: true }, { kind: 'anthem', filter: { types: ['creature'], controller: 'you', counters: 'p1p1' }, p: 0, t: 0, keywords: kwList(m[3]) }]; // Sigarda's Summons
+  if (/^enchanted permanent is a treasure artifact with "\{t\}, sacrifice ~: add one mana of any color,?" and it loses all other abilities$/.test(l)) return { kind: 'transmute', treasure: true }; // Minimus Containment
+  if (/^if you would draw a card during your draw step, instead you may skip that draw\. if you do, until your next turn, you can't be attacked except by creatures with flying and\/or islandwalk$/.test(l)) return { kind: 'sanctuary' }; // Island Sanctuary
+  if ((m = /^enchanted creature has base power (\d+)(?: and has (".+"))?$/.exec(l))) { const r = m[2] ? parseStatic(`enchanted creature has ${m[2]}`) : []; return r ? [{ kind: 'attached', p: 0, t: 0, keywords: [], base: [+m[1], null] }, r].flat() : null; } // Withercrown
+  // ---- v1.179 (fixer B, part 3) ----
+  if (/^if ~ would die, put ~ on top of its owner's library instead$/.test(l)) return { kind: 'topDying' }; // Gravebane Zombie
+  if (/^if a creature an opponent controls would die, instead exile it and put a number of \+1\/\+1 counters equal to that creature's power on ~$/.test(l)) return { kind: 'eatFoesDying' }; // Ravenous Slime
+  if ((m = /^during your turn, ~'s power and toughness are each equal to (.+?)\. during turns other than yours, ~'s power and toughness are each (\d+)$/.exec(l)) && countable(m[1].replace(/^\d+ plus the number of /, ''))) return { kind: 'cdaPT', count: m[1], twice: false, which: 'both', offTurn: +m[2] }; // Angry Mob
+  if (/^enchanted permanent can't attack, block, or crew vehicles, and its activated abilities can't be activated unless they're mana abilities$/.test(l)) return { kind: 'attached', p: 0, t: 0, keywords: ['noattack', 'cantblock', 'nocrew', 'nonmanalock'] }; // Bound in Gold
+  if (/^your devotion to each color and each combination of colors is increased by one$/.test(l)) return { kind: 'devotionPlus', n: 1 }; // Altar of the Pantheon
+  if ((m = /^as long as enchanted land is a basic (plains|island|swamp|mountain|forest), (.+)$/.exec(l))) { const r = parseStatic(m[2]); return r?.kind === 'anthem' ? { ...r, cond: { k: 'hostBasic', sub: m[1] } } : null; } // Goblin Shrine, Goblin Caves
+  if ((m = /^enchanted creature gets -(\d+)\/-0\. it gets -(\d+)\/-0 instead as long as its controller has (\w+) or more cards in their graveyard$/.exec(l))) { const c = { k: 'hostGy', min: wordToNum(m[3], 7) }; return [{ kind: 'attachedIf', p: -m[1], t: 0, keywords: [], cond: { k: 'not', c } }, { kind: 'attachedIf', p: -m[2], t: 0, keywords: [], cond: c }]; } // So Tiny
+  if ((m = /^as long as ~ is untapped, players can't untap more than (one|two|three) permanents? during their untap steps$/.exec(l))) return { kind: 'orb', n: wordToNum(m[1], 2) }; // Static Orb
+  if (/^as long as you have seven or more cards in hand, you may pay \{0\} rather than pay cycling costs$/.test(l)) return { kind: 'freeCycling', min: 7 }; // New Perspectives
+  if (/^creatures your opponents control with hexproof can be the targets of spells and abilities you control as though they didn't have hexproof$/.test(l)) return { kind: 'hexThrough' }; // Glaring Spotlight
+  // ---- v1.179 (fixer B, part 2) ----
+  if ((m = /^(~|enchanted creature) can't be the target of (spells or abilities|abilities|spells)( your opponents control)?$/.exec(l)) && !(m[1] === '~' && m[2] === 'spells or abilities')) return { kind: 'tgtWall', attached: m[1] !== '~', opp: !!m[3], spells: /spells/.test(m[2]), abilities: /abilities/.test(m[2]) }; // Shielding Plax, Shanna
+  if (/^enchanted creature can't attack unless its controller pays \{(\d+)\}$/.test(l)) return { kind: 'ownAttackTax', n: +/\{(\d+)\}/.exec(l)[1] }; // Brainwash
+  if (/^each creature that's enchanted by an aura you control can't attack you or planeswalkers you control$/.test(l)) return { kind: 'auraNoAttack' }; // Eriette
+  if (/^as long as ~ is monstrous, it has reach and can block an additional ninety-nine creatures each combat$/.test(l)) return { kind: 'selfIf', p: 0, t: 0, keywords: ['reach', 'blockany'], cond: { k: 'state', of: 'self', is: 'monstrous' } }; // Hundred-Handed One
+  if ((m = /^during your turn, spells you cast cost \{(\d+)\} less to cast for each (.+)$/.exec(l)) && countable(m[2])) return { kind: 'costReduce', filter: '', n: +m[1], perCount: m[2], cond: { k: 'myTurn' } }; // Temur Battlecrier
+  if (/^prevent all damage that would be dealt to ~ by artifact creatures$/.test(l)) return { kind: 'preventDmg', combat: false, to: true, by: false, onAttached: false, fromCreatures: true, fromArt: true }; // Argothian Pixies
+  if (/^if a source would deal damage to a creature you control, it deals that much damage minus 1 to that creature instead$/.test(l)) return { kind: 'dmgMinus', yours: true }; // Lashknife Barrier
+  if (/^if a spell would deal damage to a permanent or player, it deals that much damage minus 1 to that permanent or player instead$/.test(l)) return { kind: 'dmgMinus', spell: true }; // Benevolent Unicorn
+  if ((m = /^enchanted creature gets ([+-]\d+)\/([+-]\d+) and can't be the target of spells$/.exec(l))) return [{ kind: 'attached', p: +m[1], t: +m[2], keywords: [] }, { kind: 'tgtWall', attached: true, opp: false, spells: true, abilities: false }]; // Spectral Shield
+  if (/^creatures you control can't attack$/.test(l)) return { kind: 'anthem', filter: { types: ['creature'], controller: 'you' }, p: 0, t: 0, keywords: ['noattack'] }; // Glacial Chasm
+  if (/^prevent all damage that would be dealt to you$/.test(l)) return { kind: 'preventToYou', n: 1e6 }; // Glacial Chasm
+  if (/^you have protection from the chosen card name$/.test(l)) return { kind: 'youProtName' }; // Runed Halo
   // ---- v1.178 (fixer B, part 6) ----
   if (/^as long as ~ is untapped, all damage that would be dealt to you by unblocked creatures is dealt to ~ instead$/.test(l)) return { kind: 'bodyguard' }; // Veteran Bodyguard
   if (/^if a source would deal damage to enchanted player, it deals double that damage to that player instead$/.test(l)) return { kind: 'dmgRule', op: 'mult', k: 2, to: 'cursed' }; // Curse of Bloodletting
@@ -6326,6 +6413,8 @@ function parseStatic(l) {
   if (/^spells you cast from exile have convoke$/.test(l)) return { kind: 'convokeFromExile' }; // v1.122: Hoarding Broodlord
   if (/^if a land is tapped for mana, it produces \{b\} instead of any other type$/.test(l)) return { kind: 'landsMakeB' }; // v1.122: Infernal Darkness
   if ((m = /^cumulative upkeep\s*[—-]\s*pay ((?:\{[^}]+\})+)(?: and (\d+) life)?$/.exec(l))) return { kind: 'cumUpkeep', mana: m[1], life: m[2] ? +m[2] : 0 };
+  if ((m = /^cumulative upkeep\s*[—-]\s*pay (\d+) life(?: \(at the beginning of your upkeep, .+\))?$/.exec(l))) return { kind: 'cumUpkeep', mana: '', life: +m[1] }; // v1.179 (fixer B): Glacial Chasm
+  if ((m = /^cumulative upkeep ((?:\{[0-9wubrgcs]\})+)(?: \(at the beginning of your upkeep, .+\))?$/.exec(l)) ) return { kind: 'cumUpkeep', mana: m[1].toUpperCase(), life: 0 }; // v1.179 (fixer B): Glacial Plating, Cover of Winter — {S}
   if ((m = /^cumulative upkeep ((?:\{[0-9wubrgc]\})+)(?: \(at the beginning of your upkeep, put an age counter on (?:~|this permanent), then sacrifice it unless you pay its upkeep cost for each age counter on it\.\))?$/.exec(l))) return { kind: 'cumUpkeep', mana: m[1], life: 0 }; // v1.135: Yavimaya Ants, Mystic Might
   // v1.144 (nightly): Arctic Nishoba, Earthen Goo — "Cumulative upkeep {G} or {W}": each age counter is paid with either one (a hybrid {G/W}).
   if ((m = /^cumulative upkeep \{([wubrg])\} or \{([wubrg])\}(?: \(at the beginning of your upkeep, put an age counter on (?:~|this permanent), then sacrifice it unless you pay its upkeep cost for each age counter on it\.\))?$/.exec(l))) return { kind: 'cumUpkeep', mana: `{${m[1]}/${m[2]}}`, life: 0 };
