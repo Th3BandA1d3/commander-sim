@@ -2694,6 +2694,7 @@ function parseEffectText0(text, depth = 0) {
     // Rule fixes can rewrite one sentence ("" means ignore it).
     const fix = depth < 2 ? fixFor(orig) : null;
     if (fix != null) { if (fix.trim()) { const r = parseEffectText(fix, depth + 1); effects.push(...r.effects); unhandled.push(...r.unhandled); } continue; }
+    if (/^you draw a card at the beginning of the next turn's upkeep\.?$/i.test(s.trim())) { effects.push({ type: 'drawNextUpkeep' }); continue; } // v1.180 (fixer A): Urza's Bauble
     s = s.toLowerCase().replace(/\s{2,}/g, ' ').replace(/\.$/, '').replace(/^then,? /, '').replace(/^(if you do|you may|when you do)(,)? /, '').trim();
     s = s.replace(/^[a-z0-9'!, ]+ — /, '') // ability words: "ferocious — …", "metalcraft — …"
       .replace(/^at the beginning of the next turn's upkeep, /, '').replace(/,? at the beginning of the next turn's upkeep$/, '')
@@ -2809,6 +2810,7 @@ function parseEffectText0(text, depth = 0) {
   // v1.159: "At the beginning of the next end step, sacrifice it. If you do, you gain life equal to its toughness." — all of it then, not now.
   if (/at the beginning of the next end step, sacrifice it\. if you do, you gain life equal to its toughness/i.test(text)) for (let i = 1; i < effects.length; i++) if (effects[i].type === 'gainLife' && effects[i].n === '@subjectToughness' && effects[i - 1].type === 'atEnd') { effects[i - 1].act = 'sacLife'; effects[i] = { type: 'noop' }; }
   { const w = starts.find((z) => z.whenDo); if (w) for (let j = w.at; j < effects.length; j++) if (effects[j].target) effects[j].whenDo = 1; } // v1.179 (fixer A, part 1): a "When you do" sentence is its own ability (603.12), so ward asks for it then
+  if (/\bthey gain haste\./i.test(t)) for (let j = 1; j < effects.length; j++) if (effects[j].type === 'pump' && effects[j].who === 'subject' && effects[j].keywords?.includes('haste') && effects[j - 1].type === 'token') { delete effects[j].who; effects[j].onCreated = true; } // v1.180 (fixer A): Chandra, Acolyte of Flame — the tokens
   for (let i = 0; i < starts.length; i++) {
     const { at, ifDo } = starts[i]; const end = starts[i + 1]?.at ?? effects.length;
     if (!ifDo || !at || !DID_SETTERS.has(effects[at - 1]?.type)) continue;
