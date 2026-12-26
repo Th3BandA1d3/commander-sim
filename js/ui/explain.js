@@ -535,6 +535,7 @@ const E = {
   flankNow: () => 'each creature without flanking that blocks it gets -1/-1 until end of turn', fluxEach: () => 'each player discards any number of cards, then draws that many', handHit: () => 'it deals damage to that player equal to the cards in their hand',
   treasureForThat: () => 'the attacking player creates a Treasure token', auraFor: () => 'search your library for an Aura that fits and attach it to that creature', cryoLoot: () => 'draw two cards, discard two; for each nonland card discarded, tap a creature and give it a stun counter', spoilGear: () => 'destroy the creature and take all Equipment that was on it', copyAttacker: () => 'create a tapped and attacking token copy of another attacking creature',
   brume: (e) => `each player loses ${e.k} life for each attacking creature they control`,
+  hordeLoot: () => 'you may draw a card for each opponent hit, then discard as many', madHex: () => 'roll a six-sided die, deal that much damage to that player, then move this to another opponent at random', blackReveal: () => 'reveal any number of black cards from your hand: the creature gets -1/-1 for each', mindseek: (e) => `an opponent mills ${e.n} cards; you may cast an instant or sorcery among them for free`,
   noSearchTurn: () => "players can't search libraries this turn", // v1.180 (fixer B)
   atEnd: (e) => e.ifAttacked ? 'destroy it at the next end step if it attacked this turn' : `${e.act === 'exile' ? 'exile' : 'sacrifice'} it at ${e.eoc ? 'end of combat' : 'the next end step'}`,
   // ---- v1.176 (fixer A) ----

@@ -2544,7 +2544,7 @@ function parseEffectText0(text, depth = 0) {
   // v1.122: Necrodominance / Dauthi Voidwalker.
   if (/^you may pay any amount of life\. if you do, draw that many cards\.?$/i.test(t)) return { effects: [{ type: 'payLifeDraw' }], unhandled: [] };
   if (/^choose an exiled card an opponent owns with a void counter on it\. you may play it this turn without paying its mana cost\.?$/i.test(t)) return { effects: [{ type: 'dauthiPlay' }], unhandled: [] };
-  { const cd = /^if ([^,.]+), (look at the top [a-z]+ cards of your library\..+)$/is.exec(t); const c0 = cd && parseCond(cd[1].toLowerCase()); const d0 = c0 && parseDig(cd[2]); if (d0) return { effects: [{ ...d0, cond: c0 }], unhandled: [] }; } // v1.180 (fixer B): Sigarda, Champion of Light
+  { const cd = /^if ([^,.]+), (look at the top [a-z]+ cards of your library\..+)$/is.exec(t); const c0 = cd && !/\bother\b/i.test(cd[1]) && parseCond(cd[1].toLowerCase()); const d0 = c0 && parseDig(cd[2]); if (d0) return { effects: [{ ...d0, cond: c0 }], unhandled: [] }; } // v1.180 (fixer B): Sigarda, Champion of Light
   const dig = parseDig(t);
   let fm;
   if (dig) return { effects: [dig], unhandled: [] };
@@ -3289,6 +3289,9 @@ rule(/^(?:you may )?search your library for an aura card that could enchant that
 WHOLE.push([/^draw two cards, then discard two cards\. when you discard one or more nonland cards this way, tap up to that many target creatures and put a stun counter on each of them\.?$/i, () => [{ type: 'cryoLoot' }]]); // Seasoned Cryomancer
 WHOLE.push([/^destroy target nonblack creature\. it can't be regenerated\. you gain control of all equipment that were attached to it\.?$/i, () => [{ type: 'spoilGear', target: { ...parseTarget('target creature'), notColor: 'B' } }]]); // Murderous Spoils
 rule(/^each player loses (\d+) life for each attacking creature they control$/, (m) => ({ type: 'brume', k: +m[1] })); // v1.180 (fixer B): Batwing Brume
+// ---- v1.180 (fixer B, part 7) ----
+WHOLE.push([/^you may reveal x black cards in your hand\. if you do, target creature gets -x\/-x until end of turn\.?$/i, () => [{ type: 'blackReveal', target: parseTarget('target creature') }]]); // Nightshade Assassin
+WHOLE.push([/^target opponent mills (\w+) cards\. you may cast an instant or sorcery spell from among them without paying its mana cost\.?$/i, (m) => [{ type: 'mindseek', n: wordToNum(m[1].toLowerCase(), 5), target: { playersOnly: true, opponentOnly: true, count: 1 } }]]); // Jace's Mindseeker
 rule(/^at the beginning of the next end step, destroy that creature if it attacked this turn$/, () => ({ type: 'atEnd', act: 'destroy', onPrev: true, ifAttacked: true })); // v1.180 (fixer B): Berserk
 rule(/^players can't search libraries this turn$/, () => ({ type: 'noSearchTurn' })); // v1.180 (fixer B): Shadow of Doubt
 rule(/^destroy that creature at the beginning of the next end step$/, () => ({ type: 'atEnd', act: 'destroy', onPrev: true }));
@@ -5631,6 +5634,9 @@ function parseTriggerWhole(p) {
   if ((m = /^at the beginning of the draw step of enchanted creature's controller, (that player draws .+)$/.exec(l))) { const t = trig({ event: 'drawstep', attachedCtl: true }, m[1]); for (const e of t.effects) if (e.who === 'that') e.who = 'attachedCtl'; return t; } // Righteous Authority
   if ((m = /^whenever enchanted player casts a spell other than the first spell they cast each turn or copies a spell, ~ deals (\d+) damage to them$/.exec(l))) return trig({ event: 'cast', enchantedP: true, orCopy: true, notFirst: true }, `~ deals ${m[1]} damage to that player`); // Curse of Shaken Faith
   if ((m = /^whenever you or a permanent you control becomes the target of a spell or ability an opponent controls, you may draw a card\. you may draw an additional card if ~ is enchanted$/.exec(l))) return { on: [{ event: 'becameTarget', scope: 'you' }, { event: 'playerTargeted', scope: 'you', byFoe: true }], optional: true, oncePerTurn: false, effects: [{ type: 'draw', n: 'a', who: 'you' }, { type: 'draw', n: 'a', who: 'you', cond: { k: 'state', of: 'self', is: 'enchanted' } }], unhandled: [] }; // Rayne, Academy Chancellor
+  // ---- v1.180 (fixer B, part 7) ----
+  if ((m = /^whenever one or more ([a-z]+?)s you control deal combat damage to one or more of your opponents, you may draw cards equal to the number of opponents dealt damage this way\. if you do, discard that many cards$/.exec(l)) && isSubtype(m[1].replace(/ie$/, 'ie'))) return { on: [{ event: 'combatDamage', scope: 'you', types: ['creature'], subtype: m[1], batch: true, batchAll: true, toOpp: true }], optional: false, oncePerTurn: false, effects: [{ type: 'hordeLoot', sub: m[1] }], unhandled: [] }; // Hordewing Skaab
+  if (/^whenever enchanted player casts a noncreature spell, roll a d6\. ~ deals damage to that player equal to the result\. then attach ~ to another one of your opponents chosen at random$/.test(l)) { const t = trig({ event: 'cast', enchantedP: true, notCreatureSpell: true }, 'draw a card'); return { ...t, effects: [{ type: 'madHex' }] }; } // Maddening Hex
   // Jocasta: returns from the graveyard tapped and attacking when your commander attacks.
   if ((m = /^whenever you attack with your commander, if ~ is in your graveyard, (?:you may )?return (?:it|~) to the battlefield tapped and attacking$/.exec(l))) return { on: [{ event: 'attacks', scope: 'you', commander: true, fromGy: true }], optional: true, oncePerTurn: false, effects: [{ type: 'returnSelfAttacking' }], unhandled: [] };
   if ((m = /^whenever an opponent draws their second card each turn, (.+)$/.exec(l))) return trig({ event: 'draw', scope: 'opponent', nth: 2 }, m[1]);
