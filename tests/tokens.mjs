@@ -10916,6 +10916,9 @@ if (haveRD) {
     let [g, a, b] = await go180(); const i1 = await onField(g, a, R('Ivory Guardians')), i2 = await onField(g, b, R('Ivory Guardians')), o = await onField(g, a, bear('O')); const p0 = +i1.def.power; assert.equal(g.power(i1), p0); const red = await onField(g, b, bear('Red', '1', '1', 'Creature — Bear', '', { colors: ['R'] })); red.isToken = true; assert.equal(g.power(i1), p0, 'a token'); red.isToken = false; assert.equal(g.power(i1), p0 + 1); assert.equal(g.power(i2), p0 + 1, 'every one with the name'); assert.equal(g.power(o), 2); await g.moveCard(i1, 'exile'); assert.equal(g.power(i2), p0, 'no opponent of its controller has red');
     [g, a, b] = await go180(); await lands(g, a, { Mountain: 7 }); let at = null; over(a, { chooseTargets: async (gg, p, e, cs) => [cs.find((z) => z.perm === at)] }); let kick = false; const go = async () => { at = await onField(g, b, bear('V')); a.isAI = false; over(a, { yesNo: async () => kick, chooseX: async () => (kick ? 1 : 0), chooseModes: async (gg, p, l) => (kick ? l.slice(0, 1) : []) }); await g.castSpell(a, inZone(g, a, R('Scorching Lava'), 'hand'), kick ? { kicked: true } : {}); await run2(g); return at.zone; }; assert.equal(await go(), 'graveyard'); kick = true; assert.equal(await go(), 'exile');
   });
+  await test('v1.180 B batch 10b: Phyrexian Dragon Engine has unearth', async () => {
+    const [g, a] = await go180(); await lands(g, a, { Mountain: 5 }); const de = inZone(g, a, R('Phyrexian Dragon Engine'), 'graveyard'); const z = g.legalActions(a).find((q) => (q.perm || q.card) === de); assert.ok(z, 'offered'); const n = a.hand.length; await g.perform(a, z); await run2(g); assert.equal(de.zone, 'battlefield'); assert.ok(g.hasKw(de, 'haste')); assert.equal(a.battlefield.filter((c) => c.tapped).length, 5); assert.ok(a.hand.length === 3 || a.hand.length === n, 'its own trigger');
+  });
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

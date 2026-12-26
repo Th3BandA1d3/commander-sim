@@ -4777,6 +4777,7 @@ export function parseAbilities(def) {
       .flatMap((line) => { const ss = line.split(/(?<=\.)\s+(?=[A-Z~])/); return ss.length > 1 && ss.every((x) => parseStatic(x.toLowerCase())) ? ss : [line]; });
     paras.splice(i, 1, ...rep);
   }
+  for (let i = 0; i < paras.length; i++) if (/^unearth:\s*\{/i.test(paras[i])) paras[i] = paras[i].replace(/^(unearth):\s*/i, '$1 '); // v1.180 (fixer B): the card data of Phyrexian Dragon Engine writes a colon
   for (let i = paras.length - 1; i >= 0; i--) {
     const x = expandKeyword(paras[i]);
     if (x != null) paras.splice(i, 1, ...x.split('\n').filter(Boolean));
