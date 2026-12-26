@@ -9288,6 +9288,63 @@ if (haveRD) {
     for (const l of a.battlefield) l.tapped = false; assert.ok(pay('{U}') && !pay('{R}')); const bm = await onField(g, b, R('Blood Moon')); await g.checkSBA(); assert.ok(pay('{R}') && !pay('{U}') && pay('{G}')); await g.destroy(bm); await run2(g); await g.checkSBA(); assert.ok(pay('{U}') && !pay('{R}'));
   });
 }
+{ // ---- v1.175 (fixer A, part 1) ----
+  const bear = (name, p = '2', t = '2', type = 'Creature — Bear', text = '', x = {}) => card(name, type, text, { power: p, toughness: t, ...x });
+  const start = () => { const g = game(); g.active = 0; g.turn = 2; g.phase = 'main1'; for (const q of g.players) { q.hand.splice(0); q.graveyard.splice(0); q.battlefield.splice(0); } return [g, ...g.players]; };
+  const inZone = (g, pl, def, zone) => { const c = g.makeCard(def, pl); g.put(c, pl, zone); return c; };
+  const over = (pl, o) => { pl.ctrl = Object.assign(Object.create(pl.ctrl || {}), o); };
+  const P = (perm) => ({ kind: 'perm', perm }); const R = (n) => { const d = makeDef(RD.find((c) => c.name === n || c.name.startsWith(`${n} //`))); assert.deepEqual(unhandledOf(d), [], n); return d; };
+  const run2 = async (g) => { await g.flushEvents(); while (g.stack.length) { await g.resolveStack(); await g.flushEvents(); } await g.checkSBA(); await g.flushEvents(); };
+  const lands = async (g, pl, o) => { for (const [n, k] of Object.entries(o)) for (let i = 0; i < k; i++) await onField(g, pl, R(n)); };
+  const tapped = (g, pl) => pl.battlefield.filter((c) => g.isLand(c) && c.tapped).length;
+  await test('v1.175 modal double-faced permanents: either face from hand and from the command zone', async () => {
+    const [g, a, b] = start(); a.isAI = false; await lands(g, a, { Mountain: 5, Plains: 8 });
+    const bi = inZone(g, a, R('Birgi, God of Storytelling'), 'hand'); let la = g.legalActions(a).filter((x) => x.card === bi); assert.equal(la.length, 2); await g.perform(a, la.find((x) => x.flashback === 'omen')); await run2(g);
+    assert.equal(bi.zone, 'battlefield'); assert.equal(bi.def.name, 'Harnfel, Horn of Bounty'); assert.ok(!g.isCreature(bi)); assert.equal(bi.def.cmc, 5); assert.equal(tapped(g, a), 5);
+    const snap = JSON.parse(JSON.stringify(snapshot(g))); const g2 = gameFromSnapshot(snap, { io: g.io, makeCtrl: (q) => g.players[q.index]?.ctrl || a.ctrl }); const b2 = g2.players[0].battlefield.find((c) => c.def.name === 'Harnfel, Horn of Bounty'); assert.ok(b2); await g2.moveCard(b2, 'graveyard'); assert.match(b2.def.name, /^Birgi/);
+    await g.moveCard(bi, 'hand'); assert.match(bi.def.name, /^Birgi/); for (const l of a.battlefield) l.tapped = false;
+    const h = inZone(g, a, R('Halvar, God of Battle'), 'command'); h.isCommander = true; a.commanderCasts[h.id] = 1; const bk = g.legalActions(a).find((x) => x.card === h && x.flashback === 'omen'); assert.ok(bk); const t0 = tapped(g, a); await g.perform(a, bk); await run2(g);
+    assert.equal(h.def.name, 'Sword of the Realms'); assert.equal(tapped(g, a) - t0, 4); assert.equal(a.commanderCasts[h.id], 2); await g.moveCard(h, 'command'); assert.match(h.def.name, /^Halvar/); assert.equal(h.zone, 'command');
+    const k = inZone(g, a, R('Kolvori, God of Kinship'), 'hand'); assert.equal(g.legalActions(a).filter((x) => x.card === k).length, 0); // no green mana
+    const s = inZone(g, b, R('Shaile, Dean of Radiance'), 'graveyard'); assert.match(s.def.name, /^Shaile/);
+  });
+  await test('v1.175 the Marvel two-faced heroes: cast as the hero side, or transform; the back uses its own mana value', async () => {
+    const [g, a] = start(); a.isAI = false; await lands(g, a, { Mountain: 4, Forest: 4, Island: 2 });
+    const c = inZone(g, a, R('Bruce Banner'), 'hand'); await g.perform(a, g.legalActions(a).find((x) => x.card === c && x.flashback === 'omen')); await run2(g); assert.equal(c.def.name, 'The Incredible Hulk'); assert.equal(g.power(c), 8); assert.ok(g.hasKw(c, 'trample'));
+    const d = await onField(g, a, R('Jennifer Walters')); await g.runEffects([{ type: 'transformSelf' }], { source: d, controller: a, targets: [] }); assert.equal(d.def.name, 'The Sensational She-Hulk'); assert.equal(d.def.cmc, 6);
+    for (const n of ['King T\'Challa', 'Monica Rambeau', 'Eddie Brock', 'Norman Osborn', 'Tony Stark', 'Miles Morales', 'Plargg, Dean of Chaos', 'Kolvori, God of Kinship']) assert.ok(R(n).omen.isPermanentCard, n);
+  });
+  await test('v1.175 the computer casts the better face it can pay for', async () => {
+    const [g, a] = start(); a.isAI = true; await lands(g, a, { Mountain: 3, Forest: 3 }); const c = inZone(g, a, R('Bruce Banner'), 'hand'); const la = g.legalActions(a).filter((x) => x.card === c); assert.equal(la.length, 1); assert.equal(la[0].flashback, 'omen'); assert.ok(a.ctrl.scoreAction(g, a, la[0]) > 0.4);
+  });
+  await test('v1.175 Venom, Augusta, Iron Man, Ultimate Spider-Man, Green Goblin backs', async () => {
+    const [g, a] = start(); a.isAI = false; for (let i = 0; i < 6; i++) inZone(g, a, R('Forest'), 'library'); const face = async (n) => { const c = inZone(g, a, R(n), 'hand'); await g.castSpell(a, c, { free: true, flashback: 'omen' }); await run2(g); assert.equal(c.zone, 'battlefield', n); return c; };
+    const v = await face('Eddie Brock'); const food = await onField(g, a, bear('Food', '1', '1', 'Creature — Bear', '', { cmc: 3, mana_cost: '{3}' })); const big = inZone(g, a, bear('Big', '3', '3', 'Creature — Bear', '', { cmc: 3, mana_cost: '{3}' }), 'hand'); const huge = inZone(g, a, bear('Huge', '4', '4', 'Creature — Bear', '', { cmc: 4, mana_cost: '{4}' }), 'hand');
+    over(a, { chooseCards: async (_, p, o) => o.cards.filter((c) => c === food || c === big).slice(0, 1) }); const h = a.hand.length; await g.runEffects(v.def.triggers[0].effects, { source: v, controller: a, targets: [] }); assert.equal(food.zone, 'graveyard'); assert.equal(big.zone, 'battlefield'); assert.equal(huge.zone, 'hand'); assert.equal(a.hand.length, h + 3 - 1);
+    const au = await face('Plargg, Dean of Chaos'); big.tapped = true; over(a, { chooseCards: async () => [v] }); await g.runEffects(au.def.triggers[0].effects, { source: au, controller: a, targets: [] }); assert.ok(!big.tapped && v.tapped);
+    const im = await face('Tony Stark'); const eq = inZone(g, a, R('Bonesplitter'), 'hand'); over(a, { chooseCards: async () => [eq], yesNo: async () => true }); await g.runEffects(im.def.triggers[0].effects, { source: im, controller: a, targets: [] }); assert.ok(eq.attachedTo === im);
+    const sp = await face('Miles Morales'); big.counters.p1p1 = 2; sp.counters.p1p1 = 1; sp.counters.shield = 1; await g.runEffects(sp.def.triggers[0].effects, { source: sp, controller: a, targets: [] }); assert.equal(sp.counters.p1p1, 2); assert.equal(sp.counters.shield, 2); assert.equal(big.counters.p1p1, 2);
+    await face('Norman Osborn'); await lands(g, a, { Forest: 4 }); const m = inZone(g, a, bear('May', '2', '2', 'Creature — Bear', '', { cmc: 2, mana_cost: '{2}' }), 'hand'); await g.discard?.(a, m); if (m.zone === 'hand') await g.moveCard(m, 'graveyard'); const old = inZone(g, a, bear('Old'), 'graveyard'); const la = g.legalActions(a); assert.ok(la.some((x) => x.card === m && x.flashback === 'mayhem')); assert.ok(!la.some((x) => x.card === old));
+    await g.perform(a, la.find((x) => x.card === m)); await run2(g); assert.equal(m.zone, 'battlefield'); assert.equal(tapped(g, a), 0, '{2} less from the graveyard');
+  });
+  await test('v1.175 costs less if it targets …: offered with the discount, only the right targets, full price otherwise', async () => {
+    const play = async (n, ls, setup, want) => { const [g, a, b] = start(); a.isAI = false; await lands(g, a, ls); const { good, bad, before } = await setup(g, a, b); const c = inZone(g, a, R(n), 'hand'); let offered = null; over(a, { chooseTargets: async (_, p, spec, cands) => { offered ||= cands; return [cands.find((z) => z.perm === (before || bad)) || cands.find((z) => z.perm === good) || cands[0]]; } });
+      const act = g.legalActions(a).find((x) => x.card === c); if (want === null) { assert.ok(!act, n); return; } assert.ok(act, n); await g.perform(a, act); await run2(g); assert.equal(c.zone, 'graveyard', n); assert.equal(tapped(g, a), want, n); return offered; };
+    const two = async (g, a, b) => { const good = await onField(g, b, bear('Tap')); good.tapped = true; const bad = await onField(g, b, bear('Un')); return { good, bad }; };
+    const o = await play("Ajani's Response", { Plains: 2 }, two, 2); assert.ok(o.length === 1 && o[0].perm.def.name === 'Tap'); assert.equal((await play("Ajani's Response", { Plains: 5 }, two, 5)).length, 2);
+    await play("Ajani's Response", { Plains: 2 }, async (g, a, b) => ({ bad: await onField(g, b, bear('Un')) }), null);
+    await play('Savage Stomp', { Forest: 1 }, async (g, a, b) => { await onField(g, a, bear('Mine')); const good = await onField(g, a, bear('Rex', '6', '6', 'Creature — Dinosaur')); await onField(g, b, bear('Foe')); return { good }; }, 1);
+    await play('Savage Stomp', { Forest: 1 }, async (g, a, b) => { await onField(g, a, bear('Mine')); await onField(g, b, bear('Foe', '6', '6', 'Creature — Dinosaur')); return {}; }, null);
+    await play('Price of Fame', { Swamp: 2 }, async (g, a, b) => ({ good: await onField(g, b, bear('Leg', '2', '2', 'Legendary Creature — Bear')) }), 2);
+  });
+  await test('v1.175 Mystical Dispute and Brush Off look at the spell; Bitter Downfall at damage; No One Left Behind at the graveyard', async () => {
+    const [g, a, b] = start(); a.isAI = false; await lands(g, a, { Island: 1 }); const md = inZone(g, a, R('Mystical Dispute'), 'hand'); const on = async (d) => { const c = inZone(g, b, d, 'hand'); g.stack.push({ kind: 'spell', card: c, controller: b, chosen: { effects: [], targets: [] }, x: 0 }); return g.legalActions(a, { instantOnly: true }).some((x) => x.card === md); };
+    assert.ok(!(await on(bear('Red', '2', '2', 'Creature — Bear', '', { colors: ['R'] })))); assert.ok(await on(bear('Blue', '2', '2', 'Creature — Bear', '', { colors: ['U'] })));
+    let seen; over(a, { chooseTargets: async (_, p, s, c) => { seen = c; return [c[0]]; } }); await g.castSpell(a, md); assert.equal(seen.length, 1); assert.equal(seen[0].item.card.def.name, 'Blue'); assert.equal(tapped(g, a), 1);
+    const [h, x, y] = start(); x.isAI = false; await lands(h, x, { Swamp: 1 }); const cr = await onField(h, y, bear('Cr', '3', '3')); const bd = inZone(h, x, R('Bitter Downfall'), 'hand'); assert.ok(!h.legalActions(x).some((q) => q.card === bd)); h.dealDamage(cr, { kind: 'perm', perm: cr }, 1); assert.ok(h.legalActions(x).some((q) => q.card === bd));
+    const [i, u] = start(); u.isAI = false; await lands(i, u, { Swamp: 2 }); const no = inZone(i, u, R('No One Left Behind'), 'hand'); const big = inZone(i, u, bear('Big', '9', '9', 'Creature — Bear', '', { cmc: 9 }), 'graveyard'); assert.ok(!i.legalActions(u).some((q) => q.card === no)); const sm = inZone(i, u, bear('Small'), 'graveyard'); await i.perform(u, i.legalActions(u).find((q) => q.card === no)); await run2(i); assert.equal(sm.zone, 'battlefield'); assert.equal(big.zone, 'graveyard');
+  });
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

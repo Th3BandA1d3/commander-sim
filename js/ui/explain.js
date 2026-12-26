@@ -496,6 +496,8 @@ const E = {
   tempCopy: (e) => `this card becomes a copy of ${e.fromFound ? 'the card found' : whoText(e)} until end of turn${e.addType ? ` (also an ${e.addType})` : ''}${e.keepName ? ', keeping its own name' : ''}${e.legendary ? ' and legendary' : ''}`, irmaCopy: (e) => `this card becomes a copy of ${whoText(e)} (keeping its name and this ability) and gets a +1/+1 counter`,
   tokenChoice: (e) => `create a ${(e.kinds || []).map(cap).join(' or ')} token (your choice)`, tokenPerOpp: (e) => `for each opponent, create a ${e.p}/${e.t} ${e.name} token${e.tapped ? ' tapped and attacking that player' : ''}`,
   atEnd: (e) => `${e.act === 'exile' ? 'exile' : 'sacrifice'} it at ${e.eoc ? 'end of combat' : 'the next end step'}`,
+  // ---- v1.175 (fixer A) ----
+  venomSac: () => 'you may sacrifice another creature; if you do, draw cards equal to its mana value, then you may put a permanent card with that mana value or less from your hand onto the battlefield', untapTapAny: () => 'untap all your creatures, then tap any number of them', gearOnMe: () => "if it's an Equipment, attach it to this creature", doubleKinds: (e) => `double each kind of counter on each ${cap(e.sub)} and legendary creature you control`,
   // ---- v1.174 (fixer A) ----
   massacre: (e) => `whenever a creature dies this turn, each other creature gets ${e.p}/${e.t} until end of turn`, subjectGyToHand: () => 'return that card to your hand', thatLoses: () => 'that player loses the game', takeAimed: () => 'gain control of the permanents that spell targets', counterSubject: () => 'counter that spell',
   thatMute: () => 'that creature loses all abilities until end of turn', prevSub: (e) => `it becomes a ${e.sub} in addition to its other types`, ownerToken: (e) => `its owner creates a ${e.token?.p}/${e.token?.t} ${e.token?.name} token`, crown: () => 'the target player becomes the monarch', attachedPhase: () => "the creature it's attached to phases out",
@@ -747,6 +749,8 @@ export function explainStatic(st) {
     visitation: () => 'your creature tokens are 4/4 Angels with flying and vigilance instead', stewardAbilities: () => 'your creatures have the abilities of the land cards exiled with this',
     theater: () => 'on your turn, if an opponent lost life, you may play the cards exiled with this', sanwellShield: () => 'takes no damage while your artifact creature is attacking', artEncore: () => 'artifact creature cards in your graveyard have encore', bigUncounter: (s = {}) => `your creature spells with power ${s.n} or more can't be countered`,
     cagedSun: () => 'lands that make the chosen color make one more mana of it', subLock: (s = {}) => `opponents' ${s.sub}s can't block and can't attack you`, artifactConvoke: () => 'your artifact spells have convoke',
+    // v1.175 (fixer A)
+    grantMayhem: () => 'nonland cards in your graveyard have mayhem for their mana cost',
     // v1.174 (fixer A)
     pariah: () => 'damage that would be dealt to you is dealt to the enchanted creature instead', kiraSelf: () => 'the first spell or ability that targets this each turn is countered',
     archetype: (s = {}) => `creatures your opponents control lose ${s.kw} and can't have or gain it`, labManiac: () => 'if you would draw from an empty library, you win instead', tombDraw: () => 'if you would draw from an empty library, return a creature card from your graveyard instead (or lose)', gyToExileAll: () => 'cards and tokens that would go to a graveyard are exiled instead',

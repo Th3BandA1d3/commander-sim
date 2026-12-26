@@ -1654,6 +1654,11 @@ const WHOLE = [
   [/^choose a player with the most life or tied for most life\. target creature can't be blocked by creatures that player controls this turn\.?$/i, () => [{ type: 'noBlockFrom', target: parseTarget('target creature') }]], // The Black Gate
   [/^each opponent draws a card\. you draw a card for each card drawn this way\.?$/i, () => [{ type: 'oppsDrawYou' }]], // Struggle for Project Purity
   [/^(?:you may )?return a nonland permanent you own to your hand\. if you do, draw a card\.?$/i, () => [{ type: 'returnOwnDraw' }]], // Phenomenon Investigators
+  // ---- v1.175 (fixer A, part 1) ---- the backs of the modal double-faced cards
+  [/^you may sacrifice another creature\. if you do, draw x cards, then you may put a permanent card with mana value x or less from your hand onto the battlefield, where x is the sacrificed creature's mana value\.?$/i, () => [{ type: 'venomSac' }]],
+  [/^untap each creature you control, then tap any number of creatures you control\.?$/i, () => [{ type: 'untapTapAny' }]], // Augusta, Dean of Order
+  [/^(?:you may )?put an artifact card from your hand onto the battlefield\. if it's an equipment, attach it to ~\.?$/i, () => [{ type: 'putFromHand', filter: 'artifact' }, { type: 'gearOnMe' }]], // The Invincible Iron Man
+  [/^double the number of each kind of counter on each ([a-z]+) and legendary creature you control\.?$/i, (m) => (isSubtype(m[1].toLowerCase()) ? [{ type: 'doubleKinds', sub: m[1].toLowerCase() }] : null)], // Ultimate Spider-Man
   // ---- v1.174 (fixer A, part 2) ----
   [/^target creature gets ([+-]\d+)\/([+-]\d+) until end of turn\.\s*(?:landfall — )?if you had a land enter the battlefield under your control this turn, that creature gets ([+-]\d+)\/([+-]\d+) until end of turn instead\.?$/i, (m) => { const c = parseCond('a land entered the battlefield under your control this turn') || { k: 'landTurn' }; const f = (p, t, cond) => ({ type: 'pump', p, t, keywords: [], target: parseTarget('target creature'), cond }); return c ? [{ ...f(m[1], m[2]), better: { cond: c, p: m[3], t: m[4] } }] : null; }], // Groundswell
   // ---- v1.174 (fixer A, part 1) ----
@@ -3856,6 +3861,9 @@ export function makeDef(sf, opts = {}) {
     } }
   // v1.172 (fixer A): Omen (720) — the second face is another way to cast the card. v1.173: Adventures (715) too; def.omen holds either one.
   { const f1 = sf.card_faces?.[1]; if (face0 && f1?.name && /\b(?:Instant|Sorcery)\b.*\b(?:Omen|Adventure)\b/i.test(f1.type_line || '') || (sf.layout === 'modal_dfc' && face0 && f1?.name && /\b(?:Instant|Sorcery)\b/i.test(f1.type_line || ''))) def.omen = makeDef({ ...sf, layout: 'normal', card_faces: undefined, name: f1.name, oracle_id: (sf.oracle_id || sf.name) + ':omen', type_line: f1.type_line, mana_cost: f1.mana_cost || '', oracle_text: f1.oracle_text || '', cmc: costTotal(parseCost(f1.mana_cost || '')), colors: f1.colors?.length ? f1.colors : [...new Set((f1.mana_cost || '').match(/[WUBRG]/g) || [])], keywords: [], power: undefined, toughness: undefined, image: f1.image || sf.image }, { noOverride: true }); }
+  // ---- v1.175 (fixer A, part 1) ---- a modal double-faced card with a PERMANENT on the back (712): cast either face, also from the command zone.
+  { const f1 = sf.card_faces?.[1]; if (sf.layout === 'modal_dfc' && face0 && f1?.name && !def.omen && !/\b(?:Instant|Sorcery|Land)\b/i.test(f1.type_line || '')) { const ft = (f1.oracle_text || '').toLowerCase();
+    def.omen = makeDef({ ...sf, layout: 'normal', card_faces: undefined, name: f1.name, oracle_id: (sf.oracle_id || sf.name) + ':omen', type_line: f1.type_line, mana_cost: f1.mana_cost || '', oracle_text: f1.oracle_text || '', cmc: costTotal(parseCost(f1.mana_cost || '')), colors: f1.colors?.length ? f1.colors : [...new Set((f1.mana_cost || '').match(/[WUBRG]/g) || [])], keywords: (sf.keywords || []).filter((k) => ft.includes(k.toLowerCase())), power: f1.power, toughness: f1.toughness, loyalty: f1.loyalty, image: f1.image || sf.image }, { noOverride: true }); } }
   // v1.173: a half that can only do something to an ability (Dissonant Wave) does nothing here, because abilities resolve at once: a Manual step.
   if (def.omen?.spell?.effects.length && def.omen.spell.effects.every((e) => e.type === 'noop')) def.omen.unhandledOther = [...(def.omen.unhandledOther || []), def.omen.oracle];
   // v1.161: a Case's solve condition, and its Solved part, count as its text too.
@@ -3872,6 +3880,16 @@ export function makeDef(sf, opts = {}) {
   }
   { const ep = /^evoke\s*[—-]\s*exile an? (white|blue|black|red|green) card from your hand/im.exec(def.oracle || ''); if (ep) def.evokePitch = COLOR_WORDS[ep[1].toLowerCase()]; } // v1.174: Solitude, Fury, Grief
   return def;
+}
+
+// v1.175 (fixer A): what a target must be for "costs less if it targets …": { specs } for permanents, { spell } or { gyMv } for the others.
+function selfTgtSpec(t) {
+  let m;
+  if ((m = /^an? ([a-z ]+) spell$/.exec(t))) return /^(?:white|blue|black|red|green|creature|artifact|enchantment|planeswalker|instant or sorcery|instant|sorcery|colorless|multicolored)$/.test(m[1]) ? { spell: m[1] } : null;
+  if ((m = /^a creature card with mana value (\d+) or less$/.exec(t))) return { gyMv: +m[1] };
+  if ((m = /^a creature whose controller has (\w+) or more cards in their graveyard$/.exec(t))) return { specs: [parseTarget('target creature')], gyCards: { seven: 7, eight: 8, ten: 10 }[m[1]] || +m[1] || 99 };
+  const parts = /^an attacking or tapped creature$/.test(t) ? ['attacking creature', 'tapped creature'] : [t.replace(/^an? /, '')];
+  const specs = parts.map((x) => parseTarget(`target ${x}`)); return specs.every((x) => x?.types?.length) ? { specs } : null;
 }
 
 // Every piece of a card's rules text the game doesn't automate (Dev → Decks, deck scans, tools/deckcov.mjs).
@@ -4298,6 +4316,8 @@ export function parseAbilities(def) {
       const tr = parseTrigger(m[4]);
       if (tr && !tr.unhandled.length) { def.statics.push({ kind: 'attached', p: +m[1], t: +m[2], keywords: kwList(m[3]), grant: { ...tr, text: m[4] }, text: raw }); continue; }
     }
+    // ---- v1.175 (fixer A, part 1) ---- "This spell costs {N} less to cast if it targets …": counted once the targets are chosen (tgtLess).
+    if ((m = /^(?:~|this spell) costs ((?:\{[\dwubrg]\})+) less to cast if it targets (.+?)\.?$/.exec(lower))) { const w = selfTgtSpec(m[2]); if (!w) { def.unhandledStatic.push(raw); continue; } const c = parseCost(m[1]); def.selfTgtLess = { n: c.generic || 0, pips: Object.fromEntries(['W', 'U', 'B', 'R', 'G'].filter((k) => c[k]).map((k) => [k, c[k]])), total: costTotal(c), ...w }; continue; }
     if ((m = /^(?:~|this spell) costs \{(\d+)\} less to cast if (.+?)\.?$/.exec(lower))) { def.selfReduceIf = { cond: m[2], n: +m[1], c: parseCond(m[2]) }; continue; } // v1.174 (fixer C): c — the condition is really checked now
     if ((m = /^(?:[a-z]+ — )?if (.+?), (?:~|this spell) costs \{(\d+)\} less to cast\.?$/.exec(lower)) && (km = parseCond(m[1]))) { def.selfReduceIf = { cond: m[1], n: +m[2], c: km }; continue; } // Avatar of Woe
     if ((m = /^as an additional cost to cast (?:~|this spell), (tap an untapped [a-z]+ you control)\.?$/.exec(lower))) { def.addCost = m[1]; continue; } // v1.170: New Blood
@@ -5517,6 +5537,8 @@ function parseStatic(l) {
   if (/^combat damage that would be dealt by creatures you control can't be prevented$/.test(l)) return { kind: 'sureCombat' }; // Questing Beast
   if (/^instant and sorcery spells you control can't be countered$/.test(l)) return { kind: 'uncounterable', filter: ['instant', 'sorcery'] }; // Sphinx of the Final Word
   if (/^during each of your turns, you may play a land and cast a spell from among cards in graveyards that were put there from libraries this turn$/.test(l)) return { kind: 'playMilled' }; // v1.173 (fixer A, part 2): Coram
+  // ---- v1.175 (fixer A, part 1) ----
+  if (/^(?:goblin formula — )?each nonland card in your graveyard has mayhem\. the mayhem cost is equal to its mana cost$/.test(l)) return { kind: 'grantMayhem' }; // Green Goblin
   // ---- v1.174 (fixer A, part 2) ----
   if (/^if damage would be dealt to ~ while it has a \+1\/\+1 counter on it, prevent that damage and remove a \+1\/\+1 counter from ~$/.test(l)) return { kind: 'phantom', needs: true }; // Undergrowth Champion
   if (/^all damage that would be dealt to you is dealt to enchanted creature instead$/.test(l)) return { kind: 'pariah' };
