@@ -529,6 +529,12 @@ rule(/^(?:you may )?gain 1 life for each of that spell's colors$/, () => ({ type
 rule(/^station ~$/, () => ({ type: 'station' }));
 // A first paragraph read as a whole, then the rest of the spell (null when the rest isn't understood).
 const withRest = (rest, first) => { const t = (rest || '').trim(); if (!t) return first; const r = parseEffectText(t); return r.effects.length && !r.unhandled.length ? [...first, ...r.effects] : null; };
+// ---- v1.180 (fixer A, part 1) ----
+rule(/^(?:you may )?return ~ from your graveyard to the battlefield face up or face down$/, () => ({ type: 'returnFace', pick: true })); // Deathmist Raptor
+rule(/^return (?:it|~) to the battlefield face down under your control$/, () => ({ type: 'returnFace' })); // Ashcloud Phoenix
+rule(/^(?:you may )?cast it from your graveyard as an adventure until the end of your next turn$/, () => ({ type: 'gyAdventure' })); // Mosswood Dreadknight
+rule(/^if that player lost less than (\d+) life this turn, they lose life equal to the difference$/, (m) => ({ type: 'loseToN', n: +m[1] })); // Lolth, Spider Queen
+// ---- v1.180 (fixer A: effects) ----
 // ---- v1.179 (fixer B, part 4) ----
 rule(/^if ~ would deal damage to a creature, that damage can't be prevented or dealt instead to another permanent or player$/, () => ({ type: 'sureMark' })); // Lava Burst
 rule(/^when you lose control of the creature, tap it$/, () => ({ type: 'tapWhenLost' })); // Ray of Command
@@ -5462,6 +5468,9 @@ function parseTriggerWhole(p) {
   let l = p.toLowerCase().replace(/\.$/, '');
   let m;
   if ((m = /^whenever one or more creatures you control (?:each )?with power greater than its base power deals? combat damage to a player, (.+)$/.exec(l))) return trig({ event: 'combatDamageOnce', scope: 'you', types: ['creature'], pumped: true }, m[1]); // v1.177 (fixer B): Kutzil
+  // ---- v1.180 (fixer A: triggers) ----
+  if (/^when ~ dies, you may cast it from your graveyard as an adventure until the end of your next turn$/.test(l)) return trig({ event: 'dies', self: true }, l.replace(/^when ~ dies, /, '')) && { ...trig({ event: 'dies', self: true }, l.replace(/^when ~ dies, /, '')), optional: false }; // a permission: nothing to ask yet
+  if ((m = /^whenever an opponent is dealt combat damage by one or more creatures you control, (.+)$/.exec(l))) return trig({ event: 'combatDamageOnce', scope: 'you', types: ['creature'], toOpp: true }, m[1]); // Lolth's emblem
   // ---- v1.179 (fixer B, part 4) ----
   if ((m = /^whenever a nontoken creature enchanted player controls dies, exile it and you (.+)$/.exec(l))) { const t = trig({ event: 'dies', types: ['creature'], nontoken: true, enchantedP: true }, m[1]); return t && { ...t, effects: [{ type: 'exileSubjectGy' }, ...t.effects] }; } // Curse of Clinging Webs
   if (/^whenever ~ becomes blocked by a nonartifact, non-dragon creature, that creature gets -x\/-0 until end of turn, where x is half the creature's power, rounded down$/.test(l)) return { ...trig({ event: 'blockedBy', self: true }, 'draw a card'), effects: [{ type: 'halvePower', not: 'dragon' }] }; // Catacomb Dragon

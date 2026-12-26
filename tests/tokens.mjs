@@ -10720,6 +10720,28 @@ if (haveRD) {
     { const [g, a] = start(); g.turn = 3; a.isAI = true; for (let i = 0; i < 4; i++) await onField(g, a, real('Island')); const h = inZone(g, a, R('Paradox Haze'), 'hand'); await g.castSpell(a, h, {}); await run2(g); assert.equal(h.flags.enchantedPlayer, a.id); }
     { const { planPayment } = await import('../js/mana.js'); const [g, a] = start(); for (const c of [...a.battlefield]) await g.moveCard(c, 'exile'); await onField(g, a, real('Forest')); await onField(g, a, real('Forest')); assert.ok(!planPayment(g, a, parseCost('{S}'), 0, 0)); assert.ok(planPayment(g, a, parseCost('{2}'), 0, 0)); await onField(g, a, R('Snow-Covered Forest')); assert.ok(planPayment(g, a, parseCost('{S}'), 0, 0)); assert.ok(planPayment(g, a, parseCost('{1}{S}'), 0, 0)); assert.ok(!planPayment(g, a, parseCost('{S}{S}'), 0, 0)); }
   });
+  // ---- v1.180 (fixer A) ----
+  const goA = async (ai = false) => { const z = start(); for (const q of [z[1], z[2]]) for (const c of [...q.battlefield]) await z[0].moveCard(c, 'exile'); z[1].isAI = z[2].isAI = ai; return z; };
+  const actA = async (g, pl, f) => { const z = g.legalActions(pl).find(f); assert.ok(z, 'offered'); await g.perform(pl, z); await run2(g); };
+  await test('v1.180 A part 1: Deathmist Raptor and Ashcloud Phoenix come back face up or face down', async () => {
+    for (const [ai, up] of [[false, true], [false, false], [true, true]]) { const [g, a, b] = await goA(ai); if (!ai) over(a, { yesNo: async (gg, p, t, c) => { assert.equal(c.def.name, 'Deathmist Raptor'); return /face up\?/.test(t) ? up : true; } });
+      const r = inZone(g, a, R('Deathmist Raptor'), 'graveyard'); const p = await onField(g, b, bear('P1')); p.permDef = p.def; p.def = g.faceDownDef(bear('P1')); await g.turnFaceUp(p); await run2(g); assert.equal(r.zone, 'graveyard', "an opponent's");
+      const q = await onField(g, a, bear('P2')); q.permDef = q.def; q.def = g.faceDownDef(bear('P2')); await g.turnFaceUp(q); await run2(g); assert.equal(r.zone, 'battlefield'); assert.equal(g.isFaceDown(r), !up); assert.deepEqual([g.power(r), g.toughness(r), g.hasKw(r, 'deathtouch')], up ? [3, 3, true] : [2, 2, false]);
+      if (!up) { await lands(g, a, { Forest: 5 }); await actA(g, a, (z) => z.perm === r && z.type === 'activate'); assert.ok(!g.isFaceDown(r)); assert.equal(g.power(r), 4); } }
+    const [g, a, b] = await goA(true); const f = await onField(g, a, R('Ashcloud Phoenix')); await g.moveCard(f, 'graveyard'); await run2(g); assert.ok(f.zone === 'battlefield' && g.isFaceDown(f)); const l = b.life; await g.turnFaceUp(f); await run2(g); assert.equal(b.life, l - 2);
+    f.permDef = f.def; f.def = g.faceDownDef(f.permDef); await g.moveCard(f, 'graveyard'); await run2(g); assert.equal(f.zone, 'graveyard', 'no abilities while face down');
+  });
+  await test('v1.180 A part 1: Mosswood Dreadknight is cast from the graveyard as an Adventure only, until the end of your next turn', async () => {
+    const [g, a, b] = await goA(); const d = await onField(g, a, R('Mosswood Dreadknight')); await lands(g, a, { Swamp: 6, Forest: 6 }); for (let i = 0; i < 4; i++) inZone(g, a, bear('L' + i), 'library'); const acts = () => g.legalActions(a).filter((z) => z.card === d && z.type === 'cast');
+    assert.equal(acts().length, 0); await g.moveCard(d, 'graveyard'); await run2(g); assert.deepEqual(acts().map((z) => z.flashback), ['omen']); const h = a.hand.length, l = a.life; await actA(g, a, (z) => z.card === d); assert.deepEqual([a.hand.length, a.life, d.zone], [h + 1, l - 1, 'exile']); assert.deepEqual(acts().map((z) => z.flashback || ''), ['']); await actA(g, a, (z) => z.card === d); assert.equal(d.zone, 'battlefield');
+    await g.moveCard(d, 'graveyard'); await run2(g); a.turnsTaken = (a.turnsTaken || 0) + 1; assert.equal(acts().length, 1, 'your next turn'); g.active = 1; assert.equal(acts().length, 0, 'over'); g.active = 0; a.turnsTaken++; assert.equal(acts().length, 0);
+    a.turnsTaken = 0; await g.moveCard(d, 'battlefield', { controller: a }); await g.moveCard(d, 'graveyard'); await run2(g); assert.equal(acts().length, 1); await g.moveCard(d, 'hand'); await g.moveCard(d, 'graveyard'); await run2(g); assert.equal(acts().length, 0, 'a new object');
+  });
+  await test("v1.180 A part 1: Lolth's emblem brings a damaged opponent to 8 life lost this turn", async () => {
+    const [g, a, b] = await goA(true); const lo = await onField(g, a, R('Lolth, Spider Queen')); lo.counters.loyalty = 9; const x = await onField(g, a, bear('X', '1', '1')), y = await onField(g, a, bear('Y', '2', '2', 'Creature — Bear', 'Double strike')); x.sick = y.sick = false; await g.runEffects(lo.def.loyaltyAbilities.at(-1).effects, { source: lo, controller: a, targets: [] }); assert.equal(a.emblems.length, 1);
+    b.life = 40; g.combat = { attackers: [{ attacker: x, defender: b, blockers: [] }, { attacker: y, defender: b, blockers: [] }] }; await g.fireTriggers('combatDamageOnce', { player: b, that: a, dealers: [x], amount: 1 }); await run2(g); assert.equal(b.life, 40);
+    g.loseLife(b, 3); await g.fireTriggers('combatDamageOnce', { player: a, that: b, dealers: [x, y], amount: 2 }); await run2(g); assert.equal(b.life, 32); await g.fireTriggers('combatDamageOnce', { player: a, that: b, dealers: [y], amount: 1 }); await run2(g); assert.equal(b.life, 32);
+  });
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
