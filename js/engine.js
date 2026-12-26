@@ -17,6 +17,7 @@ const RING_LOOT = parseEffectText('Draw a card, then discard a card.').effects;
 function sumCost(a, b) {
   const out = { ...a, hybrid: [...(a.hybrid || []), ...(b.hybrid || [])], phyrexian: [...(a.phyrexian || []), ...(b.phyrexian || [])] };
   for (const k of ['generic', 'W', 'U', 'B', 'R', 'G', 'C', 'X']) out[k] = (a[k] || 0) + (b[k] || 0);
+  if (a.snow || b.snow) out.snow = (a.snow || 0) + (b.snow || 0); // v1.179 (fixer B)
   return out;
 }
 
@@ -2521,7 +2522,7 @@ export class Game {
     return this.winner;
   }
 
-  async setPhase(ph, keepPool = false) { this.phase = ph; if (!keepPool) this.players.forEach((p) => { const keep = p.battlefield.flatMap((q) => q.def.statics).filter((st) => st.kind === 'keepMana').map((st) => st.color); const fade = p.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'manaFades')); if (fade) p.poolR = (p.poolR || []).map((z) => ({ ...z, c: 'C', keep: this.turn + 1, fades: true })); /* v1.178 (fixer B): Kruphix */ p.pool = fade ? (p.pool || []).map((c) => (keep.includes(c) ? c : 'C')) : keep.length ? (p.pool || []).filter((c) => keep.includes(c)) : []; p.poolArtifact = 0; p.poolR = (p.poolR || []).filter((m) => (m.keep === this.turn && ph !== 'cleanup') || (fade && m.fades)); }); this.io.update(); }
+  async setPhase(ph, keepPool = false) { this.phase = ph; if (!keepPool) this.players.forEach((p) => { const keep = p.battlefield.flatMap((q) => q.def.statics).filter((st) => st.kind === 'keepMana').map((st) => st.color); const fade = p.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'manaFades')); if (fade) p.poolR = (p.poolR || []).map((z) => ({ ...z, c: 'C', keep: this.turn + 1, fades: true })); /* v1.178 (fixer B): Kruphix */ p.pool = fade ? (p.pool || []).map((c) => (keep.includes(c) ? c : 'C')) : keep.length ? (p.pool || []).filter((c) => keep.includes(c)) : []; p.poolArtifact = 0; if (p.poolSnow?.length) p.poolSnow = fade ? p.poolSnow.map((c) => (keep.includes(c) ? c : 'C')) : p.poolSnow.filter((c) => keep.includes(c)); /* v1.179 (fixer B) */ p.poolR = (p.poolR || []).filter((m) => (m.keep === this.turn && ph !== 'cleanup') || (fade && m.fades)); }); this.io.update(); }
 
   // A safe point where the whole game can be saved: the stack is empty and no prompt is half-answered.
   // started=false: at the start of a phase (nothing in it has happened yet).
@@ -4199,6 +4200,7 @@ export class Game {
     this.tgtMust = null;
     if (!opts.free) { const ts = chosen?.gyDeal ? [{ gyCard: chosen.gyDeal }] : [...(chosen?.targets || []).flat().filter(Boolean), ...(attachTo ? [{ kind: 'perm', perm: attachTo }] : [])]; if (cost.generic || cost.X) this.takeLess(cost, this.tgtLess(pl, card, ts, enchantPlayer)); this.tgtPips(pl, card, cost, ts); } // v1.173: Killian
     if (!opts.free || (opts.keepTax && extra) || (cost.generic > 0 && this.triOn()) /* v1.178 (fixer B): Trinisphere */) {
+      this._ccCard = card; // v1.179 (fixer B): which spell is being paid for
       const plan = planPayment(this, pl, cost, x, extra, { convoke, artifact: def.types.includes('artifact'), subtypes: def.subtypes, supertypes: def.supertypes, colors: def.colors, creature: def.isCreature, types: def.types });
       if (!plan) { this.log(`${pl.name} can't pay for ${def.name}.`); return false; }
       if (!this.canPayAddCost(pl, card, cost, x, extra)) return false;
@@ -4268,7 +4270,7 @@ export class Game {
     if (castFrom === 'exile') { delete card.flags.warped; delete card.flags.plotted; }
     if (pl.nextSub?.length) pl.nextSub = pl.nextSub.filter((z) => !this.defHasSubtype(def, z.sub, pl)); // v1.172 (fixer A)
     if (pl.nextLess) pl.nextLess = null; // v1.170
-    if (pl.nextConvoke) pl.nextConvoke = null; card.flags.hadConvoke = !!convoke; if (!opts.free) { card.flags.desertMana = pl.lastDesert || 0; card.flags.snowMana = pl.lastSnow || 0; } else card.flags.snowMana = card.flags.desertMana = 0; // v1.171
+    if (pl.nextConvoke) pl.nextConvoke = null; card.flags.hadConvoke = !!convoke; if (!opts.free) { card.flags.desertMana = pl.lastDesert || 0; card.flags.snowMana = pl.lastSnow || 0; card.flags.snowCols = pl.lastSnowCols || []; } else card.flags.snowMana = card.flags.desertMana = 0; // v1.171
     if (def.statics.some((st) => st.kind === 'mustBePaid')) card.flags.wasPaid = !opts.free && (pl.lastSpent || []).length > 0;
     if (def.isCreature && !opts.free && pl.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'payForCounters'))) { // v1.170: Chorus of the Conclave
       const src = pl.battlefield.find((q) => q.def.statics.some((st) => st.kind === 'payForCounters')); const mx = maxX(this, pl, parseCost('{X}')); const k = !mx ? 0 : pl.isAI ? mx : Math.max(0, Math.min(mx, (await pl.ctrl.chooseX(this, pl, src, mx)) || 0));
@@ -8050,7 +8052,7 @@ export class Game {
       // Castle Garenbrig: the mana just added can only be spent on creature spells.
       case 'restrictLastMana': {
         const k = ctx.memo?.lastMana || 0;
-        for (let i = 0; i < k && pl.pool.length; i++) (pl.poolR ||= []).push({ c: pl.pool.pop(), only: e.only, keep: null });
+        for (let i = 0; i < k && pl.pool.length; i++) { const c = pl.pool.pop(); const sn = pl.poolSnow?.indexOf(c) ?? -1; if (sn >= 0) pl.poolSnow.splice(sn, 1); (pl.poolR ||= []).push({ c, only: e.only, keep: null, ...(sn >= 0 ? { snow: true } : {}) }); } // v1.179: snow
         if (k) this.log(`(${k} of that mana can only be spent on ${e.only} spells.)`);
         return;
       }
@@ -8470,7 +8472,7 @@ export class Game {
           this.log(`${it.card.def.name} is countered.`, 'big');
           // Syncopate (v1.121): "If that spell is countered this way, exile it instead".
           const exileIt = ctx.memo?.all?.some((f) => f.type === 'counterExileMark');
-          if (e.unlessPay && ctx.memo?.all?.some((f) => f.type === 'powerSinkMark')) { const q = it.controller; for (const l of q.battlefield) if (this.isLand(l) && l.def.mana?.length) l.tapped = true; q.pool = []; q.poolR = []; this.log(`${q.name} taps all their mana lands and loses all unspent mana.`); } // Power Sink (v1.122)
+          if (e.unlessPay && ctx.memo?.all?.some((f) => f.type === 'powerSinkMark')) { const q = it.controller; for (const l of q.battlefield) if (this.isLand(l) && l.def.mana?.length) l.tapped = true; q.pool = []; q.poolSnow = []; q.poolR = []; this.log(`${q.name} taps all their mana lands and loses all unspent mana.`); } // Power Sink (v1.122)
           it.card.zone = null; if (e.toBottom && !it.isCopy && !it.card.isCopy) { this.put(it.card, it.card.owner, 'library', false); this.log(`${it.card.def.name} goes to the bottom of ${it.card.owner.name}'s library.`); } else this.put(it.card, it.card.owner, exileIt ? 'exile' : 'graveyard'); // v1.166: Spell Crumple
           if (exileIt) { this.log(`${it.card.def.name} is exiled.`); if (ctx.memo) ctx.memo.counteredCard = it.card; }
           { const to = ctx.memo?.all?.find((f) => f.type === 'counterTo'); // v1.174 (fixer C): Remand, Memory Lapse, Hinder, Desertion
@@ -8785,7 +8787,7 @@ export class Game {
       case 'preventNextYou': pl.preventNext = { turn: this.turn, n: (pl.preventNext?.turn === this.turn ? pl.preventNext.n : 0) + e.n }; this.log(`The next ${e.n} damage to ${pl.name} this turn will be prevented.`); return;
       case 'copShield': (pl.copShields ||= []).push({ turn: this.turn, color: e.color, n: 1 }); if (e.color === 'any') { this.log(`The next damage to ${pl.name} this turn will be prevented.`); return; } this.log(`The next damage from a ${({ W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' })[e.color]} source to ${pl.name} this turn will be prevented.`); return;
       case 'lookHand': for (const q of players) this.log(`${pl.name} looks at ${q.name}'s hand: ${q.hand.map((c) => c.def.name).join(', ') || 'empty'}.`); return;
-      case 'manaShort': for (const q of players) { for (const p of q.battlefield) if (this.isLand(p)) p.tapped = true; q.pool = []; q.poolR = []; this.log(`${q.name} taps all their lands and loses all unspent mana.`); } return;
+      case 'manaShort': for (const q of players) { for (const p of q.battlefield) if (this.isLand(p)) p.tapped = true; q.pool = []; q.poolSnow = []; q.poolR = []; this.log(`${q.name} taps all their lands and loses all unspent mana.`); } return;
       case 'channel': pl.channelTurn = this.turn; this.log(`Until end of turn, ${pl.name} may pay 1 life for {C} any time.`); return;
       case 'animateSelfEOC': if (!source || source.zone !== 'battlefield') return; source.flags.animated = true; source.flags.animatedEOT = true; source.flags.animatedEOC = true; source.temp.push({ base: [e.p, e.t], keywords: [], eoc: true }); this.log(`${source.def.name} becomes a ${e.p}/${e.t} creature until end of combat.`); return;
       case 'skullsporeToken': { const ds = ctx.subjects || (ctx.subject ? [ctx.subject] : []); const k = ds.reduce((t, c) => t + Math.max(0, c.lastPower ?? (parseInt(c.def.power, 10) || 0)), 0);
@@ -9971,12 +9973,19 @@ export class Game {
         if (source.zone === 'battlefield') { this.log(`${source.def.name} returns to ${source.owner.name}'s hand.`); await this.moveCard(source, 'hand'); return; }
         if (source.zone === 'graveyard') { this.remove(source); this.put(source, source.owner, 'hand'); this.log(`${source.def.name} returns to ${source.owner.name}'s hand.`); } return;
       case 'addMana': {
+        // ---- v1.179 (fixer B, part 1) ---- Mana made by a snow permanent, card or spell is snow mana: remember it for {S}.
+        if (!e.snowSeen && source?.def?.supertypes?.includes('snow')) {
+          const was = [...pl.pool]; const wasR = new Set(pl.poolR || []); await this.runEffect({ ...e, snowSeen: true }, ctx);
+          for (const c of pl.pool) { const i = was.indexOf(c); if (i >= 0) was.splice(i, 1); else (pl.poolSnow ||= []).push(c); }
+          for (const m of pl.poolR || []) if (!wasR.has(m)) m.snow = true;
+          return;
+        }
         if (e.keepSym) { const k = this.num(e.n, x); for (let i = 0; i < k; i++) for (const c of e.symbols) (pl.poolR ||= []).push({ c, only: null, keep: this.turn }); if (k) this.log(`${pl.name} adds ${k} {${e.symbols.join('')}}, kept until end of turn.`); return; } // v1.150: Sakiko
         if (e.colorsAmong) { const cols = ['W', 'U', 'B', 'R', 'G'].filter((k) => pl.battlefield.some((q) => this.colorsOf(q).includes(k))); pl.pool.push(...cols); return; }
         if (e.only || e.keep) {
           const k = this.num(e.n, x);
           const one = e.oneColor && k ? await pl.ctrl.chooseColor(this, pl, ['W', 'U', 'B', 'R', 'G']) : null; // Photon: all of one colour
-          for (let i = 0; i < k; i++) { const c = one || await pl.ctrl.chooseColor(this, pl, ['W', 'U', 'B', 'R', 'G']); (pl.poolR ||= []).push({ c, only: e.only || null, keep: e.keep ? this.turn : null }); }
+          for (let i = 0; i < k; i++) { const c = one || (e.combo?.length === 1 ? e.combo[0] : await pl.ctrl.chooseColor(this, pl, e.combo || ['W', 'U', 'B', 'R', 'G'])); /* v1.179: Tundra Fumarole's {C} */ (pl.poolR ||= []).push({ c, only: e.only || null, keep: e.keep ? this.turn : null }); }
           if (k) this.log(`${pl.name} adds ${k} mana${e.only === 'spell' ? ' (spells only)' : e.only ? ` (${e.only} spells only)` : ''}${e.keep ? ', kept until end of turn' : ''}.`);
           return;
         }

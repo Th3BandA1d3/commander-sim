@@ -544,7 +544,7 @@ export class GameView {
     const acts = this._acts = this.currentActs();
     const phaseBar = PHASES.filter((p) => !['untap', 'cleanup'].includes(p)).map((p) => `<span class="${g.phase === p ? 'on' : ''}">${PHASE_LABEL[p]}</span>`).join('');
     const stack = g.stack.length ? `<div class="stack"><span class="lbl">Stack</span>${[...g.stack].reverse().map((s) => `<div class="stack-item ${this.mode?.kind === 'target' && this.mode.cands.some((t) => t.kind === 'spell' && t.item === s) ? 'cand' : ''}" data-stack="${s.id}">${this.cardHtml(s.card, { mini: true })}<span>${h(s.card.def.name)}<small>${h(s.controller.name)}</small></span></div>`).join('')}</div>` : '';
-    const pool = me.pool.length ? `<span class="pool">${me.pool.map((c) => sym(c)).join('')}</span>` : '';
+    const pool = me.pool.length ? `<span class="pool">${me.pool.map((c) => sym(c)).join('')}${me.poolSnow?.length ? `<small> (${me.poolSnow.length} snow)</small>` : ''}</span>` : '';
     const hand = me.hand.map((c) => this.cardHtml(c, {})).join('');
     const lastLog = g.logLines.slice(-3).map((l) => `<div class="${l.cls || ''}">${h(l.msg)}</div>`).join('');
     const after = this.diffForFx();
@@ -2107,7 +2107,7 @@ export class HumanController {
     const auto = plan.sources.map((x) => x.perm);
     const sel = new Set(auto);
     const unitText = (src) => (src.infinite ? '∞' : src.units.map((u) => (u.length >= 5 ? '<span class="ms ms-n" title="any colour"><b>★</b></span>' : u.length > 1 ? sym(u.join('/')) : sym(u[0]))).join(''));
-    const note = (src) => (src.ability?.cost?.sacSelf ? 'sacrificed' : src.ability?.cost?.life ? `costs ${src.ability.cost.life} life` : src.convoke ? 'convoke' : g.isCreature(src.perm) ? 'creature' : '');
+    const note = (src) => (src.ability?.cost?.sacSelf ? 'sacrificed' : src.ability?.cost?.life ? `costs ${src.ability.cost.life} life` : src.convoke ? 'convoke' : g.isCreature(src.perm) ? 'creature' : plan.req?.cost?.snow && src.snowN ? 'snow' : '');
     return new Promise((resolve) => {
       const pool = pl.pool.length ? `<p class="hint">Floating mana used first: ${pl.pool.map((c) => sym(c)).join('')}</p>` : '';
       const s = sheet(`<h3>Pay ${manaSymbols(costLabel(plan.req))}</h3>

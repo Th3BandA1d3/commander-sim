@@ -28,11 +28,11 @@ export function parseCost(str) {
     else if (/^[WUBRG]\/P$/.test(s)) c.phyrexian.push(s[0]);
     else if (/^2\/[WUBRG]$/.test(s)) c.hybrid.push(['2', s[2]]);
     else if (/^[WUBRGC]\/[WUBRG]$/.test(s)) c.hybrid.push([s[0], s[2]]);
-    else if (s === 'S') c.generic += 1;
+    else if (s === 'S') c.snow = (c.snow || 0) + 1; // v1.179 (fixer B): snow mana (107.4h); the key is there only when the cost has {S}
   }
   return c;
 }
-export const costTotal = (c, x = 0) => c.generic + c.W + c.U + c.B + c.R + c.G + c.C + c.X * x + c.hybrid.length + c.phyrexian.length;
+export const costTotal = (c, x = 0) => c.generic + c.W + c.U + c.B + c.R + c.G + c.C + c.X * x + c.hybrid.length + c.phyrexian.length + (c.snow || 0);
 
 function stripReminder(t) { return t.replace(/\([^)]*\)/g, '').replace(/\s+\./g, '.').trim(); }
 
