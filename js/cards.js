@@ -668,7 +668,7 @@ rule(/^~ deals (\d+) damage to (target (?:player|opponent)(?: or planeswalker)?)
 rule(/^(?:it|~) deals (\d+) damage to each opponent and each creature and planeswalker they control$/, (m) => ({ type: 'hitSide', n: +m[1], who: 'eachOpponent', pw: true, players: true })); // Goblin Chainwhirler
 rule(/^search your library for up to x basic land cards, where x is (the number of lands you control|~'s power), put them onto the battlefield( tapped)?, then shuffle$/, (m) => ({ type: 'ramp', n: 'x', xCount: m[1] === "~'s power" ? '@selfPower' : 'land you control', filter: 'basic land', dest: 'battlefield', tapped: !!m[2], splitHand: false })); // Boundless Realms, Rampant Rejuvenator
 rule(/^sacrifice (?:the|that) creature at the beginning of the next end step$/, () => ({ type: 'atEnd', act: 'sacrifice', onCreated: true })); // Sneak Attack
-rule(/^remove up to (\w+) counters from (target .+)$/, (m) => { const t = parseTarget(m[2]); return t ? { type: 'removeAnyCounter', n: wordToNum(m[1], 3), upTo: true, target: t } : null; }); // Heartless Act, Glissa Sunslayer
+rule(/^remove up to (\w+) counters from (target .+)$/, (m) => { const t = /or opponent/.test(m[2]) ? null /* Price of Betrayal: a player's counters */ : parseTarget(m[2]); return t ? { type: 'removeAnyCounter', n: wordToNum(m[1], 3), upTo: true, target: t } : null; }); // Heartless Act, Glissa Sunslayer
 rule(/^those creatures don't untap during that player's next untap step$/, () => ({ type: 'sleepThem' })); // Sleep
 rule(/^put (\w+) \+1\/\+1 counters? on each creature you control and (\w+) loyalty counters? on each other planeswalker you control$/, (m) => [{ type: 'counters', n: m[1], who: 'allYours', other: false }, { type: 'loyalAll', n: wordToNum(m[2], 1) }]); // Ajani Unyielding
 rule(/^sacrifice (?:it|~) unless you discard (two|three) cards$/, (m) => ({ type: 'sacUnlessDiscard', n: wordToNum(m[1], 2) })); // Avatar of Discord
@@ -1462,6 +1462,7 @@ function parseDig(t) {
   const fm = /(?:reveal|put) (?:up to \w+ |an? |any number of )?([a-z ,/]*?)(?:cards? )?(?:with (?:total )?mana value [^,]+ )?(?:from among them|of them)/.exec(rest);
   let filter = fm ? fm[1].replace(/^(one|two|three)\s*/, '').trim() : '';
   if (/^(of|them)$/.test(filter)) filter = '';
+  { const nh = !filter && /put an? non-([a-z]+) creature card/.exec(t.toLowerCase()); if (nh) filter = `non${nh[1]} creature`; } // v1.174: Kinnan
   const am = !fm && /put all (?:the )?([a-z ,/]+?) cards? revealed this way/.exec(rest); if (am) filter = am[1].trim().replace(/ and(?:\/or)? /g, ' or '); // v1.172: "put all land cards revealed this way" took every card
   // Ao, the Dawn Sky: "…nonland permanent cards with total mana value 4 or less from among them onto the battlefield."
   const tm = /with total mana value (\d+) or less/.exec(rest);
@@ -2180,6 +2181,7 @@ function parseEffectText0(text, depth = 0) {
       const modes = lines.map((x) => { const mm = /^\+ ?((?:\{[^}]+\})+) — (.+)$/.exec(x); return { text: `${mm[1]} — ${mm[2]}`, cost: mm[1], ...parseEffectText(mm[2], depth + 1) }; });
       return { effects: [{ type: 'modal', modes, pick: -1, spree: true }], unhandled: [] };
     } }
+  { const cb = /^choose one\. ([^•]+?), then —\s*(•[\s\S]+)$/i.exec(t.trim()); if (cb) { const x = parseEffectText(cb[1] + '.'), y = parseEffectText('Choose one — ' + cb[2]); return { effects: [...x.effects, ...y.effects], unhandled: [...x.unhandled, ...y.unhandled] }; } } // v1.174: Common Black Removal
   if (/choose (one|two|three|one or more|one or both|any number)\b[^•]*•/i.test(t)) {
     const [head, ...rest] = t.split('•').map((s) => s.trim());
     // Named modes ("• Jump Kick — Destroy target artifact."): the name is flavour, the rules text follows the dash.
@@ -3165,7 +3167,7 @@ rule(/^gain control of (target .+?) for as long as (?:you control (~|[a-z]+) and
 rule(/^gain control of (target .+?)(?: until end of turn| for as long as you control ~)?$/, (m) => { const t = parseTarget(m[1]); return t ? { type: 'gainControl', target: t, eot: /until end of turn$/.test(m[0]), whileSource: /for as long as you control ~$/.test(m[0]) } : null; });
 rule(/^gain control of all (artifacts|creatures|[a-z]+s) that player controls$/, (m) => ({ type: 'gainControlAll', filter: m[1].replace(/s$/, ''), who: 'that' }));
 rule(/^gain control of all ([a-z]+s)$/, (m) => ({ type: 'gainControlAll', filter: m[1].replace(/s$/, ''), who: 'all' }));
-rule(/^untap all ([a-z]+s)$/, (m) => ({ type: 'untapAll', who: 'you', types: m[1].replace(/s$/, '') }));
+rule(/^untap all ([a-z]+s)$/, (m) => ({ type: 'untapAll', who: 'all', types: m[1].replace(/s$/, '') }));
 rule(/^(?:you may )?have that player gain control of (equipped|enchanted) creature until end of turn$/, () => ({ type: 'gainControl', attached: true, toThat: true, eot: true }));
 // Mystic Sanctuary, Witch's Cottage: "…put target instant or sorcery card from your graveyard on top of your library."
 rule(/^(?:you may )?put (?:up to one )?target (.*?)card from your graveyard on top of your library$/, (m) => ({ type: 'gyToTop', filter: m[1].trim() }));
@@ -3868,6 +3870,7 @@ export function makeDef(sf, opts = {}) {
     const extra = []; for (const m of def.oracle.matchAll(/^LEVEL (\d+)/gm)) { const d = makeDef(sf, { ...opts, noLevelScan: true }); d.level = +m[1]; parseAbilities(d); extra.push(...unhandledOf(d)); }
     if (extra.length) def.unhandledOther = [...new Set([...(def.unhandledOther || []), ...extra])];
   }
+  { const ep = /^evoke\s*[—-]\s*exile an? (white|blue|black|red|green) card from your hand/im.exec(def.oracle || ''); if (ep) def.evokePitch = COLOR_WORDS[ep[1].toLowerCase()]; } // v1.174: Solitude, Fury, Grief
   return def;
 }
 
@@ -4730,6 +4733,7 @@ function parseTriggerWhole(p) {
   if ((m = /^whenever a (white|blue|black|red|green) source you control deals damage(?: to one or more permanents and\/or players)?, (.+)$/.exec(l))) return trig({ event: 'sourceDamageOnce', scope: 'you', color: COLOR_WORDS[m[1]] }, m[2]);
   // ---- v1.73 (Mutagen Man deck) ----
   if ((m = new RegExp(`^whenever one or more \\+1/\\+1 counters are put on ${SELF}, (.+)$`).exec(l))) return trig({ event: 'countersPut', self: true }, m[1]);
+  if ((m = /^whenever one or more nontoken creatures attack, (create that many .+)$/.exec(l))) { const t = trig({ event: 'youAttack', scope: 'any' }, m[1]); for (const e of t.effects) if (e.xCount === '@amount') e.countAtk = true; return t; } // v1.174: Basri Ket
   if ((m = /^whenever you attack a player, (.+)$/.exec(l))) return trig({ event: 'youAttack', scope: 'you' }, m[1]);
   if ((m = /^whenever (a [^,]+?|one or more [^,]+?) leaves the battlefield, (.+)$/.exec(l)) && !/\b~\b/.test(m[1])) { const subj = parseSubject(m[1]); if (subj) return trig({ event: 'leaves', ...subj, types: subj.types.length ? subj.types : /\bpermanents?\b/.test(m[1]) ? [] : ['creature'] }, m[2]); }
   if ((m = /^whenever (a [^,]+?) deals combat damage to (?:an opponent|one of your opponents), (.+)$/.exec(l))) { const subj = parseSubject(m[1]); if (subj) return trig({ event: 'combatDamage', ...subj, types: subj.types.length ? subj.types : ['creature'], toOpponent: true }, m[2]); }
@@ -4803,7 +4807,7 @@ function parseTriggerWhole(p) {
   if ((m = /^whenever ~ blocks a creature, (.+)$/.exec(l)) && /that's blocking that creature$/.test(m[1])) return trig({ event: 'blocks', self: true }, m[1]); // Brimaz
   // ---- v1.174 (fixer B, part 2) ----
   if ((m = /^at the beginning of the chosen player's upkeep, ~ deals x damage to that player, where x is the number of cards in their hand minus (\d+)$/.exec(l))) return { ...trig({ event: 'upkeep', scope: 'any', byChosen: true }, 'draw a card'), effects: [{ type: 'handOver', k: +m[1], act: 'damage' }] }; // Black Vise
-  if ((m = /^when ~ is put into your graveyard from your library, (.+)$/.exec(l))) { const may = /^you may /.test(m[1]); const b = m[1].replace(/^you may /, ''); const on = { event: 'cardToGy', self: true, fromZone: 'library', fromGy: true, ownerYou: true }; if (b === 'put it onto the battlefield') return { ...trig(on, 'draw a card'), optional: may, effects: [{ type: 'gySubjToBf' }] }; return trig(on, m[1]); } // Narcomoeba, Gaea's Blessing
+  if ((m = /^when ~ is put into your graveyard from your library, (.+)$/.exec(l))) { const may = /^you may /.test(m[1]); const b = m[1].replace(/^you may /, ''); const on = { event: 'cardToGy', self: true, fromZone: 'library', fromGy: true, ownerYou: true }; if (b === 'put it onto the battlefield') return { ...trig(on, 'draw a card'), optional: may, effects: [{ type: 'gySubjToBf' }] }; { const t = trig(on, m[1]); for (const e of t.effects) if (e.type === 'exile' && e.onPrev) { e.type = 'exileSelfNow'; e.gyToo = true; } return t; } } // Narcomoeba, Gaea's Blessing
   if ((m = /^when ~ is put into your graveyard from the battlefield, (?:put it (into your library \w+ from the top)|(.+))$/.exec(l))) return trig({ event: 'toGy', self: true, ownerYou: true }, m[1] ? `put ~ ${m[1].replace('your library', "its owner's library")}` : m[2]); // Enigma Sphinx
   if ((m = /^when ~ is put into your hand from your graveyard, (.+)$/.exec(l))) return trig({ event: 'gyToHand', self: true, ownerYou: true }, m[1]); // Golgari Brownscale
   if (/^whenever one or more land cards are put into your graveyard from your library, put them onto the battlefield tapped$/.test(l)) return { ...trig({ event: 'cardToGy', scope: 'you', fromZone: 'library', types: ['land'] }, 'draw a card'), effects: [{ type: 'gySubjToBf', tapped: true }] }; // Hedge Shredder

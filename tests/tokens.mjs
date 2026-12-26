@@ -9270,6 +9270,18 @@ if (haveRD) {
   await test('v1.174 "… instead" never does both, even when the first half makes the condition true', async () => {
     const [g, a] = start(); await onField(g, a, card('A1', 'Artifact', '')); await onField(g, a, card('A2', 'Artifact', '')); const fx = parseEffectText('Create a 1/1 colorless Thopter artifact creature token with flying. If you control three or more artifacts, create four of those tokens instead.'); assert.deepEqual(fx.unhandled, []); const go = () => g.runEffects(fx.effects, { source: a.battlefield[0], controller: a, targets: [] }); await go(); assert.equal(a.battlefield.length, 3); await go(); assert.equal(a.battlefield.length, 7);
   });
+
+  await test("v1.174 testers' last findings: Intruder Alarm, Kinnan's non-Human, Solitude's evoke by exiling a card, legendary sorceries, Creeping Chill, Common Black Removal, Basri Ket", async () => {
+    let [g, a, b] = start(); g.turn = 2; g.phase = 'main1'; g.active = a.index; for (const q of g.players) for (const c of [...q.battlefield, ...q.hand]) await g.moveCard(c, 'exile');
+    const m1 = await onField(g, a, bear('M')); const t1 = await onField(g, b, bear('T')); await onField(g, a, R('Intruder Alarm')); m1.tapped = t1.tapped = true; const f = await onField(g, b, bear('New')); await g.fireTriggers('etb', { subject: f, player: b }); await run2(g); assert.ok(!m1.tapped && !t1.tapped, 'all creatures untap');
+    assert.equal(R('Kinnan, Bonder Prodigy').activated[0].effects[0].filter, 'nonhuman creature'); assert.ok(g.cardMatchesText(bear('X'), 'nonhuman creature') && !g.cardMatchesText(bear('H', '2', '2', 'Creature — Human'), 'nonhuman creature') && !g.cardMatchesText(R('Forest'), 'nonhuman creature'));
+    const sol = inZone(g, a, R('Solitude'), 'hand'); a.isAI = false; const ev = () => g.legalActions(a).find((x) => x.card === sol && x.flashback === 'evoke'); assert.ok(!ev(), 'no other white card'); const wc = inZone(g, a, R('Serra Angel'), 'hand'); const act = ev(); assert.ok(act); a.isAI = true; await g.castSpell(a, sol, { flashback: 'evoke' }); await run2(g); assert.equal(wc.zone, 'exile'); assert.equal(sol.zone, 'graveyard'); assert.ok(t1.zone === 'exile' || f.zone === 'exile');
+    const pg = inZone(g, a, R("Primevals' Glorious Rebirth"), 'hand'); for (let i = 0; i < 4; i++) { await onField(g, a, R('Plains')); await onField(g, a, R('Swamp')); } const can = () => g.legalActions(a).some((x) => x.card === pg); assert.ok(!can()); const kin = await onField(g, a, R('Kinnan, Bonder Prodigy')); assert.ok(can()); await g.moveCard(kin, 'exile');
+    const cc = inZone(g, a, R('Creeping Chill'), 'library'); if (a.library[a.library.length - 1] !== cc) { a.library.splice(a.library.indexOf(cc), 1); a.library.push(cc); } const l0 = b.life; await g.millNow(a, 1); await run2(g); assert.equal(b.life, l0 - 3); assert.equal(cc.zone, 'exile');
+    const v = await onField(g, b, bear('Victim', '6', '6')); const cb = inZone(g, a, R('Common Black Removal'), 'hand'); await g.castSpell(a, cb, { free: true }); await run2(g); assert.equal(v.zone, 'graveyard');
+    assert.ok(unhandledOf(real('Price of Betrayal')).length > 0); const bk = R('Basri Ket').loyaltyAbilities[1].effects[0]; const td = makeDef({ name: 'E', type_line: 'Enchantment', oracle_text: bk.text, mana_cost: '', cmc: 0, colors: [] }); assert.equal(td.triggers[0].on[0].event, 'youAttack'); assert.ok(td.triggers[0].effects[0].countAtk);
+    g.combat = { attackers: [{ attacker: m1, defender: b, blockers: [] }] }; const n0 = a.battlefield.length; await g.runEffects(td.triggers[0].effects, { source: m1, controller: a, targets: [] }); assert.equal(a.battlefield.length, n0 + 1); g.combat = null;
+  });
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

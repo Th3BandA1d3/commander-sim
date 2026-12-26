@@ -2622,7 +2622,7 @@ export class Game {
     if (mode === 'harmonize') cost = parseCost(def.kw?.harmonize || ''); // v1.172 (fixer A)
     if (mode === 'monolith' || mode === 'citadel' || mode === 'freeType' || mode === 'lifeAlt' || mode === 'pitch') cost = parseCost('');
     if (mode === 'plot') cost = parseCost(''); // v1.157: a plotted card is cast without paying its mana cost
-    if (['surge', 'spectacle', 'freerunning', 'borderpost', 'evoke', 'dash', 'warp'].includes(mode) || (mode === 'prowl' && typeof def.kw?.prowl === 'string')) cost = parseCost(def.kw?.[mode] || (mode === 'evoke' && this.grantedEvoke(pl, card)) || ''); // v1.131 (nightly)
+    if (['surge', 'spectacle', 'freerunning', 'borderpost', 'evoke', 'dash', 'warp'].includes(mode) || (mode === 'prowl' && typeof def.kw?.prowl === 'string')) cost = parseCost(mode === 'evoke' && def.evokePitch ? '' : def.kw?.[mode] || (mode === 'evoke' && this.grantedEvoke(pl, card)) || ''); // v1.131 (nightly)
     else if (mode === 'awaken' && def.kw?.awaken) cost = parseCost(def.kw.awaken.cost);
     else if (mode === 'sacAlt') cost = parseCost('');
     else if (mode === 'prowl') { const st = pl.battlefield.flatMap((q) => q.def.statics).find((x) => x.kind === 'grantProwl' && (def.subtypes || []).includes(x.sub)); if (st) cost = parseCost(st.cost); } // Prowl (v1.128)
@@ -2968,6 +2968,7 @@ export class Game {
         if (typeof k.bestow === 'string' && /^(\{[^}]+\})+$/.test(k.bestow) && this.allPerms().some((q) => this.isCreature(q) && (!pl.isAI || q.controller === pl))) castable.push([c, 'bestow']);
         // v1.155: Evoke and Dash (the AI uses them only when it can't pay the full cost)
         { const ge = !k.evoke && this.grantedEvoke(pl, c); if (ge && !pl.isAI) castable.push([c, 'evoke']); } // v1.167: Ashling (the AI casts its Elementals normally)
+        if (c.def.evokePitch && pl.hand.some((q) => q !== c && q.def.colors?.includes(c.def.evokePitch)) && (!pl.isAI || (!this.canAfford(pl, c.def.cost) && pl.hand.length > 3 && this.opponents(pl).some((o) => o.battlefield.some((q) => this.isCreature(q) && this.power(q) >= 3))))) castable.push([c, 'evoke']); // v1.174: Solitude
         for (const md of ['evoke', 'dash', 'warp']) if (typeof k[md] === 'string' && /^(\{[^}]+\})+$/.test(k[md]) && (!pl.isAI || !this.canAfford(pl, c.def.cost))) castable.push([c, md]);
         if (k.spectacle && this.opponents(pl).some((q) => (q.lifeLostTurn || 0) > 0)) castable.push([c, 'spectacle']);
         if (typeof k.prowl === 'string' && ct && (c.def.subtypes || []).some((t) => ct.subs.has(t)) && !castable.some(([q, m]) => q === c && m === 'prowl')) castable.push([c, 'prowl']);
@@ -3001,7 +3002,7 @@ export class Game {
       if (half && !half.has(c)) continue;
       if (bans.length && this.castBanned(pl, c, bans, fb)) continue;
       if (c.def.castBeforeAttack && (['combat', 'main2', 'end', 'cleanup'].includes(this.phase) || this.combat)) continue; // v1.170: Master Warcraft
-      if (c.def.isLand || silenced || pl.noNames?.some((z) => z.n === c.def.name) || (c.def.castIf && !this.condMet(pl, c.def.castIf, c))) continue; // v1.174 (fixer C): castIf
+      if (c.def.isLand || silenced || pl.noNames?.some((z) => z.n === c.def.name) || (c.def.castIf && !this.condMet(pl, c.def.castIf, c)) || (c.def.isLegendary && (c.def.types.includes('sorcery') || c.def.types.includes('instant')) && !pl.battlefield.some((q) => q.def.isLegendary && (this.isCreature(q) || this.isType(q, 'planeswalker'))))) continue; // v1.174 (fixer C): castIf; legendary sorceries (205.4e)
       if (!fb && c.def.manaCostStr === '' && !c.def.halves && !c.def.freeIfCommander && !c.def.isTokenDef && ['hand', 'library', 'graveyard'].includes(c.zone)) continue; // v1.161: no mana cost = it can't be cast (Evermind, Ancestral Vision), only spliced, suspended or cast free
       const tdef = fb === 'half2' ? c.def.halves[1] : c.def;
       const fast = (fb === 'emerge' && c.def.flags?.offering) ? true : fb === 'fuse' ? c.def.halves.every((h) => h.types.includes('instant')) : tdef.types.includes('instant') || tdef.keywords.has('flash') || this.flashGranted(pl, c.def) || ((c.def.flashSac || c.def.flashTax) && !fb) || (this._topFlash === c && c.zone === 'library');
@@ -3945,10 +3946,10 @@ export class Game {
     if (opts.exileAfter || (fromGyCast && card.flags.fbTurn === this.turn)) item.toExile = true; // v1.150: Snapcaster-style flashback, "exile it instead"
     if (this.bargainedNext) { item.bargained = true; this.bargainedNext = false; }
     if (altMode === 'citadel') { this.loseLife(pl, def.cmc || 0, card, true); this.log(`${pl.name} pays ${def.cmc || 0} life for ${def.name} instead of its mana cost.`); }
-    if (altMode === 'pitch' && def.altPitch) {
-      const opts = pl.hand.filter((q) => q !== card && q.def.colors?.includes(def.altPitch.color));
-      const [ex] = pl.isAI ? [[...opts].sort((x1, x2) => x1.def.cmc - x2.def.cmc)[0]] : await pl.ctrl.chooseCards(this, pl, { title: `Exile a card from your hand to cast ${def.name}`, cards: opts, min: 1, max: 1, purpose: 'discard' });
-      if (ex) { await this.moveCard(ex, 'exile'); this.log(`${pl.name} exiles ${ex.def.name} to cast ${def.name}.`); if (def.altPitch.life) this.loseLife(pl, def.altPitch.life, card); }
+    if ((altMode === 'pitch' && def.altPitch) || (altMode === 'evoke' && def.evokePitch)) {
+      const opts = pl.hand.filter((q) => q !== card && q.def.colors?.includes(altMode === 'evoke' ? def.evokePitch : def.altPitch.color));
+      const [ex] = pl.isAI ? [[...opts].sort((x1, x2) => x1.def.cmc - x2.def.cmc)[0]] : await pl.ctrl.chooseCards(this, pl, { title: `Exile a card from your hand to cast ${def.name}`, cards: opts, min: 1, max: 1, purpose: 'discard', source: card });
+      if (ex) { await this.moveCard(ex, 'exile'); this.log(`${pl.name} exiles ${ex.def.name} to cast ${def.name}.`); if (altMode === 'pitch' && def.altPitch.life) this.loseLife(pl, def.altPitch.life, card); }
     }
     if (altMode === 'lifeAlt' && def.altLife) { if (def.altLife.oppGain) { const os = this.opponents(pl); const o = pl.isAI || os.length < 2 ? [...os].sort((q, r) => q.life - r.life)[0] : await pl.ctrl.pickPlayer(`${def.name}: which opponent gains ${def.altLife.oppGain} life?`, os, card); if (o) { this.gainLife(o, def.altLife.oppGain); this.log(`${pl.name} has ${o.name} gain ${def.altLife.oppGain} life instead of paying for ${def.name}.`); } } else this.loseLife(pl, def.altLife.n, card, true); if (!def.altLife.oppGain) this.log(`${pl.name} pays ${def.altLife.n} life for ${def.name} instead of its mana cost.`); }
     card.flags.altPaid = altMode || null; // v1.131: "if its surge/prowl/spectacle cost was paid"
@@ -5277,7 +5278,7 @@ export class Game {
       if (COLOR_OF[k]) return (def.colors || []).includes(COLOR_OF[k]); // v1.112: "black creature card"
       if (k === 'multicolored') return (def.colors || []).length > 1;
       if (k === 'colorless') return !(def.colors || []).length;
-      if (k.startsWith('non')) return !def.types.includes(k.slice(3));
+      if (k.startsWith('non')) return !one(k.slice(3).replace(/^-/, '')); // v1.174: also non-Human, nonwhite, not only types
       if (['creature', 'land', 'artifact', 'enchantment', 'instant', 'sorcery', 'planeswalker'].includes(k)) return def.types.includes(k);
       if (k === 'legendary') return def.isLegendary;
       return def.subtypes.includes(k) || def.types.includes(k) || def.subtypes.includes(k.replace(/s$/, ''));
@@ -5347,6 +5348,7 @@ export class Game {
     else if (e.xCount === '@discardedTypes') x = new Set((ctx.memo?.discardedCards || []).flatMap((c) => c.def.types)).size;
     else if (e.xCount === '@exiledN') x = ctx.memo?.exiledN ?? (ctx.memo?.exiled || []).length; // v1.133: "for each card exiled this way"
     else if (e.xCount === '@targetHand') x = ((t || []).find((z) => z?.kind === 'player')?.player?.hand.length) || 0; // v1.130: Gaze of Adamaro
+    else if (e.xCount === '@amount' && e.countAtk) x = (this.combat?.attackers || []).filter((a) => !a.attacker.isToken).length; // v1.174: Basri Ket
     else if (e.xCount === '@amount') x = ctx.memo?.energyPaid ?? ctx.amount ?? ctx.memo?.returnedCount ?? 0; // "that many": the trigger's amount, or the cards just returned (Vengeful Regrowth)
     else if (e.xCount === '@blockers') x = ctx.blockers || 0;
     else if (e.xCount === '@subjectPower') x = ctx.subject ? (ctx.subject.zone === 'battlefield' ? this.power(ctx.subject) : parseInt(ctx.subject.def?.power, 10) || 0) : 0;
@@ -7291,6 +7293,7 @@ export class Game {
       case 'untapAll': {
         const who = e.who === 'attacker' ? (ctx.ctxPlayer && ctx.ctxPlayer !== pl && this.opponents(pl).includes(ctx.ctxPlayer) ? ctx.ctxPlayer : null) : pl;
         if (!who) return;
+        if (e.who === 'all') { const t = e.types.replace(/s$/, ''); for (const q of this.allPerms()) if (t === 'permanent' || (t === 'land' ? this.isLand(q) : t === 'creature' ? this.isCreature(q) : this.cardMatchesText(q.def, t))) q.tapped = false; this.log(`All ${t}s untap.`); return; } // v1.174: Intruder Alarm
         if (e.types) { const t = e.types.replace(/s$/, ''); for (const q of who.battlefield) if (t === 'permanent' || (t === 'land' ? this.isLand(q) : t === 'creature' ? this.isCreature(q) : this.cardMatchesText(q.def, t))) q.tapped = false; this.log(`${who.name} untaps all ${t}s.`); return; }
         for (const q of who.battlefield) if (!e.nonland || !this.isLand(q)) q.tapped = false;
         this.log(`${who.name} untaps all ${e.nonland ? 'nonland ' : ''}permanents they control.`);
@@ -7658,7 +7661,7 @@ export class Game {
         return;
       case 'sacSelfNow': if (source?.zone === 'battlefield') { this.log(`${pl.name} sacrifices ${source.def.name}.`); await this.sacrifice(source); } return;
       case 'exileSelfNow': if (ctx.item?.kind === 'spell' && ctx.item.card === source) { ctx.item.toExile = true; return; } // v1.151: "Exile ~." on an instant or sorcery (Teferi's Protection, Expropriate) — exiled instead of going to the graveyard
-        if (source?.zone === 'battlefield') { this.log(`${source.def.name} is exiled.`); await this.moveCard(source, 'exile'); if (ctx.memo) ctx.memo.selfOut = source; /* v1.172 (fixer A): the next "return it" */ if (ctx.memo && source.zone === 'exile') ctx.memo.exiled.push(source); } return;
+        if (source?.zone === 'battlefield' || (e.gyToo && source?.zone === 'graveyard')) { this.log(`${source.def.name} is exiled.`); await this.moveCard(source, 'exile'); if (ctx.memo) ctx.memo.selfOut = source; /* v1.172 (fixer A): the next "return it" */ if (ctx.memo && source.zone === 'exile') ctx.memo.exiled.push(source); } return;
       // v1.112: "Return it to its owner's hand at the beginning of the next end step" (The Scorpion God, Rienne),
       // "… return it to the battlefield tapped under its owner's control" (Mystifying Maze, Flickerwisp), "… under your control"
       // (Marchesa). "It" is the card exiled or returned just before, else the trigger's subject, else this card.
