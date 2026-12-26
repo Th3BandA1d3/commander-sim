@@ -10562,6 +10562,13 @@ if (haveRD) {
     { [g, a, b] = A179(); const ad = await onField(g, a, R('Arabella, Abandoned Doll')); await onField(g, a, bear('S1')); await onField(g, a, bear('B1', '3', '3')); l = [a.life, b.life]; await g.fireTriggers('attacks', { subject: ad, player: a }); await run2(g); assert.deepEqual([a.life - l[0], l[1] - b.life], [2, 2]); }
     { [g, a, b] = A179(); const cf = await onField(g, a, R('Cavalier of Flame')); await run2(g); const pw = await onField(g, b, card('Pw', 'Legendary Planeswalker — Karn', '', { loyalty: '5' })); pw.counters.loyalty = 5; for (let i = 0; i < 3; i++) inZone(g, a, R('Forest'), 'graveyard'); l = b.life; await g.destroy(cf); await run2(g); assert.deepEqual([l - b.life, pw.counters.loyalty], [3, 2]); }
   });
+  await test("v1.179 A batch 5: cards that came along: Planetary Bombardment, Hunger of the Howlpack, Endless Scream, Iceberg, Binding Agony, Flame Burst; Bison Whistle stays manual", async () => {
+    const PL = (player) => ({ kind: 'player', player }); let g, a, b, l; assert.ok(unhandledOf(real('Bison Whistle')).length);
+    for (const died of [false, true]) { [g, a, b] = A179(); const v = await onField(g, b, bear('Vv', '3', '9')), w = await onField(g, b, bear('Ww')); if (died) { await g.destroy(w); await run2(g); } over(a, { chooseTargets: async () => [P(v)] }); await cast179(g, a, 'Planetary Bombardment', { Mountain: 4 }); assert.equal(v.damage, died ? 4 : 2); await cast179(g, a, 'Hunger of the Howlpack', { Forest: 1 }); assert.equal(v.counters.p1p1, died ? 3 : 1); }
+    { [g, a, b] = A179(); over(a, { chooseX: async () => 2 }); const ic = await cast179(g, a, 'Iceberg', { Island: 4 }); assert.equal(ic.counters.ice, 2); const v = await onField(g, a, bear('Vv')); over(a, { chooseX: async () => 2, chooseTargets: async () => [P(v)] }); await cast179(g, a, 'Endless Scream', { Swamp: 3 }); assert.equal(g.power(v), 4); }
+    { [g, a, b] = A179(); const v = await onField(g, b, bear('Vv', '2', '9')), ba = await onField(g, a, R('Binding Agony')); ba.attachedTo = v; l = [a.life, b.life]; g.dealDamage(v, P(v), 3); await run2(g); assert.deepEqual([l[0] - a.life, l[1] - b.life], [0, 3]); }
+    { [g, a, b] = A179(); inZone(g, b, R('Flame Burst'), 'graveyard'); over(a, { chooseTargets: async () => [PL(b)] }); l = b.life; await cast179(g, a, 'Flame Burst', { Mountain: 2 }); assert.equal(l - b.life, 3); }
+  });
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

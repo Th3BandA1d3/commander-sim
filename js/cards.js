@@ -4476,7 +4476,7 @@ rule(/^if it's a wolf or werewolf, untap ~$/, () => ({ type: 'untapIfSub', subs:
 WHOLE.push([/^~ deals x damage to any target, where x is (\d+) plus the number of cards named ~ in all graveyards\.?$/i, (m) => [{ type: 'damage', n: 'x', xCount: '@namedGy', xPlus: +m[1], target: anyT179() }]]); // Kindle
 rule(/^until end of turn, double target creature's power and it gains (first strike|trample|haste|menace|lifelink|flying)$/, (m) => ({ type: 'doublePow', keywords: [m[1]], target: { types: ['creature'], controller: null, count: 1, upTo: false } })); // Legion Leadership
 rule(/^remove ~ from combat and tap it$/, () => ({ type: 'quitCombat' })); // Mijae Djinn
-rule(/^otherwise, you may put it into your graveyard$/, () => ({ type: 'topMayGy' })); // Nylea, Keen-Eyed
+WHOLE.push([/^(reveal the top card of your library\. if it's an? [a-z]+ card, put it into your hand)\. otherwise, you may put it into your graveyard\.?$/i, (m) => { const r = parseEffectText(`${m[1]}.`); return r.unhandled.length ? null : [...r.effects, { type: 'topMayGy' }]; }]); // Nylea, Keen-Eyed
 rule(/^~ deals that much damage to that creature's controller$/, () => ({ type: 'repercuss' })); // Repercussion
 rule(/^if that creature entered this turn, draw a card$/, () => ({ type: 'draw', n: 1, who: 'you', cond: { k: 'subjFresh' } })); // Samut
 rule(/^if that permanent had mana value (\d+) or less, proliferate$/, (m) => ({ type: 'proliferate', cond: { k: 'prevMvMax', n: +m[1] } })); // Serum Snare
