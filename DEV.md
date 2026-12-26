@@ -750,6 +750,14 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - New activation costs: "Discard a <type> card", "Reveal a <colour> card in your hand", "Return two <type>s you control".
 - Tests: tests/tokens.mjs "v1.156".
 
+## v1.175: New Year's look, own playmats online, speed, two-faced cards, honest counts
+- Holiday looks: `js/holidays.js` (dates, `activeHoliday`, `tableLook`, `countdown`), `js/ui/holifx.js` (drawings, win fireworks), `tests/holidays.mjs`. Add a holiday = one entry in HOLIDAYS + its sky, playmat and card styles. `?holiday=newyear` in the address shows a look early. Off switch: settings.holidays.
+- Online: `myLook` goes out with hello/rejoin, `cleanLook` accepts only known playmats and #rrggbb colours (it ends up in the page), `pl.mat` + `pl.sleeve` travel in the snapshot; `.seat[data-mat]` draws the other player's table.
+- Speed (702.178/179): `pl.speed`, cond `maxSpeed`, count `@speed`. Modal two-faced permanents: both faces from hand and command zone. "Costs less if it targets ..." applies.
+- Honest counts: "As ~ enters, ..." lines the engine never carried out (33 cards) and unread text on the back of transforming cards (`backUnread`, about 65 cards) count as unread now. LOST 99 against v1.174 is that, plus Peter Parker (web-slinging).
+- Fixed for all cards: detain really detains; Cavern of Souls and Unclaimed Territory only pay for the chosen type; `extraTurns` and `skipUntapSteps` are saved; cast Auras keep the chosen land type (Convincing Mirage); "when ~ transforms into ~" is read.
+- Known gaps: mana tapped by hand ignores spending limits; the online playmats were tried with a simulated pair of phones, not over a real connection.
+
 ## v1.174: 626 popular cards with one unread sentence, the computer's Auras (third agent-team round)
 - Order of work: one unread sentence first, ranked by how often a card is in Forge's deck lists, Commander decks and reprints (three fixers with separate lists, three testers, one supervisor). NEW 626, LOST 3 (Augmenter Pugilist, Extus, Selfless Glyphweaver: their back face was never castable, honest Manual now), CHANGED 205.
 - `auraBad(def)` decides whether an Aura hurts or steals what it enchants; the computer uses it for casting, choosing a host and returning Auras, and keeps an Aura in hand when there is no good place.
