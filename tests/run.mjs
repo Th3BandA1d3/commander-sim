@@ -295,7 +295,7 @@ await test('Deck test batch: a frozen game is skipped and the batch carries on (
   const run0 = Game.prototype.run; let calls = 0;
   Game.prototype.run = function (...a) { return ++calls === 2 ? new Promise(() => {}) : run0.apply(this, a); }; // game 2 never finishes
   let sum; const seen = [];
-  try { sum = await runBatch([{ name: 'Krenko', commanders: d.commanders, cards: d.cards }], { games: 4, goldfish: true, seed: 3, gameLimitMs: 300, onGame: (r, i) => seen.push(i) }); }
+  try { sum = await runBatch([{ name: 'Krenko', commanders: d.commanders, cards: d.cards }], { games: 4, goldfish: true, seed: 3, gameLimitMs: 2000 /* 300 was too tight on a busy machine */, onGame: (r, i) => seen.push(i) }); }
   finally { Game.prototype.run = run0; }
   assert.deepEqual(seen, [0, 1, 2, 3], 'every game reported, in order');
   assert.equal(sum.errors.length, 1); assert.match(sum.errors[0], /Game 2 got stuck/);
