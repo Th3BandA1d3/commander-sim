@@ -532,6 +532,7 @@ const E = {
   tempCopy: (e) => `this card becomes a copy of ${e.fromFound ? 'the card found' : whoText(e)} until end of turn${e.addType ? ` (also an ${e.addType})` : ''}${e.keepName ? ', keeping its own name' : ''}${e.legendary ? ' and legendary' : ''}`, irmaCopy: (e) => `this card becomes a copy of ${whoText(e)} (keeping its name and this ability) and gets a +1/+1 counter`,
   tokenChoice: (e) => `create a ${(e.kinds || []).map(cap).join(' or ')} token (your choice)`, tokenPerOpp: (e) => `for each opponent, create a ${e.p}/${e.t} ${e.name} token${e.tapped ? ' tapped and attacking that player' : ''}`,
   eocFoes: () => 'at end of combat, destroy the creatures it fought in combat',
+  flankNow: () => 'each creature without flanking that blocks it gets -1/-1 until end of turn', fluxEach: () => 'each player discards any number of cards, then draws that many', handHit: () => 'it deals damage to that player equal to the cards in their hand',
   noSearchTurn: () => "players can't search libraries this turn", // v1.180 (fixer B)
   atEnd: (e) => e.ifAttacked ? 'destroy it at the next end step if it attacked this turn' : `${e.act === 'exile' ? 'exile' : 'sacrifice'} it at ${e.eoc ? 'end of combat' : 'the next end step'}`,
   // ---- v1.176 (fixer A) ----
@@ -795,6 +796,7 @@ export const EVENTS = {
   mutated: 'a creature mutates', // v1.162
   outlasted: "its outlast ability is activated", emergeSac: 'it is sacrificed for emerge', // v1.161
   blocks: 'blocks', blocked: 'becomes blocked', blockedBy: 'becomes blocked by a creature (once for each blocker)', draw: 'a card is drawn', gainLife: 'life is gained', loseLife: 'life is lost', boast: 'you activate a boast ability', sacrificed: 'a permanent is sacrificed', youAttack: 'you attack', landfall: 'a land enters',
+  loyaltyAct: 'you use a loyalty ability of it', // v1.180 (fixer B)
   enlists: 'it enlists a creature', excessDealt: 'is dealt more damage than needed (excess damage)', // v1.180 (fixer B)
   championed: 'a card is championed with it', // v1.178 (fixer B)
   renownNow: 'it becomes renowned', // v1.179 (fixer B)
