@@ -613,6 +613,18 @@ rule(/^put a \+1\/\+1 counter and a lifelink counter on that creature and a \+1\
 rule(/^return ~ to its owner's hand and you get ((?:\{e\})+)$/, (m) => [{ type: 'selfBounce' }, { type: 'energy', n: m[1].length / 3 }]);
 rule(/^put an indestructible counter on each of them$/, () => ({ type: 'newCounters', kw: 'indestructible' })); // Summon: Knights of Round
 
+// ---- v1.174 (fixer C, part 3) ----
+rule(/^the next sorcery spell you cast this turn can be cast as though it had flash$/, () => ({ type: 'quicken' })); // Quicken
+rule(/^search your library for any number of creature cards with total mana value (\d+) or less, put them onto the battlefield, then shuffle$/, (m) => ({ type: 'hulk', n: +m[1] })); // Protean Hulk
+rule(/^manifest a card from your hand$/, () => ({ type: 'manifestHand' })); // Scroll of Fate
+rule(/^if you had another creature enter the battlefield under your control last turn, draw a card$/, () => ({ type: 'draw', n: 'a', who: 'you', cond: { k: 'enteredLast' } })); // Ephara
+rule(/^if tribute wasn't paid, you may have ~ fight another target creature$/, () => { const e = [parseOne('~ fights another target creature')].flat()[0]; return e ? { ...e, target: { ...e.target, count: 1, upTo: true }, cond: { k: 'not', c: { k: 'tributePaid' } } } : null; }); // Nessian Wilds Ravager
+rule(/^if ~ was cast from your hand, (add (?:ten|\w+) mana of any one color)$/, (m) => withCond(parseOne(m[1]), { k: 'spellFromHand' })); // Apex of Power
+rule(/^proliferate x times, where x is the number of nontoken creatures you control that entered this turn$/, () => ({ type: 'proliferTimes' })); // Tromell
+rule(/^counter target spell that targets you or a permanent you control$/, () => ({ type: 'counter', filter: '', guards: true })); // Hindering Light
+rule(/^return an? (creature|artifact|enchantment|permanent) card from your graveyard to the battlefield$/, (m) => ({ type: 'reanimate', filter: m[1], dest: 'battlefield', from: 'you' })); // Concoct
+rule(/^~ deals damage to each creature your opponents control equal to the total mana value of other spells you've cast this turn$/, () => ({ type: 'hitSide', n: 'x', xCount: '@otherSpellsMv', who: 'eachOpponent' })); // Call Forth the Tempest
+
 // ---- v1.173 (fixer A, part 1: Adventures) ----
 rule(/^(?:you may )?reveal a noncreature card you own from outside the game and put it into your hand$/, () => ({ type: 'outsideGame' })); // Granted
 rule(/^each creature that blocked this turn gets ([+-]\d+)\/([+-]\d+) until end of turn$/, (m) => ({ type: 'pumpAll', p: m[1], t: m[2], blocked: true })); // Demonic Stench
@@ -1533,6 +1545,12 @@ const WHOLE = [
   [/^counter target spell with mana value x or less, where x is the number of ([a-z]+) you control\.?$/i, (m) => { const s = m[1].toLowerCase() === 'faeries' ? 'faerie' : singularSub(m[1].toLowerCase()); return s && isSubtype(s) ? [{ type: 'counter', filter: '', capText: `${s} you control` }] : null; }], // Spellstutter Sprite
   [/^exile all attacking creatures target player controls\. that player may search their library for that many basic land cards, put those cards onto the battlefield tapped, then shuffle\.?$/i, () => [{ type: 'settle', target: { playersOnly: true, count: 1 } }]], // Settle the Wreckage
   [/^the next time a source of your choice would deal damage to you this turn, prevent that damage\. if damage is prevented this way, ~ deals that much damage to that source's controller\.?$/i, () => [{ type: 'palm' }]], // Deflecting Palm
+  // ---- v1.174 (fixer C, part 3) ----
+  [/^scry (\d+), then you may reveal the top card of your library\. if it's a creature card, draw a card\.?$/i, (m) => [{ type: 'scry', n: m[1] }, { type: 'farsight' }]], // Elven Farsight
+  [/^put a \+1\/\+1 counter on ~\. then if that creature's power is greater than ~'s power, put another \+1\/\+1 counter on ~\.?$/i, () => [{ type: 'counters', n: 'a', who: 'self' }, { type: 'counters', n: 'a', who: 'self', cond: { k: 'subjStronger' } }]], // Yorvo
+  [/^put a \+1\/\+1 counter on ~\. if that land is an? ([a-z]+), put two \+1\/\+1 counters on ~ instead\.?$/i, (m) => (isSubtype(m[1].toLowerCase()) ? [{ type: 'counters', n: 'x', xCount: `@landHit:${m[1].toLowerCase()}`, who: 'self' }] : null)], // Oran-Rief Hydra
+  [/^target (player|opponent) mills two cards\. if two (nonland )?cards that share a color were milled this way, repeat this process\.?$/i, (m) => [{ type: 'grind', nonland: !!m[2], target: { playersOnly: true, ...(m[1].toLowerCase() === 'opponent' ? { opponentOnly: true } : {}), count: 1 } }]], // Grindstone, Sphinx's Tutelage
+  [/^reveal the top card of your library\. if it's a creature card, put it onto the battlefield\. otherwise, you may put that card on the bottom of your library\.?$/i, () => [{ type: 'topOrDraw', filter: 'creature', elseBottom: true }]], // Lurking Predators
   // ---- v1.174 (fixer C, part 2) ----
   [/^(?:you may )?put a creature card from your hand onto the battlefield\. (?:that creature|it) gains haste\. sacrifice (?:the|that) creature at the beginning of the next end step\.?$/i, () => [{ type: 'putFromHand', filter: 'creature' }, { type: 'pump', p: '+0', t: '+0', keywords: ['haste'], onCreated: true }, { type: 'atEnd', act: 'sacrifice', onCreated: true }]], // Sneak Attack, Through the Breach
   [/^pay ((?:\{e\})+)\. if you can't, return ~ to its owner's hand and you get ((?:\{e\})+)\.?$/i, (m) => [{ type: 'rampager', n: m[1].length / 3, get: m[2].length / 3 }]], // Greenbelt Rampager
@@ -5301,6 +5319,9 @@ function parseStatic(l) {
   if ((m = /^creatures named ([a-z' ]+) can't attack you(?: or planeswalkers you control)?$/.exec(l))) return { kind: 'namedNoAttackYou', name: m[1] }; // v1.164: Rite of the Raging Storm
   if (/^if you would draw a card, you may instead choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind\. put that card into your hand and put all other cards revealed this way on the bottom of your library in any order$/.test(l)) return { kind: 'abundance' };
   { const nm = /^noncreature spells you cast cost \{(\d+)\} less to cast as long as (.+)$/.exec(l); const c = nm && parseCond(nm[2]); if (c) return { kind: 'costReduce', filter: 'noncreature', n: +nm[1], cond: c }; } // v1.174 (fixer C): Gran-Gran
+  // ---- v1.174 (fixer C, part 3) ----
+  if (/^blue creatures you control can't be blocked$/.test(l)) return { kind: 'anthem', filter: { types: ['creature'], controller: 'you', color: 'U' }, p: 0, t: 0, keywords: ['unblockable'] }; // Deepchannel Mentor
+  if (/^~'s power is equal to the number of \+1\/\+1 counters on lands you control$/.test(l)) return { kind: 'cdaPT', count: '@landCounters', which: 'power' }; // Toph, the Blind Bandit
   // ---- v1.174 (fixer C, part 1) ----
   if (/^combat damage that would be dealt by creatures you control can't be prevented$/.test(l)) return { kind: 'sureCombat' }; // Questing Beast
   if (/^instant and sorcery spells you control can't be countered$/.test(l)) return { kind: 'uncounterable', filter: ['instant', 'sorcery'] }; // Sphinx of the Final Word
