@@ -10450,6 +10450,64 @@ if (haveRD) {
     const [h, p] = start(); for (const c of [...p.battlefield]) await h.moveCard(c, 'exile'); p.isAI = true; await onField(h, p, R('Esika, God of the Tree')); const lg = await onField(h, p, bear('Lg', '2', '2', 'Legendary Creature — Bear')); lg.sick = false; assert.ok(h.hasKw(lg, 'vigilance')); assert.ok(can(h, p, 1) && h.legalActions(p));
     const [t, q] = start(); for (const c of [...q.battlefield]) await t.moveCard(c, 'exile'); q.isAI = true; await onField(t, q, R('The Tabernacle at Pendrell Vale')); const c1 = await onField(t, q, bear('C1')); let asked = 0; over(q, { yesNo: async () => { asked++; return true; } }); await onField(t, q, real('Forest')); await t.fireTriggers('upkeep', { player: q }); await run2(t); assert.equal(asked, 1); assert.equal(c1.zone, 'battlefield'); for (const c of q.battlefield) if (c.def.isLand) c.tapped = true; await t.fireTriggers('upkeep', { player: q }); await run2(t); assert.equal(c1.zone, 'graveyard');
   });
+  // ---- issue #158: Iron Spider, Stark Upgrade's deck ----
+  const PL = (player) => ({ kind: 'player', player }); const aim = (pl, list) => over(pl, { chooseTargets: async () => list });
+  const casts = async (g, pl, n, targets) => { aim(pl, targets); const c = inZone(g, pl, R(n), 'hand'); await g.castSpell(pl, c, { free: true }); await run2(g); return c; };
+  const clean158 = async (n = 1) => { const r = start(); for (const q of [r[1], r[2]]) for (const c of [...q.battlefield]) await r[0].moveCard(c, 'exile'); r[1].isAI = true; return r; };
+  const servos158 = (g, pl) => pl.battlefield.filter((c) => c.isToken && g.hasSubtype(c, 'servo')).length;
+  const lands158 = async (g, pl, n, name = 'Wastes') => { const out = []; for (let i = 0; i < n; i++) out.push(await onField(g, pl, real(name))); return out; };
+  await test('#158 Iron Spider: artifact creatures and Vehicles get a counter, nothing else does', async () => {
+    const [g, a, b] = await clean158(); const is = await onField(g, a, R('Iron Spider, Stark Upgrade')); const vh = await onField(g, a, card('Vh', 'Artifact — Vehicle', 'Crew 1', { power: '3', toughness: '3' })); const rock = await onField(g, a, card('Rk', 'Artifact', '')); const bb = await onField(g, a, bear('Bb')); const foe = await onField(g, b, card('Fo', 'Artifact Creature — Golem', '', { power: '1', toughness: '1' }));
+    await g.runEffects(is.def.activated[0].effects, { source: is, controller: a, targets: [] }); await run2(g); assert.deepEqual([is, vh, rock, bb, foe].map((c) => c.counters.p1p1 || 0), [1, 1, 0, 0, 0]);
+  });
+  await test('#158 Animation Module: pays {1} for a Servo when +1/+1 counters land on any permanent of yours, also as it enters or by proliferating', async () => {
+    const [g, a, b] = await clean158(); await onField(g, a, R('Animation Module')); const vh = await onField(g, a, card('Vh', 'Artifact — Vehicle', 'Crew 1', { power: '3', toughness: '3' })); const foe = await onField(g, b, bear('Foe'));
+    g.addCounters(vh, 'p1p1', 2); await run2(g); assert.equal(servos158(g, a), 0, 'no mana, no Servo'); const ls = await lands158(g, a, 3); g.addCounters(vh, 'p1p1', 2); await run2(g); assert.equal(servos158(g, a), 1, 'once for two counters'); assert.equal(ls.filter((c) => c.tapped).length, 1);
+    g.addCounters(foe, 'p1p1', 1); await run2(g); assert.equal(servos158(g, a), 1, "not for an opponent's"); await g.runEffects([{ type: 'proliferate' }], { source: null, controller: a, targets: [] }); await run2(g); assert.equal(servos158(g, a), 2, 'proliferate');
+    const ia = g.makeCard(R('Iron Apprentice'), a); await g.moveCard(ia, 'battlefield', { controller: a }); await run2(g); assert.equal(ia.counters.p1p1, 1); assert.equal(servos158(g, a), 3, 'enters with a counter');
+  });
+  await test('#158 "another counter of that kind" on a permanent or a player (Animation Module, Skyship Plunderer, Powerful Broker, Dathon wording)', async () => {
+    const [g, a, b] = await clean158(); const am = await onField(g, a, R('Animation Module')); const w = await onField(g, a, bear('W')); w.counters.p1p1 = 2; w.counters.charge = 1; const ef = am.def.activated[0].effects; const go = async (z, e = ef) => { await g.runEffects(e, { source: am, controller: a, targets: [[z]] }); await run2(g); };
+    a.isAI = false; over(a, { chooseModes: async (g2, p, ms) => [ms.find((m) => /charge/.test(m.text))] }); await go(P(w)); assert.deepEqual([w.counters.p1p1, w.counters.charge], [2, 2], 'you choose the kind'); a.isAI = true;
+    b.poison = 3; await go(PL(b)); assert.equal(b.poison, 4);
+    await go(P(w), R('Skyship Plunderer').triggers[0].effects); assert.deepEqual([w.counters.p1p1, w.counters.charge], [3, 3], 'one of each kind'); R('Powerful Broker'); b.poison = 9; await go(PL(b)); assert.ok(b.lost, 'the tenth poison counter');
+  });
+  await test('#158 the computer aims "another counter" at its own good counters or your bad ones, and not at nothing', async () => {
+    const [g, a, b] = await clean158(); const ai = new AIController(); const am = await onField(g, a, R('Animation Module')); const e = am.def.activated[0].effects[0]; const w = await onField(g, a, bear('W')); const x = await onField(g, b, bear('X')); const pick = async () => (await ai.chooseTargets(g, a, e.target, [P(w), P(x), PL(a), PL(b)], e, am))[0];
+    assert.equal(ai.effectsValue(g, a, [e], am), 0); x.counters.p1p1 = 5; assert.equal(ai.effectsValue(g, a, [e], am), 0, "not an opponent's +1/+1"); w.counters.p1p1 = 1; assert.equal((await pick()).perm, w); assert.ok(ai.effectsValue(g, a, [e], am) > 0); b.poison = 1; assert.equal((await pick()).player, b);
+  });
+  await test('#158 Giggling Skitterspike: attacks, blocks, or is targeted by a spell', async () => {
+    const [g, a, b] = await clean158(); const sk = await onField(g, a, R('Giggling Skitterspike')); const pw = g.power(sk); assert.ok(pw > 0); let l = b.life; const step = async (f) => { await f(); await run2(g); const d = l - b.life; l = b.life; return d; };
+    assert.equal(await step(() => g.fireTriggers('attacks', { subject: sk, player: a, defender: b })), pw); assert.equal(await step(async () => g.fireTriggers('blocks', { subject: sk, player: a, that: await onField(g, b, bear('At')) })), pw);
+    assert.equal(await step(() => casts(g, a, 'Giant Growth', [P(sk)])), pw, 'before Giant Growth resolves'); assert.equal(await step(() => g.fireTriggers('attacks', { subject: b.battlefield[0], player: b, defender: a })), 0);
+  });
+  await test('#158 "put those counters on": Iron Apprentice, Reluctant Role Model wording, Host of the Hereafter, Scolding Administrator', async () => {
+    const [g, a] = await clean158(); const w = await onField(g, a, bear('W')); const ia = await onField(g, a, R('Iron Apprentice')); ia.counters.p1p1 = 3; ia.counters['kw:flying'] = 1; await g.destroy(ia); await run2(g); assert.equal(w.counters.p1p1, 3); assert.ok(g.hasKw(w, 'flying'));
+    const i2 = await onField(g, a, R('Iron Apprentice')); i2.counters.p1p1 = 0; await g.checkSBA(); await run2(g); if (i2.zone === 'battlefield') { await g.destroy(i2); await run2(g); } assert.equal(w.counters.p1p1, 3, 'nothing to move');
+    const ho = await onField(g, a, R('Host of the Hereafter')); const d = await onField(g, a, bear('D')); ho.counters.p1p1 = 0; d.counters.p1p1 = 2; aim(a, [P(w)]); await g.destroy(d); await run2(g); assert.equal(w.counters.p1p1, 5, "the dead creature's counters, not the Host's"); R('Scolding Administrator');
+  });
+  await test('#158 Liberator grows only when more mana was spent than its power', async () => {
+    const [g, a] = await clean158(); const li = await onField(g, a, R("Liberator, Urza's Battlethopter")); const p = g.power(li); const ls = await lands158(g, a, p + 1); const sp = (n) => card('S' + n, 'Artifact', '', { mana_cost: `{${n}}`, cmc: n }); const go = async (n, o = {}) => { for (const c of ls) c.tapped = false; await g.castSpell(a, inZone(g, a, sp(n), 'hand'), o); await run2(g); return li.counters.p1p1 || 0; };
+    if (p > 0) assert.equal(await go(p), 0, 'equal is not enough'); assert.equal(await go(p + 1, { free: true }), 0, 'nothing was spent'); assert.equal(await go(p + 1), 1); assert.equal(await go(p + 1), 1, 'its power went up');
+  });
+  await test('#158 Marvin, Robaran Mercenaries and Experiment Kraj have the abilities of the right creatures', async () => {
+    const [g, a, b] = await clean158(); const mv = await onField(g, a, R('Marvin, Murderous Mimic')); const n = () => g.activatedOf(mv).length; assert.equal(n(), 0); const wb = await onField(g, a, R('Walking Ballista')); wb.counters.p1p1 = 1; const k = R('Walking Ballista').activated.length; assert.equal(n(), k); await onField(g, b, R('Steel Overseer')); assert.equal(n(), k, "not opponents' creatures");
+    mv.counters.p1p1 = 1; const ping = g.activatedOf(mv).find((x) => x.effects.some((e) => e.type === 'damage')); const act = g.legalActions(a).find((q) => q.type === 'activate' && q.perm === mv && g.activatedOf(mv)[q.index] === ping); assert.ok(act, 'can be activated'); aim(a, [PL(b)]); const l = b.life; await g.perform(a, act); await run2(g); assert.deepEqual([b.life, mv.counters.p1p1 || 0, wb.counters.p1p1], [l - 1, 0, 1], "Marvin's own counter pays");
+    const pm = await onField(g, a, R('Palladium Myr')); pm.sick = false; mv.sick = false; assert.ok(planPayment(g, a, parseCost('{4}'), 0, 0), 'mana abilities too'); await g.moveCard(pm, 'exile'); await g.moveCard(wb, 'exile'); assert.equal(n(), 0);
+    const rm = await onField(g, a, R('Robaran Mercenaries')); const kr = await onField(g, a, R('Experiment Kraj')); const base = g.activatedOf(kr).length; const so = await onField(g, a, R('Steel Overseer')); assert.equal(g.activatedOf(rm).length, base, 'legendary only: Kraj, not Steel Overseer'); so.counters.p1p1 = 1; assert.equal(g.activatedOf(kr).length, base + 1);
+  });
+  await test('#158 Ultima: a blighted land only taps for {C}, until the counter is gone; lands tapped for {C} give one more', async () => {
+    const [g, a, b] = await clean158(); const can = (pl, c) => !!planPayment(g, pl, parseCost(c), 0, 0); const ul = await onField(g, a, R('Ultima, Origin of Oblivion')); const [f] = await lands158(g, b, 1, 'Breeding Pool'); f.tapped = false; assert.ok(can(b, '{G}')); aim(a, [P(f)]);
+    await g.fireTriggers('attacks', { subject: ul, player: a, defender: b }); await run2(g); assert.equal(f.counters.blight, 1); assert.ok(!can(b, '{G}') && can(b, '{C}')); assert.ok(!g.hasSubtype(f, 'forest') && g.isLand(f)); assert.equal(f.def.name, 'Breeding Pool'); assert.ok(!can(b, '{2}'), "the extra {C} is only for Ultima's controller");
+    const g2 = gameFromSnapshot(snapshot(g), { io: g.io, makeCtrl: () => null }); const f2 = g2.players[1].battlefield.find((c) => c.id === f.id); await g2.checkSBA(); assert.ok(!g2.hasSubtype(f2, 'forest')); f2.counters.blight = 0; await g2.checkSBA(); assert.ok(g2.hasSubtype(f2, 'forest'), 'also after a saved game');
+    await g.moveCard(ul, 'exile'); await g.checkSBA(); assert.ok(!g.hasSubtype(f, 'forest'), 'stays without Ultima'); f.counters.blight = 0; await g.checkSBA(); assert.ok(can(b, '{G}') && g.hasSubtype(f, 'forest'));
+    f.counters.blight = 1; await g.checkSBA(); await g.moveCard(f, 'hand'); assert.ok(f.def.subtypes.includes('forest')); await g.moveCard(f, 'battlefield', { controller: b }); await g.checkSBA(); assert.ok(g.hasSubtype(f, 'forest'), 'a new object');
+    await onField(g, a, R('Ultima, Origin of Oblivion')); const [w] = await lands158(g, a, 1); w.tapped = false; assert.ok(can(a, '{2}') && !can(a, '{3}')); w.tapped = true; const rk = await onField(g, a, card('Rk', 'Artifact', '{T}: Add {C}.')); rk.tapped = false; assert.ok(!can(a, '{2}'), 'lands only'); await onField(g, a, R('Forsaken Monument')); assert.ok(can(a, '{2}') && !can(a, '{3}'));
+  });
+  await test('#158 Lithoform Blight', async () => {
+    const [g, a, b] = await clean158(); const can = (c) => !!planPayment(g, b, parseCost(c), 0, 0); const [f] = await lands158(g, b, 1, 'Forest'); f.tapped = false; const lb = await onField(g, a, R('Lithoform Blight')); lb.attachedTo = f; await g.checkSBA(); assert.ok(!g.hasSubtype(f, 'forest')); assert.ok(can('{R}') && can('{B}')); await g.moveCard(lb, 'graveyard'); await g.checkSBA(); assert.ok(can('{G}') && !can('{R}'));
+  });
+  await test("#158 every card in the Iron Spider list is fully read", async () => { for (const n of ['Iron Spider, Stark Upgrade', 'Animation Module', 'Sting, the Glinting Dagger', "Thespian's Stage", 'Giggling Skitterspike', 'Iron Apprentice', "Liberator, Urza's Battlethopter", 'Marvin, Murderous Mimic', 'Scrap Trawler', 'Ultima, Origin of Oblivion']) R(n); });
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

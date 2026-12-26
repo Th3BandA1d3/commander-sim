@@ -4,7 +4,7 @@
 // blockers back when the crack-back would be dangerous, and goes for lethal when it sees it.
 import { protoDef } from './cards.js'; // v1.178
 import { totalAvailable, colorsAvailable } from './mana.js';
-import { sum, maxBy, minBy } from './util.js';
+import { sum, maxBy, minBy, badCounter } from './util.js';
 
 const PROFILES = {
   easy: { aggression: 0.35, holdInstants: false, smartBlocks: false, randomness: 0.5, counterThreshold: 99 },
@@ -126,6 +126,7 @@ export class AIController {
         case 'tap': v += combat ? 1.5 : 0.2; break;
         case 'fight': case 'bite': v += this.bestTargetScore(g, me, { ...e, type: 'destroy' }, source).score * 0.7; break;
         case 'proliferate': v += 1; break;
+        case 'anotherCounter': v += Math.max(0, ...g.legalTargets(e.target, me, source).map((c) => this.moreCounters(g, me, c, e.all))); break; // #158
         case 'playOneExiled': { const cs = g.exiledWith(source).filter((c) => !c.def.isLand && c.flags.exiledObj === source?.flags?.objId); v += cs.length && g.activePlayer() === me && !combat ? Math.max(...cs.map((c) => c.def.cmc || 0)) * 0.9 : -5; break; } // v1.173
         case 'gambit': { const at = (g.combat?.attackers || []); const mine = at.filter((a) => a.defender === me && !a.pw && !(a.blockers || []).length).reduce((s, a) => s + Math.max(0, g.power(a.attacker)), 0); v += combat && opps.length ? (mine >= me.life ? 30 : mine >= 6 ? mine * 0.7 : 0) : 0; break; } // v1.173
         case 'lonis': v += 3; break; case 'artCreature': case 'watchHits': v += 2.5; break; case 'kwain': v += 1.5; break; // v1.173 (fixer B)
@@ -259,7 +260,16 @@ export class AIController {
     return v;
   }
 
+  // What another counter on this permanent or player is worth: good kinds on its own side, bad kinds (-1/-1, poison …) on the others' (#158).
+  moreCounters(g, pl, c, all) {
+    const mine = (c.perm ? c.perm.controller : c.player) === pl; const has = c.perm ? c.perm.counters || {} : { poison: c.player?.poison, rad: c.player?.rad, energy: c.player?.energy, experience: c.player?.experience };
+    const worth = Object.keys(has).filter((k) => has[k] > 0).map((k) => (badCounter(k) !== mine ? 1 : -1) * (k === 'poison' ? 3 : k === 'p1p1' || k === 'm1m1' || k === 'loyalty' ? 1.5 : 1)); if (!worth.length) return -1;
+    return (all ? sum(worth, (z) => z) : Math.max(...worth)) + (c.perm && worth.some((z) => z > 0) ? Math.min(0.4, this.permValue(g, c.perm) * 0.02) : 0);
+  }
+
   async chooseTargets(g, pl, spec, cands, effect, source) {
+    if (effect?.type === 'anotherCounter') return [...cands].sort((x, y) => this.moreCounters(g, pl, y, effect.all) - this.moreCounters(g, pl, x, effect.all)).slice(0, 1);
+    if (effect?.type === 'blightLand') { const v = (c) => (c.perm.controller === pl ? -20 : 0) + (c.perm.counters.blight > 0 ? -10 : 0) + (c.perm.def.supertypes?.includes('basic') ? 0 : 4) + c.perm.def.activated.length + (c.perm.def.mana?.length || 0) * 0.5; return cands.filter((c) => c.perm).sort((x, y) => v(y) - v(x)).slice(0, 1); } // Ultima
     if (effect?.type === 'doppel') return [...cands].sort((a, b) => this.permValue(g, b.perm) - this.permValue(g, a.perm)).slice(0, spec.count); // v1.177 (fixer A): copy the best permanents, whoever controls them
     // v1.174 (fixer A): choices where "mine or theirs" isn't the question
     if (effect?.type === 'blockSubject') { const at = (g.combat?.attackers || []).map((z) => z.attacker).filter((c) => c.controller === pl); return cands.filter((c) => c.perm && c.perm.controller !== pl && at.some((z) => g.power(z) >= g.toughness(c.perm))).sort((x, y) => this.permValue(g, y.perm) - this.permValue(g, x.perm)).slice(0, 1); } // v1.177 (fixer B): Fighter Class

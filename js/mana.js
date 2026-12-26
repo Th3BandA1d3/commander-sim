@@ -36,7 +36,8 @@ export function manaSources(game, player, opts = {}) {
   const times = player.battlefield.flatMap((c) => c.def.statics.filter((s) => s.kind === 'manaTimes')); // v1.178 (fixer B)
   const auras = game.allPerms().filter((a) => a.attachedTo && a.def.statics.some((s) => s.kind === 'attachedMana'));
   const grant = player.battlefield.flatMap((c) => c.def.statics.filter((s) => s.kind === 'grantMana'));
-  const monuments = player.battlefield.reduce((n, c) => n + c.def.statics.filter((s) => s.kind === 'extraColorless').length, 0);
+  const monuments0 = player.battlefield.reduce((n, c) => n + c.def.statics.filter((s) => s.kind === 'extraColorless' && !s.land).length, 0);
+  const landMonuments = player.battlefield.reduce((n, c) => n + c.def.statics.filter((s) => s.kind === 'extraColorless' && s.land).length, 0); // Ultima (#158)
   // Crypt Ghast / Nirkana Revenant: "Whenever you tap a Swamp for mana, add an additional {B}."
   // Bubbling Muck (v1.71): the same, for every player, until end of turn.
   const extraLand = player.battlefield.flatMap((c) => c.def.statics.filter((s) => s.kind === 'extraLandMana')).concat((player.extraManaEot || []).filter((z) => z.turn === game.turn));
@@ -107,6 +108,7 @@ export function manaSources(game, player, opts = {}) {
     if (!best) continue;
     if (times.length && best.a.cost.tap && best.units.length) { const f = times.reduce((n, st) => (st.basic && !(game.isLand(p) && p.def.supertypes?.includes('basic')) ? n : n * st.k), 1); if (f > 1) { const add = (best.units.length + (best.a.cost.mana ? costTotal(best.a.cost.mana) : 0)) * (f - 1); const units = [...best.units, ...Array.from({ length: Math.min(add, 400) }, (_, i) => best.units[i % best.units.length])]; best = { ...best, units, same: best.same ? units.length : best.same }; } } // v1.178 (fixer B): Mana Reflection, Nyxbloom Ancient, Virtue of Strength
     // Forsaken Monument: "Whenever you tap a permanent for {C}, add an additional {C}."
+    const monuments = monuments0 + (landMonuments && game.isLand(p) ? landMonuments : 0);
     if (best.a.cost.tap && monuments && best.units.some((u) => u.length === 1 && u[0] === 'C')) best = { ...best, units: [...best.units, ...Array.from({ length: monuments }, () => ['C'])] };
     if (anyColor && game.isLand(p)) best = { ...best, units: best.units.map(() => COLORS) };
     if (allType.length && game.isLand(p) && best.a.cost.tap && best.units.length === 1) { const add = allType.map((t) => ({ swamp: 'B', forest: 'G', island: 'U', mountain: 'R', plains: 'W' })[t.sub]); best = { ...best, units: [[...new Set([...best.units[0], ...add])]] }; }
