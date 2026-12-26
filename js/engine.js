@@ -2927,8 +2927,8 @@ export class Game {
     const sorc = this.canSorcery(pl) && !instantOnly;
     if (sorc && pl.landsPlayed < this.landCap(pl) && !pl.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'noHandPlay'))) {
       for (const c of pl.hand) {
-        if (c.def.isLand) acts.push({ type: 'land', card: c, label: `Play ${c.def.name}` });
-        else if (c.def.backLand) acts.push({ type: 'land', card: c, back: true, label: `Play ${c.def.backLand.name} (land side)` });
+        if (c.def.isLand) acts.push({ type: 'land', card: c, label: `Play ${c.def.backLand ? c.def.frontName || c.def.name : c.def.name}` });
+        if (c.def.backLand) acts.push({ type: 'land', card: c, back: true, label: `Play ${c.def.backLand.name} (land side)` });
       }
     }
     // v1.122: cards an opponent owns can be played too (Praetor's Grasp, Dauthi Voidwalker, Opposition Agent), and "this turn only" plays.
@@ -3689,7 +3689,7 @@ export class Game {
   }
   async playLand(pl, card, back = false) {
     if (card.zone === 'library') { const tp = this.topPermFor(pl, card); if (tp?.st.once) (pl.topOnce ||= {})[tp.src?.id || 'temp'] = this.turn; }
-    if (back && card.def.backLand) { card.def = card.def.backLand; }
+    if (back && card.def.backLand) { card.frontDef = card.def; card.def = card.def.backLand; } // v1.175: anywhere else it's its front face again
     if (card.zone === 'graveyard' && card.flags.castFromGyTurn !== this.turn && pl.yawgTurn !== this.turn && !this.gyLandOk(pl, card)) { if (this.milledOk(pl, card, 'land')) pl.milledLand = this.turn; else if (this.paragonLand(pl) && !this.gyTypesLeft(pl, card.def).length) { pl.gyOnceTurn = this.turn; card.flags.paragon = true; } else await this.useGyType(pl, card); }
     pl.landsPlayed++; this.usedOneOf(card); // v1.173: only one of them (Lobelia)
     this.log(`${pl.name} plays ${card.def.name}.`);
@@ -7718,7 +7718,7 @@ export class Game {
         else if (e.who === 'prevController') { for (const c of this.whoList(e, ctx, pl, players, source)) this.dealDamage(source, { kind: 'player', player: c }, n); } // v1.131: Chandra's Outrage
         else if (e.who === 'subjectController') { const c = ctx.subject?.controller; if (c && !c.lost) this.dealDamage(source, { kind: 'player', player: c }, n); }
         else if (e.who === 'thatPerm') { if (ctx.that?.def && ctx.that.zone === 'battlefield') this.dealDamage(source, { kind: 'perm', perm: ctx.that }, n); } // v1.129: Ashmouth Hound
-        else if (e.who === 'subject') { if (ctx.subject?.zone === 'battlefield') this.dealDamage(source, { kind: 'perm', perm: ctx.subject }, n); }
+        else if (e.who === 'subject') { const sj = ctx.subject || (ctx.memo?.prev || [])[0]?.perm; /* v1.175: "that creature" of an activated ability (Embrose) */ if (sj?.zone === 'battlefield') this.dealDamage(source, { kind: 'perm', perm: sj }, n); }
         else if (e.who === 'all') { for (const p of this.allPerms().filter((p) => this.matchesFilter(p, e.filter, pl, source))) this.dealDamage(source, { kind: 'perm', perm: p }, n); if (e.players) for (const o of this.alive) this.dealDamage(source, { kind: 'player', player: o }, n); }
         else if (e.divided) { const legal = t.filter((z) => this.targetStillLegal(z)); const all = ctx.tAll?.length > t.length ? ctx.tAll : t; const shares = pl.ctrl?.divideUp && !pl.isAI && all.length > 1 && n > all.length ? await this.askDivide(pl, source, all, n) : this.divideDamage(all, n); const split = legal.map((z) => shares[all.indexOf(z)]); // v1.172: the share of a target that is gone isn't dealt (608.2b)
          legal.forEach((z, i) => { if (split[i] > 0) this.dealDamage(source, z, split[i]); }); this.log(`${source?.def?.name || 'It'} divides ${n} damage: ${legal.map((z, i) => `${split[i]} to ${z.kind === 'perm' ? z.perm.def.name : z.player.name}`).join(', ')}.`); }
@@ -7781,7 +7781,8 @@ export class Game {
       case 'atEnd': if (e.eoc && this.phase === 'combat') { for (const p of (ctx.memo?.all || []).length === 1 && source?.zone === 'battlefield' ? [source] /* Crumbling Colossus: "it" is this creature */ : perms) p.flags.offEOC = e.act; return; } // v1.172 (fixer A): really at end of combat, not at the end step
         for (const p of perms) { p.flags.atEnd = e.act; if (e.unlessPay) p.flags.atEndPay = e.unlessPay; if (e.yours) p.flags.atEndOf = pl.index; } if (perms.length) this.log(`${perms.map((p) => p.def.name).join(', ')} will be ${e.act === 'exile' ? 'exiled' : 'sacrificed'} at the next end step.`); return;
       case 'exileAll': { if (e.pickColor) e = await this.withColor(e, pl); if (e.target && !e.of) { if (!perms[0]) return; this.limPow = this.power(perms[0]); } const flt = e.filter.maxCmc === '@revealedLess' ? { ...e.filter, maxCmc: (ctx.item?.revealedMv ?? 0) - 1 } : e.filter; const own = this.groupOwner(e, ctx, players); const list = this.allPerms().filter((p) => (own == null || p.controller === own) && this.matchesFilter(p, flt, pl, source)); if (e.untilLeaves && source?.zone !== 'battlefield') return; for (const p of list) { await this.moveCard(p, 'exile'); if (e.untilLeaves && p.zone === 'exile') { p.flags.exiledWith = source.id; p.flags.exiledUntil = source.id; } if (ctx.memo && p.zone === 'exile') ctx.memo.exiled.push(p); } this.log(`Exiled ${list.length} permanent(s).`); return; }
-      case 'bounce': for (const p of perms) { this.lastAffected = p; this.lastBounced = { ctl: p.controller }; this.log(`${p.def.name} returns to hand.`); await this.moveCard(p, 'hand'); if (ctx.memo && p.zone !== 'battlefield') ctx.memo.bounced = (ctx.memo.bounced || 0) + 1; } return;
+      case 'bounce': if (e.onPrev && !perms.length && !(ctx.memo?.prev || []).length && !(ctx.targets || []).flat().some(Boolean) && ctx.subject?.zone === 'graveyard') { const c = ctx.subject; if (!c.isToken) { await this.moveCard(c, 'hand'); this.log(`${c.def.name} returns to ${c.owner.name}'s hand.`); } return; } // v1.175: "whenever equipped creature dies, return it to its owner's hand"
+        for (const p of perms) { this.lastAffected = p; this.lastBounced = { ctl: p.controller }; this.log(`${p.def.name} returns to hand.`); await this.moveCard(p, 'hand'); if (ctx.memo && p.zone !== 'battlefield') ctx.memo.bounced = (ctx.memo.bounced || 0) + 1; } return;
       // ---- v1.162 (Dec 24) ----
       case 'predation': { // Ezuri's Predation
         const foes = this.opponents(pl).flatMap((o) => o.battlefield.filter((p) => this.isCreature(p))); if (!foes.length) return; const had = new Set(pl.battlefield);

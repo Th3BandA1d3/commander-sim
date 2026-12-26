@@ -3882,7 +3882,7 @@ export function makeDef(sf, opts = {}) {
   def.isLegendary = def.supertypes.includes('legendary');
   // A modal double-faced card whose back is a land can be played as that land.
   const back = sf.card_faces?.[1];
-  if (sf.layout === 'modal_dfc' && back && /\bLand\b/.test(back.type_line || '') && !def.isLand) {
+  if (sf.layout === 'modal_dfc' && back && /\bLand\b/.test(back.type_line || '')) { // v1.175: also behind a land (the Pathways)
     def.backLand = makeDef({ ...sf, layout: 'normal', card_faces: undefined, name: back.name, oracle_id: (sf.oracle_id || sf.name) + ':back', type_line: back.type_line, mana_cost: '', oracle_text: back.oracle_text, colors: back.colors || [], image: back.image, cmc: 0 });
     def.backLand.name = back.name; def.backLand.dfcSf = sf; // the whole card, so the preview can flip it (v1.70)
   }

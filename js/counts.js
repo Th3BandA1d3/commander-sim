@@ -73,7 +73,7 @@ function describe(text) {
   if ((m = /^(\d+)\/(\d+) (creatures?)$/.exec(f))) { const [, a, b] = m; f = m[3]; add((g, c) => g.power(c) === +a && g.toughness(c) === +b); }
   while ((m = /^(attacking|equipped|modified|transformed|face-down|tapped|untapped) (.+)$/.exec(f))) {
     f = m[2];
-    add({ attacking: (g, c) => (g.combat?.attackers || []).some((a) => a.attacker === c), modified: (g, c) => g.isModified(c), transformed: (g, c) => !!c.frontDef, 'face-down': (g, c) => g.isFaceDown(c), tapped: (g, c) => !!c.tapped, untapped: (g, c) => !c.tapped,
+    add({ attacking: (g, c) => (g.combat?.attackers || []).some((a) => a.attacker === c), modified: (g, c) => g.isModified(c), transformed: (g, c) => !!c.frontDef && !c.def.dfcSf, 'face-down': (g, c) => g.isFaceDown(c), tapped: (g, c) => !!c.tapped, untapped: (g, c) => !c.tapped,
       equipped: (g, c) => g.allPerms().some((a) => a.attachedTo === c && (a.def.subtypes || []).includes('equipment')) }[m[1]]);
   }
   if (!tests.length) return null;
