@@ -126,7 +126,7 @@ export function explainCond(c) {
     greatestPower: 'you control the creature with the greatest power', selfPower: `this creature has power ${c.min} or more`, lastExiledType: `the exiled card was a ${c.what}`,
     oppPoison: `an opponent has ${c.min} or more poison counters`, castFromHand: 'you cast it from your hand', // v1.133
     castFromHandCrowd: `you cast it from your hand and there are ${c.min}+ other creatures on the battlefield`, thatAttackedYou: 'that player attacked you during their last turn',
-    gift: 'the gift was promised', oppLife: `an opponent has ${c.max} or less life`, spentAtLeast: `at least ${c.n} ${c.color === 'C' ? 'colorless' : COLOR[c.color]} mana was spent to cast it`, attackPower: `you attacked with total power ${c.min} or more`, oppCount: `an opponent controls ${c.min} or more ${c.what}s`,
+    gift: 'the gift was promised', oppLife: `an opponent has ${c.max} or less life`, libEmpty: 'your library has no cards in it', inFightWith: `it's fighting ${(c.subs || []).map((z) => `a ${cap(z)}`).join(' or ')} in combat`, spentAtLeast: `at least ${c.n} ${c.color === 'C' ? 'colorless' : COLOR[c.color]} mana was spent to cast it`, attackPower: `you attacked with total power ${c.min} or more`, oppCount: `an opponent controls ${c.min} or more ${c.what}s`,
     lifeAboveStart: `you have at least ${c.n} life more than your starting life total`,
     uniqueName: "it doesn't share a name with another creature you control or a creature card in your graveyard",
     diedThisTurn: c.min > 1 ? `${c.min} or more creatures died this turn` : `${c.other ? 'another' : 'a'} ${c.what} died under ${c.any ? 'anyone\'s' : 'your'} control this turn`,
@@ -497,6 +497,7 @@ const E = {
   tokenChoice: (e) => `create a ${(e.kinds || []).map(cap).join(' or ')} token (your choice)`, tokenPerOpp: (e) => `for each opponent, create a ${e.p}/${e.t} ${e.name} token${e.tapped ? ' tapped and attacking that player' : ''}`,
   atEnd: (e) => `${e.act === 'exile' ? 'exile' : 'sacrifice'} it at ${e.eoc ? 'end of combat' : 'the next end step'}`,
   // ---- v1.175 (fixer A) ----
+  detainAll: (e) => `detain each nonland permanent your opponents control${e.maxMv != null ? ` with mana value ${e.maxMv} or less` : ''} (until your next turn it can't attack, block or use activated abilities)`, eocSacHit: (e) => `at end of combat, sacrifice this and it deals ${e.n} damage to you`,
   venomSac: () => 'you may sacrifice another creature; if you do, draw cards equal to its mana value, then you may put a permanent card with that mana value or less from your hand onto the battlefield', untapTapAny: () => 'untap all your creatures, then tap any number of them', gearOnMe: () => "if it's an Equipment, attach it to this creature", doubleKinds: (e) => `double each kind of counter on each ${cap(e.sub)} and legendary creature you control`,
   // ---- v1.174 (fixer A) ----
   massacre: (e) => `whenever a creature dies this turn, each other creature gets ${e.p}/${e.t} until end of turn`, subjectGyToHand: () => 'return that card to your hand', thatLoses: () => 'that player loses the game', takeAimed: () => 'gain control of the permanents that spell targets', counterSubject: () => 'counter that spell',
@@ -712,7 +713,7 @@ export const EVENTS = {
 
 
 
-  fought: 'fights', becameUntapped: 'becomes untapped', spellDmgPrevented: 'damage from your spell to an opponent is prevented', destroyedByOpp: "an opponent's spell or ability destroys it", exiledFromLG: 'one or more cards are exiled from your library or graveyard', // v1.169
+  fought: 'fights', becameUntapped: 'becomes untapped', transformed: 'transforms', spellDmgPrevented: 'damage from your spell to an opponent is prevented', destroyedByOpp: "an opponent's spell or ability destroys it", exiledFromLG: 'one or more cards are exiled from your library or graveyard', // v1.169
   cardToGy: 'a card is put into a graveyard from anywhere', abilityActivated: 'an ability (mana abilities too) is activated', discarded: 'a card is discarded', surveil: 'you surveil',
 };
 export function explainTrigger(t) {
