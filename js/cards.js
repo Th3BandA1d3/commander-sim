@@ -625,6 +625,7 @@ rule(/^counter target spell that targets you or a permanent you control$/, () =>
 rule(/^return an? (creature|artifact|enchantment|permanent) card from your graveyard to the battlefield$/, (m) => ({ type: 'reanimate', filter: m[1], dest: 'battlefield', from: 'you' })); // Concoct
 rule(/^~ deals damage to each creature your opponents control equal to the total mana value of other spells you've cast this turn$/, () => ({ type: 'hitSide', n: 'x', xCount: '@otherSpellsMv', who: 'eachOpponent' })); // Call Forth the Tempest
 
+rule(/^that creature's owner can't cast spells with the same name as that creature until your next turn$/, () => ({ type: 'noName' })); // Reflector Mage
 // ---- v1.173 (fixer A, part 1: Adventures) ----
 rule(/^(?:you may )?reveal a noncreature card you own from outside the game and put it into your hand$/, () => ({ type: 'outsideGame' })); // Granted
 rule(/^each creature that blocked this turn gets ([+-]\d+)\/([+-]\d+) until end of turn$/, (m) => ({ type: 'pumpAll', p: m[1], t: m[2], blocked: true })); // Demonic Stench

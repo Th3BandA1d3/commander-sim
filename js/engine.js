@@ -2274,7 +2274,7 @@ export class Game {
         pl.landsPlayed = 0;
         pl.landLimit = 1 + pl.battlefield.reduce((n2, c) => n2 + c.def.statics.filter((st) => st.kind === 'extraLand' && !st.cond && !st.each).length, 0) + this.allPerms().reduce((n2, c) => n2 + c.def.statics.filter((st) => st.kind === 'extraLand' && st.each).length, 0); // v1.165: each player (Rites of Flourishing)
         for (const q of this.allPerms()) if (q.goadedBy === pl.id) q.goadedBy = null;
-        pl.kardurOn = false; pl.noCast = false; for (const q of this.allPerms()) if (q.flags.thorns === pl.id) delete q.flags.thorns; /* v1.174 (fixer C): Vraska */ for (const q of this.allPerms()) if (q.flags.watch?.length) q.flags.watch = q.flags.watch.filter((i) => i !== pl.index); // v1.171, v1.173
+        pl.kardurOn = false; pl.noCast = false; for (const q of this.players) if (q.noNames?.length) q.noNames = q.noNames.filter((z) => z.by !== pl.index); /* v1.174 (fixer C) */ for (const q of this.allPerms()) if (q.flags.thorns === pl.id) delete q.flags.thorns; /* v1.174 (fixer C): Vraska */ for (const q of this.allPerms()) if (q.flags.watch?.length) q.flags.watch = q.flags.watch.filter((i) => i !== pl.index); // v1.171, v1.173
         for (const q of this.players) if (q.noAttackOn?.length) q.noAttackOn = q.noAttackOn.filter((i) => i !== pl.index); // v1.163: Orzhov Advokist, "until your next turn"
         for (const q of this.allPerms()) if (q.temp.some((t) => t.until === pl.id)) q.temp = q.temp.filter((t) => t.until !== pl.id);
         this.extraCombats = 0;
@@ -2890,7 +2890,7 @@ export class Game {
     for (const [c, fb] of castable) {
       if (half && !half.has(c)) continue;
       if (c.def.castBeforeAttack && (['combat', 'main2', 'end', 'cleanup'].includes(this.phase) || this.combat)) continue; // v1.170: Master Warcraft
-      if (c.def.isLand || silenced || (c.def.castIf && !this.condMet(pl, c.def.castIf, c))) continue; // v1.174 (fixer C): castIf
+      if (c.def.isLand || silenced || pl.noNames?.some((z) => z.n === c.def.name) || (c.def.castIf && !this.condMet(pl, c.def.castIf, c))) continue; // v1.174 (fixer C): castIf
       if (!fb && c.def.manaCostStr === '' && !c.def.halves && !c.def.freeIfCommander && !c.def.isTokenDef && ['hand', 'library', 'graveyard'].includes(c.zone)) continue; // v1.161: no mana cost = it can't be cast (Evermind, Ancestral Vision), only spliced, suspended or cast free
       const tdef = fb === 'half2' ? c.def.halves[1] : c.def;
       const fast = (fb === 'emerge' && c.def.flags?.offering) ? true : fb === 'fuse' ? c.def.halves.every((h) => h.types.includes('instant')) : tdef.types.includes('instant') || tdef.keywords.has('flash') || this.flashGranted(pl, c.def) || ((c.def.flashSac || c.def.flashTax) && !fb) || (this._topFlash === c && c.zone === 'library');
@@ -5732,6 +5732,7 @@ export class Game {
       case 'proliferTimes': { const k = pl.battlefield.filter((c) => !c.isToken && this.isCreature(c) && this.histList('entered', { ctl: pl }).some((r) => r.id === c.id || r.c?.id === c.id)).length; for (let i = 0; i < k; i++) await this.runEffect({ type: 'proliferate' }, ctx); return; }
       case 'farsight': { const c = pl.library.at(-1); if (!c) return; if (!(pl.isAI ? c.def.isCreature : await pl.ctrl.yesNo(this, pl, `Reveal ${c.def.name}? (a creature card: you draw a card)`, c))) return; this.log(`${pl.name} reveals ${c.def.name}.`); if (c.def.isCreature) await this.draw(pl, 1); return; }
       case 'grind': { const q = players[0]; if (!q || q.lost) return; let k = 0; while (q.library.length && k < 400) { const xs = q.library.slice(-2); for (const c of [...xs].reverse()) { this.remove(c); this.put(c, q, 'graveyard'); if (ctx.memo) (ctx.memo.milled ||= []).push(c); k++; } if (xs.length < 2 || (e.nonland && xs.some((c) => c.def.isLand)) || !(xs[0].def.colors || []).some((z) => (xs[1].def.colors || []).includes(z))) break; } this.log(`${q.name} mills ${k}.`); return; }
+      case 'noName': for (const z of ctx.memo?.prev || []) if (z.perm && !z.perm.isToken) { (z.perm.owner.noNames ||= []).push({ n: z.perm.def.name, by: pl.index }); this.log(`${z.perm.owner.name} can't cast ${z.perm.def.name} until ${pl.name}'s next turn.`); } return; // v1.174 (fixer C): Reflector Mage
       // ---- v1.174 (fixer C, part 1) ----
       case 'counterTo': case 'noStop': return;
       case 'counterEach': for (const it of this.stack.filter((s) => s.kind === 'spell' && s.controller !== pl && s !== ctx.item)) await this.runEffect({ type: 'counter', filter: '' }, { ...ctx, t: [{ kind: 'spell', item: it }] }); return;
