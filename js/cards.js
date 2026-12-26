@@ -524,6 +524,19 @@ rule(/^(?:you may )?gain 1 life for each of that spell's colors$/, () => ({ type
 rule(/^station ~$/, () => ({ type: 'station' }));
 // A first paragraph read as a whole, then the rest of the spell (null when the rest isn't understood).
 const withRest = (rest, first) => { const t = (rest || '').trim(); if (!t) return first; const r = parseEffectText(t); return r.effects.length && !r.unhandled.length ? [...first, ...r.effects] : null; };
+// ---- v1.175 (fixer B, batch 1) ----
+rule(/^~ explores, then it explores again$|^it explores, then it explores again$/, () => [{ type: 'explore', who: 'self' }, { type: 'explore', who: 'self' }]); // Jadelight Ranger
+rule(/^detain (up to (?:one|two|three) target [a-z ]+)$/, (m) => { const t = parseTarget(m[1]); return t && { type: 'pump', p: '+0', t: '+0', keywords: ['noattack', "cantblock", 'noactivate'], dur: 'next', target: t }; }); // Azorius Justiciar (701.35)
+rule(/^target player mills x cards, where x is the number of cards in that player's graveyard$/, () => ({ type: 'stoneMill', target: { playersOnly: true, count: 1, types: [] } })); // Keening Stone
+rule(/^it deals (\d+) damage to each creature that player controls$/, (m) => ({ type: 'hitSide', n: m[1], who: 'that' })); // Shockmaw Dragon
+rule(/^at the beginning of the next end step, untap up to (\w+) (lands|creatures|permanents)$/, (m) => ({ type: 'laterUntap', n: wordToNum(m[1], 1), what: m[2].slice(0, -1) })); // Teferi, Hero of Dominaria
+rule(/^draw a card for each creature it devoured$/, () => ({ type: 'draw', n: 'x', who: 'you', xCount: '@devoured' })); // Skullmulcher
+rule(/^exile target nonland permanent not named ~ and all other permanents with the same name as that permanent$/, () => ({ type: 'sphere', target: { ...parseTarget('target nonland permanent'), notNamed: "self" } })); // Detention Sphere
+rule(/^each player reveals the top card of their library, loses life equal to that card's mana value, then puts it into their hand$/, () => ({ type: 'seerAll' })); // Duskmantle Seer
+rule(/^(?:you may )?cast a spell from among those cards without paying its mana cost$/, () => ({ type: 'castTheirs' })); // Silent-Blade Oni
+rule(/^you get (a|two|three) poison counters?$/, (m) => ({ type: 'poison', n: m[1], who: 'you' }));
+rule(/^destroy ~ at end of combat$/, () => ({ type: 'ownEoc' })); // Arrogant Bloodlord
+
 // ---- v1.175 (fixer B, part 1: speed) ----
 rule(/^creatures you control get \+1\/\+0 until end of turn for each creature you control with first strike or double strike$/, () => ({ type: 'strikePump' })); // Tsagan
 
@@ -1324,7 +1337,7 @@ rule(/^learn$/, () => ({ type: 'loot', draw: 1, discard: 1, discardFirst: true }
 rule(/^venture into the dungeon$/, () => ({ type: 'venture' }));
 rule(new RegExp(`^fateseal ${NUM}$`), () => ({ type: 'noop' }));
 rule(/^clash with an opponent$/, () => ({ type: 'clash' })); // v1.132: a real clash (it was ignored before)
-rule(/^detain (target [a-z ]+)$/, (m) => { const t = parseTarget(m[1]); return t && { type: 'tap', target: t }; });
+rule(/^detain (target [a-z ]+)$/, (m) => { const t = parseTarget(m[1]); return t && { type: 'pump', p: '+0', t: '+0', keywords: ['noattack', "cantblock", 'noactivate'], dur: 'next', target: t }; }); // v1.175: was only a tap
 rule(/^(?:cloak|manifest dread|manifest) the top card of your library$|^manifest dread$/, () => ({ type: 'manifest' }));
 
 rule(/^exile the top card of your library$/, () => ({ type: 'impulse', n: 1 }));
@@ -1657,6 +1670,11 @@ const WHOLE = [
   [/^choose a player with the most life or tied for most life\. target creature can't be blocked by creatures that player controls this turn\.?$/i, () => [{ type: 'noBlockFrom', target: parseTarget('target creature') }]], // The Black Gate
   [/^each opponent draws a card\. you draw a card for each card drawn this way\.?$/i, () => [{ type: 'oppsDrawYou' }]], // Struggle for Project Purity
   [/^(?:you may )?return a nonland permanent you own to your hand\. if you do, draw a card\.?$/i, () => [{ type: 'returnOwnDraw' }]], // Phenomenon Investigators
+  // ---- v1.175 (fixer B, batch 1) ----
+  [/^(search your library for up to )two( basic [a-z]+ cards, reveal those cards, and put one onto the battlefield tapped and the rest into your hand)\. then shuffle\.\s*(?:spell mastery — )?if there are two or more instant and\/or sorcery cards in your graveyard, search your library for up to three basic [a-z]+ cards instead of two\.?$/i, (m) => { const c = parseCond('there are two or more instant and/or sorcery cards in your graveyard'); const f = (n) => parseEffectText(`${m[1]}${n}${m[2]}. Then shuffle.`).effects.find((e) => e.type === 'ramp'); const a = f('three'); const b = f('two'); return c && a && b ? [{ ...a, cond: c }, { ...b, cond: { k: 'not', c } }] : null; }], // Nissa's Pilgrimage
+  [/^(~ deals \d+ damage to [^.]+)\.\s*(?:spell mastery — )?if there are two or more instant and\/or sorcery cards in your graveyard, (?:~|this spell) can't be countered\.?$/i, (m) => { const f = [parseOne(m[1].toLowerCase())].flat(); return f[0]?.type === 'damage' ? [...f, { type: 'noStop', noCounterIf: parseCond('there are two or more instant and/or sorcery cards in your graveyard') }] : null; }], // Exquisite Firecraft
+  [/^(~ deals \d+ damage to [^.]+)\.\s*the damage can't be prevented\.?$/i, (m) => { const f = [parseOne(m[1].toLowerCase())].flat(); return f[0]?.type === 'damage' ? [...f, { type: 'noStop', dmgOnly: true }] : null; }], // Combust
+  [/^exile the top card of your library\. you may cast that card\. if you don't, ~ deals (\d+) damage to each opponent\.?$/i, (m) => [{ type: 'torchTop', n: +m[1] }]], // Chandra, Torch of Defiance
   // ---- v1.175 (fixer B, part 1: speed) ----
   [/^search your library for up to x basic land cards, where x is your speed\. put those cards onto the battlefield tapped, then shuffle\.?$/i, () => { const f = [parseOne('search your library for up to x basic land cards, put them onto the battlefield tapped, then shuffle')].flat(); return f.length === 1 && f[0]?.type === 'ramp' ? [{ ...f[0], n: 'x', xCount: '@speed' }] : null; }], // Point the Way
   [/^([^.]+?), where x is your speed\.?$/i, (m) => { const r = parseEffectText(m[1][0].toUpperCase() + m[1].slice(1) + '.'); return r.effects.length && !r.unhandled.length && r.effects.every((e) => /x/i.test(String(e.n ?? '') + String(e.p ?? '') + String(e.t ?? ''))) ? r.effects.map((e) => ({ ...e, xCount: '@speed' })) : null; }], // The Speed Demon
@@ -3369,6 +3387,9 @@ function countCond(c) {
   return null;
 }
 export function parseCond(c) {
+  // ---- v1.175 (fixer B, batch 1) ----
+  { const lm = /^you have (\d+) or more cards in your library$/.exec(c); if (lm) return { k: 'libMin', min: +lm[1] }; } // Battle of Wits
+  if (/^a creature not named ~ died this turn$/.test(c)) return { k: 'otherNameDied' }; // Ebondeath
   // ---- v1.175 (fixer B, part 1) ----
   if (/^you have max speed$/.test(c)) return { k: 'maxSpeed' };
   // ---- v1.174 (fixer C) ----
@@ -3802,6 +3823,8 @@ export function stationDef(sf, charge) {
   if (charge < 999) { const u = unhandledOf(stationDef(sf, 999)).filter((z) => !unhandledOf(d).includes(z)); if (u.length) d.unhandledOther = [...new Set([...(d.unhandledOther || []), ...u])]; }
   stationCache.set(key, d); return d;
 }
+// v1.175: the "As ~ enters, …" choices the engine makes by reading the card text itself; every other one is a Manual step.
+const AS_ENTERS_OK = /^as ~ enters(?: the battlefield)?, (?:choose (?:a colou?r(?: other than [a-z]+)?|a basic land type)|secretly choose an opponent)\.?(?: \(.*\))?$/;
 // ---- v1.175 (fixer B, part 1: speed) ----
 // "Max speed — [ability]" (702.178): the object has that ability as long as its controller (or owner, outside the battlefield)
 // has speed 4. speedDef builds the card without (on = false) or with those abilities; the engine's syncSpeed switches them.
@@ -4294,7 +4317,9 @@ export function parseAbilities(def) {
     if (/^as ~ enters, choose (?:a player|an opponent)\.?$/.test(lower)) { def.flags.choosesPlayer = /opponent/.test(lower) ? 'opp' : 'any'; continue; }
     if (/^as ~ enters or is turned face up, you may choose another creature on the battlefield\. if you do, until ~ is turned face down, it becomes a copy/.test(lower)) { def.unhandledStatic.push(raw); continue; } // Vesuvan Shapeshifter: a Manual step (it was skipped)
     if (/^as ~ enters, pay any amount of life\.?$/.test(lower)) { def.flags.payLifeIn = true; continue; } // Phyrexian Processor
-    if (/^~ enters (the battlefield )?tapped/.test(lower) || /^as ~ enters/.test(lower) || /^you may pay 2 life/.test(lower)) continue;
+    if ((m = /^as ~ enters, put an? ([a-z]+) counter on an artifact you control\.?$/.exec(lower))) { def.statics.push({ kind: 'etbMark', counter: m[1], text: raw }); continue; } // Phylactery Lich
+    if (/^~ enters (the battlefield )?tapped/.test(lower) || (/^as ~ enters/.test(lower) && AS_ENTERS_OK.test(lower)) || /^you may pay 2 life/.test(lower)) continue;
+    if (/^as ~ enters/.test(lower)) { def.unhandledStatic.push(raw); continue; } // v1.175: these were skipped without a word, so the card looked automated
 
     // Cost changes and restrictions that apply to casting this card.
     if (/^(?:~|this spell) costs \{x\} less to cast, where x is the total power of creatures you control\.?$/.test(lower)) { def.selfReducePower = true; continue; }
@@ -4449,6 +4474,14 @@ export function parseAbilities(def) {
     if (!def.isPermanentCard && /^at the beginning of your next end step, you lose the game\.?$/.test(lower)) { def.loseNextEnd = true; continue; }
     // v1.168: Glimpse the Impossible — a second paragraph that belongs to the spell, not a trigger of a permanent.
     if (!def.isPermanentCard && /^at the beginning of the next end step, if any of those cards remain exiled, /.test(lower)) { def.spellText = (def.spellText ? def.spellText + '\n' : '') + raw; continue; }
+    // ---- v1.175 (fixer B, batch 1) ----
+    if ((m = /^(?:protection )?from ([a-z]+),(?: and)? from ([a-z]+)(?:,? and from ([a-z]+))?\.?$/.exec(lower)) && /^protection/.test(lower)) { const w = m.slice(1).filter(Boolean); const ks = w.map((z) => (COLOR_WORDS[z] ? 'prot:' + COLOR_WORDS[z] : isSubtype(singularSub(z)) ? `prot:sub:${singularSub(z)}` : null)); if (ks.every(Boolean)) { kws.add('protection'); for (const k of ks) kws.add(k); continue; } } // Elite Inquisitor
+    if ((m = /^~ enters with your choice of an? ([a-z ]+?) counter or an? ([a-z ]+?) counter on it\.?$/.exec(lower)) && KEYWORDS.includes(m[1]) && KEYWORDS.includes(m[2])) { def.flags.pickCounters = [m[1], m[2]]; def.flags.pickN = 1; continue; } // Boot Nipper
+    if ((m = /^~ enters with a \+1\/\+1 counter on it for each other (white|blue|black|red|green) creature you control and a \+1\/\+1 counter on it for each other (white|blue|black|red|green) creature you control\.?$/.exec(lower))) { for (const c of [m[1], m[2]]) def.statics.push({ kind: 'etbCounters', n: '@colorMates', color: COLOR_WORDS[c], counter: 'p1p1', text: raw }); continue; } // Ulasht
+    if ((m = /^(?:[a-z]+ — )?if (.+?), you may cast ~ as though it had flash\.?$/.exec(lower)) && parseCond(m[1])) { def.flashIf = parseCond(m[1]); continue; } // Dragon Grip
+    if (/^whenever you cast a spell, if it's the second creature spell you cast this turn, you may return ~ from your graveyard to the battlefield\.?$/.test(lower)) { const t = parseTrigger('Whenever you cast your second creature spell each turn, draw a card.') || {}; def.triggers.push({ optional: true, oncePerTurn: false, unhandled: [], ...t, on: [{ event: 'cast', scope: 'you', castFilter: 'creature', nthOf: 2, fromGy: true }], effects: [{ type: 'gySelfBack' }], text: raw }); if (def.triggers[def.triggers.length - 1]) def.triggers[def.triggers.length - 1].optional = true; continue; } // Vengevine
+    if ((m = /^whenever ~ blocks or becomes blocked by a creature with power (\d+) or less, (destroy ~ at end of combat)\.?$/.exec(lower))) { def.triggers.push({ on: [{ event: 'blocks', self: true, foePow: +m[1] }, { event: 'blockedBy', self: true, foePow: +m[1] }], optional: false, oncePerTurn: false, effects: [{ type: 'ownEoc' }], unhandled: [], text: raw }); continue; } // Arrogant Bloodlord
+    if (/^whenever a creature deals combat damage to you, if ~ entered this turn, exile that creature until ~ leaves the battlefield\.?(?: \(.*\))?$/.test(lower)) { def.triggers.push({ on: [{ event: 'playerDamaged', scope: 'you', srcCreature: true, combatOnly: true, freshSrc: true }], optional: false, oncePerTurn: false, effects: [{ type: 'jailSubject' }], unhandled: [], text: raw }); continue; } // Hixus
     if (/^start your engines!(?: \(.*\))?$/.test(lower)) { speedInfo.seen = true; kws.add('start your engines!'); continue; } // v1.175 (702.179)
     if (/^affinity for equipment(?: \(.*\))?\.?$/.test(lower)) { def.selfReduceSub = 'equipment'; continue; } // v1.170: Goldwardens' Gambit
     if (/^~ enters with a number of \+1\/\+1 counters on it equal to the amount of mana spent to cast it\.?$/.test(lower)) { def.statics.push({ kind: 'etbCounters', n: '@manaSpent', counter: 'p1p1', text: raw }); continue; } // v1.170: Gyrus
@@ -5598,6 +5631,14 @@ function parseStatic(l) {
   if (/^creatures don't untap during their controllers' untap steps$/.test(l)) return { kind: 'creaturesStayTapped' }; // Intruder Alarm
   if (/^~ can't be the target of black or red spells your opponents control$/.test(l)) return { kind: 'targetLimit', colors: ['B', 'R'], spells: true, opps: true }; // Fiendslayer Paladin
   if (/^~ can't be the target of nongreen spells or abilities from nongreen sources$/.test(l)) return { kind: 'targetLimit', only: 'G' }; // Gaea's Revenge
+  // ---- v1.175 (fixer B, batch 1) ----
+  if (/^you may cast ~ from your graveyard or from exile$/.test(l)) return { kind: 'castSelfFromGy', exile: true }; // Squee, the Immortal
+  if (/^spells and abilities your opponents control can't cause you to sacrifice permanents$/.test(l)) return { kind: 'noForcedSac' }; // Sigarda, Host of Herons
+  if (/^you may activate equip abilities any time you could cast an instant$/.test(l)) return { kind: 'equipInstant', always: true }; // Leonin Shikari
+  if ((m = /^when you control (\w+) or more ([a-z]+), sacrifice ~$/.exec(l)) && parseCond(`you control ${m[1]} or more ${m[2]}`)) return { kind: 'sacWhen', cond: parseCond(`you control ${m[1]} or more ${m[2]}`) }; // Endrek Sahr
+  if ((m = /^when you control no permanents with ([a-z]+) counters on them, sacrifice ~$/.exec(l))) return { kind: 'sacWhen', noCounter: m[1] }; // Phylactery Lich
+  if (/^if a wizard entering under your control causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time$/.test(l)) return { kind: 'etbTriggersTwice', types: [], sub: "wizard", yours: true }; // Naban
+  if (/^permanents entering don't cause abilities of permanents your opponents control to trigger$/.test(l)) return { kind: 'etbMute' }; // Elesh Norn, Mother of Machines
   // ---- v1.175 (fixer B, part 1: speed) ----
   if (/^~ can't attack or block unless you have max speed$/.test(l)) return { kind: 'selfIf', p: 0, t: 0, keywords: ['pacified'], cond: { k: 'not', c: { k: 'maxSpeed' } } }; // Hazoret, Godseeker
   if (/^other creatures you control get \+x\/\+0, where x is your speed$/.test(l)) return { kind: 'anthem', filter: { types: ['creature'], controller: 'you', other: true }, p: 1, t: 0, keywords: [], perCount: 'your speed' }; // Samut
