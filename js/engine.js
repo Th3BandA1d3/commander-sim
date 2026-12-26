@@ -5,7 +5,7 @@
 // state-based actions, triggered/activated/loyalty abilities and a large set of common Oracle effects.
 // Text the parser does not understand is passed to io.assist() so the player can resolve it by hand.
 import { uid, shuffle, makeRng, wordToNum, sum, maxBy, minBy } from './util.js';
-import { makeDef, emblemDef, emblemActDef, grantedAbilities, parseCost, costTotal, BASIC_COLOR, parseAbilities, partnerInfo, pairProblem, parseEffectText, canLeadDeck, unhandledOf, parseTarget, keywordTrigger, levelerText, stationDef, anchorDef, roomDef, speedDef, speedInfo } from './cards.js';
+import { makeDef, emblemDef, emblemActDef, grantedAbilities, parseCost, costTotal, BASIC_COLOR, parseAbilities, partnerInfo, pairProblem, parseEffectText, canLeadDeck, unhandledOf, parseTarget, keywordTrigger, levelerText, stationDef, anchorDef, roomDef, speedDef, speedInfo, protoDef, protoBack, protoColor } from './cards.js';
 import { planPayment, executePayment, maxX, totalAvailable } from './mana.js';
 import { PREDEFINED, PHYREXIAN, ROLES } from './tokens.js';
 import { countRule } from './counts.js';
@@ -356,7 +356,7 @@ export class Game {
   async mutateOnto(item, perm) {
     const { card, controller: pl } = item; const sum = (d) => (parseInt(d.power, 10) || 0) + (parseInt(d.toughness, 10) || 0);
     const over = pl.isAI ? sum(card.def) >= sum(perm.def) : await pl.ctrl.yesNo(this, pl, `Mutate: put ${card.def.name} on top? (Yes: it becomes ${card.def.name} with both cards' abilities. No: it stays ${perm.def.name} with both.)`, card);
-    const real = new Map([[perm.id, perm.permDef || perm.def], ...this.mergedCards(perm).map((c) => [c.id, c.def])]);
+    const real = new Map([[perm.id, perm.def.sf?.prototyped ? perm.def : perm.permDef || perm.def], ...this.mergedCards(perm).map((c) => [c.id, c.def])]);
     const isCmd = card.isCommander; card.flags = {}; card.zone = null; this.put(card, card.owner, 'merged'); real.set(card.id, card.def);
     const old = perm.flags.mstack || [perm.id]; const st = over ? [card.id, ...old] : [...old, card.id];
     if (!perm.permDef) perm.permDef = perm.def;
@@ -1616,6 +1616,7 @@ export class Game {
       const was = this.isCreature(p); p.def = stationDef(p.def.sf, c); this.log(`${p.def.name} ${at > st.at ? `reaches station ${st.levels[at - 1]}+` : 'drops a station level'}${!was && this.isCreature(p) ? ' and is a creature now' : ''}.`, 'big'); }
   }
   leaveBattlefield(card, stays = false) {
+    if (!stays && card.cloneOf?.sf?.prototyped) card.cloneOf = protoBack(card.cloneOf); // v1.178: Hulking Metamorph cast as a prototype
     if (!stays && card.cloneOf) { card.def = card.cloneOf; delete card.cloneOf; delete card.flags.eotCopy; } // v1.168: a Clone is itself again in every other zone
     if (!stays && card.def.anchor?.word) { card.def = anchorDef(card.def.sf, null); delete card.flags.anchor; }
     if (!stays && card.def.room?.open != null) { card.def = makeDef(card.def.sf); delete card.flags.doors; } // v1.172
@@ -3206,6 +3207,18 @@ export class Game {
           acts.push({ ...a, flashback: a.flashback ? `omen:${a.flashback}` : 'omen', label: `Cast ${o.name} (${o.subtypes.includes('adventure') ? 'Adventure' : o.subtypes.includes('omen') ? 'Omen' : 'back'} of ${c.def.frontName || c.def.name})${how}${tax ? ` (+${tax} tax)` : ''}${c.zone === 'hand' || c.zone === 'command' ? '' : ` (from ${c.zone})`}` }); }
       }
     }
+    // ---- v1.178 (fixer A, part 1) ---- Prototype (702.160): the card with its other cost, color and size, from any place the card may be cast.
+    if (!silenced) {
+      const top = pl.library[pl.library.length - 1]; const sw = [];
+      for (const c of [...pl.hand, ...pl.command, ...this.players.flatMap((q) => [...q.graveyard, ...q.exile]), ...(top ? [top] : [])]) if (c.def.proto && !(pl.isAI && acts.some((a) => a.type === 'cast' && a.card === c))) sw.push([c, c.def]);
+      if (sw.length) {
+        const flash = this._topFlash; let more = [];
+        for (const [c, d] of sw) c.def = protoDef(d);
+        try { more = this.legalActions(pl, { instantOnly, half: new Set(sw.map(([c]) => c)) }); } finally { for (const [c, d] of sw) c.def = d; this._topFlash = flash; }
+        for (const a of more) { const c = a.card; if (a.type !== 'cast' || !c.def.proto || ['morph', 'bestow', 'omen'].includes(a.flashback)) continue; const d = protoDef(c.def);
+          acts.push({ ...a, flashback: a.flashback ? `proto:${a.flashback}` : 'proto', label: `${a.label} as a prototype (${a.flashback ? '' : `${d.manaCostStr}, `}${d.power}/${d.toughness} ${protoColor(d)})` }); }
+      }
+    }
     // v1.156: Foretell (702.143) — during your turn, pay {2} and exile the card face down.
     if (this.activePlayer() === pl && !this.stack.length) for (const c of pl.hand) if (typeof c.def.kw?.foretell === 'string' && this.canAfford(pl, parseCost('{2}'))) acts.push({ type: 'foretell', card: c, label: `Foretell ${c.def.name} ({2}; cast it on a later turn for ${c.def.kw.foretell.toUpperCase()})` });
     // v1.157: Plot (702.170) — sorcery timing: pay the plot cost and exile the card face up.
@@ -3840,6 +3853,18 @@ export class Game {
 
   energyAlt(pl, c) { if (!c.def.isPermanentCard || c.def.isLand || !(pl.energy > 0)) return 0; for (const q of pl.battlefield) for (const st of q.def.statics) if (st.kind === 'energyAlt' && pl.energy >= st.n) return st.n; return 0; } // v1.172 (fixer A)
   async castSpell(pl, card, opts = {}) {
+    // ---- v1.178 (fixer A, part 1) ---- Prototype: a spell cast for free may be cast either way (a limit on mana value looks at the way it is cast).
+    if (card.def.proto && (opts.free || opts.halfOk) && !opts.flashback && !opts.keepTax) {
+      const real = card.def; const pd = protoDef(real); const fits = (d) => !opts.halfOk || opts.halfOk(d);
+      if (fits(pd) && (!fits(real) || (!pl.isAI && await pl.ctrl.yesNo(this, pl, `Cast ${real.name} as a prototype (${pd.power}/${pd.toughness} ${protoColor(pd)}, mana value ${pd.cmc}) instead of ${real.power}/${real.toughness}?`, card)))) return this.castSpell(pl, card, { ...opts, halfOk: undefined, flashback: 'proto' });
+    }
+    // "proto" or "proto:<way>": the card becomes its prototype on the stack and the battlefield; card.permDef gives the full card back anywhere else (718.3c).
+    if (/^proto(:|$)/.test(opts.flashback || '')) {
+      const real = card.def; if (!real.proto) return false; card.permDef = real; card.def = protoDef(real);
+      const r = await this.castSpell(pl, card, { ...opts, flashback: opts.flashback.slice(6) || undefined, keepTax: opts.keepTax, protoCast: true });
+      if (!r && card.permDef === real) { card.def = real; delete card.permDef; }
+      return r;
+    }
     // v1.173: "cast it without paying its mana cost" (cascade, discover, exile and cast …): either half that fits the permission (halfOk).
     if (opts.halfOk) {
       const { halfOk, ...rest } = opts; opts = rest; const real = card.def; const o = real.omen;
@@ -5708,6 +5733,7 @@ export class Game {
     else if (e.xCount === '@prevMv') x = (e.target && (t || []).some((z) => z?.kind === 'perm') ? ctx.memo?.gyPicked?.[0]?.def?.cmc : null) /* v1.166: Pyretic Rebirth */ ?? ctx.memo?.prev?.[0]?.perm?.def?.cmc ?? ctx.memo?.revealed?.def?.cmc ?? ctx.subject?.def?.cmc ?? 0;
     else if (e.xCount === '@subjectP1P1') x = ctx.subject ? (ctx.subject.zone === 'battlefield' ? ctx.subject.counters.p1p1 || 0 : ctx.subject.lastCounters?.p1p1 || 0) : 0;
     // Off the battlefield (a dies trigger, Termagant Swarm): its last known power — printed power plus its counters.
+    else if (e.xCount === '@selfPower' && source?.zone !== 'battlefield' && source?.def?.proto && source.lastPower != null) x = Math.max(0, source.lastPower); // v1.178: a prototype that left, as it last was
     else if (e.xCount === '@selfPower') x = source?.zone === 'battlefield' ? Math.max(0, this.power(source)) : Math.max(0, (parseInt(source?.def?.power, 10) || 0) + (source?.lastCounters?.p1p1 || 0) - (source?.lastCounters?.m1m1 || 0));
     // v1.113: "its power" — the creature an earlier part of the ability targeted, else the trigger's creature, else this card.
     else if (e.xCount === '@itsPower') {
@@ -8852,7 +8878,7 @@ export class Game {
       }
       case 'freeCast': {
         const max = e.max === 'x' ? x : e.max === '@amount' ? ctx.amount || 0 /* v1.154: Buster Sword */ : +e.max;
-        const fit = (d) => !d.isLand && (d.cmc || 0) <= max && (!e.filter || this.cardMatchesText(d, e.filter)); const cands = pl.hand.filter((c) => fit(c.def) || (c.def.omen && fit(c.def.omen) && (!pl.isAI || !unhandledOf(c.def.omen).length))); // v1.173: or its other half
+        const fit = (d) => !d.isLand && (d.cmc || 0) <= max && (!e.filter || this.cardMatchesText(d, e.filter)); const cands = pl.hand.filter((c) => fit(c.def) || (c.def.omen && fit(c.def.omen) && (!pl.isAI || !unhandledOf(c.def.omen).length)) || (c.def.proto && fit(protoDef(c.def)))); // v1.173: or its other half; v1.178: or its prototype
         if (!cands.length) return;
         const [c] = await pl.ctrl.chooseCards(this, pl, { title: max >= 99 ? `Cast ${e.filter ? `a ${e.filter}` : 'a'} spell for free` : `Cast a spell with mana value ${max} or less for free`, cards: cands, min: 0, max: 1, purpose: 'tutor' });
         if (c) { this.log(`${pl.name} casts ${c.def.name} for free.`); await this.castSpell(pl, c, { free: true, halfOk: fit }); }

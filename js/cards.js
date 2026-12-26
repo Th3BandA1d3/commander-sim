@@ -4347,6 +4347,17 @@ function backUnread(d) {
   if (!backMemo.has(sf)) { backMemo.set(sf, []); const ft = f.oracle_text.toLowerCase(); let u = []; try { u = unhandledOf(makeDef({ name: f.name, layout: 'normal', mana_cost: '', cmc: sf.cmc || 0, type_line: f.type_line, oracle_text: f.oracle_text, colors: f.colors || [], color_identity: [], keywords: (sf.keywords || []).filter((k) => ft.includes(k.toLowerCase())), power: f.power, toughness: f.toughness, loyalty: f.loyalty })); } catch { u = []; } backMemo.set(sf, u.map((t) => `${f.name}: ${t}`)); }
   return backMemo.get(sf);
 }
+// ---- v1.178 (fixer A, part 1) ---- Prototype (702.160, 718): the same card with another mana cost, color, mana value and size.
+// sf.prototyped keeps the normal values, so protoBack also works on a saved or copied definition.
+const protoMemo = new WeakMap();
+export function protoDef(d) {
+  if (!d?.proto) return null; if (protoMemo.has(d)) return protoMemo.get(d);
+  const sf = d.sf || {}; const { cost, p, t } = d.proto; const keep = Object.fromEntries(['mana_cost', 'cmc', 'colors', 'power', 'toughness', 'oracle_id'].map((k) => [k, sf[k] ?? null]));
+  const r = makeDef({ ...sf, mana_cost: cost, cmc: costTotal(parseCost(cost)), colors: [...new Set(cost.match(/[WUBRG]/g) || [])], power: p, toughness: t, oracle_id: `${sf.oracle_id || sf.name}:proto`, prototyped: keep });
+  if (d.isTokenDef) r.isTokenDef = true; protoMemo.set(d, r); return r;
+}
+export const protoBack = (d) => (d?.sf?.prototyped ? makeDef({ ...d.sf, ...d.sf.prototyped, prototyped: undefined }) : d);
+export const protoColor = (d) => (d.colors || []).map((c) => ({ W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' }[c])).join(' and ') || 'colorless';
 export function unhandledOf(d) {
   if (!d) return [];
   // An ability's own leftovers plus those inside its modes ("Choose two — • …").
@@ -4964,6 +4975,7 @@ export function parseAbilities(def) {
       def.triggers.push({ on: [{ event: 'etb', scope: 'you', types: ['creature'], other: true, soulbond: true }], optional: false, oncePerTurn: false, effects: [{ type: 'soulbond', entering: true }], unhandled: [], text: 'Soulbond: when another creature you control enters, you may pair it with this creature.' });
       continue;
     }
+    if ((m = /^prototype ((?:\{[^}]+\})+) — (\d+)\/(\d+)(?: \(.*\))?\.?$/.exec(lower))) { if (!def.sf?.prototyped) def.proto = { cost: m[1].toUpperCase(), p: m[2], t: m[3] }; continue; } // ---- v1.178 (fixer A, part 1) ----
     if (/^affinity for artifact creatures(?: \(.*\))?\.?$/.test(lower)) { def.selfReduceArtCre = true; continue; } // v1.171: Urza, Chief Artificer
     if (/^~ enters with twice x \+1\/\+1 counters on it\.?$/.test(lower)) { def.statics.push({ kind: 'etbCounters', n: '@twiceX', counter: 'p1p1', text: raw }); continue; } // v1.173: Banquet Guests
     if (/^~ enters with x \+1\/\+1 counters on it, where x is the total mana value of all cards revealed this way\.?$/.test(lower)) { def.statics.push({ kind: 'etbCounters', n: '@revealed', counter: 'p1p1', text: raw }); continue; }

@@ -2,6 +2,7 @@
 // and plays the best one. Multiplayer awareness: it tracks who is the biggest threat and who has been
 // attacking it ("grudges"), holds counterspells and instant-speed removal on harder settings, keeps
 // blockers back when the crack-back would be dangerous, and goes for lethal when it sees it.
+import { protoDef } from './cards.js'; // v1.178
 import { totalAvailable, colorsAvailable } from './mana.js';
 import { sum, maxBy, minBy } from './util.js';
 
@@ -21,7 +22,7 @@ export const PERSONALITIES = {
 export const PERSONALITY_KEYS = Object.keys(PERSONALITIES);
 export const randomPersonality = () => PERSONALITY_KEYS[Math.floor(Math.random() * PERSONALITY_KEYS.length)];
 
-const castDef = (a) => (/^omen(:|$)/.test(a.flashback || '') ? a.card.def.omen : a.card.def); // the Omen or Adventure half being cast (v1.173)
+const castDef = (a) => (/^omen(:|$)/.test(a.flashback || '') ? a.card.def.omen : /^proto(:|$)/.test(a.flashback || '') ? protoDef(a.card.def) /* v1.178 */ : a.card.def); // the Omen or Adventure half being cast (v1.173)
 
 export class AIController {
   constructor(difficulty = 'normal', personality = 'balanced') {

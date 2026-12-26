@@ -18,7 +18,7 @@ import { devOn, devUnlocked, recordFound, checkDevCode, cardOverride, APP_VERSIO
 import { fixEditor, devUnlock, cardLab } from './devui.js';
 import { reportIssue, communityLink } from './report.js';
 import { ser, deser, netSnapshot, applyNetSnapshot, boardRows, boardDiff, applyBoardDiff } from '../net.js';
-import { parseAbilities } from '../cards.js';
+import { parseAbilities, protoColor } from '../cards.js';
 import { tokenById, rulings } from '../scryfall.js';
 import * as fx from './fx.js';
 import { HOLD_MS, showPreview, hidePreview, swallowClick } from './hold.js';
@@ -901,7 +901,7 @@ export class GameView {
           <p class="type">${h(d.typeLine)}${onBf && g.isCreature(c) ? ` · <b>${g.power(c)}/${g.toughness(c)}</b>${c.damage ? ` (${c.damage} damage)` : ''}` : ''}</p>
           ${onBf && d.types.includes('battle') ? `<p class="kw">Defense ${c.counters.defense || 0}${g.guardOf(c) ? ` · protected by ${h(g.guardOf(c) === me ? 'you' : g.guardOf(c).name)}` : ''}</p>` : ''}
           ${kw.length ? `<p class="kw">${kw.map(h).join(' · ')}</p>` : ''}
-          <p class="oracle">${manaSymbols(h(d.oracle)).replace(/\n/g, '<br>')}</p>${secondHalf(d)}
+          <p class="oracle">${manaSymbols(h(d.oracle)).replace(/\n/g, '<br>')}</p>${secondHalf(d)}${protoLine(d)}
           ${fromOthers.length ? `<p class="kw from-others"><b>From other cards:</b><br>${fromOthers.map((x) => `${h(x.src.def.name)}${x.src.controller !== c.controller ? ` <small>(${h(x.src.controller === me ? 'you' : x.src.controller.name)})</small>` : ''}: ${manaSymbols(h(x.text))}`).join('<br>')}</p>` : ''}
           ${c.zone === 'command' ? `<p class="kw">Commander tax: +${g.commanderTax(c)}</p>` : ''}
           ${d.artist ? `<p class="artist">Illustrated by ${h(d.artist)}</p>` : ''}
@@ -1847,6 +1847,8 @@ function watchProxy(ai, view) {
 // "choose target", yes/no questions, modes and X, because the card may be somewhere you can't see (a cascade, a trigger).
 // v1.173: the Adventure or Omen half of a card: its name, cost, type and text, so it can be read before it is cast.
 function secondHalf(d) { const o = d?.omen; return o ? `<div class="half2"><b>${h(o.name)}</b> ${manaCost(o.manaCostStr)}<small>${h(o.typeLine)}</small><p class="oracle">${manaSymbols(h(o.oracle)).replace(/\n/g, '<br>')}</p></div>` : ''; }
+// ---- v1.178 (fixer A, part 1) ---- Prototype: which of the two sizes this card is now.
+function protoLine(d) { const n = d?.sf?.prototyped; return n ? `<p class="kw">Cast as a prototype: ${h(`${d.power}/${d.toughness} ${protoColor(d)}, mana value ${d.cmc}`)}. Anywhere but on the stack or the battlefield it is ${h(`${n.power}/${n.toughness}`)} again.</p>` : d?.proto ? `<p class="kw">Can also be cast as a prototype for ${manaCost(d.proto.cost)} as ${h(`${d.proto.p}/${d.proto.t}`)}.</p>` : ''; }
 export function askCardHtml(card, showArt = true) {
   const d = card?.def; if (!d?.name) return '';
   const img = showArt === false ? null : d.image?.normal || d.image?.large || d.image?.small;
