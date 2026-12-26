@@ -103,6 +103,7 @@ export class AIController {
           const rest = (q) => { const c = q.battlefield.filter((p) => g.isCreature(p)); return sum(c, (p) => this.permValue(g, p)) - (c.length ? Math.max(...c.map((p) => this.permValue(g, p))) : 0); };
           v += (sum(opps, rest) / Math.max(1, opps.length)) * 1.2 - rest(me) * 1.3 + 1; break;
         }
+        case 'levelUp': v += 4; break; // v1.177 (fixer B): a Class gains its next level
         case 'emblem': v += 10; break; // v1.164: worth an ultimate
         case 'returnDied': v += e.all ? 0 : 3; break;
         case 'gainLife': v += n * (me.life < 15 ? 0.4 : 0.12); break;
@@ -260,6 +261,7 @@ export class AIController {
   async chooseTargets(g, pl, spec, cands, effect, source) {
     if (effect?.type === 'doppel') return [...cands].sort((a, b) => this.permValue(g, b.perm) - this.permValue(g, a.perm)).slice(0, spec.count); // v1.177 (fixer A): copy the best permanents, whoever controls them
     // v1.174 (fixer A): choices where "mine or theirs" isn't the question
+    if (effect?.type === 'blockSubject') { const at = (g.combat?.attackers || []).map((z) => z.attacker).filter((c) => c.controller === pl); return cands.filter((c) => c.perm && c.perm.controller !== pl && at.some((z) => g.power(z) >= g.toughness(c.perm))).sort((x, y) => this.permValue(g, y.perm) - this.permValue(g, x.perm)).slice(0, 1); } // v1.177 (fixer B): Fighter Class
     if (effect?.type === 'cloneLegion') { const v = (q) => q.battlefield.filter((c) => g.isCreature(c)).reduce((z, c) => z + this.defValue(g, c.def), 0); return cands.filter((c) => c.kind === 'player').sort((x, y) => v(y.player) - v(x.player)).slice(0, 1); }
     if (effect?.type === 'stageCopy') { const cs = cands.filter((c) => c.perm && c.perm !== source && c.perm.def.name !== source?.def.name && !(c.perm.controller === pl && g.isLegend(c.perm))); return (cs.filter((c) => !(c.perm.def.supertypes || []).includes('basic')).length ? cs.filter((c) => !(c.perm.def.supertypes || []).includes('basic')) : cs).slice(0, 1); }
     if (effect?.type === 'becomeSub') { const n = effect.p + effect.t; const size = (c) => g.power(c.perm) + g.toughness(c.perm); const gain = (c) => (c.perm === source && !effect.self ? -9 : c.perm.controller === pl ? n - (g.isCreature(c.perm) ? size(c) : 0) : size(c) - n); return [...cands].filter((c) => c.perm && gain(c) > -9).sort((x, y) => gain(y) - gain(x)).slice(0, 1); }

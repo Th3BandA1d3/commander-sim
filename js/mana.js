@@ -79,7 +79,7 @@ export function manaSources(game, player, opts = {}) {
       if (a.restrict === 'monoChosen' && !(opts.colors?.length === 1 && opts.colors[0] === p.flags?.chosenColor)) continue; // v1.168: Throne of Eldraine
       if (a.restrictSub && !(opts.subtypes || []).includes(a.restrictSub) && !(a.restrictSub === 'legendary' && (opts.supertypes || []).includes('legendary'))) continue;
       if (a.restrictChosen && (opts.types || a.restrictChosen === 'cast') && !(opts.types && opts.creature && p.flags?.chosenType && ((opts.subtypes || []).includes(p.flags.chosenType) || (opts.subtypes || []).includes('shapeshifter')))) continue; // v1.175: Cavern of Souls, Unclaimed Territory
-      if (a.restrictSubs && !a.restrictSubs.some((k) => (opts.subtypes || []).includes(k))) continue; // v1.153: either type (Moon Palace, Command Center)
+      if (a.restrictSubs && !a.restrictSubs.some((k) => (opts.subtypes || []).includes(k) || (opts.types || []).includes(k))) continue; // v1.153: either type (Moon Palace, Command Center)
       if (a.cost.tap && (p.tapped || (p.sick && game.isCreature(p) && !game.hasKw(p, 'haste') && !game.abilityHaste?.(p)))) continue;
       if (a.cost.life && player.life <= a.cost.life) continue;
       // Bloom Tender: one mana of each colour among permanents you control.
@@ -334,7 +334,7 @@ export async function executePayment(game, player, plan) {
     if (c.sacSelf) await game.sacrifice(s.perm);
   }
   if (plan.lifePaid) game.loseLife(player, plan.lifePaid, null, true);
-  player.lastSpent = plan.spent || []; player.lastDesert = (plan.sources || []).filter((s) => s.perm && game.hasSubtype?.(s.perm, 'desert')).length; player.lastTreasure = (plan.sources || []).some((s) => s.perm?.def?.subtypes?.includes('treasure')); // v1.170: Rain of Riches
+  player.lastSpent = plan.spent || []; player.lastDesert = (plan.sources || []).filter((s) => s.perm && game.hasSubtype?.(s.perm, 'desert')).length; player.lastSnow = (plan.sources || []).filter((s) => s.perm && (s.perm.def.supertypes || []).includes('snow')).length; player.lastTreasure = (plan.sources || []).some((s) => s.perm?.def?.subtypes?.includes('treasure')); // v1.170: Rain of Riches
   // v1.158: expend (700.14) — "when you spend your Nth total mana in a turn".
   if (player.lastSpent.length) { const was = player.spentTurn?.turn === game.turn ? player.spentTurn.n : 0; const now = was + player.lastSpent.length; player.spentTurn = { turn: game.turn, n: now }; for (let i = was + 1; i <= Math.min(now, 20); i++) game.queueEvent?.('expend', { player, n: i }); }
   player.pool.push(...plan.floating);
