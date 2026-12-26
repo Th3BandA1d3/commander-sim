@@ -9715,6 +9715,9 @@ if (haveRD) {
     const ef = back('Extricator of Flesh').activated[0].cost.sac.filter; assert.ok(g.sacMatches(m, ef) && !g.sacMatches(await onField(g, a, bear('El', '1', '1', 'Creature — Eldrazi')), ef));
     const sj = await onField(g, a, back("Sinner's Judgment")); sj.flags.enchantedPlayer = b.id; const je = sj.def.triggers[0].effects; await eff(g, a, sj, je); await eff(g, a, sj, je); assert.ok(!b.lost); await eff(g, a, sj, je); assert.ok(b.lost);
   });
+  await test('v1.176 A corrections: Mirrorhall Mimic\'s copy is a Spirit too', async () => {
+    const [g, a, b] = start(); a.isAI = true; await onField(g, b, bear('Big', '6', '6')); const c = inZone(g, a, R('Mirrorhall Mimic'), 'hand'); await g.moveCard(c, 'battlefield', { controller: a }); await run2(g); assert.ok(c.def.name === 'Big' && g.hasSubtype(c, 'spirit') && g.hasSubtype(c, 'bear') && g.power(c) === 6);
+  });
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
