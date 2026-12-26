@@ -105,6 +105,7 @@ export function parseTarget(phrase) {
   if (/^(?:other )?targets? (?:[^,]*? )?cards?\b(?! named)/.test(p) || / and (?:put|create|draw|scry|investigate|discard|mill|sacrifice|you|~|it|its|that|each|target|proliferate|tap|untap|exile|destroy|return|gain control|gain \d|gain x|lose|loses|goad|attach|transform|copy|regenerate|remove|prevent|surveil|amass|search|shuffle|add|this|then) /.test(p) || / (?:for as long as|until (?:the end of )?your next turn)\b|, (?:untap|tap|put|then|and it) /.test(p)) return null;
   p = p.replace(/^(other )?targets? /, '');
   if (/^(?:player|opponent)s? (?:who|previously|chosen|if|unless)\b/.test(p)) return null; // v1.164
+  if ((m = /^(?:battle or (player|opponent)|(player|opponent) or battle)$/.exec(p))) return { ...spec, types: ['battle'], players: true, ...((m[1] || m[2]) === 'opponent' ? { opponentOnly: true } : {}) }; // v1.177 (fixer A): Invasion of Regatha, Onakke Javelineer
   if (/^player or planeswalker$/.test(p)) return { ...spec, types: ['planeswalker'], players: true }; // v1.174: Skullcrack
   if ((m = /^(player|opponent)s? or planeswalkers?$/.exec(p))) return { ...spec, types: ['planeswalker'], players: true, ...(m[1] === 'opponent' ? { opponentOnly: true } : {}) }; // v1.174 (fixer C): the planeswalker is a legal target too
   if (/^(player|opponent)s?\b/.test(p)) return { ...spec, playersOnly: true, opponentOnly: p.startsWith('opponent') };
@@ -1024,7 +1025,14 @@ rule(/^for each mana from a desert spent to cast ~, create a tapped treasure tok
 rule(/^you gain control of that creature for as long as it has a shield counter on it$/, () => ({ type: 'shieldSteal' })); // Shield Broker
 rule(/^destroy target planeswalker that was activated this turn or tapped creature$/, () => ({ type: 'destroy', target: { types: ['creature', 'planeswalker'], controller: null, count: 1, cutShort: true } })); // Cut Short
 rule(/^the next spell you cast this turn has convoke$/, () => ({ type: 'nextConvoke' })); // Flockchaser Phantom, Wand of the Worldsoul
-rule(/^~ deals (\d+) damage to each opponent and each battle they protect$/, (m) => ({ type: 'damage', n: +m[1], who: 'eachOpponent' })); // Joyful Stormsculptor (no battles in these decks: only the players)
+rule(/^~ deals (\d+) damage to each opponent and each battle they protect$/, (m) => [{ type: 'damage', n: +m[1], who: 'eachOpponent' }, { type: 'hitGuarded', n: +m[1] }]); // Joyful Stormsculptor; v1.177: the battles too
+// ---- v1.177 (fixer A, part 3) ----
+rule(/^create a token that's a copy of a permanent you control$/, () => ({ type: 'copyMine' }));
+rule(/^distribute three \+1\/\+1 counters among one, two, or three creatures you control$/, () => ({ type: 'spreadMine', n: 3 }));
+rule(/^remove all counters from up to one target (permanent|creature)$/, (m) => ({ type: 'stripTarget', target: parseTarget(`up to one target ${m[1]}`) })); // Marchesa, Resolute Monarch
+rule(/^put a \+1\/\+1 counter on each creature (you control )?that attacked this turn$/, (m) => ({ type: 'growAttackers', mine: !!m[1] })); // Lightshield Array
+rule(/^search your library and\/or graveyard for a (non-[a-z]+ creature) card with mana value x or less and put it onto the battlefield$/, (m) => ({ type: 'tutorGy', filter: m[1], maxMv: 'x', dest: 'battlefield', tapped: false })); // Invasion of Ikoria
+rule(/^you get an emblem with "([a-z]+) you control get \+(\d+)\/\+(\d+) and have ward \{(\d)\}\.?"$/, (m) => { const s = m[1].replace(/ves$/, 'f').replace(/s$/, ''); return isSubtype(s) ? { type: 'emblem', emblem: 'anthem', sub: s, p: +m[2], t: +m[3], ward: +m[4], keywords: [], text: `${m[1][0].toUpperCase()}${m[1].slice(1)} you control get +${m[2]}/+${m[3]} and have ward {${m[4]}}.` } : null; }); // Teferi Akosa
 // ---- v1.171 (fifth part) ----
 rule(/^each opponent loses life equal to the number of creatures attacking them$/, () => ({ type: 'withinRange' })); // Within Range
 rule(/^until end of turn, if one or more tokens would be created under your control, twice that many of those tokens are created instead$/, () => ({ type: 'doubleTokensTurn' })); // Kaya, Geist Hunter
@@ -1887,6 +1895,14 @@ const WHOLE = [
   [/^creatures you control gain first strike and trample until end of turn and can't be blocked by creature tokens this turn\.?$/i, () => [{ type: 'pump', p: '+0', t: '+0', keywords: ['first strike', 'trample', 'notokenblock'], who: 'group', filter: { types: ['creature'], controller: 'you' } }]], // Legion Loyalist
   // "You gain 5 life. You gain 10 life instead if …" is "You gain 5 life. If …, you gain 10 life instead."
   [/^([^.]+)\.\s*(?:ferocious — )?(you gain|draw|~ deals) ([^.]+?) instead if ([^.]+)\.?$/i, (m) => { const r = parseEffectText(`${m[1]}. If ${m[4]}, ${m[2].toLowerCase()} ${m[3]} instead.`); return r.unhandled.length || !r.effects.some((e) => e.insteadOfPrev) ? null : r.effects; }], // Feed the Clan
+  // ---- v1.177 (fixer A, part 3) ---- the battles' own wordings
+  [/^exile cards from the top of your library until you exile two nonland cards with mana value (\d+) or less\. you may cast one of those two cards without paying its mana cost\. put one of them into your hand\. then put the other cards exiled this way on the bottom of your library in a random order\.?$/i, (m) => [{ type: 'alaraDig', max: +m[1] }]], // Invasion of Alara
+  [/^search your library, graveyard, and\/or outside the game for an? ([a-z ]+) card you own, reveal it, and put it into your hand\. if you search your library this way, shuffle\.?$/i, (m) => [{ type: 'tutorGy', filter: m[1].toLowerCase(), maxMv: null, dest: 'hand', tapped: false }]], // Invasion of Arcavios (no cards outside the game in Commander)
+  [/^look at target opponent's hand\. you may exile a nonland card from it\. for as long as that card remains exiled, its owner may play it\. a spell cast this way costs \{(\d)\} more to cast\.?$/i, (m) => [{ type: 'peekTax', k: +m[1], target: { playersOnly: true, opponentOnly: true, count: 1, types: [] } }]], // Invasion of Gobakhan, Elite Spellbinder
+  [/^exile all cards from your hand, then draw that many cards\. until the end of your next turn, you may play cards exiled this way\.?$/i, () => [{ type: 'handSwapPlay' }]], // Invasion of Kaldheim
+  [/^tap any number of untapped creatures you control\. when you do, shuffle target nonland permanent an opponent controls with mana value x or less into its owner's library, where x is the number of creatures tapped this way\.?$/i, () => [{ type: 'tapTuck' }]], // Teferi Akosa
+  [/^scry (\d+), then reveal the top card of your library\. if it's a land or double-faced card, draw a card\.?$/i, (m) => [{ type: 'scry', n: m[1] }, { type: 'revealTop' }, { type: 'draw', n: 'a', who: 'you', cond: { k: 'revealedDfc' } }]], // Invasion of Pyrulea
+  [/^reveal any number of dragon cards from your hand\. when you do, ~ deals x plus (\d+) damage to any other target, where x is the number of cards revealed this way\.?(?: \(x can be 0\.\))?$/i, (m) => [{ type: 'dragonReveal', k: +m[1] }]], // Invasion of Tarkir
   // ---- v1.175 (fixer A, part 1) ---- the backs of the modal double-faced cards
   [/^you may sacrifice another creature\. if you do, draw x cards, then you may put a permanent card with mana value x or less from your hand onto the battlefield, where x is the sacrificed creature's mana value\.?$/i, () => [{ type: 'venomSac' }]],
   [/^untap each creature you control, then tap any number of creatures you control\.?$/i, () => [{ type: 'untapTapAny' }]], // Augusta, Dean of Order
@@ -3724,6 +3740,7 @@ export function parseCond(c) {
   if (/^that player attacked you during their last turn$/.test(c)) return { k: 'thatAttackedYou' };
   if ((m = /^you revealed an? (\w+) card or controlled an? (\w+) as you cast (?:~|this spell)$/.exec(c))) return { k: 'kindredAtCast', subtype: m[1] };
   if (/^(?:the player|that player|they) can't$/.test(c)) return { k: 'notDid' };
+  if (/^you haven't been dealt combat damage since your last turn$/.test(c)) return { k: 'unhitSince' }; // v1.177 (fixer A): Marchesa, Resolute Monarch
   if (/^~ attacked this turn$/.test(c)) return { k: 'selfAttacked' };
   if (/^you have a full party$/.test(c)) return { k: 'fullParty' };
   if ((m = /^you(?:'ve)? gained (\d+|a|one|two|three|four|five) or more life this turn$/.exec(c))) return { k: 'gainedLife', min: wordToNum(m[1]) };
@@ -4599,6 +4616,7 @@ export function parseAbilities(def) {
     if (/^you may have ~ enter as a copy of any creature card in your graveyard that was put there from the battlefield this turn, except (?:her|his|its) name is ~ and (?:she's|he's|it's) a legendary trill in addition to (?:her|his|its) other types\.?$/.test(lower)) { def.statics.push({ kind: 'cloneEnter', what: 'gyDied', except: { legendary: true, subs: ['Trill'], keepName: true }, text: raw }); continue; } // Ezri Dax
     if (/^as ~ enters, you may have it become a copy of any creature on the battlefield until end of turn, except it has haste\.?$/.test(lower)) { def.statics.push({ kind: 'cloneEnter', what: 'creature', eot: true, except: { kws: ['haste'] }, text: raw }); continue; } // Cursed Mirror
     if (/^as ~ enters, you may exile two creature cards from graveyards\. if you do, it enters as a copy of one of those cards with a number of additional \+1\/\+1 counters on it equal to the power of the other card\.?$/.test(lower)) { def.statics.push({ kind: 'cloneEnter', what: 'mimeoplasm', text: raw }); continue; }
+    if (/^as long as ~ is on the battlefield, it's a land in addition to its other types\.?$/.test(lower)) { def.landOnBf = true; continue; } // v1.177 (fixer A): Awakened Skyclave
     if (/^as ~ enters, remove all counters from all permanents\. ~ enters with a \+1\/\+1 counter on it for each counter removed this way\.?$/.test(lower)) { def.flags.eatCounters = true; continue; } // Thief of Blood
     if (/^as ~ enters, roll x (?:d6|six-sided dice)\. (?:it|~) enters with a number of \+1\/\+1 counters on it equal to the total of those results\.?$/.test(lower)) { def.flags.rollXd6 = true; continue; } // Neverwinter Hydra
     if (/^as ~ enters, each player chooses war or peace\.?$/.test(lower)) { def.flags.sides = ['war', 'peace']; continue; } // Archangel of Strife
@@ -4910,6 +4928,7 @@ export function parseAbilities(def) {
     Object.assign(def, { types: [...def.types, 'creature'], subtypes: [...def.subtypes, o.sub], isCreature: true, power: o.p, toughness: o.t, typeLine: `${l2} Creature — ${[r2, o.sub[0].toUpperCase() + o.sub.slice(1)].filter(Boolean).join(' ')}` });
     Object.defineProperty(def, 'bfDef', { value: bf }); Object.defineProperty(bf, 'awayDef', { value: def });
   }
+  if (def.landOnBf) { const bf = { ...def, types: ['land', ...def.types], isLand: true, typeLine: `Land ${def.typeLine}` }; Object.defineProperty(def, 'bfDef', { value: bf }); Object.defineProperty(bf, 'awayDef', { value: def }); } // v1.177 (fixer A)
   return def;
 }
 
@@ -5042,6 +5061,7 @@ function parseTriggerWhole(p) {
   let m;
   // ---- v1.176 (fixer B, part 1) ----
   l = l.replace(/^(whenever you cast a spell) that's ((?:white|blue|black|red|green)(?:, (?:or )?| or )(?:(?:white|blue|black|red|green)(?:, (?:or )?| or )?)+), /, (z, a, cs) => `whenever you cast a ${cs.match(/white|blue|black|red|green/g).join(' or ')} spell, `);
+  if ((m = /^whenever you cast a spell that's exactly two colors, (.+)$/.exec(l))) { const t = trig({ event: 'cast', scope: 'you', castFilter: 'two-colored' }, m[1].replace(/a card that's exactly two colors from among/, 'a multicolored card from among')); for (const e of t?.effects || []) if (e.type === 'dig' && e.filter === 'multicolored') e.filter = 'two-colored'; return t; } // v1.177 (fixer A): Guildpact Paragon
   if ((m = /^whenever you cast a ((?:white|blue|black|red|green)(?: or (?:white|blue|black|red|green))+) spell, (.+)$/.exec(l))) return trig({ event: 'cast', scope: 'you', castFilter: m[1] }, m[2]); // Quirion Dryad
   if ((m = /^at the beginning of your upkeep or (whenever you cast an? [a-z ]+? spell), (.+)$/.exec(l)) || (m = /^when ~ enters and (when you sacrifice )it, (.+)$/.exec(l))) { // Shrine of Burning Rage, Carrot Cake
     const [a, b] = m[1] === 'when you sacrifice ' ? [`when ~ enters, ${m[2]}`, `when you sacrifice ~, ${m[2]}`] : [`at the beginning of your upkeep, ${m[2]}`, `${m[1]}, ${m[2]}`]; const x = parseTrigger(a), y = parseTrigger(b); return x && y ? { ...x, on: [...x.on, ...y.on] } : null; }
@@ -5138,7 +5158,7 @@ function parseTriggerWhole(p) {
   // ---- v1.73 (Mutagen Man deck) ----
   if ((m = new RegExp(`^whenever one or more \\+1/\\+1 counters are put on ${SELF}, (.+)$`).exec(l))) return trig({ event: 'countersPut', self: true }, m[1]);
   if ((m = /^whenever one or more nontoken creatures attack, (create that many .+)$/.exec(l))) { const t = trig({ event: 'youAttack', scope: 'any' }, m[1]); for (const e of t.effects) if (e.xCount === '@amount') e.countAtk = true; return t; } // v1.174: Basri Ket
-  if ((m = /^whenever you attack a player, (.+)$/.exec(l))) return trig({ event: 'youAttack', scope: 'you' }, m[1]);
+  if ((m = /^whenever you attack a player, (.+)$/.exec(l))) return trig({ event: 'youAttack', scope: 'you', aPlayer: true /* v1.177 */ }, m[1]);
   if ((m = /^whenever (a [^,]+?|one or more [^,]+?) leaves the battlefield, (.+)$/.exec(l)) && !/\b~\b/.test(m[1])) { const subj = parseSubject(m[1]); if (subj) return trig({ event: 'leaves', ...subj, types: subj.types.length ? subj.types : /\bpermanents?\b/.test(m[1]) ? [] : ['creature'] }, m[2]); }
   if ((m = /^whenever (a [^,]+?) deals combat damage to (?:an opponent|one of your opponents), (.+)$/.exec(l))) { const subj = parseSubject(m[1]); if (subj) return trig({ event: 'combatDamage', ...subj, types: subj.types.length ? subj.types : ['creature'], toOpponent: true }, m[2]); }
   if ((m = /^whenever one or more creatures you control become the target of an activated ability, (.+)$/.exec(l))) return trig({ event: 'targetedByAbility', scope: 'you', types: ['creature'] }, m[1]);
@@ -5187,7 +5207,7 @@ function parseTriggerWhole(p) {
   if ((m = /^at the beginning of (?:combat on your turn|each combat), (.+)$/.exec(l))) return trig({ event: 'combat', scope: /your turn/.test(l) ? 'you' : 'any' }, m[1]);
   // ---- others entering, dying, attacking, dealing damage ----
   if ((m = /^whenever you attack, (.+)$/.exec(l))) return trig({ event: 'youAttack', scope: 'you' }, m[1]);
-  if ((m = /^whenever (?:a creature|one or more creatures) attacks? you(?: or a planeswalker you control)?, (.+)$/.exec(l))) return trig({ event: 'attacks', attacksYou: true, scope: 'opponent' }, m[1]);
+  if ((m = /^whenever (?:a creature|one or more creatures) attacks? you(?: or a planeswalker you control)?, (.+)$/.exec(l))) return trig({ event: 'attacks', attacksYou: true, scope: 'opponent', ...(/^whenever [a-z ]+ you or a planeswalker/.test(l) ? {} : { meOnly: true }) /* v1.177 */ }, m[1]);
   if ((m = /^whenever an opponent plays a land, (.+)$/.exec(l))) return trig({ event: 'landPlayed', scope: 'opponent' }, m[1]);
   if ((m = /^whenever ~ attacks with another creature with greater power, (.+)$/.exec(l))) { const t = trig({ event: 'attacks', self: true }, m[1]); t.effects.forEach((e) => { e.cond = { k: 'training' }; }); return t; }
   if ((m = /^whenever ~ attacks the player with the most life or tied for most life, (.+)$/.exec(l))) { const t = trig({ event: 'attacks', self: true }, m[1]); t.effects.forEach((e) => { e.cond = { k: 'dethrone' }; }); return t; }
@@ -6200,6 +6220,7 @@ function parseStatic(l) {
   if ((m = /^boast abilities you activate cost \{1\} less to activate for each ([a-z]+) you control$/.exec(l)) && isSubtype(m[1])) return { kind: 'boastLess', sub: m[1] }; // Dragonkin Berserker
   if (/^the first time you would create one or more tokens during each of your turns, you may instead choose a creature other than ~ and create that many tokens that are copies of that creature$/.test(l)) return { kind: 'esix' };
   if ((m = /^creatures you control with no abilities get \+(\d+)\/\+(\d+)$/.exec(l))) return { kind: 'plainAnthem', p: +m[1], t: +m[2] }; // Ruxa
+  if (/^for each non-human creature you control, you may have that creature assign its combat damage as though it weren't blocked$/.test(l)) return { kind: 'beastUnblocked', not: 'human' }; // v1.177 (fixer A): Zilortha
   if (/^for each creature you control with no abilities, you may have that creature assign its combat damage as though it weren't blocked$/.test(l)) return { kind: 'plainUnblocked' };
   // ---- v1.170 (fourth part) ----
   if (/^during your turn, each non-equipment artifact and non-aura enchantment you control with mana value 4 or greater is a 4\/4 elemental creature in addition to its other types and has indestructible, haste, and "whenever (?:~|this creature) deals combat damage to a player, draw a card\.?"$/.test(l)) return { kind: 'bello', minMv: 4, pt: [4, 4] };
