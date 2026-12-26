@@ -917,6 +917,8 @@ export class Game {
       // ---- v1.176 (fixer A) ----
       case 'aimColor': { const p = (ctx?.targets || []).flat().find((z) => z?.kind === 'perm')?.perm || (ctx?.memo?.prev || [])[0]?.perm; return !!p && this.colorsOf(p).some((z) => c.colors.includes(z)) !== !!c.not; }
       case 'aimArtCreature': { const p = (ctx?.memo?.prev || [])[0]?.perm || (ctx?.targets || []).flat().find((z) => z?.kind === 'perm')?.perm; return p?.zone === 'battlefield' && this.isType(p, 'artifact') && this.isCreature(p); }
+      case 'prevLegend': return (ctx?.memo?.prev || []).some((z) => z.perm?.zone === 'battlefield' && this.isLegend(z.perm));
+      case 'oppSub': return this.opponents(pl).some((o) => o.battlefield.some((q) => this.hasSubtype(q, c.sub)));
       case 'prevBuried': return (ctx?.memo?.prev || []).some((z) => z.perm && (z.perm.zone === 'graveyard' || (z.perm.isToken && z.perm.zone !== 'battlefield' && z.perm.zone !== 'exile')));
       case 'prevWentHome': return (ctx?.memo?.prev || []).some((z) => z.perm && z.perm.zone !== 'battlefield');
       case 'subjPower': { const s = ctx?.subject; return !!s && (s.zone === 'battlefield' ? this.power(s) : s.lastPower ?? (parseInt(s.def.power, 10) || 0)) >= c.min; }
@@ -1476,6 +1478,7 @@ export class Game {
     // Reset object state when it changes zones.
     if (onBf) { card.lastObjId = card.flags.objId; card.lastCounters = { ...card.counters }; card.leftTurn = this.turn; card.diedTurn = zone === 'graveyard' ? this.turn : null; }
     const keepFlags = onBf && zone === 'graveyard' && card.flags.returnOnDeath === this.turn;
+    if (onBf && zone !== 'battlefield') card.lastFace = card.frontDef ? card.def : null; // v1.176 (fixer A): the back's own "when this dies" abilities look back (603.10a)
     if (onBf && zone !== 'battlefield' && card.frontDef) { card.def = card.frontDef; delete card.frontDef; }
     if (onBf && zone !== 'battlefield' && card.def.caseSolved) card.def = card.def.caseBase || makeDef({ ...card.def.sf, oracle_id: String(card.def.sf.oracle_id).replace(/:solved$/, '') }); // v1.161: a Case starts over
     if (onBf && zone !== 'battlefield' && card.def.sf?.bloodBase && !card.isToken) card.def = makeDef(card.def.sf.bloodBase); // v1.173: a Clue card isn't an Equipment any more
@@ -2741,7 +2744,7 @@ export class Game {
     if (card.zone === 'exile' && card.flags?.playBy && card.flags.anyMana) { for (const k of ['W', 'U', 'B', 'R', 'G', ...(card.flags.anyMana === 'type' ? ['C'] : [])]) { cost.generic += cost[k] || 0; cost[k] = 0; } cost.generic += (cost.hybrid || []).length; cost.hybrid = []; }
     let delve = 0;
     if (def.kw?.delve || def.keywords.has('delve')) { delve = Math.min(cost.generic, pl.graveyard.filter((c) => c !== card).length); cost.generic -= delve; }
-    return { cost, extra, delve, lifePips, lifePipColor: lifePips ? this._lifePip.color : null, lifePipLife: lifePips ? this._lifePip.life : 0, convoke: pl.nextConvoke === this.turn || (def.types.includes('artifact') && pl.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'artifactConvoke'))) || ((def.colors || []).length > 1 && pl.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'multiConvoke'))) || (card.zone === 'exile' && (card.flags?.playBy || card.owner)?.battlefield?.some((q) => q.def.statics.some((st) => st.kind === 'convokeFromExile'))) || (def.isCreature && this.creatureSpellsHave(card.controller || card.owner, 'convoke')) || def.kw?.convoke || def.keywords.has('convoke') ? true : def.keywords.has('improvise') || (!def.types.includes('artifact') && pl.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'nonArtImprovise'))) ? 'improvise' : false };
+    return { cost, extra, delve, lifePips, lifePipColor: lifePips ? this._lifePip.color : null, lifePipLife: lifePips ? this._lifePip.life : 0, convoke: pl.nextConvoke === this.turn || (!def.isCreature && pl.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'noncreatureConvoke'))) || (def.types.includes('artifact') && pl.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'artifactConvoke'))) || ((def.colors || []).length > 1 && pl.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'multiConvoke'))) || (card.zone === 'exile' && (card.flags?.playBy || card.owner)?.battlefield?.some((q) => q.def.statics.some((st) => st.kind === 'convokeFromExile'))) || (def.isCreature && this.creatureSpellsHave(card.controller || card.owner, 'convoke')) || def.kw?.convoke || def.keywords.has('convoke') ? true : def.keywords.has('improvise') || (!def.types.includes('artifact') && pl.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'nonArtImprovise'))) ? 'improvise' : false };
   }
 
   // ---- v1.173 (fixer A, part 2) ---- Exterminator Magmarch: the other opponents' nonland permanents the spell could target instead.
@@ -3312,6 +3315,7 @@ export class Game {
     if (filter === 'permanent') return true;
     if (/ token$/.test(filter)) return !!c.isToken && this.sacMatches(c, filter.slice(0, -6)); // v1.171
     if (filter === 'nonland permanent') return !this.isLand(c);
+    { const nm = /^non-([a-z]+) creature$/.exec(filter); if (nm) return this.isCreature(c) && !this.hasSubtype(c, nm[1]); } // v1.176 (fixer A)
     return this.cardMatchesText(c.def, filter) || this.hasSubtype(c, filter);
   }
 
@@ -5004,6 +5008,7 @@ export class Game {
       if (event === 'leaves' && src === ctx.subject && src.zone === 'graveyard' && src.lastParagon) trs = trs.concat(PARAGON_DIES); // v1.169
       if (['dies', 'leaves', 'toGy', 'sacrificed'].includes(event) && src === ctx.subject && src.zone !== 'battlefield' && src.lastPairTrigs?.length) trs = trs.concat(src.lastPairTrigs); // v1.172 (fixer A)
       if (['dies', 'leaves', 'toGy', 'sacrificed'].includes(event) && (src === ctx.subject || leftCtl.has(src)) && src.zone !== 'battlefield' && src.lastGaveTrigs?.length) trs = trs.concat(src.lastGaveTrigs); // v1.174
+      if (src.lastFace && src === ctx.subject && src.zone !== 'battlefield' && (event === 'dies' || event === 'leaves')) trs = trs.filter((z) => !src.def.triggers.includes(z)).concat(src.lastFace.triggers); // v1.176 (fixer A): Galian Beast
       if (event === 'dies' && src === ctx.subject && src.lastBlitzed) trs = trs.concat(BLITZ_DIES); // v1.161
       if (src.flags.permTrigs?.length) trs = trs.concat(src.flags.permTrigs); else if (src === ctx.subject && src.lastPermTrigs?.length && ['dies', 'leaves', 'toGy'].includes(event)) trs = trs.concat(src.lastPermTrigs); // v1.170
       if (src.flags.eotTrigs?.length) { src.flags.eotTrigs = src.flags.eotTrigs.filter((x) => x.turn === this.turn && (!x.combat || this.combat)); trs = trs.concat(src.flags.eotTrigs.map((x) => x.t)); }
@@ -6093,6 +6098,15 @@ export class Game {
       case 'bankbuster': {
         if ((source?.zone === 'battlefield' ? source.counters.charge || 0 : source?.lastCounters?.charge || 0) > 0) return; await this.runEffect({ type: 'token', n: 1, kind: 'treasure', name: 'Treasure' }, ctx);
         const k = this.tokenCount(pl, {}, 1); for (let i = 0; i < k; i++) await this.createTokenFromSf(pl, { name: 'Pilot', type_line: 'Token Creature — Pilot', oracle_text: 'This creature crews Vehicles as though its power were 2 greater.', mana_cost: '', cmc: 0, colors: [], color_identity: [], keywords: [], power: '1', toughness: '1', oracle_id: 'token:pilot-crew2' }); this.log(`${pl.name} creates a 1/1 Pilot.`); return;
+      }
+      // ---- v1.176 (fixer A, part 6) ----
+      case 'curseLoss': { const q = this.players.find((z) => z.id === source?.flags?.enchantedPlayer); if (q && !q.lost && (source.counters?.[e.kind] || 0) >= e.n) { await this.eliminate(q, `${source.def.name} made them lose the game`); await this.checkSBA(); } return; }
+      case 'tapAndTurn': if (source?.zone !== 'battlefield') return; if (!source.tapped) { source.tapped = true; this.queueEvent('tapped', { subject: source, player: pl }); } return this.runEffect({ type: 'transformSelf' }, ctx);
+      case 'idleHit': if (source?.zone === 'battlefield' && !source.sick && source.flags.enteredTurn !== this.turn && !this.condMet(pl, { k: 'selfAttacked' }, source, 0, ctx)) this.dealDamage(source, { kind: 'player', player: pl }, e.n); return;
+      case 'scholarTurn': if (source?.zone !== 'battlefield' || !(ctx.memo?.discardedCards || []).some((c) => c.def.types.includes('creature'))) return; if (source.tapped) this.noteUntap(source); source.tapped = false; return this.runEffect({ type: 'transformSelf' }, ctx);
+      case 'travelerToll': {
+        let did = false; for (const o of this.turnOrder(pl).filter((q) => q !== pl && !q.lost)) { const cs = o.battlefield.filter((q) => this.isCreature(q) && !this.cantSac(q)); if (!cs.length) continue; const cheap = [...cs].sort((x1, x2) => this.power(x1) - this.power(x2))[0]; if (o.isAI ? !(cheap.isToken && this.power(cheap) <= 1) : !(await o.ctrl.yesNo(this, o, `Sacrifice a creature? If no one does, ${source?.def?.name} transforms.`, source))) continue; const [c] = o.isAI ? [cheap] : await o.ctrl.chooseCards(this, o, { title: 'Sacrifice a creature', cards: cs, min: 1, max: 1, purpose: 'sacrifice', source }); if (c) { this.log(`${o.name} sacrifices ${c.def.name}.`); await this.sacrifice(c); did = true; } }
+        if (!did && source?.zone === 'battlefield') await this.runEffect({ type: 'transformSelf' }, ctx); return;
       }
       // ---- v1.176 (fixer A, part 5) ----
       case 'engulf': { const k = pl.battlefield.filter((q) => this.hasSubtype(q, e.sub)).length; const l = this.allPerms().filter((q) => this.isCreature(q) && this.toughness(q) <= k); for (const q of l) await this.moveCard(q, 'hand'); this.log(`${l.length} creature${l.length === 1 ? ' returns' : 's return'} to their owners' hands.`); return; }

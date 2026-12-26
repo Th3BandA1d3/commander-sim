@@ -524,6 +524,14 @@ rule(/^(?:you may )?gain 1 life for each of that spell's colors$/, () => ({ type
 rule(/^station ~$/, () => ({ type: 'station' }));
 // A first paragraph read as a whole, then the rest of the spell (null when the rest isn't understood).
 const withRest = (rest, first) => { const t = (rest || '').trim(); if (!t) return first; const r = parseEffectText(t); return r.effects.length && !r.unhandled.length ? [...first, ...r.effects] : null; };
+// ---- v1.176 (fixer A, part 6) ---- more backs
+rule(/^(?:then )?if there are (\w+) or more ([a-z]+) counters on it, enchanted player loses the game$/, (m) => ({ type: 'curseLoss', n: wordToNum(m[1], 3), kind: m[2] })); // Sinner's Judgment
+rule(/^if ~ didn't attack this turn, tap ~, then transform it$/, () => { const cond = { k: 'not', c: { k: 'selfAttacked' } }; return [{ type: 'tapAndTurn', cond }]; }); // Homicidal Brute
+rule(/^if ~ didn't attack this turn, ~ deals (\d+) damage to you unless it came under your control this turn$/, (m) => ({ type: 'idleHit', n: +m[1] })); // Erg Raiders
+rule(/^return it to the battlefield tapped(?: \(front face up\))?$/, () => ({ type: 'returnPrev', tapped: true })); // Galian Beast
+rule(/^until your next turn, it gains ([a-z ,]+)$/, (m) => (kwList(m[1]).length ? { type: 'pump', p: '+0', t: '+0', keywords: kwList(m[1]), dur: 'next', onPrev: true } : null)); // Hydaelyn, the Mothercrystal
+rule(/^if that creature is legendary, draw a card$/, () => ({ type: 'draw', n: 'a', who: 'you', cond: { k: 'prevLegend' } })); // Hydaelyn, the Mothercrystal
+
 // ---- v1.176 (fixer A, part 5) ----
 rule(/^return to their owners' hands all creatures with toughness less than or equal to the number of ([a-z]+)s you control$/, (m) => (isSubtype(m[1]) ? { type: 'engulf', sub: m[1] } : null)); // Engulf the Shore
 rule(/^tap ~ unless you pay (\d+) life$/, (m) => ({ type: 'tapOrLife', n: +m[1] })); // Carnophage
@@ -1795,6 +1803,9 @@ const WHOLE = [
   [/^choose a player with the most life or tied for most life\. target creature can't be blocked by creatures that player controls this turn\.?$/i, () => [{ type: 'noBlockFrom', target: parseTarget('target creature') }]], // The Black Gate
   [/^each opponent draws a card\. you draw a card for each card drawn this way\.?$/i, () => [{ type: 'oppsDrawYou' }]], // Struggle for Project Purity
   [/^(?:you may )?return a nonland permanent you own to your hand\. if you do, draw a card\.?$/i, () => [{ type: 'returnOwnDraw' }]], // Phenomenon Investigators
+  // ---- v1.176 (fixer A, part 6) ----
+  [/^draw a card, then discard a card\. if a creature card is discarded this way, untap ~, then transform it\.?$/i, () => [{ type: 'loot', draw: 'a', discard: 'a' }, { type: 'scholarTurn' }]], // Civilized Scholar
+  [/^any opponent may sacrifice a creature\. if no one does, transform ~\.?$/i, () => [{ type: 'travelerToll' }]], // Innocent Traveler
   // ---- v1.176 (fixer A, part 4) ----
   [/^(?:you may )?have it fight target non-([a-z]+) creature you don't control\.?$/i, (m) => (isSubtype(m[1].toLowerCase()) ? [{ type: 'fight', self: true, target: { ...parseTarget("target creature you don't control"), notSubtype: m[1].toLowerCase() } }] : null)], // Ulrich, Uncontested Alpha
   // ---- v1.176 (fixer A, corrections) ----
@@ -3560,6 +3571,8 @@ function countCond(c) {
 }
 export function parseCond(c) {
   // ---- v1.176 (fixer A) ----
+  { const fm = /^~ has (\w+) or fewer ([a-z]+) counters on it$/.exec(c); if (fm) return { k: 'not', c: { k: 'selfCounters', kind: fm[2], min: wordToNum(fm[1], 0) + 1 } }; } // Faithbound Judge
+  { const om = /^an opponent controls an? ([a-z]+)$/.exec(c); if (om && isSubtype(om[1])) return { k: 'oppSub', sub: om[1] }; } // Malicious Invader
   { const lm = /^your life total is (\d+) or (less|more|greater)$/.exec(c); if (lm) return lm[2] === 'less' ? { k: 'life', max: +lm[1] } : { k: 'life', min: +lm[1] }; } // The End
   if (/^that creature's power is greater than ~'s(?: power)?$/.test(c)) return { k: 'subjOver' }; // Pelt Collector
   { const fm = /^~ has fewer than (\w+) \+1\/\+1 counters on it$/.exec(c); if (fm) return { k: 'not', c: { k: 'selfCounters', kind: 'p1p1', min: wordToNum(fm[1], 1) } }; } // Runaway Steam-Kin
@@ -3948,6 +3961,7 @@ function parseActivatedCost(costStr) {
     else if ((m2 = /^remove (a|an|one|two|three|four|five|six|seven|eight|nine|ten|x|\d+|any number of) ([a-z+\/1-]+) counters? from ~$/i.exec(part))) c.removeCounter = { n: /any number/i.test(m2[1]) ? 0 : wordToNum(m2[1].toLowerCase(), 1), kind: m2[2].toLowerCase() === '+1/+1' ? 'p1p1' : m2[2].toLowerCase(), ...(/^x$/i.test(m2[1]) ? { x: true } : {}) };
     else if (/^remove .* counters? from ~$/i.test(part) && !extra(part)) c.unhandled = true;
     else if ((m2 = /^put (?:a|an) ([a-z]+|-1\/-1) counter on ~$/i.exec(part))) c.addCounter = m2[1] === '-1/-1' ? 'm1m1' : m2[1].toLowerCase(); // Devoted Druid (v1.112)
+    else if ((m2 = /^sacrifice a non-([a-z]+) creature$/i.exec(part)) && isSubtype(m2[1].toLowerCase())) c.sac = { n: 1, another: false, filter: `non-${m2[1].toLowerCase()} creature` }; // v1.176 (fixer A): Extricator of Flesh
     else if ((m2 = /^sacrifice (a|an|another|two|three) ([a-z ]+?)$/i.exec(part))) c.sac = { n: wordToNum(m2[1] === 'another' ? 'a' : m2[1]), another: m2[1] === 'another' || /^other /i.test(m2[2]), filter: m2[2].toLowerCase().replace(/^other /, '').replace(/s$/, '') }; // v1.167: "two other creatures" could never be paid
     else if ((m2 = /^tap x untapped ([a-z ]+?)s? you control$/i.exec(part))) more({ pay: 'tapN', n: 'x', what: m2[1].toLowerCase() }); // v1.170: Hazel of the Rootbloom
     else if ((m2 = /^tap (an|two|three|\w+) untapped ([a-z ]+?) you control$/i.exec(part))) c.tapOthers = { n: wordToNum(m2[1]), filter: m2[2].toLowerCase().replace(/^other /, '').replace(/s$/, ''), ...(/^another$/i.test(m2[1]) || /^other /i.test(m2[2]) ? { another: true } : {}) };
@@ -6036,6 +6050,7 @@ function parseStatic(l) {
   // ---- v1.170 (eighth part) ----
   if ((m = /^as long as ~ is (tapped|untapped), other permanents enter (tapped|untapped)$/.exec(l)) && m[1] === m[2]) return { kind: 'archelos', tapped: m[1] === 'tapped' };
   if (/^~ is all colors\. this ability doesn't affect its color identity$/.test(l)) return { kind: 'selfAllColors' }; // Fallaji Wayfarer
+  if (/^noncreature spells you cast have convoke$/.test(l)) return { kind: 'noncreatureConvoke' }; // v1.176 (fixer A): Caetus
   if (/^multicolored spells you cast have convoke$/.test(l)) return { kind: 'multiConvoke' };
   if (/^each other multicolored creature you control gets \+1\/\+1 for each of its colors$/.test(l)) return { kind: 'alaraKnight' }; // Knight of New Alara
   if (/^if ~ would enter and it wasn't cast or no mana was spent to cast it, exile it instead$/.test(l)) return { kind: 'mustBePaid' }; // Primeval Spawn
