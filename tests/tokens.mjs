@@ -9082,6 +9082,10 @@ if (haveRD) {
     for (const n of ['Elven Farsight', "Tromell, Seymour's Butler", 'Finest Hour', 'Genji Glove', 'Nessian Wilds Ravager', 'Connive // Concoct', 'Call Forth the Tempest']) reads(real(n));
     const w = await onField(g, b, bear('W', '1', '30')); g.th.casts.length = 0; await cast174(g, a, inZone(g, a, card('C4', 'Sorcery', 'You gain 1 life.', { cmc: 4 }), 'hand')); await run174(g, a, 'Call Forth the Tempest'); assert.equal(w.damage, 4);
   });
+  await test('v1.174 Reflector Mage: the owner can\'t recast that creature until your next turn', async () => {
+    const [g, a, b] = await pl4(); a.hand.splice(0); b.hand.splice(0); const mk = () => bear('Rc', '2', '2', 'Creature — Bear', '', { mana_cost: '{0}', cmc: 0 }); const c = await onField(g, b, mk()); await enters(g, a, R('Reflector Mage')); await run2(g); assert.equal(c.zone, 'hand'); const ot = inZone(g, b, bear('Ot', '1', '1', 'Creature — Bear', '', { mana_cost: '{0}', cmc: 0 }), 'hand');
+    g.active = 1; const can = (x) => g.legalActions(b).some((z) => z.card === x); assert.ok(can(ot) && !can(c)); const g9 = gameFromSnapshot(snapshot(g), { io: g.io, makeCtrl: () => null }); assert.equal(g9.players[1].noNames.length, 1); b.noNames = b.noNames.filter((z) => z.by !== a.index); assert.ok(can(c));
+  });
 }
 
 { // ---- v1.174 (fixer A) ----
