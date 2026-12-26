@@ -4461,6 +4461,16 @@ rule(/^search your library for an? ([a-z]+) card and\/or an? ([a-z]+) card, reve
 rule(/^target creature that crewed it this turn explores$/, () => ({ type: 'explore', target: { types: ['creature'], controller: null, count: 1, upTo: false, lim: [{ k: 'crewedSrc' }] } })); // Subterranean Schooner
 rule(/^until end of turn, your life total can't change, and permanents you control gain hexproof and indestructible$/, () => [{ type: 'lifeLockEot' }, { type: 'pump', p: '+0', t: '+0', keywords: ['hexproof', 'indestructible'], who: 'group', filter: { types: [], controller: 'you' } }]); // Flare of Fortitude
 rule(/^~ deals (\d+) damage to any target and (\d+) damage to any target of an opponent's choice$/, (m) => [{ type: 'damage', n: m[1], target: anyT179() }, { type: 'damage', n: m[2], target: { ...anyT179(), oppPicks: true } }]); // Cuombajj Witches
+// batch 4
+rule(/^~ deals (\d+) damage to each creature target opponent controls$/, (m) => ({ type: 'hitSide', n: +m[1], who: 'target', pw: false, players: false, target: { playersOnly: true, opponentOnly: true, count: 1, types: [] } })); // Simoon
+rule(/^put a \+1\/\+1 counter on each creature you control and a loyalty counter on each planeswalker you control$/, () => [{ type: 'counters', n: 'a', kind: 'p1p1', who: 'group', filter: { types: ['creature'], controller: 'you' } }, { type: 'counters', n: 'a', kind: 'loyalty', who: 'group', filter: { types: ['planeswalker'], controller: 'you' } }]); // Brokers Ascendancy
+rule(/^exchange life totals with target opponent$/, () => ({ type: 'lifeSwap', target: { playersOnly: true, opponentOnly: true, count: 1, types: [] } })); // Mirror Universe
+rule(/^search your library for an? ([a-z]+) card and an? ([a-z]+) card, reveal them, put them into your hand, then shuffle$/, (m) => ({ type: 'tutorEach', filters: [m[1], m[2]] })); // Corpse Harvester
+rule(/^~ deals (\d+) damage to that player unless they control (two|three|four) or more basic lands$/, (m) => ({ type: 'punishBasics', n: +m[1], min: wordToNum(m[2], 2) })); // Furnace Punisher
+rule(/^~ deals damage to that artifact's controller equal to the artifact's mana value$/, () => ({ type: 'mvPain' })); // Viashino Heretic
+WHOLE.push([/^double the power of each other creature you control until end of turn\. those creatures gain (vigilance|trample|haste) until end of turn\.?$/i, (m) => [{ type: 'doubleOthers', keywords: [m[1].toLowerCase()] }]], // God-Eternal Rhonas
+  [/^it deals x damage to each opponent and you gain x life, where x is the number of creatures you control with power (\d+) or less\.?$/i, (m) => [{ type: 'dollPain', max: +m[1] }]], // Arabella
+  [/^it deals x damage to each opponent and each planeswalker they control, where x is the number of land cards in your graveyard\.?$/i, () => [{ type: 'landPain' }]]); // Cavalier of Flame
 // batch 3
 rule(/^if it's a wolf or werewolf, untap ~$/, () => ({ type: 'untapIfSub', subs: ['wolf', 'werewolf'] })); // Howlpack Piper
 WHOLE.push([/^~ deals x damage to any target, where x is (\d+) plus the number of cards named ~ in all graveyards\.?$/i, (m) => [{ type: 'damage', n: 'x', xCount: '@namedGy', xPlus: +m[1], target: anyT179() }]]); // Kindle
