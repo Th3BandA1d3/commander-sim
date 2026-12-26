@@ -803,6 +803,7 @@ export class Game {
     if (text === '@oppsBelowHalf') return this.oppsBelowHalf(pl);
     if (text === '@chosenGy') return this.players.find((q) => q.id === self?.flags?.chosenPlayer)?.graveyard.length || 0; // v1.168
     if (text === '@exiledTwins') { const n = this.exiledWith(self)[0]?.def.name; return n ? this.allPerms().filter((c) => this.isLand(c) && c.def.name === n).length : 0; } // v1.172 (fixer A): Strata Scythe
+    if (/^(?:the )?total power of the exiled cards used to craft (?:it|~)$/.test(text || '')) return this.exiledWith(self).reduce((k, c) => k + (parseInt(c.def.power, 10) || 0), 0); // v1.176: Mastercraft Raptor, Wretched Bonemass
     if (text === '@exiledCardMv') return this.exiledWith(self)[0]?.def.cmc || 0;
     if (text === '@greatestExiledMv') return Math.max(0, ...this.players.flatMap((q) => q.exile.map((c) => c.def.cmc || 0))); // v1.154: Ulamog, the Defiler
     const hit = countRule(text) || countRule(`${text} you control`); // v1.160: "where X is the number of modified creatures you control" keeps only the first part
