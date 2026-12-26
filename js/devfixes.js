@@ -3,7 +3,7 @@
 import { SHIPPED_FIXES, SHIPPED_CARDS } from './rulefixes.js';
 import { COUNT_RULES } from './counts.js';
 
-export const APP_VERSION = 'v1.180'; // keep in step with VERSION in sw.js
+export const APP_VERSION = 'v1.181'; // keep in step with VERSION in sw.js
 const FIXES = 'edhsim.dev.fixes.v1';
 const FOUND = 'edhsim.dev.found.v1';
 const DEV = 'edhsim.dev.on';
@@ -229,6 +229,24 @@ export const TEMPLATES = [
   T('That player discards, you untap your lands', [], () => 'That player discards a card and you untap all lands you control.'),
   T('Put a card of a type from your hand onto the battlefield', [{ name: 'ty', label: 'Card', type: 'select', options: ['Equipment', 'Aura', 'creature', 'artifact', 'enchantment', 'permanent'] }], (v) => `You may put ${/^[aeiouAE]/.test(v.ty) ? 'an' : 'a'} ${v.ty} card from your hand onto the battlefield.`),
   T('Attach an Aura or Equipment you control to a creature', [], () => 'Attach target Aura or Equipment you control to target creature you control.'),
+  // v1.181 deck checks
+  T('Draw if it is big enough, otherwise it grows', [{ name: 'n', label: 'Power at least', type: 'number', def: 3 }], (v) => `Draw a card if its power is ${v.n} or greater. Otherwise, put two +1/+1 counters on it.`),
+  T('Draw if it has a +1/+1 counter, otherwise give it one', [], () => "Draw a card if that creature has a +1/+1 counter on it. If it doesn't, put a +1/+1 counter on it."),
+  T('Draw cards equal to your greatest toughness, then put creatures onto the battlefield', [], () => 'Draw cards equal to the greatest toughness among creatures you control, then put any number of creature cards from your hand onto the battlefield.'),
+  T('Put a land from your hand or graveyard onto the battlefield', [{ name: 'tap', label: 'Tapped?', type: 'select', options: ['tapped', 'untapped'] }], (v) => `You may put a land card from your hand or graveyard onto the battlefield${v.tap === 'tapped' ? ' tapped' : ''}.`),
+  T('Remove a counter from this card', [], () => 'You may remove a counter from ~.'),
+  T('Each opponent sacrifices or discards, or takes damage', [], () => "Each opponent may sacrifice a nonland permanent of their choice or discard a card. Then ~ deals damage equal to its power to each opponent who didn't sacrifice a permanent or discard a card this way."),
+  T('Reveal that many cards, take a creature and a land', [], () => 'Reveal that many cards from the top of your library. You may put a creature card and/or a land card from among them onto the battlefield. Put the rest on the bottom in a random order.'),
+  T('Counter a loyalty ability', [], () => 'Counter target loyalty ability of a planeswalker.'),
+  T('Distribute +1/+1 counters among your creatures', [{ name: 'n', label: 'Counters', type: 'number', def: 7 }], (v) => `Distribute ${word(v.n)} +1/+1 counters among any number of target creatures you control.`),
+  T('Counter on a creature that crewed it, doubled for Mutants, Ninjas and Turtles', [], () => 'Put a +1/+1 counter on target creature that crewed it this turn. Then if that creature is a Mutant, Ninja, or Turtle, double the number of +1/+1 counters on it.'),
+  T('Double its counters, or cash them in for life', [], () => 'Double the number of +1/+1 counters on ~ if its power is 16 or less. Otherwise, remove all but one +1/+1 counter from it, then you gain 1 life for each +1/+1 counter removed this way.'),
+  T('Turn a land into a 3/3 Elemental for good', [], () => "Put three +1/+1 counters on up to one target noncreature land you control. Untap it. It becomes a 0/0 Elemental creature with vigilance and haste that's still a land."),
+  T('Emblem: your lands are indestructible', [], () => 'You get an emblem with "Lands you control have indestructible."'),
+  T('Protect everything with a counter, then proliferate', [], () => 'Permanents you control with counters on them gain hexproof and indestructible until end of turn. Prevent all damage that would be dealt to those permanents this turn. Proliferate.'),
+  T('Return this card transformed', [{ name: 'tap', label: 'Tapped?', type: 'select', options: ['tapped', 'untapped'] }], (v) => `Return it to the battlefield ${v.tap === 'tapped' ? 'tapped and ' : ''}transformed under its owner's control.`),
+  T('Draw if its power had changed', [], () => 'If its power was different from its base power, draw a card.'),
+  T('Copy this creature', [], () => "Create a token that's a copy of it."),
   T('Ignore this text (do nothing)', [], () => ''),
 ];
 // Openings for whole abilities ("paragraph" fixes). The effect sentence goes after the comma.
@@ -243,7 +261,7 @@ export const TRIGGERS = ['When ~ enters,', 'When ~ dies,', 'When ~ leaves the ba
   'Whenever a creature you control becomes the target of a spell or ability an opponent controls,', 'Whenever you cast an instant or sorcery spell from your hand,',
   'Whenever you draw your second card each turn,', 'Whenever you put one or more +1/+1 counters on a creature you control,',
   // v1.86
-  'Whenever an opponent draws a card,', 'Whenever ~ attacks or becomes the target of a spell,', 'Whenever you create or sacrifice a token,', 'Whenever a creature you control deals combat damage to a player,', 'Whenever a nontoken creature you control enters,', 'When ~ becomes the target of a spell,'];
+  'Whenever an opponent draws a card,', 'Whenever ~ attacks or becomes the target of a spell,', 'Whenever you create or sacrifice a token,', 'Whenever a creature you control deals combat damage to a player,', 'Whenever a nontoken creature you control enters,', 'When ~ becomes the target of a spell,', 'Whenever ~ evolves,'];
 // "Only if …" conditions (the effect happens only when true).
 export const CONDITIONS = [
   ['you control your commander', 'you control your commander'],
@@ -331,6 +349,9 @@ export const STATICS = [
   T('Equipment with these names have a keyword', [{ name: 'n', label: 'Names (~ = this card)', type: 'text', def: 'Sword of Kaldra, ~, and Helm of Kaldra' }, { name: 'k', label: 'Keyword', type: 'text', def: 'indestructible' }], (v) => `Equipment named ${v.n} have ${v.k}.`),
   T('Toughness equal to your devotion to a colour', [{ name: 'c', label: 'Colour', type: 'select', options: ['white', 'blue', 'black', 'red', 'green'] }, { name: 'w', label: 'Which', type: 'select', options: ['toughness', 'power'] }], (v) => `~'s ${v.w || 'toughness'} is equal to your devotion to ${v.c}.`),
   T('Ignore (no effect)', [], () => ''),
+  // v1.181 deck checks
+  T('Extra mana whenever you tap a land', [{ name: 'c', label: 'Mana', type: 'select', options: ['W', 'U', 'B', 'R', 'G', 'C'] }], (v) => `Whenever you tap a land for mana, add {${v.c}}.`),
+  T('Sneak', [{ name: 'm', label: 'Cost, such as {1}{U}', type: 'text', def: '{1}{U}' }], (v) => `Sneak ${v.m}`),
 ];
 // Activated abilities: cost parts.
 export const COST_PARTS = [['tap', '{T}'], ['sacself', 'Sacrifice ~'], ['saccre', 'Sacrifice a creature'], ['sacart', 'Sacrifice an artifact'], ['life', 'Pay N life'], ['discard', 'Discard a card'], ['tapcre', 'Tap an untapped creature you control']];

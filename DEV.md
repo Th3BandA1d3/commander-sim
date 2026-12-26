@@ -750,6 +750,14 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - New activation costs: "Discard a <type> card", "Reveal a <colour> card in your hand", "Return two <type>s you control".
 - Tests: tests/tokens.mjs "v1.156".
 
+## v1.181: five deck checks (Vorinclex, Iron Spider, Genghis Frog, Chatterfang, Reaper King) and Sneak
+- All five decks have 0 unread cards; their lists are in tools/decks. The Iron Spider fixes came from #159.
+- Sneak: `kw.sneak`, cast with `flashback: 'sneak'` from `ninjutsuStep` (after blocks), so cost changes and the commander tax count; the returned attacker is part of the cost (`opts.sneakFor`), and a creature enters tapped and attacking (`card.sneakAt`). `altPaid === 'sneak'` answers "if its sneak cost was paid".
+- Loyalty abilities open an answer window (`abilityWindow`, `pa.loyalty`): Verdant Command and cards such as Siren Stormtamer can counter them. Forage can be a cost. New trigger event 'evolves'.
+- Every fix can be built from the Dev menus (test "v1.181 Dev tools can fix …").
+- tools/kwstatus.mjs tests each keyword with a made-up sentence and overstates what is missing (Escalate, Splice and Storied work). Count against real cards instead.
+- Known gaps: Jason Bright compares with the printed power; Banding, Phasing, Provoke and Read ahead are recognised by name and do nothing.
+
 ## v1.180: six often-skipped cards, popular cards (eighth agent-team round)
 - Vorinclex, Monstrous Raider: `putN(player, n, kind)` is what a player really puts, so every new way to put counters must go through it (or addCounters with `by`). Leonin Arbiter: every library search goes through one check, with {2} asked at the moment of searching. Nowhere to Run: hexproof and ward of opponents' creatures are ignored. Deathmist Raptor, Mosswood Dreadknight (Adventure from the graveyard) and Lolth's emblem work.
 - "Enters with X charge counters" gave none on 7 cards (Astral Cornucopia, Chalice of the Void). Escalate with a mana cost is charged; Collective Brutality and Collective Effort (discard, tap) are Manual until that cost is built.

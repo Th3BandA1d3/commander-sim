@@ -749,7 +749,7 @@ rule(/^put a \+1\/\+1 counter on ~ if a permanent was put into a graveyard from 
 rule(/^~ and another target creature each get ([+-]\d+)\/([+-]\d+) until end of turn$/, (m) => [{ type: 'pump', p: m[1], t: m[2], keywords: [], who: 'self' }, { type: 'pump', p: m[1], t: m[2], keywords: [], target: { types: ['creature'], count: 1, other: true } }]); // Deadly Dancer
 rule(/^return target (enchantment|artifact|creature) card that isn't an? ([a-z]+) from your graveyard to your hand$/, (m) => (isSubtype(m[2]) ? { type: 'reanimate', filter: `non-${m[2]} ${m[1]}`, dest: 'hand', from: 'you' } : null)); // Heliod, the Radiant Dawn
 rule(/^exile ~, then return it to the battlefield$/, () => ({ type: 'blinkFront' })); // Bahamut, Shiva (front face up)
-rule(/^return (?:it|~) to the battlefield transformed under its owner's control$/, () => ({ type: 'exileReturnTransformed', owner: true, fromGy: true })); // Edgar, Charmed Groom
+rule(/^return (?:it|~) to the battlefield (tapped and )?transformed under its owner's control$/, (m) => ({ type: 'exileReturnTransformed', owner: true, fromGy: true, ...(m[1] ? { tapped: true } : {}) })); // Edgar, Charmed Groom
 rule(/^tap all lands your opponents control$/, () => ({ type: 'tapOppLands' })); // Shiva, Warden of Ice
 rule(/^~ deals (\d+) damage to each opponent and each planeswalker they control$/, (m) => ({ type: 'burnOppsPw', k: +m[1] })); // Kumano Faces Kakkazan
 rule(/^when you cast your next creature spell this turn, that creature enters with an additional \+1\/\+1 counter on it$/, () => ({ type: 'nextCreMore' })); // Kumano Faces Kakkazan
@@ -1444,7 +1444,7 @@ rule(/^if that spell is countered this way, exile it instead of putting it into 
 // Abzan Charm, Armament Dragon: "Distribute two +1/+1 counters among one or two target creatures (you control)."
 // v1.121: Vastwood Hydra (dies) — "you may distribute a number of +1/+1 counters equal to the number of +1/+1 counters on ~ among any number of creatures you control".
 rule(/^(?:you may )?distribute a number of \+1\/\+1 counters equal to the number of \+1\/\+1 counters on ~ among any number of creatures you control$/, () => ({ type: 'distributeSelfCounters' }));
-rule(/^distribute (two|three|four|five|\d+) \+1\/\+1 counters among (one or two|one, two, or three|one, two, three, or four|any number of) target creatures?( you control)?$/, (m) => { const n = wordToNum(m[1]); const k = /four/.test(m[2]) ? 4 : /three/.test(m[2]) ? 3 : /two/.test(m[2]) ? 2 : n; return { type: 'distribute', n, target: { types: ['creature'], controller: m[3] ? 'you' : null, count: k, upTo: true, min: 1 } }; });
+rule(/^distribute (two|three|four|five|six|seven|\d+) \+1\/\+1 counters among (one or two|one, two, or three|one, two, three, or four|any number of) target creatures?( you control)?$/, (m) => { const n = wordToNum(m[1]); const k = /four/.test(m[2]) ? 4 : /three/.test(m[2]) ? 3 : /two/.test(m[2]) ? 2 : n; return { type: 'distribute', n, target: { types: ['creature'], controller: m[3] ? 'you' : null, count: k, upTo: true, min: 1 } }; });
 // Naya Charm: "Tap all creatures target player controls."
 rule(/^tap all creatures target player controls$/, () => ({ type: 'tapAllOf', target: { playersOnly: true, count: 1, types: [] } }));
 // Temur Charm: "Target creature you control gets +1/+1 until end of turn. It fights target creature you don't control."
@@ -1990,7 +1990,22 @@ rule(/^(?:you may )?search your library for (?:a|up to \w+) cards? named ~, reve
 // Ingest (and Ulamog's Crusher-likes): "Exile the top card of that player's library" / "That player exiles the top card …".
 rule(new RegExp(`^exile the top (?:${NUM} )?cards? of (that player's|target player's|target opponent's|each opponent's|defending player's) library$`), (m) => { const w = m[2].replace(/'s$/, ''); const e = { type: 'exileTopOf', n: m[1] || 1, who: EXILE_TOP_WHO[w] }; if (e.who === 'target') e.target = { playersOnly: true, count: 1, ...(w === 'target opponent' ? { opponentOnly: true } : {}) }; return e; });
 
+// ---- v1.181 (deck checks: Vorinclex, Genghis Frog, Chatterfang, Reaper King) ----
+rule(/^(?:you may )?put a land card from your hand or graveyard onto the battlefield( tapped)?$/, (m) => ({ type: 'landHandGy', tapped: !!m[1] })); // Dread Tiller
+rule(/^(?:you may )?remove a counter from (?:~|it|him|her)$/, () => ({ type: 'rmSelfAny' })); // Leatherhead, Swamp Stalker
+rule(/^counter target loyalty ability of a planeswalker$/, () => ({ type: 'counter', filter: '', orAbility: true, loyaltyOnly: true })); // Verdant Command
+rule(/^you get an emblem with "lands you control have indestructible\.?"$/, () => ({ type: 'emblem', emblem: 'permKw', keywords: ['indestructible'], types: ['land'], text: 'Lands you control have indestructible.' })); // Nissa, Who Shakes the World
 const WHOLE = [
+  [/^draw a card if its power is (\d+) or greater\. otherwise, put two \+1\/\+1 counters on it\.?$/i, (m) => [{ type: 'drawOrGrow', pow: +m[1], n: 2 }]], // Tribute to the World Tree
+  [/^draw a card if that creature has a \+1\/\+1 counter on it\. if it doesn't, put a \+1\/\+1 counter on it\.?$/i, () => [{ type: 'drawOrGrow', n: 1 }]], // Marcus, Mutant Mayor
+  [/^draw cards equal to the greatest toughness among creatures you control, then put any number of creature cards from your hand onto the battlefield\.?$/i, () => [{ type: 'entMarch' }]], // Last March of the Ents
+  [/^put a \+1\/\+1 counter on target creature that crewed it this turn\. then if that creature is a mutant, ninja, or turtle, double the number of \+1\/\+1 counters on it\.?$/i, () => [{ type: 'turtleVan', target: { types: ['creature'], controller: null, count: 1, upTo: false, lim: [{ k: 'crewedSrc' }] } }]],
+  [/^put (?:three|3) \+1\/\+1 counters on up to one target noncreature land you control\. untap it\. it becomes a 0\/0 elemental creature with vigilance and haste that's still a land\.?$/i, () => [{ type: 'nissaWake', target: { types: ['land'], controller: 'you', count: 1, upTo: true, lim: [{ k: 'non', t: 'creature' }] } }]],
+  [/^double the number of \+1\/\+1 counters on ~ if its power is 16 or less\. otherwise, remove all but one \+1\/\+1 counter from it, then you gain 1 life for each \+1\/\+1 counter removed this way\.?$/i, () => [{ type: 'lilyBowen' }]],
+  [/^if there are four or more card types among cards in your graveyard, each opponent may sacrifice a nonland permanent(?: of their choice)? or discard a card\. then ~ deals damage equal to its power to each opponent who didn't sacrifice a permanent or discard a card this way\.?$/i, () => [{ type: 'sticktwist', cond: parseCond('there are four or more card types among cards in your graveyard') }]],
+  [/^each opponent may sacrifice a nonland permanent(?: of their choice)? or discard a card\. then ~ deals damage equal to its power to each opponent who didn't sacrifice a permanent or discard a card this way\.?$/i, () => [{ type: 'sticktwist' }]],
+  [/^reveal that many cards from the top of your library\. you may put a creature card and\/or a land card from among them onto the battlefield\. put the rest on the bottom(?: of your library)? in a random order\.?$/i, () => [{ type: 'ojerReveal' }]], // Ojer Kaslem
+  [/^permanents you control with counters on them gain hexproof and indestructible until end of turn\. prevent all damage that would be dealt to those permanents this turn\. proliferate\.?$/i, () => { const r = parseEffectText('Permanents you control with counters on them gain hexproof and indestructible until end of turn.'); if (r.unhandled.length || !r.effects[0]?.keywords) return null; r.effects[0].keywords = [...r.effects[0].keywords, 'nodmgto']; return [...r.effects, { type: 'proliferate' }]; }], // Mutational Advantage
   // ---- issue #158: Iron Spider's deck ----
   [/^put a blight counter on target land\. for as long as that land has a blight counter on it, it loses all land types and abilities and has "\{t\}: add \{c\}\.?"\.?$/i, () => [{ type: 'blightLand', target: parseTarget('target land') }]], // Ultima, Origin of Oblivion
   [/^choose a counter on (target [a-z ]+?)\. (?:give that permanent or player another counter of that kind|put (?:another|an additional) counter of that kind on (?:it|that permanent))\.?$/i, (m) => { const t = parseTarget(m[1]); return t && [{ type: 'anotherCounter', target: t }]; }], // Animation Module, Dathon, Ichormoon Gauntlet
@@ -3949,7 +3964,8 @@ export function parseCond(c) {
   if (/^it's not your turn$/.test(c)) return { k: 'notMyTurn' };
   if (/^(?:~|it|he|she|this spell) was kicked$/.test(c)) return { k: 'kicked' };
   if (/^~ isn't a token$/.test(c)) return { k: 'selfNotToken' }; // v1.174: Progenitor Mimic
-  if ((m = /^(?:its|~'s|this spell's) (surge|spectacle|prowl|freerunning|awaken|dash|blitz|sneak|madness|bestow|evoke|emerge) cost was paid$/.exec(c))) return { k: 'altPaid', mode: m[1] }; // v1.131
+  if ((m = /^(?:its|his|her|~'s|this spell's) (surge|spectacle|prowl|freerunning|awaken|dash|blitz|sneak|madness|bestow|evoke|emerge) cost was paid$/.exec(c))) return { k: 'altPaid', mode: m[1] }; // v1.131
+  if (/^(?:its|that creature's) power was different from its base power$/.test(c)) return { k: 'oddPower' }; // v1.181: Jason Bright
   if (/^(?:~|it|he|she|this spell) wasn't kicked$/.test(c)) return { k: 'notKicked' };
   if ((m = /^(?:~|it|this spell) was kicked with its ((?:\{[^}]+\})+) kicker$/.exec(c))) return { k: 'kickedWith', cost: m[1] }; // v1.154: Kicker A and/or B
   if (/^(?:~|it|this spell) was foretold$/.test(c)) return { k: 'altPaid', mode: 'foretell' }; // v1.156
@@ -4278,6 +4294,7 @@ function parseActivatedCost(costStr) {
     if (/^discard another card named ~$/i.test(p)) return more({ pay: 'discardNamed' }); // v1.178 (fixer B): Grandeur
     if (/^exile ~ from your hand$/i.test(p)) return more({ pay: 'exileHand' }); // v1.178 (fixer B): the Spirit Guides
     if (/^sacrifice ~ and a creature you control$/i.test(p)) { c.sacSelf = true; c.sac = { n: 1, another: true, filter: 'creature' }; return true; } // v1.178 (fixer B): Great Hall of Starnheim
+    if (/^forage$/i.test(p)) return more({ pay: 'forage', n: 1 }); // v1.181: Camellia, Thornvault Forager
     if (/^discard ~$/i.test(p)) return more({ pay: 'discardSelf' });
     if (/^reveal ~ from your hand$/i.test(p)) return more({ pay: 'revealSelf' });
     if (/^discard your hand$/i.test(p)) return more({ pay: 'discardHand' });
@@ -4810,7 +4827,7 @@ function expandKeyword(para) {
 // Companion, Ward, Case "To solve"/"Solved", Exhaust, Boast) and activated abilities (their cost parser drops the word).
 const NOT_ABILITY_WORD = /^(?:(?:I|II|III|IV|V|VI)(?:, (?:I|II|III|IV|V|VI))*|max speed|visit|companion|ward|to solve|solved|exhaust|boast|prize|choose .*|partner.*|level .*|station.*)$/i;
 function stripAbilityWord(para) {
-  const m = /^([A-Z][A-Za-z0-9'!,\- ]{1,40}?) — (?!•)(.+)$/s.exec(para);
+  const m = /^([A-Z][A-Za-z0-9'!?,\- ]{1,40}?) — (?!•)(.+)$/s.exec(para);
   if (!m || NOT_ABILITY_WORD.test(m[1].trim()) || COST_KW.test(m[1].trim().toLowerCase()) || /•/.test(m[2]) || /^[^."]*:/.test(m[2])) return para;
   return m[2];
 }
@@ -4875,6 +4892,7 @@ export function parseAbilities(def) {
     // v1.156: Morph (702.37), Madness (702.35), Commander ninjutsu (702.49d). A cost the game can't charge stays a Manual step.
     if ((km = /^morph\s?[—-]?\s?(.+)$/.exec(lk))) { const cs = km[1].replace(/^./, (z) => z.toUpperCase()); if (!parseActivatedCost(cs).unhandled) { def.kw.morph = cs; continue; } }
     if ((km = /^madness\s?[—-]?\s?(.+)$/.exec(lk))) { const cs = km[1].replace(/^pay (\w+) \{c\}$/, (z, n) => '{c}'.repeat(wordToNum(n, 1))); if (/^(\{[^}]+\})+(?:, pay \d+ life)?$/.test(cs)) { def.kw.madness = cs; continue; } }
+    if ((km = /^sneak\s?[—-]?\s?((?:\{[^}]+\})+)$/.exec(lk))) { def.kw.sneak = km[1]; continue; } // v1.181: Sneak (Teenage Mutant Ninja Turtles)
     if ((km = /^commander ninjutsu ((?:\{[^}]+\})+)$/.exec(lk))) { def.kw['commander ninjutsu'] = km[1]; continue; }
     if ((km = /^(flashback|escape|overload|echo|mayhem|entwine|disturb)\s?[—-]?\s?(\{.+)$/.exec(lk))) { def.kw[km[1]] = km[2]; continue; } // v1.125: entwine (choose all modes for an extra cost) // v1.115: mayhem (cast from your graveyard if you discarded it this turn)
     if ((km = /^level up (\{.+\})$/.exec(lk))) { def.activated.push({ kind: 'ability', cost: parseActivatedCost(km[1].toUpperCase()), effects: [{ type: 'levelCounter' }], unhandled: [], sorcery: true, text: raw }); continue; } // v1.125
@@ -5199,7 +5217,7 @@ export function parseAbilities(def) {
     if (/^(?:~|this spell) costs \{x\} less to cast, where x is the total mana value of historic permanents you control\.?$/.test(lower.replace(/\s*\([^)]*\)/g, ''))) { def.selfReduceHistoricMv = true; continue; } // Excalibur
     // v1.154: Serra Avenger — "You can't cast ~ during your first, second, or third turns of the game."
     if (/^you can't cast (?:~|this spell) during your first, second, or third turns of the game\.?$/.test(lower)) { def.notFirstTurns = 3; continue; }
-    if ((m = /^~ enters (?:the battlefield )?with an? ([a-z]+) counter on it\.?$/.exec(lower)) && !/^(?:loyalty|lore|shield|stun|finality)$/.test(m[1])) { def.statics.push({ kind: 'etbCounters', n: '1', counter: m[1], text: raw }); continue; } // Tome of Legends
+    if ((m = /^~ enters (?:the battlefield )?with an? ([a-z]+) counter on (?:it|him|her)\.?$/.exec(lower)) && !/^(?:loyalty|lore|shield|stun|finality)$/.test(m[1])) { def.statics.push({ kind: 'etbCounters', n: '1', counter: m[1], text: raw }); continue; } // Tome of Legends
     if ((m = /^(?:([a-z ,]+?) )?spells you cast that have an adventure cost \{(\d+)\} less to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costReduce', filter: (m[1] || '').trim(), hasAdventure: true, n: +m[2], text: raw }); continue; } // v1.173: Beluna
     // v1.173: "Spells you cast that target a creature / ~ / enchanted creature cost {2} less", "… that share a creature type with ~" (the limit used to be ignored).
     if ((m = /^(?:([a-z ,]+?) )?spells you cast that (target (?:a creature|~|enchanted (?:creature|player))|share a creature type with ~) cost \{(\d+)\} less to cast\.?$/.exec(lower))) { const w = m[2].replace(/^target /, ''); def.statics.push({ kind: 'costReduce', filter: (m[1] || '').trim(), ...(/^share/.test(w) ? { shareSelf: true } : { tgt: w === '~' ? 'self' : w }), n: +m[3], text: raw }); continue; }
@@ -5355,7 +5373,7 @@ export function parseAbilities(def) {
     // Activated abilities "Cost: Effect"
     if ((m = /^([^:"]+?):\s*(.+)$/.exec(stripReminder(para))) && /\{|sacrifice|pay|discard|remove|return an? [a-z]+ you control|tap (?:an|one|two|three|four|\w+) (?:other )?untapped|exile |^put an? (?:-1\/-1|-0\/-1|[a-z]+) counter on ~$/i.test(m[1]) && !/^(enchant|equip)/i.test(m[1])) {
       // Ability words in front of the cost ("Boast — {1}{B}", "Exhaust — {2}") aren't part of it.
-      const cost = parseActivatedCost(m[1].replace(/^[A-Za-z' ]+?\s*[—–]\s*(?=\{|[A-Z]?[a-z]*\s*\{|sacrifice|pay|discard|remove|tap|exile)/i, ''));
+      const cost = parseActivatedCost(m[1].replace(/^[A-Za-z'!?, ]+?\s*[—–]\s*(?=\{|[A-Z]?[a-z]*\s*\{|sacrifice|pay|discard|remove|tap|exile)/i, ''));
       // v1.112: the whole "Activate only …" sentence, several restrictions joined by "and only" / ", " ("Activate only during
       // your turn, before attackers are declared", "… during your upkeep", "… as a sorcery and only once each turn", "… once").
       const rx = actRestrictions(m[2]);
@@ -5562,6 +5580,7 @@ function fixIt(t, p) {
 function parseTriggerWhole(p) {
   let l = p.toLowerCase().replace(/\.$/, '');
   let m;
+  if ((m = /^whenever ~ evolves, (.+)$/.exec(l))) return trig({ event: 'evolves', self: true }, m[1]); // v1.181: Watchful Radstag
   if ((m = /^whenever ~ attacks, blocks, or becomes the target of a spell, (.+)$/.exec(l))) return trig([{ event: 'attacks', self: true }, { event: 'blocks', self: true }, { event: 'becameTargetSpell', self: true }], m[1]); // Giggling Skitterspike (#158)
   if ((m = /^whenever one or more creatures you control (?:each )?with power greater than its base power deals? combat damage to a player, (.+)$/.exec(l))) return trig({ event: 'combatDamageOnce', scope: 'you', types: ['creature'], pumped: true }, m[1]); // v1.177 (fixer B): Kutzil
   // ---- v1.180 (fixer A: triggers) ----
@@ -6681,6 +6700,7 @@ function parseStatic(l) {
   if (/^once each turn, you may pay \{0\} rather than pay the mana cost for a colorless spell (?:that )?you cast from your hand$/.test(l)) return { kind: 'monolithAlt' };
   if (/^as long as a card exiled with ~ is a creature card, ~ has the power, toughness, and creature types of the last creature card exiled with ~\. it's still a shapeshifter$/.test(l)) return { kind: 'duplicant' };
   if (/^whenever you tap a permanent for \{c\}, add an additional \{c\}$/.test(l)) return { kind: 'extraColorless' };
+  if ((m = /^whenever you tap a land for mana, add (?:an additional )?\{([wubrgc])\}$/.exec(l))) return { kind: 'extraLandMana', sub: 'land', color: m[1].toUpperCase() }; // v1.181: Groundchuck & Dirtbag
   if (/^whenever you tap a land for \{c\}, add an additional \{c\}$/.test(l)) return { kind: 'extraColorless', land: true }; // Ultima, Origin of Oblivion (#158)
   if ((m = /^enchanted land loses all land types and abilities and has "(\{t\}[^"]+?)\.?" and "(\{t\}[^"]+?)\.?"$/.exec(l))) return { kind: 'transmute', bareLand: true, gives: `${m[1]}.\n${m[2]}.` }; // Lithoform Blight (#158)
   // Marvin, Robaran Mercenaries, Experiment Kraj (#158): the activated abilities of a group of creatures on the battlefield
