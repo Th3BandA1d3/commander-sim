@@ -4461,6 +4461,22 @@ rule(/^search your library for an? ([a-z]+) card and\/or an? ([a-z]+) card, reve
 rule(/^target creature that crewed it this turn explores$/, () => ({ type: 'explore', target: { types: ['creature'], controller: null, count: 1, upTo: false, lim: [{ k: 'crewedSrc' }] } })); // Subterranean Schooner
 rule(/^until end of turn, your life total can't change, and permanents you control gain hexproof and indestructible$/, () => [{ type: 'lifeLockEot' }, { type: 'pump', p: '+0', t: '+0', keywords: ['hexproof', 'indestructible'], who: 'group', filter: { types: [], controller: 'you' } }]); // Flare of Fortitude
 rule(/^~ deals (\d+) damage to any target and (\d+) damage to any target of an opponent's choice$/, (m) => [{ type: 'damage', n: m[1], target: anyT179() }, { type: 'damage', n: m[2], target: { ...anyT179(), oppPicks: true } }]); // Cuombajj Witches
+// batch 3
+rule(/^if it's a wolf or werewolf, untap ~$/, () => ({ type: 'untapIfSub', subs: ['wolf', 'werewolf'] })); // Howlpack Piper
+WHOLE.push([/^~ deals x damage to any target, where x is (\d+) plus the number of cards named ~ in all graveyards\.?$/i, (m) => [{ type: 'damage', n: 'x', xCount: '@namedGy', xPlus: +m[1], target: anyT179() }]]); // Kindle
+rule(/^until end of turn, double target creature's power and it gains (first strike|trample|haste|menace|lifelink|flying)$/, (m) => ({ type: 'doublePow', keywords: [m[1]], target: { types: ['creature'], controller: null, count: 1, upTo: false } })); // Legion Leadership
+rule(/^remove ~ from combat and tap it$/, () => ({ type: 'quitCombat' })); // Mijae Djinn
+rule(/^otherwise, you may put it into your graveyard$/, () => ({ type: 'topMayGy' })); // Nylea, Keen-Eyed
+rule(/^~ deals that much damage to that creature's controller$/, () => ({ type: 'repercuss' })); // Repercussion
+rule(/^if that creature entered this turn, draw a card$/, () => ({ type: 'draw', n: 1, who: 'you', cond: { k: 'subjFresh' } })); // Samut
+rule(/^if that permanent had mana value (\d+) or less, proliferate$/, (m) => ({ type: 'proliferate', cond: { k: 'prevMvMax', n: +m[1] } })); // Serum Snare
+rule(/^~ deals (\d+) damage to each other player$/, (m) => ({ type: 'damage', n: +m[1], who: 'eachOpponent' })); // Syphon Soul
+rule(/^~ deals (\d+) damage to each opponent and each creature they control$/, (m) => ({ type: 'hitSide', n: +m[1], who: 'eachOpponent', pw: false, players: true })); // Tectonic Hazard
+rule(/^(?:then )?if it has no ([a-z]+) counters on it, transform it$/, (m) => ({ type: 'transformSelf', cond: { k: 'selfNoCtr', kind: m[1] } })); // Thing in the Ice
+rule(/^(?:then )?if there are (\w+) or more ([a-z]+) counters on it, you may remove those counters and transform it$/, (m) => ({ type: 'amuletFlip', n: wordToNum(m[1], 4), kind: m[2] })); // Primal Amulet
+rule(/^exchange target opponent's life total with ~'s toughness$/, () => ({ type: 'lifeToughFoe', target: { playersOnly: true, opponentOnly: true, count: 1, types: [] } })); // Tree of Perdition
+rule(/^counter target spell if you control more creatures than that spell's controller$/, () => ({ type: 'counter', filter: '', cond: { k: 'moreCreThanTarget' } })); // Unified Will
+rule(/^discard x cards, then return a card from your graveyard to your hand for each card discarded this way$/, () => ({ type: 'recall' })); // Recall
 // batch 2
 rule(/^~ deals (\d+) damage to each non-([a-z]+) creature and each planeswalker$/, (m) => (isSubtype(m[2]) ? { type: 'damage', n: m[1], who: 'all', filter: { types: ['creature', 'planeswalker'], notSubtype: m[2] }, players: false } : null)); // Battle of Frost and Fire
 rule(/^~ deals five times x damage to each of up to x targets$/, () => ({ type: 'damage', n: 'x', xTimes: 5, target: { ...anyT179(), count: 'x', upTo: true } })); // Crackle with Power
@@ -6355,6 +6371,10 @@ function parseStatic(l) {
   if ((m = /^(.+? you control) can't be blocked by ([a-z]+?)s$/.exec(l))) { const f = parseGroup(m[1]); if (f) return { kind: 'groupEvadeBy', filter: f, by: m[2] }; }
   if ((m = /^other creatures you control have base power and toughness (\d+)\/(\d+)(?: and are ([a-z]+?)s in addition to their other creature types)?$/.exec(l))) return { kind: 'groupBase', base: [+m[1], +m[2]], ...(m[3] ? { addSub: m[3] } : {}) };
   if ((m = /^((?:[a-z]+, )+and [a-z]+) you control can't be blocked except by \1$/.exec(l))) { const subs = m[1].replace(/, and /, ', ').split(', ').map((z) => (z === 'octopuses' ? 'octopus' : singular(z))); if (subs.every((z) => isSubtype(z))) return { kind: 'blockOnlyBySet', subs }; } // v1.179: Serpent of Yawning Depths
+  if (/^damage can't be prevented$/.test(l)) return { kind: 'noPrevent' }; // v1.179: Leyline of Punishment
+  if ((m = /^non-([a-z]+) creatures you control can't attack$/.exec(l)) && isSubtype(m[1])) return { kind: 'nonSubLock', sub: m[1] }; // v1.179: Evil Eye of Orms-by-Gore
+  if ((m = /^([a-z]+) spells can't be countered$/.exec(l)) && isSubtype(m[1])) return { kind: 'uncounterSub', sub: m[1] }; // v1.179: Root Sliver
+  if ((m = /^(?:threshold — )?([a-z]+) creatures get \+(\d+)\/\+(\d+) as long as there are seven or more cards in your graveyard$/.exec(l)) && isSubtype(m[1])) return { kind: 'anthem', filter: { types: ['creature'], subtype: m[1] }, p: +m[2], t: +m[3], keywords: [], cond: { k: 'gy', what: 'cards', min: 7 } }; // v1.179: Nut Collector
   if (/^for each 1 damage that would be dealt to ~, if it has a \+1\/\+1 counter on it, remove a \+1\/\+1 counter from it and prevent that 1 damage$/.test(l)) return { kind: 'counterShield' }; // v1.179: Rock Hydra
   if ((m = /^(\w+?)s can't be blocked except by (\w+?)s$/.exec(l))) return { kind: 'blockOnlyBy', subtype: m[1], by: m[2] };
   if (/^if one or more tokens would be created under your control, those tokens plus (?:an additional|a|an) mutagen token are created instead$/.test(l)) return { kind: 'plusMutagen' };

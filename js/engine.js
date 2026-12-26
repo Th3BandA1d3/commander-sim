@@ -51,6 +51,7 @@ const ZONES = ['library', 'hand', 'graveyard', 'exile', 'command', 'battlefield'
 const nullIO = { log() {}, update() {}, async assist() {}, async pace() {}, gameOver() {}, announce() {}, shuffled() {} };
 
 // v1.174 (join): every effect that searches your own library (Stranglehold, Aven Mindcensor, Ob Nixilis, Archive Trap).
+const singular179 = (w) => ({ elves: 'elf', dwarves: 'dwarf', wolves: 'wolf', werewolves: 'werewolf', allies: 'ally', mercenaries: 'mercenary', fungi: 'fungus', faeries: 'faerie', harpies: 'harpy', plains: 'plains', octopuses: 'octopus', sphinxes: 'sphinx', foxes: 'fox', witches: 'witch', cyclopes: 'cyclops', heroes: 'hero', zombies: 'zombie' }[w] || w.replace(/s$/, '')); // v1.179: "the number of Elves you control"
 const SEARCHES = ['tutor', 'tutorUpTo', 'tutorMany', 'ramp', 'searchToGy', 'landsBehind', 'huntingWilds', 'hulk', 'tutorEach'];
 export class Game {
   constructor({ players, seed, io = {}, settings = {} }) {
@@ -1214,6 +1215,10 @@ export class Game {
       case 'castFromHand': return !!source?.flags?.castFromHand; // v1.133: Myojins
       case 'notMonarch': return this.monarch !== pl;
       case 'didIt': return !!this.lastDid;
+      case 'subjFresh': return !!ctx?.subject && ctx.subject.flags?.enteredTurn === this.turn; // v1.179 (fixer A)
+      case 'prevMvMax': { const z = (ctx?.memo?.prev || [])[0]?.perm; return !!z && (z.def.cmc || 0) <= c.n; }
+      case 'selfNoCtr': return source?.zone === 'battlefield' && !(source.counters?.[c.kind] > 0);
+      case 'moreCreThanTarget': { const o = (ctx?.targets || []).flat().find((z) => z?.item)?.item?.controller; const k = (q) => q.battlefield.filter((p) => this.isCreature(p)).length; return !!o && k(pl) > k(o); }
       case 'wonClash': return !!this.lastClashWon; // v1.132
       case 'controlledPrev': return this.lastBounced?.ctl === pl; // v1.132: "If you controlled that permanent, draw a card." (Boomerang Basics)
       case 'selfPower': return !!source && source.zone === 'battlefield' && this.power(source) >= c.min;
@@ -2037,7 +2042,7 @@ export class Game {
   dealDamage(source, target, n, { combat = false, redirected = false } = {}) {
     if (n <= 0) return 0;
     const srcPerm = source && source.def ? source : null;
-    const np0 = this.noPreventTurn === this.turn || (this.npSrc && this.npSrc === source) || (combat && srcPerm?.zone === 'battlefield' && this.isCreature(srcPerm) && srcPerm.controller.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'sureCombat'))); // v1.174 (fixer C): Banefire, Questing Beast
+    const np0 = this.noPreventTurn === this.turn || this.noPreventNow() || (this.npSrc && this.npSrc === source) || (combat && srcPerm?.zone === 'battlefield' && this.isCreature(srcPerm) && srcPerm.controller.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'sureCombat'))); // v1.174 (fixer C): Banefire, Questing Beast
     if (!np0 && target.kind === 'player' && target.player.palms?.length && srcPerm) { const pm = target.player.palms.find((z) => z.turn === this.turn && z.id === srcPerm.id); // Deflecting Palm
       if (pm) { const me = target.player; me.palms = me.palms.filter((z) => z !== pm); const by = srcPerm.controller || srcPerm.owner; this.log(`${n} damage to ${me.name} is prevented; ${pm.by} deals it to ${by.name}.`); this.queueEvent('dmgPrevented', { player: me, amount: n }); const mine = [...me.graveyard, ...me.exile].find((c) => c.def.name === pm.by) || { def: { name: pm.by, types: ['instant'], colors: ['R', 'W'], keywords: new Set(), statics: [], triggers: [], activated: [] }, controller: me, owner: me, counters: {}, flags: {}, temp: [] };
         const was = this.effCtl; this.effCtl = me; try { this.dealDamage(mine, { kind: 'player', player: by }, n); } finally { this.effCtl = was; } return 0; } }
@@ -4706,7 +4711,9 @@ export class Game {
   }
   isManaAb(ab) { return !!ab.effects?.length && ab.effects.every((e) => e.type === 'addMana') && !ab.effects.some((e) => e.target); } // v1.174 (605.1a)
   noStopOn(e, item) { if (e.dmgOnly) return true; if (e.noCounterIf) return this.condMet(item.controller, e.noCounterIf, item.card); /* v1.175 */ return e.minX ? (item.x || 0) >= e.minX : e.kicked ? !!item.card.flags?.kicks || !!item.card.flags?.kicked : !item.controller.hand.length; } // v1.174 (fixer C): Banefire, Demonfire
+  noPreventNow() { return this.players.some((o) => o.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'noPrevent'))); } // v1.179: Leyline of Punishment
   uncounterable(item) {
+    for (const q of this.allPerms()) for (const st of q.def.statics) if (st.kind === 'uncounterSub' && this.defHasSubtype(item.card.def, st.sub, item.controller)) return true; // v1.179: Root Sliver
     if (item?.noCounter) return true; // v1.178: Vexing Shusher
     const d = item.card.def; if ((item.chosen?.effects || []).some((e) => e.type === 'noStop' && !e.dmgOnly && this.noStopOn(e, item))) return true; // v1.174 (fixer C)
     if (item.controller?.battlefield?.some((q) => q.def.statics.some((st) => st.kind === 'uncounterAll'))) return true; // v1.174: Chimil
@@ -5841,6 +5848,7 @@ export class Game {
     else if (e.xCount === '@emergeTough') x = source?.flags?.emergeTough || 0; // v1.161
     // v1.160: "this way" amounts that were always 0
     else if (e.xCount === '@attackersLess1') x = Math.max(0, (this.combat?.attackers || []).length - 1); // v1.176: Paladin Class
+    else if (e.xCount === '@namedGy') x = (e.xPlus || 0) + sum(this.players, (q) => q.graveyard.filter((c) => c.def.name === source?.def?.name && c !== source).length); // v1.179: Kindle
     else if (e.xCount === '@snowSpent') x = source?.flags?.snowMana || 0; // v1.177 (fixer B)
     else if (/^@oppHandMax:/.test(e.xCount || '')) { const mx = +e.xCount.split(':')[1]; x = this.opponents(pl).filter((o) => o.hand.length <= mx).length; } // v1.177 (fixer B)
     else if (e.xCount === '@castMv') { const c = ctx.subject; const it = this.stack.find((q) => q.card === c); x = (c?.def?.cmc || 0) + (it?.x || ctx.spellX || 0) * (String(c?.def?.sf?.mana_cost || '').match(/\{X\}/g) || []).length; } // v1.177 (fixer B)
@@ -5952,7 +5960,7 @@ export class Game {
     // Dragon's Fire (v1.122): the base amount, or the power of a Dragon in your hand or on your battlefield if higher.
     else if (e.xCount === '@revealPower') x = Math.max(e.xBase || 0, ...pl.hand.filter((c) => c.def.subtypes?.includes(e.xSub)).map((c) => +(c.def.power ?? c.def.sf?.power) || 0), ...pl.battlefield.filter((p) => this.isCreature(p) && this.hasSubtype(p, e.xSub)).map((p) => this.power(p)));
     else if (e.xCount === '@oppsAttacked') x = this.countPer(pl, 'opponent you attacked this turn');
-    else if (e.xCount) x = (e.xCount === '@sacPower' ? (ctx.sacPower || 0) : e.xCount === '@hand' ? pl.hand.length : e.xCount === '@life' ? pl.life : pl.battlefield.filter((p) => this.cardMatchesText(p.def, e.xCount.replace(/s$/, '').replace(/^(other )?/, ''))).length) * (e.xMul || 1);
+    else if (e.xCount) x = (e.xCount === '@sacPower' ? (ctx.sacPower || 0) : e.xCount === '@hand' ? pl.hand.length : e.xCount === '@life' ? pl.life : pl.battlefield.filter((p) => this.cardMatchesText(p.def, singular179(e.xCount.replace(/^(other )?/, '')))).length) * (e.xMul || 1);
     if (e.xHalf) x = e.xHalf === 'up' ? Math.ceil(x / 2) : Math.floor(x / 2);
     if (e.dblSac && ctx.memo?.sacLooks?.[0] && ctx.memo.sacSubs?.some((z) => z === e.dblSac || z === '*')) x *= 2; // v1.179: Surtland Flinger
     if (e.xTimes) x *= e.xTimes; // v1.113: "equal to twice its power" (Duggan)
@@ -9275,6 +9283,15 @@ export class Game {
       case 'baseNext': for (const { perm: p } of ctx.memo?.prev || []) if (p?.zone === 'battlefield' && this.isCreature(p)) { p.temp.push({ p: 0, t: 0, base: [e.p, e.t], keywords: [], until: pl.id }); this.log(`${p.def.name} is ${e.p}/${e.t} until ${pl.name}'s next turn.`); } return;
       case 'dirge': { const all = pl.graveyard.filter((c) => c.def.isCreature && (c.def.cmc || 0) <= e.total); let left = e.total; const got = []; for (let i = 0; i < e.n; i++) { const cs = all.filter((c) => !got.includes(c) && (c.def.cmc || 0) <= left); if (!cs.length) break; const [c] = pl.isAI ? [...cs].sort((a2, b2) => (b2.def.cmc || 0) - (a2.def.cmc || 0)) : await pl.ctrl.chooseCards(this, pl, { title: `Return a creature card (mana value ${left} or less)`, cards: cs, min: 0, max: 1, purpose: 'reanimate', source }) || []; if (!c) break; got.push(c); left -= c.def.cmc || 0; }
         for (const c of got) { await this.moveCard(c, 'battlefield', { controller: pl }); this.log(`${pl.name} returns ${c.def.name} to the battlefield.`); } return; }
+      case 'doublePow': for (const p of perms) if (p.zone === 'battlefield') { const k = this.power(p); p.temp.push({ p: k, t: 0, keywords: e.keywords || [] }); this.log(`${p.def.name}'s power is doubled to ${this.power(p)}.`); } return;
+      case 'quitCombat': if (source?.zone === 'battlefield') { this.outOfCombat(source); if (!source.tapped) { source.tapped = true; this.queueEvent('tapped', { subject: source, player: source.controller }); } this.log(`${source.def.name} is removed from combat and tapped.`); } return;
+      case 'topMayGy': { const c = pl.library[pl.library.length - 1]; if (!c || c !== ctx.memo?.revealed) return; if (pl.isAI ? !c.def.isLand || pl.battlefield.filter((q) => this.isLand(q)).length >= 6 : await pl.ctrl.yesNo(this, pl, `Put ${c.def.name} into your graveyard?`, c)) { await this.moveCard(c, 'graveyard'); this.log(`${pl.name} puts ${c.def.name} into their graveyard.`); } return; }
+      case 'repercuss': { const c = ctx.subject; const o = c?.zone === 'battlefield' ? c.controller : c?.lastController || c?.controller || c?.owner; if (o && !o.lost && ctx.amount > 0) this.dealDamage(source, { kind: 'player', player: o }, ctx.amount); return; }
+      case 'amuletFlip': if (source?.zone !== 'battlefield' || (source.counters[e.kind] || 0) < e.n || !(pl.isAI || await pl.ctrl.yesNo(this, pl, `Remove the ${e.kind} counters from ${source.def.name} and transform it?`, source))) return; source.counters[e.kind] = 0; return this.runEffect({ type: 'transformSelf' }, ctx);
+      case 'lifeToughFoe': { const o = players[0]; if (source?.zone !== 'battlefield' || !o || o.lost || this.lifeLocked(o)) return; const tg = Math.max(0, this.toughness(source)); const lf = o.life; if (tg === lf) return; if (tg > lf && this.players.some((q0) => q0.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'noLifeGain')))) return; if (tg > lf) this.gainLife(o, tg - lf); else this.loseLife(o, lf - tg, source); source.flags.lifeTough = lf; this.log(`${o.name}'s life total (${lf}) and ${source.def.name}'s toughness (${tg}) are exchanged.`); return; }
+      case 'untapIfSub': { const c = (ctx.memo?.reanimated || [])[0]; if (c?.zone === 'battlefield' && source?.zone === 'battlefield' && source.tapped && e.subs.some((z) => this.hasSubtype(c, z))) { source.tapped = false; this.noteUntap(source); this.log(`${source.def.name} untaps.`); } return; }
+      case 'recall': { const k = Math.min(x, pl.hand.length); if (!k) return; const ds = await pl.ctrl.chooseCards(this, pl, { title: `Discard ${k} card${k > 1 ? 's' : ''}`, cards: pl.hand, min: k, max: k, purpose: 'discard', source }) || []; let n2 = 0; for (const c of ds) { this.log(`${pl.name} discards ${c.def.name}.`); await this.moveCard(c, 'graveyard'); n2++; }
+        const m2 = Math.min(n2, pl.graveyard.length); if (!m2) return; const rs = await pl.ctrl.chooseCards(this, pl, { title: `Return ${m2} card${m2 > 1 ? 's' : ''} from your graveyard to your hand`, cards: pl.graveyard, min: m2, max: m2, purpose: 'regrow', source }) || []; for (const c of rs) { await this.moveCard(c, 'hand'); this.log(`${pl.name} returns ${c.def.name} to their hand.`); } return; }
       case 'orvar': { const it = this.stack.find((z) => z.card === ctx.subject); const cs = [...new Set((it?.chosen?.targets || []).flat().map((z) => z?.perm).filter((q) => q && q !== source && q.controller === pl && q.zone === 'battlefield'))]; if (!cs.length) return;
         const [c] = cs.length === 1 ? cs : pl.isAI ? [...cs].sort((a2, b2) => pl.ctrl.permValue(this, b2) - pl.ctrl.permValue(this, a2)) : await pl.ctrl.chooseCards(this, pl, { title: `${source.def.name}: create a copy of which permanent?`, cards: cs, min: 1, max: 1, purpose: 'pump', source });
         const z = [{ kind: 'perm', perm: c || cs[0] }]; return this.runEffect({ type: 'copyToken', nonLegendary: false, haste: false }, { ...ctx, targets: [z], t: z }); }
@@ -10261,6 +10278,7 @@ export class Game {
   // ---------- combat ----------
   canAttack(p) {
     if (p.controller?.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'ownSubLock' && this.hasSubtype(p, st.sub)))) return false; // v1.171
+    if (p.controller?.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'nonSubLock' && !this.hasSubtype(p, st.sub)))) return false; // v1.179: Evil Eye of Orms-by-Gore
     if (!this.isCreature(p) || p.tapped) return false;
     if (p.sick && !this.hasKw(p, 'haste')) return false;
     const kw = this.keywords(p);
@@ -10551,7 +10569,7 @@ export class Game {
     }
   }
   async combatDamage(firstStep) {
-    if (this.fogTurn === this.turn && this.noPreventTurn !== this.turn) { if (!firstStep) { this.log('Combat damage is prevented.'); const by = new Map(); for (const a of this.combat?.attackers || []) if (!a.blockers?.length && !a.pw && a.attacker.zone === 'battlefield' && a.defender) by.set(a.defender, (by.get(a.defender) || 0) + Math.max(0, this.combatPower(a.attacker))); for (const [player, amount] of by) if (amount) this.queueEvent('dmgPrevented', { player, amount }); } return; }
+    if (this.fogTurn === this.turn && this.noPreventTurn !== this.turn && !this.noPreventNow()) { if (!firstStep) { this.log('Combat damage is prevented.'); const by = new Map(); for (const a of this.combat?.attackers || []) if (!a.blockers?.length && !a.pw && a.attacker.zone === 'battlefield' && a.defender) by.set(a.defender, (by.get(a.defender) || 0) + Math.max(0, this.combatPower(a.attacker))); for (const [player, amount] of by) if (amount) this.queueEvent('dmgPrevented', { player, amount }); } return; }
     const deals = (p) => {
       const f = this.hasKw(p, 'first strike'); const d = this.hasKw(p, 'double strike');
       return firstStep ? f || d : !f || d;
