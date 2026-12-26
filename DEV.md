@@ -750,6 +750,12 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - New activation costs: "Discard a <type> card", "Reveal a <colour> card in your hand", "Return two <type>s you control".
 - Tests: tests/tokens.mjs "v1.156".
 
+## v1.180: six often-skipped cards, popular cards (eighth agent-team round)
+- Vorinclex, Monstrous Raider: `putN(player, n, kind)` is what a player really puts, so every new way to put counters must go through it (or addCounters with `by`). Leonin Arbiter: every library search goes through one check, with {2} asked at the moment of searching. Nowhere to Run: hexproof and ward of opponents' creatures are ignored. Deathmist Raptor, Mosswood Dreadknight (Adventure from the graveyard) and Lolth's emblem work.
+- "Enters with X charge counters" gave none on 7 cards (Astral Cornucopia, Chalice of the Void). Escalate with a mana cost is charged; Collective Brutality and Collective Effort (discard, tap) are Manual until that cost is built.
+- Also: enlist, flash for noncreature / legendary / historic / colorless spells, "X can't be 0", proliferate on Sagas, `upkeepDraws` is saved.
+- Known gaps: "draw a card at the beginning of the next turn's upkeep" still draws at once on older cards (Mishra's Bauble); manifested or cloaked creatures are never offered "turn face up"; Zoetic Cavern can't be cast face down; Doubling Season also doubles a Saga's own lore counter; Leonin Arbiter's {2} can't be paid ahead of time.
+
 ## v1.179: ward for every ability, snow mana, popular cards (seventh agent-team round)
 - Ward (702.21): triggered, loyalty, reflexive, dungeon and copied abilities (and copied spells) pay ward too; each warded target asks once; the computer avoids a ward it can't pay. Evidence, waterbend and given "Ward—…" costs work.
 - Snow (107.4h): `{S}` is its own part of a cost and needs mana from a snow source, also with mana tapped by hand (`poolSnow`, saved and undone with the pool). A permanent can't make the mana for its own {T} ability.

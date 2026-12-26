@@ -11027,6 +11027,17 @@ if (haveRD) {
   await test('v1.180 B batch 10b: Phyrexian Dragon Engine has unearth', async () => {
     const [g, a] = await go180(); await lands(g, a, { Mountain: 5 }); const de = inZone(g, a, R('Phyrexian Dragon Engine'), 'graveyard'); const z = g.legalActions(a).find((q) => (q.perm || q.card) === de); assert.ok(z, 'offered'); const n = a.hand.length; await g.perform(a, z); await run2(g); assert.equal(de.zone, 'battlefield'); assert.ok(g.hasKw(de, 'haste')); assert.equal(a.battlefield.filter((c) => c.tapped).length, 5); assert.ok(a.hand.length === 3 || a.hand.length === n, 'its own trigger');
   });
+  // ---- v1.180 (supervisor: the joined code) ----
+  await test('v1.180 joined: cards enter with X charge counters; Vorinclex doubles or halves them', async () => {
+    for (const n of ['Astral Cornucopia', 'Chalice of the Void', 'Chimeric Mass', 'Orochi Hatchery', 'Sigil of Distinction']) for (const [who, want] of [[null, 2], ['me', 4], ['foe', 1]]) { const [g, a, b] = start(); g.turn = 3; a.isAI = true; for (let i = 0; i < 8; i++) await onField(g, a, real('Forest')); if (who) await onField(g, who === 'me' ? a : b, R('Vorinclex, Monstrous Raider')); const c = inZone(g, a, R(n), 'hand'); await g.castSpell(a, c, { x: 2 }); await run2(g); assert.equal(c.zone, 'battlefield', n); const k = c.flags.xPaid; assert.ok(k > 1, n); assert.equal(c.counters.charge || 0, want === 4 ? 2 * k : want === 1 ? Math.floor(k / 2) : k, `${n} ${who}`); }
+  });
+  await test('v1.180 joined: Escalate is charged for each mode after the first', async () => {
+    for (const [lands, modes, spent] of [[8, 2, 5], [3, 1, 3]]) { const [g, a] = start(); for (const c of [...a.battlefield]) await g.moveCard(c, 'exile'); g.turn = 3; over(a, { chooseModes: async (_g, _p, ms) => ms.slice(0, 2) }); for (let i = 0; i < lands; i++) await onField(g, a, real('Plains')); const x = await onField(g, a, bear('X')); const c = inZone(g, a, R('Borrowed Grace'), 'hand'); await g.castSpell(a, c, {}); await run2(g); assert.equal(c.zone, 'graveyard'); assert.equal(a.battlefield.filter((q) => q.def.isLand && q.tapped).length, spent); assert.equal(g.power(x) + g.toughness(x), modes === 2 ? 8 : 6); }
+    for (const n of ['Collective Brutality', 'Collective Effort']) assert.equal(unhandledOf(real(n)).length, 1);
+  });
+  await test("v1.180 joined: Urza's Bauble's waiting draw is saved", async () => {
+    const [g, a] = start(); g.upkeepDraws = [{ p: a.index, turn: g.turn }]; const { snapshot, gameFromSnapshot } = await import('../js/save.js'); const h = await gameFromSnapshot(JSON.parse(JSON.stringify(snapshot(g))), { io: {}, log: () => {} }); assert.deepEqual((h.game || h).upkeepDraws, [{ p: a.index, turn: g.turn }]);
+  });
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

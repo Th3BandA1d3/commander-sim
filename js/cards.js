@@ -4655,6 +4655,7 @@ export function unhandledOf(d) {
   const grants = (d.statics || []).flatMap((s) => (s.grant ? [...(s.grant.triggers || []), ...(s.grant.activated || [])].flatMap(un).concat(s.grant.unhandled || []) : []));
   if (d.omen) d = { ...d, unhandledOther: [...(d.unhandledOther || []), ...unhandledOf(d.omen)] }; // v1.172 (fixer A)
   // v1.177: read, but they don't play right yet, so they show a Manual step.
+  if (/^Collective (?:Brutality|Effort)$/.test(d.sf?.name || '')) d = { ...d, unhandledOther: [...(d.unhandledOther || []), 'Pay the escalate cost for each mode chosen beyond the first.'] }; // v1.180: discarding or tapping for escalate isn't charged yet
   if (/^(?:Phyrexian Totem|Dwalin, Weaponmaster)$/.test(d.sf?.name || '')) d = { ...d, unhandledOther: [...(d.unhandledOther || []), d.sf.name === 'Phyrexian Totem' ? 'Whenever ~ is dealt damage, if it\'s a creature, sacrifice that many permanents.' : 'Each hone counter on an Equipment gives equipped creature +1/+0.'] };
   { const bk = backUnread(d); if (bk.length) d = { ...d, unhandledOther: [...(d.unhandledOther || []), ...bk] }; } // v1.175: the back of a transforming card counts too
   const spells = d.halves ? d.halves.flatMap((x) => un(x.spell)) : un(d.spell);

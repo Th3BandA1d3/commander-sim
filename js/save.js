@@ -69,7 +69,7 @@ export function snapshot(game, extra = {}, opts = {}) {
       diff: p.isAI ? p.ctrl?.difficulty : undefined, style: p.isAI ? p.ctrl?.personality : undefined, grudge: p.isAI ? p.ctrl?.grudge : undefined,
     })),
     game: {
-      turn: game.turn, active: game.active, phase: game.phase, resumePoint: game.resumePoint, ts: game.ts,
+      turn: game.turn, active: game.active, phase: game.phase, resumePoint: game.resumePoint, ts: game.ts, ...(game.upkeepDraws?.length ? { upkeepDraws: clone(game.upkeepDraws) } : {}),
       rng: game.rng.getState(), settings: game.settings, over: game.over, winner: game.winner ? game.winner.index : null, monarch: game.monarch ? game.monarch.index : null,
       log: game.logLines.slice(-(opts.logN || 200)), stats: game.stats, hist: game.hist, ghist: game.ghist, lastHist: game.lastHist, lastActiveIndex: game.lastActiveIndex, dayNight: game.dayNight || null, // v1.115: turn history
     },
@@ -118,7 +118,7 @@ export function restoreInto(game, snap, makeCtrl, defCache) {
   for (const c of byId.values()) { c.attachedTo = c._at ? byId.get(c._at) || null : null; delete c._at; c.flags = decodeRefs(c.flags, game.players, byId); c.temp = decodeRefs(c.temp, game.players, byId); }
   // Commander damage is keyed by commander card id, which is kept, so no remapping is needed.
   const g = snap.game;
-  Object.assign(game, { turn: g.turn, active: g.active, phase: g.phase, resumePoint: g.resumePoint, ts: g.ts, over: g.over, stack: [], combat: null });
+  Object.assign(game, { turn: g.turn, active: g.active, phase: g.phase, resumePoint: g.resumePoint, ts: g.ts, over: g.over, stack: [], combat: null }); game.upkeepDraws = clone(g.upkeepDraws) || []; // v1.180: Urza's Bauble
   game.settings = { ...game.settings, ...g.settings };
   game.rng.setState(g.rng);
   game.winner = g.winner != null ? game.players[g.winner] : null;
