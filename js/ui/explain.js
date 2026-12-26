@@ -143,7 +143,7 @@ export function explainCond(c) {
     evolve: 'the entering creature has more power or more toughness than this card (evolve)', training: 'it attacks with another creature with greater power (training)',
     pairedSoulbond: 'it is paired with a creature that has soulbond', dethrone: 'it attacks the player with the most life or tied for most (dethrone)',
     // ---- v1.176 (fixer B) ----
-    oppHasType: `an opponent controls a ${c.what}`, oppGyMin: `an opponent has ${c.min} or more cards in their graveyard`,
+    oppHasType: `an opponent controls a ${c.what}`, exiledWithMin: `${c.min} or more cards are exiled with this`, permDied: 'a permanent was put into a graveyard from the battlefield this turn', gyPerms: `${c.min} or more permanent cards are in your graveyard`, oppGyMin: `an opponent has ${c.min} or more cards in their graveyard`,
     dmgOnMe: `${c.min} or more damage was dealt to it this turn`, subjHadCounter: 'it had a counter on it', subjFlat: 'its toughness was less than 1', aimedPlayer: 'a player was dealt damage', extraNow: "it's an extra turn", // v1.175
     libMin: `you have ${c.min} or more cards in your library`, otherNameDied: 'a creature with another name died this turn', // v1.175
     maxSpeed: 'you have max speed (speed 4)', // v1.175
@@ -521,6 +521,8 @@ const E = {
   stageCopy: () => 'this land becomes a copy of the target land and keeps this ability', unblockedBase: (e) => `each unblocked creature has base power and toughness ${e.p}/${e.t} until end of turn`, becomeSub: (e) => `${e.self ? 'this' : describeTarget(e.target)} becomes a ${e.p}/${e.t} ${e.sub}${e.lose ? ' without its abilities' : ''}${e.keywords?.length ? ` with ${e.keywords.join(', ')}` : ''} until end of turn`,
   tokenBlocks: () => 'create a token that blocks that creature', exileWithAuras: () => 'exile the target creatures and all Auras on them', bounceWithAuras: () => "return the target creature and your Auras on it to their owner's hand", cloneLegion: () => 'create a token copy of each creature the target player controls',
   // ---- v1.176 (fixer B) ----
+  sacManyDraw: (e) => `you may sacrifice any number of ${e.other ? 'other ' : ''}${e.what}s, then draw that many cards`, unattachTurn: () => 'unattach this, then transform it',
+  takeTokens: (e) => `gain control of all ${e.sub} tokens`, noBlockPrev: () => "a creature dealt damage this way can't block this turn", burnedGet: () => 'each player dealt damage this way gets an emblem', devourPlayer: (e) => `if this has dealt ${e.k} or more damage to that player this turn, they lose the game`, nibbleGy: () => 'you may exile a card from a graveyard',
   topForLife: () => 'look at your top card; you may put it into your hand and lose life equal to its mana value', discardBlast: (e) => `you may discard ${e.k} cards; if you do, damage to each creature equal to the highest mana value among them`, ripCounter: (e) => `you may remove a counter from a ${e.what} you control`, pumpTheirs: (e) => `creatures target player controls get ${e.p >= 0 ? '+' : ''}${e.p}/${e.t >= 0 ? '+' : ''}${e.t} and gain ${(e.keywords || []).join(', ')}`,
   eachOppDoes: (e) => `each opponent ${e.text}`, handUnder: (e) => `damage to that player equal to ${e.k} minus the cards in their hand`, dispersal: () => 'each opponent returns their nonland permanent with the highest mana value to hand, then discards a card',
   drawIfControls: () => 'each player who controls a matching permanent draws a card', kroxaLoss: (e) => `each opponent who didn't discard a nonland card loses ${e.k} life`,
@@ -723,7 +725,7 @@ export const EVENTS = {
   mutated: 'a creature mutates', // v1.162
   outlasted: "its outlast ability is activated", emergeSac: 'it is sacrificed for emerge', // v1.161
   blocks: 'blocks', blocked: 'becomes blocked', blockedBy: 'becomes blocked by a creature (once for each blocker)', draw: 'a card is drawn', gainLife: 'life is gained', loseLife: 'life is lost', boast: 'you activate a boast ability', sacrificed: 'a permanent is sacrificed', youAttack: 'you attack', landfall: 'a land enters',
-  crews: 'crews a Vehicle', // v1.176 (fixer B)
+  playerOut: 'a player loses the game', crews: 'crews a Vehicle', // v1.176 (fixer B)
   crewed: 'becomes crewed', cycled: 'a card is cycled', ringTempts: 'the Ring tempts you', targetedByAbility: 'one or more of your creatures become the target of an activated ability', tapped: 'becomes tapped', dealtDamage: 'is dealt damage', countersPut: '+1/+1 counters are put on it', playerAttacked: 'the enchanted player is attacked',
   becameTarget: "becomes the target of an opponent's spell or ability", becameTargetAny: 'becomes the target of a spell or ability', dealsDamagePlayer: 'deals damage to a player', landPlayed: 'plays a land', dealsDamage: 'deals damage', combatDamageCreature: 'deals combat damage to a creature', damageToCreature: 'deals damage to a creature', cardLeftGy: 'leaves your graveyard', plotted: 'becomes plotted', becameTargetSpell: 'becomes the target of a spell',
   sourceDamageOnce: 'deals damage (once for each batch of damage)',
