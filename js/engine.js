@@ -3425,8 +3425,8 @@ export class Game {
     if (c.discardOf && !pl.hand.some((q) => q !== p && this.cardMatchesText(q.def, c.discardOf))) return false;
     if (c.revealColor && !pl.hand.some((q) => q.def.colors?.includes(c.revealColor))) return false;
     if (c.bounce?.n && pl.battlefield.filter((q) => this.sacMatches(q, c.bounce.filter)).length < c.bounce.n) return false;
-    if (c.mana && !(ab.effects?.some((e) => e.type === 'levelUp') ? planPayment(this, pl, this.abilityMana(p, ab, 'maybe'), 0, 0, { subtypes: ['@classlevel'] }) /* v1.177 */ : planPayment(this, pl, this.abilityMana(p, ab, 'maybe'), 0, 0, { artifact: this.isType(p, 'artifact') }) /* v1.178: artifact-only mana pays for abilities of artifacts */)) return false;
-    if (!c.mana) { const tx = this.abilityMana(p, ab, 'maybe'); if (tx && !planPayment(this, pl, tx, 0, 0, { artifact: this.isType(p, 'artifact') })) return false; } // v1.178 (fixer B)
+    if (c.mana && !(ab.effects?.some((e) => e.type === 'levelUp') ? planPayment(this, pl, this.abilityMana(p, ab, 'maybe'), 0, 0, { subtypes: ['@classlevel'] }) /* v1.177 */ : planPayment(this, pl, this.abilityMana(p, ab, 'maybe'), 0, 0, { artifact: this.isType(p, 'artifact'), not: c.tap ? p : null /* v1.179: it can't tap for mana and for {T} */ }) /* v1.178: artifact-only mana pays for abilities of artifacts */)) return false;
+    if (!c.mana) { const tx = this.abilityMana(p, ab, 'maybe'); if (tx && !planPayment(this, pl, tx, 0, 0, { artifact: this.isType(p, 'artifact'), not: c.tap ? p : null /* v1.179: it can't tap for mana and for {T} */ })) return false; } // v1.178 (fixer B)
     if (ab.effects?.some((e) => e.type === 'copySpell' && !e.who && !this.copyableSpells(e, pl).length)) return false; // v1.175: Slick Imitator
     if (c.fromGraveyard && p.zone !== 'graveyard') return false;
     if (c.exileNamed && !c.exileNamed.every((n) => pl.battlefield.some((x) => x.def.types.includes('artifact') && x.def.name.toLowerCase() === n))) return false;
@@ -4743,11 +4743,11 @@ export class Game {
     // v1.112: X in an activated ability's cost — "{X}{X}{G}{G}, Discard ~: Return X target …", "Remove X storage counters
     // from ~: Add X mana …". The AI takes the most it can; a person chooses.
     let ax = 0;
-    if (ab.cost.mana?.X) { const mx = maxX(this, pl, this.abilityMana(perm, ab, null)); ax = pl.isAI ? mx : Math.max(0, Math.min(mx, (await pl.ctrl.chooseX(this, pl, perm, mx)) ?? mx)); }
+    if (ab.cost.mana?.X) { const mx = maxX(this, pl, this.abilityMana(perm, ab, null), { not: ab.cost.tap ? perm : null }); ax = pl.isAI ? mx : Math.max(0, Math.min(mx, (await pl.ctrl.chooseX(this, pl, perm, mx)) ?? mx)); }
     else if (ab.cost.removeCounter?.all) ax = perm.counters?.[ab.cost.removeCounter.kind] || 0; // v1.159: Catti-brie
     else if (ab.cost.removeCounter?.x) { const mx = perm.counters?.[ab.cost.removeCounter.kind] || 0; ax = pl.isAI ? mx : Math.max(0, Math.min(mx, (await pl.ctrl.chooseX(this, pl, perm, mx)) ?? mx)); }
     if (ab.cost.more?.some((m) => m.n === 'x')) { // v1.170: X is how much energy, how many cards or counters
-      const mx = Math.min(ab.cost.mana?.X ? maxX(this, pl, this.abilityMana(perm, ab, null)) : Infinity, ...ab.cost.more.filter((m) => m.n === 'x').map((m) => this.maxMore(pl, perm, m))); ax = ab.cost.mana?.X ? Math.min(ax, mx) : pl.isAI ? mx : Math.max(0, Math.min(mx, (await pl.ctrl.chooseX(this, pl, perm, mx)) ?? mx)); if (!ax) return false; }
+      const mx = Math.min(ab.cost.mana?.X ? maxX(this, pl, this.abilityMana(perm, ab, null), { not: ab.cost.tap ? perm : null }) : Infinity, ...ab.cost.more.filter((m) => m.n === 'x').map((m) => this.maxMore(pl, perm, m))); ax = ab.cost.mana?.X ? Math.min(ax, mx) : pl.isAI ? mx : Math.max(0, Math.min(mx, (await pl.ctrl.chooseX(this, pl, perm, mx)) ?? mx)); if (!ax) return false; }
     else if (ab.cost.sac?.n === 'x' && !ab.effects.some((e) => e.type === 'reanimate')) { const mx = pl.battlefield.filter((q) => (!ab.cost.sac.another || q !== perm) && this.sacMatches(q, ab.cost.sac.filter) && !this.cantSac(q)).length; ax = pl.isAI ? Math.min(mx, 3) : Math.max(0, Math.min(mx, (await pl.ctrl.chooseX(this, pl, perm, mx)) ?? mx)); if (!ax) return false; } // v1.170: Chatterfang, Grim Hireling
     else if (ab.cost.sac?.n === 'x') { // v1.169: Champion of Stray Souls — as many as there are creature cards to return
       const own = pl.battlefield.filter((q) => q !== perm && this.sacMatches(q, ab.cost.sac.filter) && !this.cantSac(q)); const gy = pl.graveyard.filter((q) => q.def.isCreature); const mx = Math.min(own.length, gy.length);
@@ -4757,7 +4757,7 @@ export class Game {
     if (ab.cost.mana?.X && ab.cost.removeCounter?.x) ax = Math.min(ax, perm.counters?.[ab.cost.removeCounter.kind] || 0); // v1.171: Marath
     if (!ax && ab.cost.mana?.X && ab.cost.removeCounter?.x) return false;
     if (pl.isAI && ab.effects.some((e) => e.type === 'geth')) { const mv = this.opponents(pl).flatMap((o) => o.graveyard).filter((c) => (c.def.isCreature || c.def.types.includes('artifact')) && (c.def.cmc || 0) <= ax).map((c) => c.def.cmc || 0); if (!mv.length || Math.max(...mv) < 2) return false; ax = Math.max(...mv); } // v1.171
-    if (ab.effects.some((e) => e.xImprint)) { const im = this.exiledWith(perm)[0]; if (!im) { this.log(`${perm.def.name}: no card is exiled with it.`); return false; } const need = im.def.cmc || 0; if (need > maxX(this, pl, this.abilityMana(perm, ab, null))) { this.log(`${perm.def.name}: X has to be ${need}.`); return false; } ax = need; } // v1.171: Prototype Portal
+    if (ab.effects.some((e) => e.xImprint)) { const im = this.exiledWith(perm)[0]; if (!im) { this.log(`${perm.def.name}: no card is exiled with it.`); return false; } const need = im.def.cmc || 0; if (need > maxX(this, pl, this.abilityMana(perm, ab, null), { not: ab.cost.tap ? perm : null })) { this.log(`${perm.def.name}: X has to be ${need}.`); return false; } ax = need; } // v1.171: Prototype Portal
     if (ab.effects.some((e) => e.mvX)) { // v1.159: Sequence Engine — there has to be a creature card with that mana value
       const mvs = this.players.flatMap((q) => q.graveyard).filter((c) => c.def.isCreature).map((c) => c.def.cmc || 0); if (pl.isAI) ax = Math.max(-1, ...mvs.filter((v) => v <= ax));
       if (!mvs.includes(ax)) { this.log(`${perm.def.name}: no creature card with mana value ${Math.max(0, ax)} in a graveyard.`); return false; }
@@ -4769,7 +4769,7 @@ export class Game {
     const c = ab.cost;
     if (c.mana || this.abilityMana(perm, ab, chosen)) { // v1.178 (fixer B): a tax on an ability without mana in its cost
       const hojo = pl.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'hojo')) && this.hojoApplies(pl, ab, chosen);
-      const plan = planPayment(this, pl, this.abilityMana(perm, ab, chosen), ax, 0, ab.effects?.some((e) => e.type === 'levelUp') ? { subtypes: ['@classlevel'] } : { artifact: this.isType(perm, 'artifact') });
+      const plan = planPayment(this, pl, this.abilityMana(perm, ab, chosen), ax, 0, ab.effects?.some((e) => e.type === 'levelUp') ? { subtypes: ['@classlevel'] } : { artifact: this.isType(perm, 'artifact'), not: c.tap ? perm : null });
       if (!plan) { this.log(`${pl.name} can't pay for ${perm.def.name}'s ability.`); return false; }
       await executePayment(this, pl, plan);
       if (hojo) pl.hojoTurn = this.turn;

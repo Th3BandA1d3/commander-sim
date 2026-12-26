@@ -51,6 +51,7 @@ export function manaSources(game, player, opts = {}) {
     let allType = p.flags?.flooded && p.counters?.flood > 0 ? [...allType0, { sub: 'island' }] : allType0; // v1.171: Xolatoyac
     if (landAuras.length) for (const au of landAuras) if (au.attachedTo === p) allType = [...allType, ...au.def.statics.flatMap((s) => (s.kind === 'attached' && s.addSub ? s.addSub.filter((z) => /^(?:plains|island|swamp|mountain|forest)$/.test(z)).map((sub) => ({ sub })) : []))]; // v1.175 (fixer A): Nylea's Presence
     if (opts.only && !opts.only.has(p)) continue;
+    if (opts.not === p) continue; // v1.179 (fixer B): "{1}{S}, {T}:" — the permanent itself can't make the mana
     if (game.karnLocked?.(player, p)) continue;
     if (abo && game.abolished(p)) continue; // v1.172 (fixer A): Grand Abolisher
     if (game.hasKw?.(p, 'noactivate')) continue; // v1.127: Arrest — no activated abilities, mana abilities included // v1.122: Karn — opponents' artifact mana abilities can't be activated
@@ -372,12 +373,12 @@ export async function executePayment(game, player, plan) {
 }
 
 // Largest X the player could pay for a cost.
-export function maxX(game, player, cost) {
+export function maxX(game, player, cost, opts = {}) { // v1.179: opts as in planPayment
   if (!cost.X) return 0;
   let lo = 0; let hi = totalAvailable(game, player) + (cost.xLess || 0);
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2);
-    if (planPayment(game, player, cost, mid)) lo = mid; else hi = mid - 1;
+    if (planPayment(game, player, cost, mid, 0, opts)) lo = mid; else hi = mid - 1;
   }
   return lo;
 }
