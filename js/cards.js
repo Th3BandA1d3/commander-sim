@@ -524,6 +524,13 @@ rule(/^(?:you may )?gain 1 life for each of that spell's colors$/, () => ({ type
 rule(/^station ~$/, () => ({ type: 'station' }));
 // A first paragraph read as a whole, then the rest of the spell (null when the rest isn't understood).
 const withRest = (rest, first) => { const t = (rest || '').trim(); if (!t) return first; const r = parseEffectText(t); return r.effects.length && !r.unhandled.length ? [...first, ...r.effects] : null; };
+// ---- v1.176 (fixer B, part 1) ----
+rule(/^you gain life equal to the number of creatures you controlled that were destroyed this way$/, () => ({ type: 'gainLife', n: 'x', who: 'you', xCount: '@destroyedOwn' })); // Kaya's Wrath
+rule(/^each player who controls an? ((?:multicolored|legendary|tapped|white|blue|black|red|green) )?(creature|artifact|enchantment|planeswalker) draws a card$/, (m) => { const filter = parseGroup(`${m[1] || ''}${m[2]}s`); return filter && { type: 'drawIfControls', filter }; }); // Depopulate
+rule(/^creatures that are (white|blue|black|red|green) and\/or (white|blue|black|red|green) get (?:an additional )?([+-]\d+)\/([+-]\d+) until end of turn$/, (m) => ({ type: 'pump', p: m[3], t: m[4], keywords: [], who: 'group', filter: { types: ['creature'], colorsAny: [COLOR_WORDS[m[1]], COLOR_WORDS[m[2]]] } })); // Glistening Deluge
+rule(/^each player draws (\w+) cards?, then discards (\w+) cards?( at random)?$/, (m) => [{ type: 'draw', n: m[1], who: 'each' }, { type: 'discard', n: m[2], who: 'each', ...(m[3] ? { random: true } : {}) }]); // Burning Inquiry
+rule(/^you gain (\d+) life for each (land|creature|nonland) card discarded this way$/, (m) => ({ type: 'gainLife', n: 'x', who: 'you', xCount: `@discardedType:${m[2]}`, ...(+m[1] > 1 ? { xTimes: +m[1] } : {}) })); // Gerrard's Verdict
+rule(/^each opponent discards a card, then each opponent who didn't discard a nonland card this way loses (\d+) life$/, (m) => [{ type: 'discard', n: 'a', who: 'eachOpponent' }, { type: 'kroxaLoss', k: +m[1] }]); // Kroxa
 // ---- v1.175 (fixer B, batch 2) ----
 rule(/^target player takes two extra turns after this one$/, () => ({ type: 'extraTurn', n: 2, target: { playersOnly: true, count: 1, types: [] } })); // Time Stretch
 rule(/^~ target nonwhite attacking creature$/, () => ({ type: 'exile', target: parseTarget('target nonwhite attacking creature') })); // Exile (the card's own name is the verb)
@@ -1699,6 +1706,11 @@ rule(/^(?:you may )?search your library for (?:a|up to \w+) cards? named ~, reve
 rule(new RegExp(`^exile the top (?:${NUM} )?cards? of (that player's|target player's|target opponent's|each opponent's|defending player's) library$`), (m) => { const w = m[2].replace(/'s$/, ''); const e = { type: 'exileTopOf', n: m[1] || 1, who: EXILE_TOP_WHO[w] }; if (e.who === 'target') e.target = { playersOnly: true, count: 1, ...(w === 'target opponent' ? { opponentOnly: true } : {}) }; return e; });
 
 const WHOLE = [
+  // ---- v1.176 (fixer B, part 1) ----
+  [/^(?:you may )?discard (up(?: to)? \w+|any number of) cards\. if you do, draw that many cards( and add that much \{([wubrg])\}\. until end of turn, you don't lose this mana as steps and phases end)?\.?$/i, (m) => [{ type: 'discardUpTo', n: /^any/i.test(m[1]) ? 99 : wordToNum(m[1].replace(/^up(?: to)? /i, ''), 1) }, { type: 'draw', n: 'x', xCount: '@discarded', who: 'you' }, ...(m[2] ? [{ type: 'addMana', n: 'x', xCount: '@discarded', symbols: [m[3].toUpperCase()], keepSym: true }] : [])]], // Fable of the Mirror-Breaker, Neheb
+  [/^mill (\w+) cards?\. you may put (an?|up to \w+) (permanent|creature and\/or land|noncreature, nonland|creature|land|instant or sorcery|artifact|enchantment) cards? from among the (?:milled cards|cards milled this way) into your hand\.?(?: (.+))?$/i, (m) => {
+    const w = m[3].toLowerCase(); const r = m[4] ? parseEffectText(m[4]) : { effects: [], unhandled: [] }; if (r.unhandled.length) return null;
+    return [{ type: 'mill', n: m[1].toLowerCase(), who: 'you' }, { type: 'milledPick', n: /^up to/i.test(m[2]) ? wordToNum(m[2].toLowerCase().replace('up to ', ''), 1) : 1, upTo: true, to: 'hand', filter: w === 'noncreature, nonland' ? ['artifact', 'enchantment', 'planeswalker', 'instant', 'sorcery', 'battle'] : w.split(/ and\/or | or /), ...(w === 'noncreature, nonland' ? { notCreature: true } : {}) }, ...r.effects]; }], // Fallaji Archaeologist, Seed of Hope, Smuggler's Surprise
   // v1.167: the newest precons (Avengers Assemble, Witherbloom Pestilence, Dance of the Elements, Hatsune Miku)
   [/^(create a token that's a copy of it\. the token gains haste until end of turn\.) at the beginning of your next end step, sacrifice it unless you pay ((?:\{[^}]+\})+)\.?$/i, (m) => { const r = parseEffectText(m[1]); return r.effects.length && !r.unhandled.length ? [...r.effects, { type: 'atEnd', act: 'sacrifice', yours: true, onCreated: true, unlessPay: m[2] }] : null; }], // Ashling
   [/^(?:you may )?exile it\. if you do, put another target card from your graveyard on top of your library\.?$/i, () => [{ type: 'exileSubjectGy' }, { type: 'gyToLibrary', n: 1, upTo: false, filter: '', top: true, own: true }]], // Cavalier of Thorns
@@ -1812,6 +1824,7 @@ const WHOLE = [
     return [{ type: 'mill', n: m[1].toLowerCase(), who: 'you' }, { type: 'milledPick', n, all: all || undefined, upTo: !!up || undefined, filter: parts, adventure: !!m[4] || undefined, to }]; }],
   [/^choose target creature\. mill (\w+) cards, then put a \+1\/\+1 counter on that creature for each creature card milled this way\.?$/i, (m) => [{ type: 'mill', n: m[1].toLowerCase(), who: 'you' }, { type: 'counters', n: 'x', xCount: '@milledCreatures', target: parseTarget('target creature') }]], // Dig Deep
   [/^target noncreature artifact you control becomes a 0\/0 artifact creature\. put four \+1\/\+1 counters on it\.?$/i, () => [{ type: 'riseShine', target: { types: ['artifact'], controller: 'you', count: 1, noncreature: true } }]], // Bring to Life
+  [/^exile the top card of your library\. (?:until your next end step, you may play that card|you may play that card until your next end step)\.?$/i, () => [{ type: 'impulse', n: 1, nextEnd: true }]], // v1.176: Inti
   [/^exile the top (two|three|four|five) cards of your library\. until your next end step, you may play those cards\.?$/i, (m) => [{ type: 'impulse', n: wordToNum(m[1], 2), nextEnd: true }]], // Seek the Beast, Riveteers Charm
   [/^look at the top two cards of your library and exile them face down\. for as long as they remain exiled, you may play them if you control a wizard\.?$/i, () => [{ type: 'impulse', n: 2, whileSub: "wizard" }]], // Flameshape
   [/^exile the top two cards of target opponent's library face down\. you may look at and play those cards for as long as they remain exiled\.?$/i, () => [{ type: 'exileTopEachPlay', n: 2, target: { playersOnly: true, opponentOnly: true, count: 1, types: [] } }]], // Expensive Taste
@@ -3471,6 +3484,10 @@ function countCond(c) {
   return null;
 }
 export function parseCond(c) {
+  // ---- v1.176 (fixer B, part 1) ----
+  c = c.replace(/^you've lost life this turn$/, 'you lost life this turn'); // Essence Channeler
+  { const om = /^an opponent controls an? (planeswalker|creature|artifact|enchantment)$/.exec(c); if (om) return { k: 'oppHasType', what: om[1] }; } // Syr Ginger
+  { const om = /^an opponent has (\w+) or more cards in their graveyard$/.exec(c); if (om && wordToNum(om[1], 0)) return { k: 'oppGyMin', min: wordToNum(om[1], 0) }; } // Soaring Thought-Thief
   // ---- v1.175 (fixer A) ----
   if (/^a \+1\/\+1 counter was put on a (?:permanent|creature) under your control this turn$/.test(c)) return { k: 'plusPlaced', cre: /creature/.test(c) }; // Fairgrounds Trumpeter
   { const lm = /^a library has (twenty|\d+) or fewer cards in it$/.exec(c); if (lm) return { k: 'libLow', n: lm[1] === 'twenty' ? 20 : +lm[1] }; } // Shelldock Isle
@@ -4506,6 +4523,10 @@ export function parseAbilities(def) {
     if ((m = /^creature spells you cast of the chosen type cost \{(\d+)\} less to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costReduce', filter: '@chosen', n: +m[1], text: raw }); continue; }
     // v1.71: Cloud Key, Semblance Anvil, Helm of Awakening.
     if ((m = /^spells you cast of the chosen type cost \{(\d+)\} less to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costReduce', filter: '@chosenCardType', n: +m[1], text: raw }); continue; }
+    // ---- v1.176 (fixer B, part 1) ----
+    if ((m = /^each spell you cast that's ((?:white|blue|black|red|green) or (?:white|blue|black|red|green)) costs \{(\d+)\} less to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costReduce', filter: m[1], n: +m[2], text: raw }); continue; } // Goblin Anarchomancer
+    if ((m = /^you may return (two|three) (plains|island|swamp|mountain|forest)s you control to their owner's hand rather than pay (?:~|this spell)'s mana cost\.?$/.exec(lower))) { def.kw.sacAlt = { n: wordToNum(m[1], 2), sub: m[2], bounce: true }; continue; } // Gush
+    if ((m = /^you may sacrifice a nontoken (white|blue|black|red|green) creature rather than pay (?:~|this spell)'s mana cost\.?$/.exec(lower))) { def.kw.sacAlt = { n: 1, sub: `nontoken ${m[1]} creature`, color: COLOR_WORDS[m[1]] }; continue; } // the Flares
     if ((m = /^spells you cast that share a card type with the exiled card cost \{(\d+)\} less to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costReduce', filter: '@imprintShare', n: +m[1], text: raw }); continue; }
     if ((m = /^(?:([a-z ,]+?) )?spells cost \{(\d+)\} less to cast\.?$/.exec(lower))) { def.statics.push({ kind: 'costReduce', filter: (m[1] || '').trim(), n: +m[2], all: true, text: raw }); continue; }
     // v1.154: It That Heralds the End — "Colorless spells you cast with mana value 7 or greater cost {1} less to cast."
@@ -4845,6 +4866,13 @@ function fixIt(t, p) {
 function parseTriggerWhole(p) {
   let l = p.toLowerCase().replace(/\.$/, '');
   let m;
+  // ---- v1.176 (fixer B, part 1) ----
+  l = l.replace(/^(whenever you cast a spell) that's ((?:white|blue|black|red|green)(?:, (?:or )?| or )(?:(?:white|blue|black|red|green)(?:, (?:or )?| or )?)+), /, (z, a, cs) => `whenever you cast a ${cs.match(/white|blue|black|red|green/g).join(' or ')} spell, `);
+  if ((m = /^whenever you cast a ((?:white|blue|black|red|green)(?: or (?:white|blue|black|red|green))+) spell, (.+)$/.exec(l))) return trig({ event: 'cast', scope: 'you', castFilter: m[1] }, m[2]); // Quirion Dryad
+  if ((m = /^at the beginning of your upkeep or (whenever you cast an? [a-z ]+? spell), (.+)$/.exec(l)) || (m = /^when ~ enters and (when you sacrifice )it, (.+)$/.exec(l))) { // Shrine of Burning Rage, Carrot Cake
+    const [a, b] = m[1] === 'when you sacrifice ' ? [`when ~ enters, ${m[2]}`, `when you sacrifice ~, ${m[2]}`] : [`at the beginning of your upkeep, ${m[2]}`, `${m[1]}, ${m[2]}`]; const x = parseTrigger(a), y = parseTrigger(b); return x && y ? { ...x, on: [...x.on, ...y.on] } : null; }
+  if ((m = /^whenever you discard one or more cards, (?!you may exile one)(.+)$/.exec(l))) { const t = trig({ event: 'discarded', scope: 'you', batch: true }, m[1]); for (const e of t.effects) if (e.type === 'counters' && ['@amount', '@attackingSubtype'].includes(e.xCount)) e.xCount = '@discGroup'; return t; } // Marauding Mako, Inti
+  if ((m = /^whenever one or more players discard one or more cards, (.+)$/.exec(l))) return trig({ event: 'discarded', scope: 'any', batch: true, batchAll: true }, m[1]); // Hostile Investigator
   if (/^whenever ~ attacks, you may transform it$/.test(l)) return { ...trig({ event: 'attacks', self: true }, 'draw a card'), optional: true, effects: [{ type: 'transformSelf' }] }; // Vincent Valentine
   // v1.126: Daxos, Blessed by the Sun — "Whenever another creature you control enters or dies, …": the enters and the dies trigger together.
   if ((m = /^whenever (.+?) enters or dies, (.+)$/.exec(l))) { const a = parseTrigger(`whenever ${m[1]} enters, ${m[2]}`); const b = a && parseTrigger(`whenever ${m[1]} dies, ${m[2]}`);
@@ -5411,6 +5439,16 @@ function singularSub(w) { for (const s of [w, w.replace(/s$/, ''), w.replace(/ie
 function parseStatic(l) {
   l = l.replace(/\.$/, '');
   let m;
+  // ---- v1.176 (fixer B, part 1) ----
+  if ((m = /^each (other )?([a-z]+) you control gets ([+-]\d+\/[+-]\d+) and has (.+)$/.exec(l)) && isSubtype(m[2])) return parseStatic(`${m[1] || ''}${m[2]}s you control get ${m[3]} and have ${m[4]}`); // Coppercoat Vanguard
+  if ((m = /^~ has ([a-z ,]+?) during your turn$/.exec(l))) return parseStatic(`during your turn, ~ has ${m[1]}`); // Razorkin Needlehead
+  if ((m = /^creatures of the chosen type (?:get ([+-]\d+)\/([+-]\d+)(?: and have ([a-z ,]+))?|have ([a-z ,]+))$/.exec(l))) { const k = m[3] || m[4]; const ks = k ? kwList(k) : []; if (!k || ks.length) return { kind: 'anthem', filter: { types: ['creature'], chosenSub: true }, p: +(m[1] || 0), t: +(m[2] || 0), keywords: ks }; } // Shared Triumph, Cover of Darkness
+  if (/^activated abilities of (?:(?:artifacts|creatures|planeswalkers|enchantments)(?:, and |, | and )?){2,} can't be activated$/.test(l)) return { kind: 'actBan', types: l.match(/artifact|creature|planeswalker|enchantment/g), kw: 'noactivate' }; // Clarion Conqueror
+  if ((m = /^creatures without (flying|first strike|trample|haste) can't attack$/.exec(l))) return { kind: 'onlyKwAttack', kws: [m[1]] }; // Moat
+  if ((m = /^if an? (?:([a-z]+) )?source you control would deal damage to a permanent or player, it deals (double|triple) that damage(?: to that permanent or player)? instead$/.exec(l)) && (!m[1] || isSubtype(m[1]))) return { kind: 'dmgRule', op: 'mult', k: m[2] === 'triple' ? 3 : 2, by: 'you', ...(m[1] ? { sub: m[1] } : {}), to: 'any' }; // Calamity Bearer, City on Fire
+  if ((m = /^if a (white|blue|black|red|green) or artifact source you control would deal damage to an opponent or a permanent an opponent controls, it deals that much damage plus (\d+) instead$/.exec(l))) return { kind: 'dmgRule', op: 'plus', k: +m[2], by: 'you', color: COLOR_WORDS[m[1]], orArt: true, to: 'oppAll' }; // Mechanized Warfare
+  if (/^artifacts and creatures entering don't cause abilities to trigger$/.test(l)) return { kind: 'noCreatureEtbTriggers', arts: true }; // Doorkeeper Thrull
+  if ((m = /^as long as you have (one|two|three) or fewer cards in hand, if you would draw one or more cards, you draw that many cards plus one instead$/.exec(l))) return { kind: 'drawPlus', max: wordToNum(m[1], 1) }; // Quantum Riddler
   // v1.136: "… get +1/+1 and have flying, trample, and ward {2}" (Megazord): ward ends a keyword list — read the rest, then add ward.
   // v1.142: also ward alone after a pump — "Other Zords you control get +1/+1 and have ward {2}" (Mastodon Zord).
   if ((m = /^(.+ get [+-]\d+\/[+-]\d+) and have ward \{(\d+)\}$/.exec(l))) {
