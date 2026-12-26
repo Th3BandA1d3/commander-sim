@@ -10579,6 +10579,12 @@ if (haveRD) {
     const pb = await put('Peat Bog'); assert.equal(pb.counters.depletion, 2); assert.ok(await pay('{B}{B}')); assert.equal(pb.zone, 'battlefield'); pb.tapped = false; await tapForMana(g, a, pb, 'B'); assert.equal(pb.zone, 'graveyard'); assert.deepEqual(a.pool, ['B', 'B']); a.pool = [];
     const rf = inZone(g, a, makeDef(RD.find((c) => c.name === 'Rotating Fireplace')), 'hand'); await g.moveCard(rf, 'battlefield', { controller: a }); assert.equal(rf.counters.time, 1);
   });
+  await test('v1.179 B batch 3b: Kappa Tech-Wrecker and Biting-Palm Ninja only once per counter, Superior Foes of Spider-Man, Paradox Haze in a real turn', async () => {
+    let [g, a, b] = await bare(); const kt = await onField(g, a, R('Kappa Tech-Wrecker')); await onField(g, b, card('A1', 'Artifact', '')); await onField(g, b, card('A2', 'Artifact', '')); const hit = async (c) => { await g.fireTriggers('combatDamage', { subject: c, player: a, that: b, amount: 1 }); await run2(g); }; await hit(kt); await hit(kt); assert.equal(b.battlefield.length, 1);
+    const bn = await onField(g, a, R('Biting-Palm Ninja')); for (const c of [...b.hand]) await g.moveCard(c, 'library'); inZone(g, b, bear('H1'), 'hand'); inZone(g, b, bear('H2'), 'hand'); await hit(bn); assert.equal(b.hand.length, 1); assert.equal(b.exile.filter((c) => /^H/.test(c.def.name)).length, 1); await hit(bn); assert.equal(b.hand.length, 1);
+    [g, a, b] = await bare(); await onField(g, a, R('Superior Foes of Spider-Man')); await lands(g, a, { Island: 4 }); const c1 = inZone(g, a, bear('C1'), 'library'); await g.castSpell(a, inZone(g, a, card('S4', 'Sorcery', 'You gain 1 life.', { mana_cost: '{4}', cmc: 4 }), 'hand'), {}); await run2(g); assert.equal(c1.zone, 'exile'); assert.ok(c1.flags.playUntil > 1e6 && c1.flags.playBy === a);
+    [g, a, b] = await bare(); const ph = await onField(g, b, R('Paradox Haze')); ph.flags.enchantedPlayer = a.id; await onField(g, a, card('Up', 'Enchantment', 'At the beginning of your upkeep, you gain 1 life.')); let ups = 0; const rp = g.runPhase.bind(g); g.runPhase = async (p, k, x) => { if (k === 'upkeep') ups++; if (k === 'main1') { g.over = true; return; } return rp(p, k, x); }; const l = a.life; g.turn = 3; const TT = g.takeTurn || g.playTurn || g.runTurn; await TT.call(g, a); assert.equal(ups, 2); assert.equal(a.life, l + 2);
+  });
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
