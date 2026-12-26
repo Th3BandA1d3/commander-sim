@@ -524,6 +524,29 @@ rule(/^(?:you may )?gain 1 life for each of that spell's colors$/, () => ({ type
 rule(/^station ~$/, () => ({ type: 'station' }));
 // A first paragraph read as a whole, then the rest of the spell (null when the rest isn't understood).
 const withRest = (rest, first) => { const t = (rest || '').trim(); if (!t) return first; const r = parseEffectText(t); return r.effects.length && !r.unhandled.length ? [...first, ...r.effects] : null; };
+// ---- v1.176 (fixer A, part 5) ----
+rule(/^return to their owners' hands all creatures with toughness less than or equal to the number of ([a-z]+)s you control$/, (m) => (isSubtype(m[1]) ? { type: 'engulf', sub: m[1] } : null)); // Engulf the Shore
+rule(/^tap ~ unless you pay (\d+) life$/, (m) => ({ type: 'tapOrLife', n: +m[1] })); // Carnophage
+rule(/^it also gets \+(\d+)\/\+(\d+) until end of turn if you control an? ([a-z]+)$/, (m) => { const c = isSubtype(m[3]) && parseCond(`you control a ${m[3]}`); return c ? { type: 'pump', p: '+' + m[1], t: '+' + m[2], keywords: [], onPrev: true, cond: c } : null; }); // Might of the Meek
+rule(/^that artifact deals damage equal to its mana value to ~$/, () => ({ type: 'mvBack' })); // Goblin Tinkerer
+rule(/^~ deals (\d+) damage to each of those creatures with flying$/, (m) => ({ type: 'hitPrevFlyers', n: +m[1] })); // Winter Blast
+
+// ---- v1.176 (fixer A, part 4) ---- the backs of two-sided cards
+rule(/^for each creature card exiled this way, each opponent loses (\d+) life and you gain \1 life$/, (m) => ({ type: 'gluttonDrain', n: +m[1] })); // Graveyard Glutton
+rule(/^each creature you control with ([a-z ]+), ([a-z ]+),? and\/or ([a-z ]+) gets \+(\d+)\/\+(\d+) until end of turn$/, (m) => { const k = kwList([m[1], m[2], m[3]].join(', ')); return k.length === 3 ? { type: 'anyKwPump', kws: k, p: +m[4], t: +m[5] } : null; }); // Henrika, Infernal Seer
+rule(/^another target ([a-z]+) or ([a-z]+) you control fights (target creature you don't control)$/, (m) => (isSubtype(m[1]) && isSubtype(m[2]) ? { type: 'packFight', subs: [m[1], m[2]], target: parseTarget(m[3]) } : null)); // Tovolar's Packleader
+rule(/^untap (target attacking creature an opponent controls) and remove it from combat$/, (m) => ({ type: 'pluck', target: parseTarget(m[1]) })); // Spires of Orazca
+rule(/^(create .+? creature token with [a-z, ]+?) and firebending (\d+)$/, (m) => parseOne(`${m[1]} and ${fireB(m[2])}`)); // Avatar Roku
+rule(/^create a token that's a copy of enchanted creature, except it's an? ([a-z]+) in addition to its other types$/, (m) => (isSubtype(m[1]) ? { type: 'copyToken', onAttached: true, nonLegendary: false, haste: false, except: { subs: [m[1][0].toUpperCase() + m[1].slice(1)] } } : null)); // Ghastly Mimicry
+rule(/^(?:you may )?transform it$/, () => ({ type: 'transformIt' })); // Vildin-Pack Alpha, Insidious Mist
+rule(/^untap up to (\w+) lands you control$/, (m) => ({ type: 'untapUpTo', n: m[1], what: 'land', yours: true })); // Likeness of the Seeker
+rule(/^(?:you may )?shuffle up to (\w+) target cards from your graveyard into your library$/, (m) => ({ type: 'gyShufflePick', n: wordToNum(m[1], 3) })); // Ghostly Castigator
+rule(/^if that (?:artifact|creature|permanent) is put into a graveyard this way, (~ deals \d+ damage to that (?:artifact|creature|permanent)'s controller)$/, (m) => ({ type: 'damage', n: /\d+/.exec(m[1])[0], who: 'prevController', cond: { k: 'prevBuried' } })); // Werewolf Ransacker
+rule(/^another target creature gets \+(\d+)\/\+(\d+) and loses all abilities until end of turn$/, (m) => ({ type: 'pump', p: '+' + m[1], t: '+' + m[2], keywords: ['noabilities'], target: parseTarget('another target creature') })); // Primordial Plasm
+rule(/^(?:you may )?have it fight target non-([a-z]+) creature you don't control$/, (m) => (isSubtype(m[1]) ? { type: 'fight', self: true, target: { ...parseTarget("target creature you don't control"), notSubtype: m[1] } } : null)); // Ulrich, Uncontested Alpha
+rule(/^put target permanent card with mana value (\d+) or less from a graveyard onto the battlefield under your control$/, (m) => ({ type: 'reanimate', filter: 'permanent', dest: 'battlefield', from: 'any', maxCmc: +m[1] })); // Hideous Fleshwheeler
+rule(/^put a \+1\/\+1 counter on that creature and each other creature you control that shares a creature type with it$/, () => ({ type: 'kinGrow' })); // Holy Frazzle-Cannon
+
 // ---- v1.176 (fixer A, part 3) ----
 rule(/^~ becomes an? (\d+)\/(\d+) creature with ([a-z ]+?)(?: and (all creature types))?$/, (m) => { const k = kwList(m[3]); return k.length ? { type: 'stayCreature', p: +m[1], t: +m[2], keywords: [...k, ...(m[4] ? ['changeling'] : [])] } : null; }); // Soulstone Sanctuary
 rule(/^until your next turn, it becomes an? (\d+)\/(\d+) ([a-z]+) creature with ([a-z ]+)$/, (m) => (isSubtype(m[3]) && kwList(m[4]).length ? { type: 'wakeNext', p: +m[1], t: +m[2], sub: m[3], keywords: kwList(m[4]) } : null)); // Nissa, Vital Force
@@ -1772,6 +1795,8 @@ const WHOLE = [
   [/^choose a player with the most life or tied for most life\. target creature can't be blocked by creatures that player controls this turn\.?$/i, () => [{ type: 'noBlockFrom', target: parseTarget('target creature') }]], // The Black Gate
   [/^each opponent draws a card\. you draw a card for each card drawn this way\.?$/i, () => [{ type: 'oppsDrawYou' }]], // Struggle for Project Purity
   [/^(?:you may )?return a nonland permanent you own to your hand\. if you do, draw a card\.?$/i, () => [{ type: 'returnOwnDraw' }]], // Phenomenon Investigators
+  // ---- v1.176 (fixer A, part 4) ----
+  [/^(?:you may )?have it fight target non-([a-z]+) creature you don't control\.?$/i, (m) => (isSubtype(m[1].toLowerCase()) ? [{ type: 'fight', self: true, target: { ...parseTarget("target creature you don't control"), notSubtype: m[1].toLowerCase() } }] : null)], // Ulrich, Uncontested Alpha
   // ---- v1.176 (fixer A, corrections) ----
   [/^~ deals (\d+) damage to (target creature(?: or planeswalker)?)\. if that creature is (white|blue|black|red|green) or (white|blue|black|red|green), ~ deals (\d+) damage to it instead\.?$/i, (m) => { const f = [parseOne(`~ deals ${m[1]} damage to ${m[2].toLowerCase()}`)].flat(); return f.length === 1 && f[0]?.type === 'damage' ? [{ ...f[0], nIf: { cond: { k: 'aimColor', colors: [m[3], m[4]].map((z) => COLOR_WORDS[z.toLowerCase()].toUpperCase()) }, n: m[5] } }] : null; }], // Lightning Dart
   [/^put target creature on top of its owner's library\. if that creature is (white|blue|black|red|green), you may put it on the bottom of its owner's library instead\.?$/i, (m) => [{ type: 'etherWell', color: COLOR_WORDS[m[1].toLowerCase()].toUpperCase(), target: parseTarget('target creature') }]], // Ether Well
@@ -3535,6 +3560,7 @@ function countCond(c) {
 }
 export function parseCond(c) {
   // ---- v1.176 (fixer A) ----
+  { const lm = /^your life total is (\d+) or (less|more|greater)$/.exec(c); if (lm) return lm[2] === 'less' ? { k: 'life', max: +lm[1] } : { k: 'life', min: +lm[1] }; } // The End
   if (/^that creature's power is greater than ~'s(?: power)?$/.test(c)) return { k: 'subjOver' }; // Pelt Collector
   { const fm = /^~ has fewer than (\w+) \+1\/\+1 counters on it$/.exec(c); if (fm) return { k: 'not', c: { k: 'selfCounters', kind: 'p1p1', min: wordToNum(fm[1], 1) } }; } // Runaway Steam-Kin
   { const sm = /^at least (\w+) mana of the same colou?r was spent to cast (?:it|~)$/.exec(c); if (sm) return { k: 'sameSpent', n: wordToNum(sm[1], 3) }; } // Clockwork Servant
@@ -4756,6 +4782,7 @@ export function parseAbilities(def) {
     def.overloadSpell = parseEffectText(lines.join('\n').replace(/\btargets?\b /gi, 'each ').replace(/\beach (\w+) you don't control\b/gi, 'each $1 you don\'t control'));
   }
   for (const a of def.activated) if ((a.effects || []).some((e) => e.type === 'returnSelfGy' || e.type === 'gySelfTop' || e.type === 'unearth')) a.fromGy = true;
+  for (const a of def.activated) if (a.effects?.some((e) => e.type === 'gyAttach')) a.fromGy = true; // v1.176 (fixer A): Gryff's Boon
   for (const a of def.activated) if (a.cost?.fromGraveyard) a.fromGy = true;
   for (const a of def.activated) if (a.cost?.more?.some((x) => x.pay === 'discardSelf' || x.pay === 'revealSelf')) a.fromHand = true; // v1.170: Channel, Bloodrush, Forecast
   // v1.170: "Whenever …, you may discard your hand. If you do, …": the step itself asks, and stops the rest when the answer is no.
@@ -5932,6 +5959,7 @@ function parseStatic(l) {
   if ((m = /^you may pay (\w+) \{e\} rather than pay the mana cost for permanent spells you cast$/.exec(l))) return { kind: 'energyAlt', n: wordToNum(m[1], 8) }; // Nissa, Worldsoul Speaker
   if (/^if you would get one or more \{e\}, you get twice that many \{e\} instead$/.test(l)) return { kind: 'energyTwice' }; // Aether Refinery
   if ((m = /^if one or more artifact tokens would be created under your control, those tokens plus an additional (.+? tokens?(?: with .+)?) are created instead$/.exec(l))) { const e = [parseOne(`create a ${m[1]}`)].flat(); return e.length === 1 && e[0]?.type === 'token' ? { kind: 'plusArtTokens', token: e[0] } : null; } // Stridehangar Automaton
+  { const hm = /^each other creature you control that's an? ([a-z]+) or an? ([a-z]+) gets \+(\d+)\/\+(\d+)$/.exec(l); if (hm && isSubtype(hm[1]) && isSubtype(hm[2])) return { kind: 'anthem', filter: { types: ['creature'], controller: 'you', other: true, subtypeAny: [hm[1], hm[2]] }, p: +hm[3], t: +hm[4], keywords: [] }; } // v1.176 (fixer A): Howlpack Alpha
   { const om = /^(other )?([a-z]+(?:, [a-z]+)+),? and ([a-z]+) you control get \+(\d+)\/\+(\d+)$/.exec(l); const subs = om && [...om[2].split(', '), om[3]].map((w) => PLURALS[w] || w.replace(/s$/, '')); if (subs && subs.every((w) => isSubtype(w))) return { kind: 'anthem', filter: { types: ['creature'], controller: 'you', ...(om[1] ? { other: true } : {}), subtypeAny: subs }, p: +om[4], t: +om[5], keywords: [] }; } // v1.176 (fixer A): Valley Questcaller
   { const dm = /^(.+?) don't untap during their controllers' untap steps$/.exec(l); const g = dm && !/chosen|snow/.test(dm[1]) && groupOf(dm[1]); if (g && !g.of) return { kind: 'groupNoUntap', filter: g.filter }; } // v1.176 (fixer A): Choke, Back to Basics, Crackdown
   if (/^if a nontoken creature would enter and it wasn't cast, exile it instead$/.test(l)) return { kind: 'containPriest' }; // Containment Priest
