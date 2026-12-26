@@ -33,6 +33,7 @@ export function manaSources(game, player, opts = {}) {
   const ci = commanderColors(player);
   const landCount = player.battlefield.filter((c) => game.isLand(c)).length;
   const anyColor = player.battlefield.some((c) => c.def.statics.some((s) => s.kind === 'landsAnyColor' && (!s.minLands || landCount >= s.minLands)));
+  const times = player.battlefield.flatMap((c) => c.def.statics.filter((s) => s.kind === 'manaTimes')); // v1.178 (fixer B)
   const auras = game.allPerms().filter((a) => a.attachedTo && a.def.statics.some((s) => s.kind === 'attachedMana'));
   const grant = player.battlefield.flatMap((c) => c.def.statics.filter((s) => s.kind === 'grantMana'));
   const monuments = player.battlefield.reduce((n, c) => n + c.def.statics.filter((s) => s.kind === 'extraColorless').length, 0);
@@ -102,6 +103,7 @@ export function manaSources(game, player, opts = {}) {
       if (!best || score > best.score) best = { a, units, score, same };
     }
     if (!best) continue;
+    if (times.length && best.a.cost.tap && best.units.length) { const f = times.reduce((n, st) => (st.basic && !(game.isLand(p) && p.def.supertypes?.includes('basic')) ? n : n * st.k), 1); if (f > 1) { const add = (best.units.length + (best.a.cost.mana ? costTotal(best.a.cost.mana) : 0)) * (f - 1); const units = [...best.units, ...Array.from({ length: Math.min(add, 400) }, (_, i) => best.units[i % best.units.length])]; best = { ...best, units, same: best.same ? units.length : best.same }; } } // v1.178 (fixer B): Mana Reflection, Nyxbloom Ancient, Virtue of Strength
     // Forsaken Monument: "Whenever you tap a permanent for {C}, add an additional {C}."
     if (best.a.cost.tap && monuments && best.units.some((u) => u.length === 1 && u[0] === 'C')) best = { ...best, units: [...best.units, ...Array.from({ length: monuments }, () => ['C'])] };
     if (anyColor && game.isLand(p)) best = { ...best, units: best.units.map(() => COLORS) };
@@ -134,6 +136,7 @@ export function manaSources(game, player, opts = {}) {
       if (all.some((st) => st.kind === 'manaFlare') && best.units.length) best = { ...best, same: best.same && best.same + all.filter((st) => st.kind === 'manaFlare').length, units: [...best.units, ...all.filter((st) => st.kind === 'manaFlare').map(() => best.units[0])] };
       // v1.154: Mirari's Wake, Zendikar Resurgent — your lands only, one more mana of any type the land made.
       for (const q of player.battlefield) for (const st of q.def.statics) if (st.kind === 'yourManaFlare' && best.units.length) best = { ...best, same: best.same === best.units.length && best.same ? best.same + 1 : best.same, units: [...best.units, [...new Set(best.units.flat())]] };
+      if (all.some((st) => st.kind === 'lensFlare') && best.units.length) for (const q of game.allPerms()) if (q.def.statics.some((st) => st.kind === 'lensFlare') && game.exiledWith(q).some((c) => game.sameName(p.def, c.def.name))) best = { ...best, same: best.same === best.units.length && best.same ? best.same + 1 : best.same, units: [...best.units, [...new Set(best.units.flat())]] }; // v1.178 (fixer B): Extraplanar Lens
       for (const st of all) if (st.kind === 'extraLandManaAll' && game.hasSubtype(p, st.sub)) best = { ...best, units: [...best.units, [st.color]] }; }
     if (best.a.cost.tap && best.units.length && !game.isLand(p)) for (const q of player.battlefield) for (const st of q.def.statics) if (st.kind === 'nonlandFlare') best = { ...best, units: [...best.units, [...new Set(best.units.flat())]] }; // v1.174: Kinnan
     if (best.a.cost.tap && best.units.length && player.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'creatureMana')) && game.isCreature(p)) for (const q of player.battlefield) for (const st of q.def.statics) if (st.kind === 'creatureMana') best = { ...best, units: [...best.units, [st.color]] }; // v1.174: Badgermole Cub

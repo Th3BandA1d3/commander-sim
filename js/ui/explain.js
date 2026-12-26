@@ -150,6 +150,8 @@ export function explainCond(c) {
     evolve: 'the entering creature has more power or more toughness than this card (evolve)', training: 'it attacks with another creature with greater power (training)',
     pairedSoulbond: 'it is paired with a creature that has soulbond', dethrone: 'it attacks the player with the most life or tied for most (dethrone)',
     coalition: 'you control a land of each basic type and a creature of each color', // v1.178 (fixer B)
+    oppMoreCre: `an opponent controls at least ${c.n} more creatures than you`, oppNonbasic: 'an opponent controls a nonbasic land', // v1.178 (fixer B)
+    foeHandMax: `an opponent has ${c.n || 'no'}${c.n ? ' or fewer' : ''} cards in hand`, colorPerm: 'someone controls a permanent of that color', notThatTurn: "it isn't that player's turn", landsBoth: `an opponent controls a ${c.opp} and you control a ${c.you}`, oppCastColor: 'an opponent cast a spell of that color this turn', // v1.178 (fixer B)
     bfSub: `there are ${c.min} or more ${c.sub}s on the battlefield`, // v1.178 (fixer B)
     creOnBf: `there are ${c.min} or more creatures on the battlefield`, exiledTypes: `there are ${c.min} or more card types among cards exiled with this`, modifiedDied: 'a modified creature died under your control this turn', castTreasure: 'mana from a Treasure was spent to cast it', // v1.177 (fixer B)
     // ---- v1.176 (fixer B) ----
@@ -558,6 +560,7 @@ const E = {
   tokenBlocks: () => 'create a token that blocks that creature', exileWithAuras: () => 'exile the target creatures and all Auras on them', bounceWithAuras: () => "return the target creature and your Auras on it to their owner's hand", cloneLegion: () => 'create a token copy of each creature the target player controls',
   // ---- v1.177 (fixer B) ----
   // ---- v1.178 (fixer B, part 2) ----
+  tapLandsOf: () => 'tap all lands of the chosen player',
   gyAttachTo: () => 'return this from your graveyard to the battlefield attached to that creature', stealAllEnch: () => 'you gain control of all enchantments', // v1.178 (fixer B, part 3)
   kwToHand: (e) => `return a creature card with ${e.kw} from your graveyard to your hand`, curseBite: (e) => `the enchanted player loses ${e.n} life and you gain ${e.gain}`, selfBaseEot: (e) => `this is ${e.p}/${e.t} with ${(e.keywords || []).join(', ')} until end of turn`,
   cantDiscardLoss: (e) => `each opponent who discarded nothing loses ${e.n} life`, // v1.178 (fixer B)
@@ -773,6 +776,7 @@ export const EVENTS = {
   mutated: 'a creature mutates', // v1.162
   outlasted: "its outlast ability is activated", emergeSac: 'it is sacrificed for emerge', // v1.161
   blocks: 'blocks', blocked: 'becomes blocked', blockedBy: 'becomes blocked by a creature (once for each blocker)', draw: 'a card is drawn', gainLife: 'life is gained', loseLife: 'life is lost', boast: 'you activate a boast ability', sacrificed: 'a permanent is sacrificed', youAttack: 'you attack', landfall: 'a land enters',
+  championed: 'a card is championed with it', // v1.178 (fixer B)
   loyaltyOff: 'loyalty counters are removed from it', // v1.178 (fixer B)
   pwAttacked: 'an opponent attacks a planeswalker you control', creSpellTargeted: 'your creature spell becomes a target', foeAttacked: 'one of your opponents is attacked', selfPrevented: 'damage to it is prevented', classLevel: 'reaches that level', oppsAttacked: 'one or more of your opponents are attacked', // v1.177 (fixer B)
   playerOut: 'a player loses the game', crews: 'crews a Vehicle', // v1.176 (fixer B)
@@ -845,6 +849,10 @@ export function explainStatic(st) {
     exileBurned: () => 'a creature dealt damage this turn by a source you controlled is exiled instead of dying',
     // ---- v1.178 (fixer B) ----
     copyMyAbility: () => 'when you use an ability that is not a mana ability, you may pay {2} to copy it', grafted: () => 'when this comes off a permanent, that permanent is sacrificed', manaFades: () => 'mana you would lose becomes colorless instead', loyaltyTwice: () => 'you may use the loyalty abilities of each of your planeswalkers twice a turn', actTaxAll: (s = {}) => `${s.foes ? "during your turn, your opponents'" : 'all'} activated abilities cost {${s.n}} more (mana abilities do not)`, heartstone: (s = {}) => `activated abilities of creatures cost {${s.n}} less (at least one mana)`, altCostSub: (s = {}) => `you may pay ${s.cost} for ${s.sub} spells you cast instead of their mana cost`,
+    bodyguard: () => 'while this is untapped, damage from unblocked creatures to you is dealt to this instead',
+    crewLoyalty: () => 'you may crew this by removing a loyalty counter from a planeswalker you control',
+    pariahSelf: () => 'damage that would be dealt to you is dealt to this instead', flyersOnly: () => 'it can block only creatures with flying',
+    dyingTwice: () => 'abilities of your permanents that trigger on a creature dying trigger twice', manaTimes: (s = {}) => `${s.basic ? 'basic lands' : 'permanents'} you tap for mana make ${s.k === 2 ? 'twice' : 'three times'} as much`, lensFlare: () => 'lands with the same name as the exiled card make one more mana',
     foeToughness: (s = {}) => `your opponents' creatures have base toughness ${s.n}`, etbExtraAny: (s = {}) => `your ${(s.subs || ['chosen']).join(' and ')} creatures enter with an extra +1/+1 counter`, bigSpellsSafe: (s = {}) => `your spells with mana value ${s.min} or more can't be countered`, noneBlock: () => "creatures can't block",
     stripAll: () => 'creatures lose all their abilities', superAttached: (s = {}) => `what it enchants is ${s.sup || 'legendary or snow'}`, cantBlockPowerLE: (s = {}) => `can't block creatures with power ${s.n} or less`, attackShy: (s = {}) => `can't attack a player who has an untapped creature with power ${s.n} or more`, enchWake: () => 'other enchantments that are not Auras are creatures as big as their mana value', trinisphere: () => 'while this is untapped, every spell costs at least three mana',
     creSpellsSafe: () => "creature spells can't be countered", rainOfGore: () => 'a player whose own spell or ability would gain them life loses that much instead', loyaltyFlash: () => 'on the turn it enters, you may use its loyalty abilities at instant speed', specterPlay: () => 'you may play cards exiled with this', equipLess: (s = {}) => `your equip abilities cost {${s.n}} less`, pipLess: (s = {}) => `legendary spells you cast cost ${(s.pips || []).map((z) => `{${z}}`).join('')} less (coloured mana only)`, playExiledWith: () => 'you may play cards exiled with this, with mana of any color', // v1.177 (fixer B)

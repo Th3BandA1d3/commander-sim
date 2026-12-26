@@ -248,7 +248,7 @@ export const COUNT_RULES = [
   { id: 'aurasOnCreatures', label: 'Auras you control attached to creatures', example: "aura you control that's attached to a creature", re: /^auras? you control that's attached to a creature$/, count: (g, pl) => pl.battlefield.filter((c) => (c.def.subtypes || []).includes('aura') && c.attachedTo && g.isCreature(c.attachedTo)).length }, // v1.165: Sage's Reverie
   { id: 'hand', label: 'cards in your hand', example: 'card in your hand', re: /^cards? in (your|their controller's) hand$/, count: (g, pl) => pl.hand.length },
   { id: 'graveyard', label: 'cards (of a type) in your graveyard', example: 'creature card in your graveyard',
-    re: /^(.*?)cards? in your graveyard$/, ok: (m) => filterOk(m[1]), count: (g, pl, m) => pl.graveyard.filter((c) => g.cardMatchesText(c.def, m[1].trim())).length },
+    re: /^(.*?)cards? in your graveyard$/, ok: (m) => filterOk(m[1]), count: (g, pl, m) => pl.graveyard.filter((c) => g.cardMatchesText(c.def, m[1].trim().replace(/ and(?:\/or)? /g, ' or ') /* v1.178 (fixer B): "instant and sorcery cards" */)).length },
   // v1.165: Crackling Drake "the total number of instant and sorcery cards you own in exile and in your graveyard"
   { id: 'exileAndGy', label: 'cards (of a type) you own in exile and in your graveyard', example: 'instant and sorcery cards you own in exile and in your graveyard',
     re: /^(?:the )?(?:total number of )?(.*?)cards? you own in exile and in your graveyard$/, ok: (m) => filterOk(m[1].replace(/ and /g, ' or ')), count: (g, pl, m) => [...pl.exile.filter((c) => !c.isToken && (!c.owner || c.owner === pl)), ...pl.graveyard].filter((c) => g.cardMatchesText(c.def, m[1].trim().replace(/ and /g, ' or '))).length },
