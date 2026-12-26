@@ -3424,8 +3424,8 @@ export class Game {
     if (c.discardOf && !pl.hand.some((q) => q !== p && this.cardMatchesText(q.def, c.discardOf))) return false;
     if (c.revealColor && !pl.hand.some((q) => q.def.colors?.includes(c.revealColor))) return false;
     if (c.bounce?.n && pl.battlefield.filter((q) => this.sacMatches(q, c.bounce.filter)).length < c.bounce.n) return false;
-    if (c.mana && !(ab.effects?.some((e) => e.type === 'levelUp') ? planPayment(this, pl, this.abilityMana(p, ab, 'maybe'), 0, 0, { subtypes: ['@classlevel'] }) /* v1.177 */ : this.canAfford(pl, this.abilityMana(p, ab, 'maybe')))) return false;
-    if (!c.mana) { const tx = this.abilityMana(p, ab, 'maybe'); if (tx && !this.canAfford(pl, tx)) return false; } // v1.178 (fixer B)
+    if (c.mana && !(ab.effects?.some((e) => e.type === 'levelUp') ? planPayment(this, pl, this.abilityMana(p, ab, 'maybe'), 0, 0, { subtypes: ['@classlevel'] }) /* v1.177 */ : planPayment(this, pl, this.abilityMana(p, ab, 'maybe'), 0, 0, { artifact: this.isType(p, 'artifact') }) /* v1.178: artifact-only mana pays for abilities of artifacts */)) return false;
+    if (!c.mana) { const tx = this.abilityMana(p, ab, 'maybe'); if (tx && !planPayment(this, pl, tx, 0, 0, { artifact: this.isType(p, 'artifact') })) return false; } // v1.178 (fixer B)
     if (ab.effects?.some((e) => e.type === 'copySpell' && !e.who && !this.copyableSpells(e, pl).length)) return false; // v1.175: Slick Imitator
     if (c.fromGraveyard && p.zone !== 'graveyard') return false;
     if (c.exileNamed && !c.exileNamed.every((n) => pl.battlefield.some((x) => x.def.types.includes('artifact') && x.def.name.toLowerCase() === n))) return false;
@@ -4767,7 +4767,7 @@ export class Game {
     const c = ab.cost;
     if (c.mana || this.abilityMana(perm, ab, chosen)) { // v1.178 (fixer B): a tax on an ability without mana in its cost
       const hojo = pl.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'hojo')) && this.hojoApplies(pl, ab, chosen);
-      const plan = planPayment(this, pl, this.abilityMana(perm, ab, chosen), ax, 0, ab.effects?.some((e) => e.type === 'levelUp') ? { artifact: true, subtypes: ['@classlevel'] } : { artifact: true });
+      const plan = planPayment(this, pl, this.abilityMana(perm, ab, chosen), ax, 0, ab.effects?.some((e) => e.type === 'levelUp') ? { subtypes: ['@classlevel'] } : { artifact: this.isType(perm, 'artifact') });
       if (!plan) { this.log(`${pl.name} can't pay for ${perm.def.name}'s ability.`); return false; }
       await executePayment(this, pl, plan);
       if (hojo) pl.hojoTurn = this.turn;
@@ -9830,7 +9830,7 @@ export class Game {
           return;
         }
         if (!pool.length) return;
-        const pick = pl.isAI ? [...pool].sort((a2, b2) => (b2.owner !== pl) - (a2.owner !== pl) || (b2.def.isCreature - a2.def.isCreature) || b2.def.cmc - a2.def.cmc).slice(0, cnt) : await pl.ctrl.chooseCards(this, pl, { title: 'Exile a card from a graveyard', cards: pool, min: e.upTo ? 0 : 1, max: cnt, purpose: 'exile' });
+        const pick = pl.isAI ? [...pool].sort((a2, b2) => (b2.owner !== pl) - (a2.owner !== pl) || (b2.def.isCreature - a2.def.isCreature) || b2.def.cmc - a2.def.cmc).slice(0, cnt) : await pl.ctrl.chooseCards(this, pl, { title: 'Exile a card from a graveyard', cards: pool, min: e.upTo ? 0 : 1, max: cnt, purpose: 'exile', source });
         if (e.single && pick.length > 1) { const from = pick[0].owner; pick.splice(0, pick.length, ...pick.filter((c) => c.owner === from)); } // v1.158: "from a single graveyard" — the first card's
         for (const c of pick) { await this.moveCard(c, 'exile'); if (c.zone === 'exile' && source?.id) c.flags.exiledWith = source.id; if (c.zone === 'exile' && ctx.memo) (ctx.memo.exiled ||= []).push(c); this.lastExiledGy = c; this.lastAffected = c; this.log(`${c.def.name} is exiled from a graveyard.`); }
         return;

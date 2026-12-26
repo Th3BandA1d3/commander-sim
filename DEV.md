@@ -750,6 +750,14 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - New activation costs: "Discard a <type> card", "Reveal a <colour> card in your hand", "Return two <type>s you control".
 - Tests: tests/tokens.mjs "v1.156".
 
+## v1.178: Prototype, popular cards (sixth agent-team round)
+- Prototype (702.160, 718): a prototyped spell or permanent uses `sf.prototyped`; `protoBack(def)` gives the normal card back in every other zone. Copies stay prototyped. 19 of 21 cards; Warzone Duplicator and Forgefire Automaton are digital-only (perpetually, conjure) and stay Manual.
+- Ward costs that aren't mana (pay life, discard, sacrifice) are paid now, about 35 cards. A creature sacrificed as a spell's cost keeps its power (Fling, Thud, Life's Legacy, Momentous Fall). Manifest dread looks at two cards. "Can block only creatures with flying" is followed.
+- Mana for artifacts pays for abilities of artifacts only (`opts.artifact` in planPayment is set per ability).
+- Both fixers built some of the same cards; `manaTimes` is the one kept for doubled and tripled mana. Tests: "v1.178 joined".
+- Known gaps: triggered abilities that target a ward creature don't pay the new ward costs; any land pays {S}; Rocket-Powered Goblin Glider misreads "cast from your graveyard"; the Forge test data has no power/toughness for Spacecraft (Scryfall has them); Rings of Brighthearth doesn't copy equip or crew. "Outside the game" is always empty (Commander has no sideboard).
+- Checked in a real browser at phone size: casting Blitz Automaton as a prototype.
+
 ## v1.177: Battles, every Class level, popular cards (fifth agent-team round)
 - Battles (310): `counters.defense`, `flags.protector` (index in g.players), `guardOf(p)` = who defends a permanent (the protector for a battle, else its controller), `chooseProtector`. In combat a battle is `a.pw`, so check `a.pw.def.types.includes('battle')` where only planeswalkers are meant. Attack taxes, "attacks a player" triggers and Hellrider-style damage skip battles. At 0 defense the back is cast for free.
 - Card data: `defense` comes from Scryfall; tools/forge_import.mjs writes it too; a fallback table covers decks saved earlier.
