@@ -551,6 +551,25 @@ rule(/^target (opponent|player) chooses a creature they control$/, (m) => ({ typ
 rule(/^create a colorless artifact token named ([a-z]+) with "(.+)"$/, (m) => { const name = m[1][0].toUpperCase() + m[1].slice(1); const text = m[2].replace(/\bthis token\b/g, '~').replace(/^./, (z) => z.toUpperCase()).replace(/\.?$/, '.'); const d = makeDef({ name, type_line: 'Token Artifact', oracle_text: text, mana_cost: '', cmc: 0, colors: [], color_identity: [], keywords: [], oracle_id: `token:${name}` }, { noOverride: true }); return unhandledOf(d).length || !d.triggers.length ? null : { type: 'namedArt', name, text }; }); // Weapons Manufacturing
 rule(/^~ deals x plus (\d+) damage to you, where x is the number of creatures that died this way$/, (m) => ({ type: 'diedBurn', plus: +m[1] })); // Hellfire
 rule(/^~ deals damage to each creature and each player equal to the number of mountains put into a graveyard this way$/, () => ({ type: 'diedBurn', sub: 'mountain', all: true })); // Volcanic Eruption
+// batch 2
+rule(/^look at a card at random in (target (?:player|opponent))'s hand$/, (m) => ({ type: 'peekRandom', target: { playersOnly: true, ...(m[1].endsWith('opponent') ? { opponentOnly: true } : {}), count: 1 } })); // Urza's Bauble
+rule(/^if ~ is in your graveyard with a creature card directly above it, you may return ~ to your hand$/, () => ({ type: 'returnSelfGy', dest: 'hand', tapped: false, ask: true, cond: { k: 'gyDirect' } })); // Krovikan Horror
+rule(/^remove (target attacking(?: or blocking)? creature) from combat$/, (m) => { const t = parseTarget(m[1]); return t && { type: 'leaveCombat', target: t }; }); // Labyrinth of Skophos
+rule(/^all lands you control become (\d+)\/(\d+) creatures until end of turn$/, (m) => ({ type: 'landsWake', p: +m[1], t: +m[2] })); // Life // Death
+rule(/^create a (tapped )?mutavault token$/, (m) => ({ type: 'mutavault', tapped: !!m[1] })); // Mutable Explorer
+rule(/^this ability costs \{1\} less to activate for each (creature card in your graveyard|artifact you control|enchantment you control|creature you control|land you control)$/, (m) => ({ type: 'abilityCostLess', forEach: m[1] })); // Nemesis of Mortals
+rule(/^sacrifice it unless you sacrifice an? ([a-z]+)$/, (m) => (isSubtype(m[1]) ? { type: 'sacUnless', filter: m[1], sub: true } : null)); // Plant Elemental
+rule(/^(?:until end of turn, )?(target [a-z ]+?) gets (\+\d+\/\+\d+) for each (.+?) and gains ([a-z ,]+?)(?: until end of turn)?$/, (m) => (/until end of turn/.test(m[0]) && !/^other /.test(m[3]) && countable(m[3]) && kwList(m[4]).length ? ((r) => (r.unhandled.length ? null : r.effects))(parseEffectText(`Until end of turn, ${m[1]} gains ${m[4]} and gets ${m[2]} for each ${m[3]}.`)) : null)); // King Harald's Revenge
+rule(/^distribute (two|three|four) \+1\/\+1 counters among up to (two|three|four) target creatures( you control)?$/, (m) => ({ type: 'distribute', n: wordToNum(m[1]), target: { types: ['creature'], controller: m[3] ? 'you' : null, count: wordToNum(m[2]), upTo: true } })); // Court of Garenbrig
+rule(/^the next time an artifact source of your choice would deal damage to you this turn, prevent that damage$/, () => ({ type: 'copShield', color: 'art' })); // Circle of Protection: Artifacts
+rule(/^put a loyalty counter on each (white |blue |black |red |green )?planeswalker you control$/, (m) => ({ type: 'counters', n: 'a', kind: `loyalty`, who: 'group', filter: { types: ['planeswalker'], controller: 'you', ...(m[1] ? { color: COLOR_WORDS[m[1].trim()] } : {}) } })); // Chandra, Acolyte of Flame
+rule(/^return a creature card put into a graveyard this way to the battlefield under your control$/, () => ({ type: 'returnDied' })); // Zero Point Ballad
+rule(/^choose a creature you control$/, () => ({ type: 'theyPick', me: true })); // Final Showdown
+rule(/^any player may activate this ability but only during any upkeep step$/, () => ({ type: 'anyPlayerMay', upkeep: true })); // Armageddon Clock
+rule(/^if it entered from your graveyard or you cast it from your graveyard, exile it$/, () => ({ type: 'exileSelfDid' })); // Archfiend's Vessel (a token made "if you do" waits for it: see the didIt condition in parseTriggerWhole)
+rule(/^if the amount of mana spent to cast that spell is greater than ~'s power, (put a \+1\/\+1 counter on ~)$/, (m) => withCond(parseOne(m[1]), { k: 'spentOverPower' })); // Liberator
+rule(/^any number of target players each mill cards equal to the number of cards in their graveyard$/, () => ({ type: 'millOwnGy', target: { playersOnly: true, count: 8, upTo: true } })); // Riverchurn Monument
+rule(/^target creature loses all creature types until end of turn$/, () => [{ type: 'pump', p: '+0', t: '+0', keywords: [], target: parseTarget('target creature') }, { type: 'noTypes' }]); // Amoeboid Changeling
 // ---- v1.180 (fixer A: effects) ----
 // ---- v1.179 (fixer B, part 4) ----
 rule(/^if ~ would deal damage to a creature, that damage can't be prevented or dealt instead to another permanent or player$/, () => ({ type: 'sureMark' })); // Lava Burst
@@ -4684,6 +4703,7 @@ export const KW_EXPAND = [
   [/^afflict (\d+)$/, (m) => `Whenever ~ becomes blocked, defending player loses ${m[1]} life.`],
   [/^graft (\d+)$/, (m) => `~ enters with ${m[1]} +1/+1 counters on it.\nWhenever another creature enters, you may move a +1/+1 counter from ~ onto it.`],
   [/^unearth ((?:\{[^}]+\})+)$/, (m) => `${m[1].toUpperCase()}: Unearth ~. Activate only as a sorcery.`],
+  [/^(embalm|eternalize)\s*[—-]\s*((?:\{[^}]+\})+), discard a card$/, (m) => `${m[2].toUpperCase()}, Discard a card, Exile ~ from your graveyard: ${m[1] === 'embalm' ? 'Embalm' : 'Eternalize'} ~. Activate only as a sorcery.`], // v1.180 (fixer A): Sunscourge Champion
   [/^(embalm|eternalize) ((?:\{[^}]+\})+)$/, (m) => `${m[2].toUpperCase()}, Exile ~ from your graveyard: ${m[1] === 'embalm' ? 'Embalm' : 'Eternalize'} ~. Activate only as a sorcery.`],
   [/^scavenge ((?:\{[^}]+\})+)$/, (m) => `${m[1].toUpperCase()}, Exile ~ from your graveyard: Scavenge ~ onto target creature. Activate only as a sorcery.`],
   [/^ingest$/, () => "Whenever ~ deals combat damage to a player, that player exiles the top card of their library."],
@@ -5270,7 +5290,7 @@ export function parseAbilities(def) {
     if ((m = /^if a spell you control would deal damage to an opponent, prevent that damage\. (create an? .+? token(?: with [a-z, ]+)?) for each 1 damage prevented this way\.?$/.exec(lower))) { const f = [parseOne(m[1])].flat(); if (f.length === 1 && f[0]?.type === 'token') { def.statics.push({ kind: 'spellDmgPrevent', text: raw }); def.triggers.push({ on: [{ event: 'spellDmgPrevented', scope: 'you' }], optional: false, oncePerTurn: false, effects: [{ ...f[0], n: 'x', xCount: '@amount' }], unhandled: [], text: raw }); continue; } }
     // Triggers
     const trig = parseTrigger(stripReminder(para).replace(/^[A-Z][a-z'!]+(?: [a-zA-Z0-9'!]+)*(?: \([^)]*\))?\s+—\s+/, ''));
-    if (trig?.effects?.some((e) => e.type === 'returnSelfGy' && e.cond?.k === 'gyAbove')) for (const o of trig.on) o.fromGy = true; // v1.177 (fixer A): Nether Shadow
+    if (trig?.effects?.some((e) => e.type === 'returnSelfGy' && (e.cond?.k === 'gyAbove' || e.cond?.k === 'gyDirect'))) for (const o of trig.on) o.fromGy = true; // v1.177 (fixer A): Nether Shadow
     if (trig?.on) for (const o of trig.on) if (o.event === 'etb' && o.subtype && o.types?.length === 1 && o.types[0] === 'creature' && /^(?:aura|equipment|vehicle|saga|shrine|curse|clue|food|treasure|blood)$/.test(o.subtype)) o.types = []; // v1.177 (fixer A): "an Aura you control enters" isn't about creatures (Light-Paws)
     if (trig) { def.triggers.push({ ...trig, text: raw }); continue; }
     // Static buffs
@@ -5488,6 +5508,8 @@ function parseTriggerWhole(p) {
   let m;
   if ((m = /^whenever one or more creatures you control (?:each )?with power greater than its base power deals? combat damage to a player, (.+)$/.exec(l))) return trig({ event: 'combatDamageOnce', scope: 'you', types: ['creature'], pumped: true }, m[1]); // v1.177 (fixer B): Kutzil
   // ---- v1.180 (fixer A: triggers) ----
+  if ((m = /^when ~ enters, (if it entered from your graveyard or you cast it from your graveyard, exile it)\. if you do, (create an? .+)$/.exec(l))) { const t = trig({ event: 'etb', self: true }, m[1]); const k = withCond(parseOne(m[2]), { k: 'didIt' }); return t && k ? { ...t, effects: [...t.effects, ...k], text: p } : null; } // Archfiend's Vessel
+  if (/^at the beginning of each of your main phases, if you haven't added mana with this ability this turn, you may add x mana of any one color, where x is the number of islands target opponent controls$/.test(l)) return { on: [{ event: 'main1', scope: 'you' }, { event: 'main2', scope: 'you' }], optional: false, oncePerTurn: false, effects: [{ type: 'carpet', target: { playersOnly: true, opponentOnly: true, count: 1 } }], unhandled: [], text: p }; // Carpet of Flowers
   if (/^when ~ dies, you may cast it from your graveyard as an adventure until the end of your next turn$/.test(l)) return trig({ event: 'dies', self: true }, l.replace(/^when ~ dies, /, '')) && { ...trig({ event: 'dies', self: true }, l.replace(/^when ~ dies, /, '')), optional: false }; // a permission: nothing to ask yet
   if ((m = /^whenever an opponent is dealt combat damage by one or more creatures you control, (.+)$/.exec(l))) return trig({ event: 'combatDamageOnce', scope: 'you', types: ['creature'], toOpp: true }, m[1]); // Lolth's emblem
   // ---- v1.179 (fixer B, part 4) ----
@@ -6082,6 +6104,7 @@ export function grantedAbilities(text) {
   try {
     const d = makeDef({ name: 'Granted ability', oracle_text: t, type_line: 'Creature', mana_cost: '', cmc: 0, colors: [], color_identity: [], keywords: [], power: '0', toughness: '0', legalities: {} }, { noOverride: true });
     const un = [...(d.unhandledStatic || []), ...d.triggers.flatMap((x) => x.unhandled || []), ...d.activated.flatMap((x) => x.unhandled || [])];
+    if (d.mana.some((q) => q.dynamic === '@ownColors' && /colou?rs\b.*\. ?(?:spend|activate)/i.test(q.text || ''))) un.push(t); // v1.180 (fixer A): Tazri, Stalwart Survivor has limits that aren't read
     if (!un.length && !d.spell && (d.triggers.length || d.activated.length || d.mana.length || d.statics.length)) out = { triggers: d.triggers, activated: d.activated, mana: d.mana, keywords: d.statics.filter((x) => x.kind === 'selfKeyword').flatMap((x) => x.keywords), statics: d.statics.filter((x) => x.kind !== 'selfKeyword'), text: t };
   } catch { out = null; }
   grantCache.set(t, out);
@@ -6148,6 +6171,9 @@ function parseStatic(l) {
   // ---- v1.179 (fixer B, part 4) ----
   if (/^whenever a time counter is removed from ~ while it's exiled, draw a card$/.test(l)) return { kind: 'timeOffDraw' }; // Aeon Chronicler
   // ---- v1.180 (fixer A: statics) ----
+  if ((m = /^equipment you control have equip ([a-z]+) (\{\d+\})$/.exec(l)) && isSubtype(m[1])) return { kind: 'grantEquip', cost: m[2], sub: m[1] }; // Syr Gwyn
+  if ((m = /^(instant and sorcery|creature|artifact|enchantment|noncreature) spells you cast cost \{1\} less to cast for each ([a-z]+) counter on ~$/.exec(l))) return { kind: 'costReduce', filter: m[1].replace(' and ', ' or '), n: 1, perCounter: m[2] }; // Mindsplice Apparatus
+  if ((m = /^([a-z]+) spells you cast cost ((?:\{[wubrg]\})+) less to cast\. this effect reduces only the amount of colored mana you pay$/.exec(l)) && isSubtype(m[1])) return { kind: 'pipLessSub', sub: m[1], pips: m[2].toUpperCase().match(/[WUBRG]/g) }; // Ragemonger
   if (/^all damage is dealt as though its source had wither$/.test(l)) return { kind: 'allWither' }; // Everlasting Torment
   if ((m = /^(?:chroma — )?each creature you control gets \+1\/\+1 for each (white|blue|black|red|green) mana symbol in its mana cost$/.exec(l))) return { kind: 'anthem', filter: { types: ['creature'], controller: 'you' }, p: 1, t: 1, keywords: [], perPip: COLOR_WORDS[m[1]] }; // Light from Within
   if (/^at the beginning of enchanted player's first upkeep each turn, that player gets an additional upkeep step after this step$/.test(l)) return { kind: 'extraUpkeep' }; // Paradox Haze
