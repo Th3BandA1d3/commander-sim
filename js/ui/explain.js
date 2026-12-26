@@ -537,6 +537,7 @@ const E = {
   brume: (e) => `each player loses ${e.k} life for each attacking creature they control`,
   hordeLoot: () => 'you may draw a card for each opponent hit, then discard as many', madHex: () => 'roll a six-sided die, deal that much damage to that player, then move this to another opponent at random', blackReveal: () => 'reveal any number of black cards from your hand: the creature gets -1/-1 for each', mindseek: (e) => `an opponent mills ${e.n} cards; you may cast an instant or sorcery among them for free`,
   cruelUpkeep: (e) => `that player sacrifices a creature or planeswalker, or loses ${e.n} life if they have none`, dakra: () => 'each player reveals their top card; you choose: all into graveyards, or each player draws a card',
+  hurtBack: () => 'it deals that much damage to any target',
   noSearchTurn: () => "players can't search libraries this turn", // v1.180 (fixer B)
   atEnd: (e) => e.ifAttacked ? 'destroy it at the next end step if it attacked this turn' : `${e.act === 'exile' ? 'exile' : 'sacrifice'} it at ${e.eoc ? 'end of combat' : 'the next end step'}`,
   // ---- v1.176 (fixer A) ----

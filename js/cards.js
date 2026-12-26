@@ -3296,6 +3296,7 @@ WHOLE.push([/^target opponent mills (\w+) cards\. you may cast an instant or sor
 rule(/^prevent all damage that would be dealt this turn to another target creature with a \+1\/\+1 counter on it$/, () => { const t = parseTarget('another target creature with a +1/+1 counter on it'); return t ? { type: 'pump', p: '+0', t: '+0', keywords: ['nodmgto'], target: t } : null; }); // Kurbis, Harvest Celebrant
 rule(/^untap that creature and remove it from combat$/, () => ({ type: 'untapRemoveCombat', ofSubject: true })); // Gustcloak Savior
 WHOLE.push([/^each player reveals the top card of their library\. you may put the revealed cards into their owners' graveyards\. if you don't, each player draws a card\.?$/i, () => [{ type: 'dakra' }]]); // Dakra Mystic
+rule(/^when a creature dealt damage this way dies this turn, create a 1\/1 black skeleton creature token with "\{b\}: regenerate ~\.?"$/, () => ({ type: 'onDieAct', act: 'skel' })); // v1.180 (fixer B): Skeletonize
 rule(/^at the beginning of the next end step, destroy that creature if it attacked this turn$/, () => ({ type: 'atEnd', act: 'destroy', onPrev: true, ifAttacked: true })); // v1.180 (fixer B): Berserk
 rule(/^players can't search libraries this turn$/, () => ({ type: 'noSearchTurn' })); // v1.180 (fixer B): Shadow of Doubt
 rule(/^destroy that creature at the beginning of the next end step$/, () => ({ type: 'atEnd', act: 'destroy', onPrev: true }));
@@ -5644,6 +5645,8 @@ function parseTriggerWhole(p) {
   // ---- v1.180 (fixer B, part 8) ----
   if ((m = /^at the beginning of enchanted player's upkeep, that player sacrifices a creature or planeswalker\. if the player can't, they lose (\d+) life$/.exec(l))) return { on: [{ event: 'upkeep', scope: 'any', enchantedP: true }], optional: false, oncePerTurn: false, effects: [{ type: 'cruelUpkeep', n: +m[1] }], unhandled: [] }; // Cruel Reality
   if ((m = /^whenever ~ deals damage to an opponent, you draw a card and that opponent discards (a|two) cards?$/.exec(l))) return trig({ event: 'dealsDamagePlayer', self: true, toOpp: true }, `you draw a card. That player discards ${m[1]} card${m[1] === 'a' ? '' : 's'}`); // Fungal Shambler
+  // ---- v1.180 (fixer B, part 9) ----
+  if (/^whenever equipped creature is dealt damage, it deals that much damage to any target$/.test(l)) { const t = parseEffectText('~ deals 1 damage to any target.').effects[0]?.target; return t ? { on: [{ event: 'dealtDamage', attached: true }], optional: false, oncePerTurn: false, effects: [{ type: 'hurtBack', target: t }], unhandled: [] } : null; } // Blazing Sunsteel
   // Jocasta: returns from the graveyard tapped and attacking when your commander attacks.
   if ((m = /^whenever you attack with your commander, if ~ is in your graveyard, (?:you may )?return (?:it|~) to the battlefield tapped and attacking$/.exec(l))) return { on: [{ event: 'attacks', scope: 'you', commander: true, fromGy: true }], optional: true, oncePerTurn: false, effects: [{ type: 'returnSelfAttacking' }], unhandled: [] };
   if ((m = /^whenever an opponent draws their second card each turn, (.+)$/.exec(l))) return trig({ event: 'draw', scope: 'opponent', nth: 2 }, m[1]);
