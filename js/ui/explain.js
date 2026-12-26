@@ -151,6 +151,7 @@ export function explainCond(c) {
     pairedSoulbond: 'it is paired with a creature that has soulbond', dethrone: 'it attacks the player with the most life or tied for most (dethrone)',
     coalition: 'you control a land of each basic type and a creature of each color', // v1.178 (fixer B)
     oppMoreCre: `an opponent controls at least ${c.n} more creatures than you`, oppNonbasic: 'an opponent controls a nonbasic land', // v1.178 (fixer B)
+    noOthers: `you control no other ${c.what}s`, // v1.179 (fixer B, part 2)
     foeHandMax: `an opponent has ${c.n || 'no'}${c.n ? ' or fewer' : ''} cards in hand`, colorPerm: 'someone controls a permanent of that color', notThatTurn: "it isn't that player's turn", landsBoth: `an opponent controls a ${c.opp} and you control a ${c.you}`, oppCastColor: 'an opponent cast a spell of that color this turn', // v1.178 (fixer B)
     bfSub: `there are ${c.min} or more ${c.sub}s on the battlefield`, // v1.178 (fixer B)
     creOnBf: `there are ${c.min} or more creatures on the battlefield`, exiledTypes: `there are ${c.min} or more card types among cards exiled with this`, modifiedDied: 'a modified creature died under your control this turn', castTreasure: 'mana from a Treasure was spent to cast it', // v1.177 (fixer B)
@@ -559,6 +560,8 @@ const E = {
   stageCopy: () => 'this land becomes a copy of the target land and keeps this ability', unblockedBase: (e) => `each unblocked creature has base power and toughness ${e.p}/${e.t} until end of turn`, becomeSub: (e) => `${e.self ? 'this' : describeTarget(e.target)} becomes a ${e.p}/${e.t} ${e.sub}${e.lose ? ' without its abilities' : ''}${e.keywords?.length ? ` with ${e.keywords.join(', ')}` : ''} until end of turn`,
   tokenBlocks: () => 'create a token that blocks that creature', exileWithAuras: () => 'exile the target creatures and all Auras on them', bounceWithAuras: () => "return the target creature and your Auras on it to their owner's hand", cloneLegion: () => 'create a token copy of each creature the target player controls',
   // ---- v1.177 (fixer B) ----
+  // ---- v1.179 (fixer B, part 2) ----
+  othersDraw: (e) => `each player other than that one draws ${e.n === 1 ? 'a card' : `${e.n} cards`}`, pumpSubs: (e) => `your ${e.subs.join('s and ')}s get +${e.p}/+${e.t} until end of turn`, lifeHalfStart: () => 'your life total becomes half your starting life total, rounded up', youProtColor: () => 'choose a color: you have protection from it until end of turn',
   // ---- v1.178 (fixer B, part 2) ----
   tapLandsOf: () => 'tap all lands of the chosen player',
   gyAttachTo: () => 'return this from your graveyard to the battlefield attached to that creature', stealAllEnch: () => 'you gain control of all enchantments', // v1.178 (fixer B, part 3)
@@ -782,6 +785,7 @@ export const EVENTS = {
   outlasted: "its outlast ability is activated", emergeSac: 'it is sacrificed for emerge', // v1.161
   blocks: 'blocks', blocked: 'becomes blocked', blockedBy: 'becomes blocked by a creature (once for each blocker)', draw: 'a card is drawn', gainLife: 'life is gained', loseLife: 'life is lost', boast: 'you activate a boast ability', sacrificed: 'a permanent is sacrificed', youAttack: 'you attack', landfall: 'a land enters',
   championed: 'a card is championed with it', // v1.178 (fixer B)
+  renownNow: 'it becomes renowned', // v1.179 (fixer B)
   loyaltyOff: 'loyalty counters are removed from it', // v1.178 (fixer B)
   pwAttacked: 'an opponent attacks a planeswalker you control', creSpellTargeted: 'your creature spell becomes a target', foeAttacked: 'one of your opponents is attacked', selfPrevented: 'damage to it is prevented', classLevel: 'reaches that level', oppsAttacked: 'one or more of your opponents are attacked', // v1.177 (fixer B)
   playerOut: 'a player loses the game', crews: 'crews a Vehicle', // v1.176 (fixer B)
@@ -854,6 +858,7 @@ export function explainStatic(st) {
     exileBurned: () => 'a creature dealt damage this turn by a source you controlled is exiled instead of dying',
     // ---- v1.178 (fixer B) ----
     copyMyAbility: () => 'when you use an ability that is not a mana ability, you may pay {2} to copy it', grafted: () => 'when this comes off a permanent, that permanent is sacrificed', manaFades: () => 'mana you would lose becomes colorless instead', loyaltyTwice: () => 'you may use the loyalty abilities of each of your planeswalkers twice a turn', actTaxAll: (s = {}) => `${s.foes ? "during your turn, your opponents'" : 'all'} activated abilities cost {${s.n}} more (mana abilities do not)`, heartstone: (s = {}) => `activated abilities of creatures cost {${s.n}} less (at least one mana)`, altCostSub: (s = {}) => `you may pay ${s.cost} for ${s.sub} spells you cast instead of their mana cost`,
+    tgtWall: (s = {}) => `${s.attached ? 'what it enchants' : 'this'} can't be the target of ${[s.spells && 'spells', s.abilities && 'abilities'].filter(Boolean).join(' or ')}${s.opp ? ' of your opponents' : ''}`, ownAttackTax: (s = {}) => `the enchanted creature can't attack unless its controller pays {${s.n}}`, auraNoAttack: () => "creatures enchanted by your Auras can't attack you", dmgMinus: (s = {}) => (s.spell ? 'damage from spells is reduced by 1' : 'each damage to your creatures is reduced by 1'), youProtName: () => 'you have protection from the chosen card name', // v1.179 (fixer B, part 2)
     bodyguard: () => 'while this is untapped, damage from unblocked creatures to you is dealt to this instead',
     crewLoyalty: () => 'you may crew this by removing a loyalty counter from a planeswalker you control',
     pariahSelf: () => 'damage that would be dealt to you is dealt to this instead', flyersOnly: () => 'it can block only creatures with flying',
