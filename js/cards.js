@@ -531,6 +531,13 @@ rule(/^prevent all damage that sources of the color of your choice would deal th
 rule(/^prevent all damage (?:an? )?(?:(white|blue|black|red|green) )?source of your choice would deal this turn$/, (m) => ({ type: 'muteSource', color: m[1] ? COLOR_WORDS[m[1]] : undefined })); // Burrenton Forge-Tender
 rule(/^prevent all damage that would be dealt to you this turn by a source of your choice$/, () => ({ type: 'muteSource', toYou: true })); // Consulate Surveillance
 
+// ---- v1.174 (fixer B, part 3) ----
+rule(/^~ can't be blocked this turn except by creatures with haste$/, () => ({ type: 'pump', p: '+0', t: '+0', keywords: ['evadeOnly:haste'], who: 'self' })); // Gingerbrute
+rule(/^creatures you control with defender can attack this turn as though they didn't have defender$/, () => ({ type: 'wallsMarch' })); // Wakestone Gargoyle
+rule(/^each opponent skips their next untap step$/, () => ({ type: 'oppsSkipUntap' })); // Brine Elemental
+rule(/^(?:you may )?change ~'s base power and toughness to that creature's power and toughness until end of turn$/, () => ({ type: 'mimicBase' })); // Eldrazi Mimic
+rule(/^(?:you may )?discard your hand and draw cards equal to the damage dealt to target opponent this turn$/, () => ({ type: 'hoardDraw', target: { playersOnly: true, opponentOnly: true, count: 1, types: [] } })); // Knollspine Dragon
+rule(/^(?:you may )?add an amount of \{c\} equal to the number of creatures you control that share a creature type with it$/, () => ({ type: 'echoMana' })); // Mana Echoes
 // ---- v1.174 (fixer B, part 2) ----
 rule(/^each player may put an artifact, creature, enchantment, or land card from their hand onto the battlefield$/, () => ({ type: 'eachPut', what: ['artifact', 'creature', 'enchantment', 'land'], who: 'each' })); // Show and Tell
 rule(/^each opponent may put a (legendary )?creature card from their hand onto the battlefield$/, (m) => ({ type: 'eachPut', what: ['creature'], legendary: !!m[1], who: 'eachOpponent' })); // Iwamori
