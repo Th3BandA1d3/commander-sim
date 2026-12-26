@@ -285,6 +285,7 @@ export const GUIDE = [
       <li><b>Theme:</b> Dark, Light, or Custom. Custom lets you pick your own colours, or start from a ready-made preset.</li>
       <li><b>Playmat:</b> the table your cards sit on.</li>
       <li><b>Card sleeves:</b> the colour on the back of your cards. Each opponent gets a different colour, so you can tell whose cards are whose.</li>
+      <li><b>Holiday looks:</b> around big US holidays the home screen gets decorations, a holiday playmat you can choose to use, and a challenge. It all goes away by itself afterwards. Turn it off here if you don't want it.</li>
       <li><b>Animations:</b> turn off to make games faster. <b>Shuffle animation</b> is the card-shuffling effect; it's also off when Animations are off.</li>
       <li><b>Show card art:</b> turn off to show cards without pictures and use less mobile data.</li>
       <li><b>Flip-book view:</b> turn off if you'd rather see decks and binders as a plain list.</li>

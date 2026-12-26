@@ -1,3 +1,4 @@
+import { HOLIDAYS, holidayOn } from './holidays.js';
 // Achievements: small goals checked at the end of each game. Stored per device.
 const KEY = 'edhsim.ach.v1';
 
@@ -24,6 +25,8 @@ export const ACHIEVEMENTS = [
   { id: 'recast', icon: '🔁', name: 'Persistent leader', desc: 'Cast your commander three times in one game.', test: (c) => Object.values(c.me.commanderCasts || {}).some((n) => n >= 3) },
   { id: 'regular', icon: '🎲', name: 'Regular', desc: 'Play 10 games.', test: (c) => c.gamesPlayed >= 10 },
   { id: 'veteran', icon: '🎖️', name: 'Veteran', desc: 'Play 50 games.', test: (c) => c.gamesPlayed >= 50 },
+  // v1.175: one challenge for each holiday look; it can only be earned on the real days.
+  ...HOLIDAYS.map((x) => ({ ...x.challenge, test: (c) => c.won && !c.goldfish && holidayOn(c.now || new Date())?.id === x.id })),
 ];
 const kills = (c) => c.g.stats.kills.filter((k) => k.by === c.me.index && k.p !== c.me.index);
 const tokens = (c) => c.g.stats.tokens?.[c.me.index] || 0;

@@ -11,6 +11,8 @@ import { AIController } from '../ai.js';
 import { snapshot, restoreInto, gameFromSnapshot, writeSave, clearSave, unstickSnapshot, writePvp, readPvp, clearPvp } from '../save.js';
 import { addHistory, listHistory } from '../storage.js';
 import { checkAchievements } from '../achievements.js';
+import { activeHoliday, tableLook } from '../holidays.js';
+import { winEffect } from './holifx.js';
 import { roles } from '../analysis.js';
 import { devOn, devUnlocked, recordFound, checkDevCode, cardOverride, APP_VERSION } from '../devfixes.js';
 import { fixEditor, devUnlock, cardLab } from './devui.js';
@@ -79,7 +81,7 @@ export class GameView {
       this.resumed = true;
     } else {
       const sleeves = Object.values(SLEEVES).filter((c) => c !== SLEEVES[settings.sleeve]);
-      players.forEach((p, i) => { if (!p.isAI) { if (!p.ctrl?.remote) p.ctrl = this.human; p.sleeve = SLEEVES[settings.sleeve] || SLEEVES.gold; } else p.sleeve = p.color || sleeves[(i - 1) % sleeves.length]; });
+      players.forEach((p, i) => { if (!p.isAI) { if (!p.ctrl?.remote) p.ctrl = this.human; p.sleeve = tableLook(settings).sleeve || SLEEVES[settings.sleeve] || SLEEVES.gold; } else p.sleeve = p.color || sleeves[(i - 1) % sleeves.length]; });
       if (this.watch) players.forEach((p) => { p.ctrl = watchProxy(p.ctrl, this); });
       this.game = new Game({ players, settings: { autoCommandZone: settings.autoCommandZone, mulligan: settings.mulligan || 'commander', ...(settings.testSetup ? { testSetup: settings.testSetup } : {}), ...(settings.stacked ? { stacked: settings.stacked } : {}) }, io });
       this.game.players.forEach((pl, i) => { pl.sleeve = players[i].sleeve; });
@@ -550,7 +552,7 @@ export class GameView {
       keep.set(`${seat}|${scrollKey(el)}`, [el.scrollLeft, el.scrollTop]);
     });
     this.root.innerHTML = `
-      <div class="board" data-mat="${h(this.settings.playmat || 'felt')}">
+      <div class="board" data-mat="${h(tableLook(this.settings).mat)}">
         <div class="topbar">
           <button class="icon" data-ui="menu" aria-label="Menu">☰</button>
           <div class="phases">${phaseBar}</div>
@@ -1776,6 +1778,7 @@ export class GameView {
       <ul class="results">${rows}</ul>
       ${gl ? `<div class="gauntlet-result ${gl.outcome}"><b>${({ next: `Round ${this.gauntlet.round + 1} won! +${gl.points} points`, champion: `🐉 Gauntlet champion! +${gl.points} points`, retry: 'Round lost — one second chance used. You can replay this round.', out: 'Round lost — the gauntlet run is over.' })[gl.outcome] || ''}</b><small>Gauntlet score: ${gl.run?.score ?? 0}</small></div>` : ''}
       <div class="acts">${gl ? `<button class="btn go" data-k="home">${gl.outcome === 'next' ? 'Next round' : gl.outcome === 'retry' ? 'Back to the gauntlet' : 'See the result'}</button>` : '<button class="btn go" data-k="again">Rematch</button><button class="btn ghost" data-k="home">Home</button>'}<button class="btn ghost" data-k="stay">Look at the board</button></div>`, { dismissable: false, tall: true });
+    if (w === me && !this.wonFx) { this.wonFx = true; winEffect(activeHoliday(this.settings), this.settings); } // v1.175
     s.el.addEventListener('click', (e) => {
       const b = e.target.closest('[data-k]'); if (!b) return;
       if (b.dataset.k === 'share') { shareRecap(rc.text); return; }
