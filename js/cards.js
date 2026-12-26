@@ -537,6 +537,8 @@ rule(/^return (?:it|~) to the battlefield transformed under its owner's control$
 rule(/^tap all lands your opponents control$/, () => ({ type: 'tapOppLands' })); // Shiva, Warden of Ice
 rule(/^~ deals (\d+) damage to each opponent and each planeswalker they control$/, (m) => ({ type: 'burnOppsPw', k: +m[1] })); // Kumano Faces Kakkazan
 rule(/^when you cast your next creature spell this turn, that creature enters with an additional \+1\/\+1 counter on it$/, () => ({ type: 'nextCreMore' })); // Kumano Faces Kakkazan
+rule(/^until end of turn, target attacking creature gets \+(\d+)\/\+(\d+) for each other attacking creature and gains ([a-z ]+)$/, (m) => { const k = kwList(m[3]); const r = parseEffectText(`Target attacking creature gets +${m[1]}/+${m[2]} until end of turn for each other attacking creature.`); return k.length && r.effects.length === 1 && !r.unhandled.length ? r.effects.map((e) => ({ ...e, keywords: k, xCount: '@attackersLess1' })) : null; }); // Paladin Class
+rule(/^up to one other target creature has base power and toughness (\d+)\/(\d+) until end of turn$/, (m) => ({ type: 'setBase', p: +m[1], t: +m[2], target: { types: ['creature'], controller: null, count: 1, upTo: true, other: true } })); // Chrome Host Hulk
 rule(/^gain control of all ([a-z]+) tokens$/, (m) => (isSubtype(m[1]) ? { type: 'takeTokens', sub: m[1] } : null)); // Echo of Death's Wail
 rule(/^a creature dealt damage this way can't block this turn$/, () => ({ type: 'noBlockPrev' })); // Ballista Wielder
 rule(/^each player dealt damage this way gets an (emblem with ".+")$/, (m) => { const r = parseEffectText(`You get an ${m[1]}.`); return !r.unhandled.length && r.effects.length === 1 && r.effects[0].type === 'emblem' ? { type: 'burnedGet', fx: r.effects[0] } : null; }); // Chandra, Roaring Flame
@@ -1736,6 +1738,9 @@ const WHOLE = [
   [/^(?:you may )?sacrifice any number of (other )?(creatures|artifacts|lands|permanents)\. if you do, draw that many cards\.?$/i, (m) => [{ type: 'sacManyDraw', other: !!m[1], what: m[2].toLowerCase().slice(0, -1) }]], // Sephiroth, One-Winged Angel
   [/^(create .+? token(?: with [a-z ]+)?) and (put an? ([a-z]+) counter on ~)\. then if there are (two|three|four|five) or more \3 counters on it, remove those counters and transform it\.?$/i, (m) => { const r = parseEffectText(`${m[1]}.`), q = parseEffectText(`${m[2][0].toUpperCase()}${m[2].slice(1)}.`); return r.unhandled.length || q.unhandled.length ? null : [...r.effects, ...q.effects, { type: 'fullTurn', kind: m[3].toLowerCase(), k: wordToNum(m[4].toLowerCase(), 3) }]; }], // Edgar Markov's Coffin
   [/^target opponent reveals their hand\. you may choose a nonland card from it\. if you do, that player discards that card, then draws a card\.?$/i, () => [{ type: 'handPick', who: 'target', filter: 'nonland', dest: 'graveyard', may: true, gy: false, target: { playersOnly: true, opponentOnly: true, count: 1 } }, { type: 'draw', n: 'a', who: 'prevPlayer', cond: { k: 'didIt' } }]], // Revealing Eye
+  [/^(mill \w+ cards?), then (you may exile an? [a-z]+ card from your graveyard\. if you do, .+)$/i, (m) => { const r = parseEffectText(`${m[1]}.`), q = parseEffectText(m[2][0].toUpperCase() + m[2].slice(1)); return r.unhandled.length || q.unhandled.length ? null : [...r.effects, ...q.effects]; }], // Trystan, Penitent Culler
+  [/^create a tapped and attacking token that's a copy of (?:it|~)\. put a \+1\/\+1 counter on that token for each \+1\/\+1 counter on ~\. sacrifice that token at the beginning of the next end step\.?$/i, () => [{ type: 'twinAttack' }, { type: 'atEnd', act: 'sacrifice', onCreated: true }]], // Furnace-Blessed Conqueror
+  [/^(?:[a-z ]+ — )?put a \+1\/\+1 counter on each (other )?creature you control\. those creatures gain ([a-z ,]+?) until end of turn\.?$/i, (m) => { const k = kwList(m[2].toLowerCase()); const r = parseEffectText(`Put a +1/+1 counter on each ${m[1] || ''}creature you control.`); return k.length && !r.unhandled.length ? [...r.effects, { type: 'pump', p: '+0', t: '+0', keywords: k, who: 'group', filter: { types: ['creature'], controller: 'you', ...(m[1] ? { other: true } : {}) } }] : null; }], // Bahamut, Warden of Light
   [/^unattach ~, then transform it\.?$/i, () => [{ type: 'unattachTurn' }]], // Elbrus
   [/^(?:you may )?exile a card from a graveyard\. if a (creature|land) card was exiled this way, (put an? .+ counter on ~)\.?$/i, (m) => { const r = parseEffectText(m[2][0].toUpperCase() + m[2].slice(1) + '.'); return r.unhandled.length ? null : [{ type: 'nibbleGy', what: m[1].toLowerCase() }, ...r.effects.map((e) => ({ ...e, cond: { k: 'didIt' } }))]; }], // Deathbonnet Hulk
   [/^look at the top card of your library\. you may reveal that card and put it into your hand\. if you do, you lose life equal to its mana value\.?$/i, () => [{ type: 'topForLife' }]], // Sorin the Mirthless
@@ -3871,6 +3876,7 @@ function parseActivatedCost(costStr) {
   const extra = (p) => { let q;
     if ((q = /^pay ((?:\{e\})+)$/i.exec(p))) return more({ pay: 'energy', n: q[1].length / 3 });
     if ((q = new RegExp(`^pay ${NW} \\{e\\}$`, 'i').exec(p))) return more({ pay: 'energy', n: num(q[1]) });
+    if ((q = /^craft exile (?:(two|six|one or more) )?([a-z]+?)s?$/i.exec(p))) return more({ pay: 'craft', n: /^two$/i.test(q[1] || '') ? 2 : /^six$/i.test(q[1] || '') ? 6 : 1, any: /more/i.test(q[1] || ''), what: q[2].toLowerCase() }); // v1.176: Craft
     if ((q = /^exile another (?:([a-z]+) )?card from your graveyard$/i.exec(p))) return more({ pay: 'exileGy', n: 1, filter: (q[1] || '').toLowerCase(), single: false }); // v1.176: Scrapheap Scrounger
     if (/^discard ~$/i.test(p)) return more({ pay: 'discardSelf' });
     if (/^reveal ~ from your hand$/i.test(p)) return more({ pay: 'revealSelf' });
@@ -4181,6 +4187,8 @@ export function classText(oracle, level) {
 // Keywords written out as the rules text they stand for, so the normal parser handles them.
 // Approximations are noted; the Dev menu's Keywords tab lists these.
 export const KW_EXPAND = [
+  // ---- v1.176 (fixer B, part 2) ---- Craft (702.167)
+  [/^craft with (artifact|creature|cave|island|two creatures|six artifacts|one or more creatures|one or more dinosaurs) ((?:\{[^}]+\})+)$/, (m) => `${m[2].toUpperCase()}, Craft exile ${m[1]}: Exile ~, then return it to the battlefield transformed under its owner's control. Activate only as a sorcery.`, 'the card itself is exiled as the ability resolves'],
   // Champion a/an <type> (702.72, v1.43): exile another one you control or sacrifice it; it comes back when this leaves.
   [/^champion an? (.+?)$/, (m) => `When ~ enters, sacrifice it unless you exile another ${m[1]} you control.\nWhen ~ leaves the battlefield, return the exiled card to the battlefield under its owner's control.`],
   // v1.127: Ingest (702.115); Reinforce N—{cost} (702.77: discard this card from your hand for counters on a creature).
