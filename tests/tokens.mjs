@@ -10704,6 +10704,22 @@ if (haveRD) {
     [g, a, b] = await bare(); await onField(g, a, R('Superior Foes of Spider-Man')); await lands(g, a, { Island: 4 }); const c1 = inZone(g, a, bear('C1'), 'library'); await g.castSpell(a, inZone(g, a, card('S4', 'Sorcery', 'You gain 1 life.', { mana_cost: '{4}', cmc: 4 }), 'hand'), {}); await run2(g); assert.equal(c1.zone, 'exile'); assert.ok(c1.flags.playUntil > 1e6 && c1.flags.playBy === a);
     [g, a, b] = await bare(); const ph = await onField(g, b, R('Paradox Haze')); ph.flags.enchantedPlayer = a.id; await onField(g, a, card('Up', 'Enchantment', 'At the beginning of your upkeep, you gain 1 life.')); let ups = 0; const rp = g.runPhase.bind(g); g.runPhase = async (p, k, x) => { if (k === 'upkeep') ups++; if (k === 'main1') { g.over = true; return; } return rp(p, k, x); }; const l = a.life; g.turn = 3; const TT = g.takeTurn || g.playTurn || g.runTurn; await TT.call(g, a); assert.equal(ups, 2); assert.equal(a.life, l + 2);
   });
+  // ---- v1.179 (supervisor: the joined code) ----
+  await test('v1.179 joined: an exhaust ability works once for each object; keyword counters a creature enters with count', async () => {
+    for (const n of ['Winter, Cursed Rider', 'Audacious Knuckleblade', 'Greasewrench Goblin']) { const x = R(n).activated.find((q) => /^exhaust/i.test(q.text)); assert.equal(x?.oncePerGame, true, n); }
+    const [g, a] = start(); g.turn = 3; a.isAI = true; for (let i = 0; i < 9; i++) for (const l of ['Forest', 'Mountain', 'Island', 'Swamp']) await onField(g, a, real(l)); const k = await onField(g, a, R('Greasewrench Goblin')); k.sick = false; inZone(g, a, bear('H1'), 'hand'); inZone(g, a, bear('H2'), 'hand');
+    const find = () => g.legalActions(a).find((q) => q.type === 'activate' && q.perm === k); const f = find(); assert.ok(f, 'offered'); await g.perform(a, f); await run2(g); assert.ok(!find(), 'only once'); await g.moveCard(k, 'exile'); await g.moveCard(k, 'battlefield', { controller: a }); k.sick = false; await run2(g); assert.ok(find(), 'a new object');
+    const nj = inZone(g, a, R('Biting-Palm Ninja'), 'hand'); await g.moveCard(nj, 'battlefield', { controller: a }); assert.ok(g.hasKw(nj, 'menace')); const kt = inZone(g, a, R('Kappa Tech-Wrecker'), 'hand'); await g.moveCard(kt, 'battlefield', { controller: a }); assert.ok(g.hasKw(kt, 'deathtouch'));
+  });
+  await test('v1.179 joined: Evil Eye, Sylvan Basilisk and Grasping Giant deal with every blocker', async () => {
+    for (const n of ['Evil Eye of Urborg', 'Sylvan Basilisk', 'Grasping Giant']) { const [g, a, b] = start(); a.isAI = b.isAI = true; const e = await onField(g, a, R(n)); const bs = [await onField(g, b, bear('B1')), await onField(g, b, bear('B2'))]; const c = await onField(g, b, bear('C'));
+      await g.fireTriggers('blocked', { subject: e, player: a, blockers: 2 }); for (const x of bs) await g.fireTriggers('blockedBy', { subject: e, player: a, that: x }); await run2(g); assert.deepEqual(bs.map((x) => x.zone === 'battlefield'), [false, false], n); assert.equal(c.zone, 'battlefield'); assert.equal(e.zone, 'battlefield'); }
+  });
+  await test("v1.179 joined: X counters (Lattice Library, Briber's Purse), Paradox Haze, snow with ward", async () => {
+    for (const [n, k] of [['Lattice Library', 'study'], ["Briber's Purse", 'gem']]) { const d = R(n); if (d.isLand) continue; const [g, a] = start(); g.turn = 3; a.isAI = true; for (let i = 0; i < 6; i++) await onField(g, a, real('Forest')); const c = inZone(g, a, d, 'hand'); await g.castSpell(a, c, { x: 3, free: false }); await run2(g); assert.equal(c.zone, 'battlefield', n); assert.ok((c.counters[k] || 0) > 0, n); }
+    { const [g, a] = start(); g.turn = 3; a.isAI = true; for (let i = 0; i < 4; i++) await onField(g, a, real('Island')); const h = inZone(g, a, R('Paradox Haze'), 'hand'); await g.castSpell(a, h, {}); await run2(g); assert.equal(h.flags.enchantedPlayer, a.id); }
+    { const { planPayment } = await import('../js/mana.js'); const [g, a] = start(); for (const c of [...a.battlefield]) await g.moveCard(c, 'exile'); await onField(g, a, real('Forest')); await onField(g, a, real('Forest')); assert.ok(!planPayment(g, a, parseCost('{S}'), 0, 0)); assert.ok(planPayment(g, a, parseCost('{2}'), 0, 0)); await onField(g, a, R('Snow-Covered Forest')); assert.ok(planPayment(g, a, parseCost('{S}'), 0, 0)); assert.ok(planPayment(g, a, parseCost('{1}{S}'), 0, 0)); assert.ok(!planPayment(g, a, parseCost('{S}{S}'), 0, 0)); }
+  });
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

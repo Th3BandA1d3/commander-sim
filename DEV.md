@@ -750,6 +750,13 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - New activation costs: "Discard a <type> card", "Reveal a <colour> card in your hand", "Return two <type>s you control".
 - Tests: tests/tokens.mjs "v1.156".
 
+## v1.179: ward for every ability, snow mana, popular cards (seventh agent-team round)
+- Ward (702.21): triggered, loyalty, reflexive, dungeon and copied abilities (and copied spells) pay ward too; each warded target asks once; the computer avoids a ward it can't pay. Evidence, waterbend and given "Ward—…" costs work.
+- Snow (107.4h): `{S}` is its own part of a cost and needs mana from a snow source, also with mana tapped by hand (`poolSnow`, saved and undone with the pool). A permanent can't make the mana for its own {T} ability.
+- "When you do" effects are marked `whenDo`. Cumulative upkeep is charged on every card that has it. "Enters tapped with counters" gives the counters (Vivid lands, depletion lands).
+- Exhaust abilities work once per object (`oncePerGame`). Keyword counters a creature enters with count as the keyword (KW_COUNTERS). "Becomes blocked by a creature, destroy that creature" uses 'blockedBy'. Tests: "v1.179 joined".
+- Known gaps: Smoke Bomb is never sacrificed; "when you do" targets are still chosen early; the computer doesn't use Tree of Perdition; Reverse Damage stops the next damage from any source; Darksteel Mutation may leave a creature its own ward (one tester saw it, the fixer couldn't repeat it).
+
 ## v1.178: Prototype, popular cards (sixth agent-team round)
 - Prototype (702.160, 718): a prototyped spell or permanent uses `sf.prototyped`; `protoBack(def)` gives the normal card back in every other zone. Copies stay prototyped. 19 of 21 cards; Warzone Duplicator and Forgefire Automaton are digital-only (perpetually, conjure) and stay Manual.
 - Ward costs that aren't mana (pay life, discard, sacrifice) are paid now, about 35 cards. A creature sacrificed as a spell's cost keeps its power (Fling, Thud, Life's Legacy, Momentous Fall). Manifest dread looks at two cards. "Can block only creatures with flying" is followed.

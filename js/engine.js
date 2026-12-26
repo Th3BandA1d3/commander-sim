@@ -44,6 +44,7 @@ export function kwName(k) { return ABILITY_LABEL[k] || k[0].toUpperCase() + k.sl
 export function kwLabel(k) { return kwName(k).toLowerCase(); }
 export const PHASES = ['untap', 'upkeep', 'draw', 'main1', 'combat', 'main2', 'end', 'cleanup'];
 // v1.161: the ability Blitz gives ("When this creature dies, draw a card").
+const KW_COUNTERS = new Set(['flying', 'first strike', 'double strike', 'deathtouch', 'haste', 'hexproof', 'indestructible', 'lifelink', 'menace', 'reach', 'trample', 'vigilance', 'shadow']); // v1.179 (122.1b)
 const BELLO_DRAW = [{ on: [{ event: 'combatDamage', self: true }], optional: false, oncePerTurn: false, effects: [{ type: 'draw', n: 1, who: 'you' }], unhandled: [], text: 'Whenever this creature deals combat damage to a player, draw a card. (Bello)' }]; // v1.170
 const PARAGON_DIES = [{ on: [{ event: 'leaves', self: true }], optional: false, oncePerTurn: false, effects: [{ type: 'paragonDies' }], unhandled: [], text: 'When this permanent is put into a graveyard from the battlefield, exile it and you gain 2 life. (Serra Paragon)' }]; // v1.169
 const BLITZ_DIES = [{ on: [{ event: 'dies', self: true }], optional: false, oncePerTurn: false, effects: [{ type: 'draw', n: 1, who: 'you' }], unhandled: [], text: 'When this creature dies, draw a card. (blitz)' }];
@@ -779,7 +780,7 @@ export class Game {
     if (this.belloRule(p)) { kw.add('indestructible'); kw.add('haste'); } // v1.170
     for (const s of p.def.statics) if (s.kind === 'selfKeyword') s.keywords.forEach((k) => kw.add(k)); else if (s.kind === 'cantBlock') kw.add('cantblock');
     for (const t of p.temp) { pw += t.p || 0; tg += t.t || 0; (t.keywords || []).forEach((k) => kw.add(k)); if (t.base) base = t.base; if (t.baseCount && !this._perEachBusy) { this._perEachBusy = true; try { const k = this.countFor(p.controller, t.baseCount, p); base = [k, k]; } finally { this._perEachBusy = false; } } }
-    for (const k of Object.keys(p.counters || {})) if (k.startsWith('kw:') && p.counters[k] > 0) kw.add(k.slice(3)); // flying counters etc.
+    for (const k of Object.keys(p.counters || {})) { if (k.startsWith('kw:') && p.counters[k] > 0) kw.add(k.slice(3)); else if (p.counters[k] > 0 && KW_COUNTERS.has(k)) kw.add(k); } // flying counters etc.; v1.179: "enters with a menace counter"
     return { pw, tg, kw, base, lose, cant };
   }
   gyStaticSources() { const out = []; for (const q of this.alive) for (const c of q.graveyard) if (c.def.statics.some((s) => condHas(s.cond, 'selfInGy'))) out.push(c); return out; }
@@ -4293,8 +4294,9 @@ export class Game {
         else if (tt) { cost.generic += tt; this.log(`${def.name} costs {${tt}} more because of what it targets.`); } }
     } else if (def.enchant && /player|^opponent$/.test(def.enchant)) {
       // Curses: "Enchant player".
-      const cands = this.opponents(pl).map((o) => ({ kind: 'player', player: o }));
-      const t = cands.length ? await pl.ctrl.chooseTargets(this, pl, { playersOnly: true, opponentOnly: true, count: 1, types: [] }, cands, { type: 'aura', negative: true, curse: true }, card) : null;
+      const own = def.enchant === 'player' && def.statics.some((st) => st.kind === 'extraUpkeep'); // v1.179: Paradox Haze is good for its player: anyone may be chosen, and the computer takes itself
+      const cands = (own ? (pl.isAI ? [pl] : this.players.filter((o) => !o.lost)) : this.opponents(pl)).map((o) => ({ kind: 'player', player: o }));
+      const t = own && pl.isAI ? cands : cands.length ? await pl.ctrl.chooseTargets(this, pl, { playersOnly: true, opponentOnly: !own, count: 1, types: [] }, cands, { type: 'aura', negative: !own, curse: true }, card) : null;
       enchantPlayer = t?.[0]?.player || null;
       if (!enchantPlayer) { this.log(`${def.name}: no player to enchant.`); return false; }
     } else if (def.enchant && /in a graveyard/.test(def.enchant)) {
