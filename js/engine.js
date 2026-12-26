@@ -1490,7 +1490,7 @@ export class Game {
   // v1.174: Leyline of the Void, Dryad Militant, Anafenza — this card would go to a graveyard; is it exiled instead?
   voidGy(card) {
     if (card.isToken || card.isCopy || !this.players || !(this.turn > 0)) return false;
-    for (const q of this.allPerms()) for (const st of q.def.statics) if (st.kind === 'gyVoid' && (st.who === 'all' || q.controller !== card.owner) && (!st.what || (st.what.includes('creature') ? (card.zone === 'battlefield' ? this.isCreature(card) : card.def.isCreature) : st.what.some((w) => (card.permDef || card.def).types.includes(w))))) return true;
+    for (const q of this.allPerms()) for (const st of q.def.statics) if (st.kind === 'gyVoid' && (st.who === 'all' || q.controller !== card.owner) && (!st.bf || card.zone === 'battlefield') && (!st.what || (st.what.includes('creature') ? (card.zone === 'battlefield' ? this.isCreature(card) : card.def.isCreature) : st.what.some((w) => (card.permDef || card.def).types.includes(w))))) return true;
     return false;
   }
   put(card, pl, zone, top = true) {
@@ -1928,7 +1928,7 @@ export class Game {
         this.log(`${opp.name} ${pay ? 'pays' : "doesn't pay"} tribute for ${card.def.name}.`);
       } }
     const lk0 = card.controller.battlefield.reduce((k, q) => k * q.def.statics.reduce((k2, st) => k2 * (st.kind === 'counterMult' && st.any && !st.creatureOnly && !st.other && q !== card ? st.mult || 1 : 1), 1), 1); // v1.177 (fixer B): Doubling Season, Innkeeper's Talent (122.6a)
-    if (card.def.types.includes('planeswalker')) card.counters.loyalty = String(card.def.loyalty).toUpperCase() === 'X' ? card.flags.xPaid || 0 : (parseInt(card.def.loyalty, 10) || 0) + (card.flags.plusLoy || 0) /* v1.174: Spark Double */; if (lk0 > 1 && card.def.types.includes('planeswalker') && card.counters.loyalty > 0) card.counters.loyalty *= lk0; if (card.def.types.includes('planeswalker')) { const hv = this.halvers(card.controller); if (hv) card.counters.loyalty = Math.floor(card.counters.loyalty / 2 ** hv); } if (card.def.types.includes('planeswalker')) card.counters.loyalty += card.controller.battlefield.reduce((k, q) => k + q.def.statics.filter((st) => st.kind === 'etbLoyalty').length, 0); // v1.174: Oath of Gideon // v1.171: Nissa, Steward of Elements
+    if (card.def.types.includes('planeswalker')) card.counters.loyalty = String(card.def.loyalty).toUpperCase() === 'X' ? card.flags.xPaid || 0 : (parseInt(card.def.loyalty, 10) || 0) + (card.flags.plusLoy || 0) /* v1.174: Spark Double */; if (lk0 > 1 && card.def.types.includes('planeswalker') && card.counters.loyalty > 0) card.counters.loyalty *= lk0; if (card.def.types.includes('planeswalker')) { if (card.counters.loyalty > 0) card.counters.loyalty += lk0 * this.pirPlus(card.controller, card); const hv = this.halvers(card.controller); if (hv) card.counters.loyalty = Math.floor(card.counters.loyalty / 2 ** hv); } if (card.def.types.includes('planeswalker')) card.counters.loyalty += card.controller.battlefield.reduce((k, q) => k + q.def.statics.filter((st) => st.kind === 'etbLoyalty').length, 0); // v1.174: Oath of Gideon // v1.171: Nissa, Steward of Elements
     if (card.def.types.includes('battle')) { if (card.def.defense) this.addCounters(card, 'defense', card.def.defense, { quiet: true }); if (card.def.subtypes.includes('siege')) await this.chooseProtector(card); } // v1.177 (fixer A)
     if (opts.attachTo && opts.attachTo.zone === 'battlefield') card.attachedTo = opts.attachTo;
     if (card.def.unhandledStatic?.length && !card.isToken) { this.log(`Note: ${card.def.name} has text that isn't automated — use the manual tools if it matters.`, 'warn'); this.io.noteUnhandled?.(card, card.def.unhandledStatic); }
@@ -3553,7 +3553,7 @@ export class Game {
   // Claustrophobia / Fall from Favor: an Aura or Equipment attached to p keeps it tapped (unless its controller is the monarch).
   attachedNoUntap(p, pl) {
     if (p.flags.freeze) { if (this.allPerms().some((q) => q.id === p.flags.freeze.src && q.controller?.index === p.flags.freeze.by)) return true; delete p.flags.freeze; } // v1.170: Shipbreaker Kraken
-    return this.allPerms().some((a) => a.attachedTo === p && a.def.statics.some((s) => s.kind === 'attachedNoUntap' && !(s.ifAttacked && p.flags.attackTt !== `${pl.index}:${pl.turnsTaken - 1}`) && !(s.unlessMonarch && this.monarch === pl)));
+    return this.allPerms().some((a) => a.attachedTo === p && a.def.statics.some((s) => s.kind === 'attachedNoUntap' && !(s.snowMate && !a.controller.battlefield.some((q) => q !== a && q.def.supertypes?.includes('snow'))) && !(s.ifAttacked && p.flags.attackTt !== `${pl.index}:${pl.turnsTaken - 1}`) && !(s.unlessMonarch && this.monarch === pl)));
   }
 
   // "~ attacks each combat if able", or a group rule like Graaz's "Juggernauts you control attack each combat if able".
@@ -4983,7 +4983,7 @@ export class Game {
     { const tx = this.actTax(pl); if (tx) { const pn = planPayment(this, pl, parseCost(`{${tx}}`)); if (!pn) return false; await executePayment(this, pl, pn); } } // v1.178 (fixer B): Suppression Field
     const was178 = perm.counters.loyalty || 0; perm.flags.loyN = perm.flags.loyTurn === this.turn ? (perm.flags.loyN || 1) + 1 : 1; // v1.178 (fixer B)
     perm.flags.loyaltyUsed = true; perm.flags.loyTurn = this.turn;
-    perm.counters.loyalty = (perm.counters.loyalty || 0) + (typeof ab.cost === 'number' ? (ab.cost > 0 ? this.putN(pl, ab.cost, 'loyalty') /* v1.177: Innkeeper's Talent; v1.180: Vorinclex */ : ab.cost) : -x);
+    perm.counters.loyalty = (perm.counters.loyalty || 0) + (typeof ab.cost === 'number' ? (ab.cost > 0 ? this.putN(pl, ab.cost + this.pirPlus(perm.controller), 'loyalty') /* v1.177: Innkeeper's Talent; v1.180: Vorinclex */ : ab.cost) : -x);
     if ((perm.counters.loyalty || 0) < was178) this.queueEvent('loyaltyOff', { subject: perm, player: pl, amount: was178 - Math.max(0, perm.counters.loyalty || 0) }); // v1.178 (fixer B): Chandra, Fire Artisan
     this.log(`${pl.name} uses ${perm.def.name} [${ab.cost > 0 ? '+' : ''}${ab.cost === 'X' ? `-${x}` : ab.cost}]${this.describeTargets(chosen.targets)}.`);
     for (const k of [await this.copyMine(pl, perm)].filter(Boolean)) for (let i = 0; i < k; i++) { const ch = await this.chooseForEffects(pl, ab.effects, perm, x); if (ch && (await this.payTargetTax(pl, ch, perm))) await this.runEffects(ch.effects, { source: perm, controller: pl, targets: ch.targets, x }); } // v1.178 (fixer B): Rings of Brighthearth
@@ -5145,6 +5145,8 @@ export class Game {
     if (on.event !== ev && !(on.orCopy && on.event === 'cast' && ev === 'copySpell')) return false; // v1.135: magecraft also triggers on copies
     if (ev === 'combatDamage' && ctx.toBattle) { if (!on.orBattle) return false; } else // v1.177 (fixer A)
     if (ev === 'combatDamage' && ctx.toPw && !on.orPw) return false; // v1.164
+    if (on.gyColor && !(ctx.subject?.def?.colors || []).includes(on.gyColor)) return false; // v1.180 (fixer B): Compost
+    if (on.byYou && ev === 'becameTargetSpell' && ctx.that !== src.controller && ctx.by !== src.controller) return false; // v1.180 (fixer B): Stormchaser Drake
     if (on.wasNotCreature && ctx.wasCreature) return false; // v1.173
     // ---- v1.177 (fixer A) ---- an attack on a battle isn't an attack on a player; "attacks you" isn't about planeswalkers either.
     if (ctx.atPw && ev === 'attacks' && (on.atPlayer || on.attacksOpp || on.meOnly || on.enchanted || on.truce || ((on.attacksYou || on.defOpp) && ctx.atPw.def.types.includes('battle')))) return false;
@@ -5906,6 +5908,7 @@ export class Game {
     await this.flushEvents();
   }
   noFaceUp(p) { return this.allPerms().some((a) => a.attachedTo === p && a.def.statics.some((st) => st.kind === 'noFaceUp')); }
+  pirPlus(pl, not) { let n = 0; for (const q of pl?.battlefield || []) if (q !== not) for (const st of q.def.statics) if (st.costToo) n += st.plus; return n; } // Pir, Imaginative Rascal
   hexKw(p) { return this.hasKw(p, 'hexproof') && !this.hexOff(p); }
   pcMult(pl) { let k = 1; for (const q of pl?.battlefield || []) for (const st of q.def.statics) if (st.byYou && st.kind === 'counterMult') k *= st.mult; return k; }
   // Rogue Class, level 3: the cards exiled with it may be played by its controller while it's on the battlefield.
@@ -9100,6 +9103,9 @@ export class Game {
         this.lastDid = true; return;
       }
       // ---- v1.180 (fixer B, part 2) ----
+      case 'eocFoes': { // Abomination, Venom: the creatures in combat with it are destroyed at end of combat
+        const me = e.attached ? source?.attachedTo : source; if (!me) return; const as = this.combat?.attackers || []; const ent = as.find((a) => a.attacker === me); const list = ent ? ent.blockers : as.filter((a) => a.blockers.includes(me)).map((a) => a.attacker);
+        for (const p of list) if (p?.zone === 'battlefield' && (e.cols ? this.colorsOf(p).some((c) => e.cols.includes(c)) : !this.hasSubtype(p, 'wall'))) { p.flags.destroyEOC = true; this.log(`${p.def.name} will be destroyed at end of combat.`); } return; }
       case 'noSearchTurn': this.noSearchTurn = this.turn; this.log("Players can't search libraries this turn."); return;
       case 'exert': { // v1.144 (nightly): Exert — it won't untap during your next untap step ("When you do, …" follows)
         this.lastDid = false; const c = source; if (!c || c.zone !== 'battlefield') return;
@@ -10438,13 +10444,14 @@ export class Game {
     if (p.controller?.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'nonSubLock' && !this.hasSubtype(p, st.sub)))) return false; // v1.179: Evil Eye of Orms-by-Gore
     if (!this.isCreature(p) || p.tapped) return false;
     if (p.sick && !this.hasKw(p, 'haste')) return false;
+    if (p.def.statics.some((st) => st.kind === 'attackAlone') && this.allPerms().some((q) => q !== p && this.isCreature(q))) return false; // v1.180 (fixer B): Shauku
     const kw = this.keywords(p);
     for (const q of this.allPerms()) for (const st of q.def.statics) { // v1.170
       if (st.kind === 'onlyKwAttack' && !st.kws.some((k) => kw.has(k))) return false;
       if (st.kind === 'castersCantAttack' && this.opponents(q.controller).includes(p.controller) && this.histCount('casts', { ctl: p.controller }) > 0) return false;
     }
     for (const q of this.allPerms()) for (const st of q.def.statics) if (st.kind === 'bridge' && this.power(p) > q.controller.hand.length) return false; // v1.174: Ensnaring Bridge
-    if ((kw.has('defender') && !kw.has('attacksDespiteDefender') && !this.grudges(p).length) || kw.has('pacified') || kw.has('noattack')) return false;
+    if ((kw.has('defender') && !kw.has('attacksDespiteDefender') && !this.grudges(p).length && !p.controller.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'wallsAttack'))) || kw.has('pacified') || kw.has('noattack')) return false;
     { const nl = p.def.statics.find((st) => st.kind === 'needLands'); if (nl && p.controller.battlefield.filter((q) => this.isLand(q)).length < nl.n) return false; } // Topiary Stomper (v1.128)
     { const au = p.def.statics.find((st) => st.kind === 'attackUnless'); if (au && !this.condMet(p.controller, au.cond, p)) return false; } // v1.172: Gadrak
     { const ai = p.def.statics.find((st) => st.kind === 'attackIfDefLand'); if (ai && !this.opponents(p.controller).some((o) => o.battlefield.some((q) => this.hasSubtype(q, ai.sub)))) return false; } // Pirate Ship (v1.123)
@@ -10487,7 +10494,9 @@ export class Game {
     if (bk.has('cantblockvs:' + attacker.id)) return false;
     if (this.ringAt(attacker, 1) && this.power(blocker) > this.power(attacker)) return false; // the Ring, level 1
     for (const r of attacker.controller.battlefield) for (const st of r.def.statics) if (st.kind === 'groupEvadeBy' && this.hasSubtype(blocker, st.by) && this.matchesFilter(attacker, st.filter, r.controller, r)) return false; // Graaz
-    if (attacker.def.statics.some((st) => st.kind === 'selfEvadeBy' && this.hasSubtype(blocker, st.by))) return false; // Juggernaut (v1.122)
+    if (this.monarch === blocker.controller && attacker.def.statics.some((st) => st.kind === 'monarchCantBlock')) return false; // v1.180 (fixer B)
+    for (const q of attacker.controller?.battlefield || []) if (q.attachedTo === attacker && q.def.statics.some((st) => st.kind === 'selfEvadeBy' && st.attached && this.hasSubtype(blocker, st.by))) return false; // v1.180 (fixer B): Blazing Torch
+    if (attacker.def.statics.some((st) => st.kind === 'selfEvadeBy' && !st.attached && this.hasSubtype(blocker, st.by))) return false; // Juggernaut (v1.122)
     for (const k of ak) if (/^evadeExcept:/.test(k) && !this.hasSubtype(blocker, k.slice(12))) return false; // Invisibility (v1.123)
     for (const k of ak) { // v1.131: "can't be blocked except by black creatures / creatures with flying or reach"; "…as long as defending player controls an artifact"
       if (/^evadeOnly:/.test(k)) { const w = k.slice(10); const okB = w === 'flyreach' ? bk.has('flying') || bk.has('reach') : w === 'flying' ? bk.has('flying') : w === 'haste' ? bk.has('haste') : w === 'artifact' ? this.isType(blocker, 'artifact') : this.colorsOf(blocker).includes(COLOR_OF[w]); if (!okB) return false; }
