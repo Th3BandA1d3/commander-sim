@@ -4347,6 +4347,11 @@ function backUnread(d) {
   if (!backMemo.has(sf)) { backMemo.set(sf, []); const ft = f.oracle_text.toLowerCase(); let u = []; try { u = unhandledOf(makeDef({ name: f.name, layout: 'normal', mana_cost: '', cmc: sf.cmc || 0, type_line: f.type_line, oracle_text: f.oracle_text, colors: f.colors || [], color_identity: [], keywords: (sf.keywords || []).filter((k) => ft.includes(k.toLowerCase())), power: f.power, toughness: f.toughness, loyalty: f.loyalty })); } catch { u = []; } backMemo.set(sf, u.map((t) => `${f.name}: ${t}`)); }
   return backMemo.get(sf);
 }
+// ---- v1.178 (fixer A, part 1) ---- the second sentences of the prototype cards
+rule(/^put a \+1\/\+1 counter on target assembly-worker you control$/, () => ({ type: 'counters', n: 'a', target: { types: ['creature'], controller: 'you', count: 1, upTo: false, subtype: 'assembly-worker' } })); // Autonomous Assembler
+rule(/^create an x\/x colorless ([a-z]+) artifact creature token, where x is three times ~'s power$/, (m) => ({ type: 'token', n: 1, p: 'x', t: 'x', colors: [], name: m[1][0].toUpperCase() + m[1].slice(1), subtypes: [m[1]], keywords: [], artifact: true, xCount: '@selfPower3' })); // Rootwire Amalgam
+rule(/^if you cast it, create (two|three) tokens that are copies of it$/, (m) => ({ type: 'selfCopies', n: wordToNum(m[1], 2), cond: { k: 'wasCast' } })); // Skitterbeam Battalion
+WHOLE.push([/^(if you cast it, )?untap target land you control\. it becomes an? ([a-z]+) creature with haste and base power and toughness equal to ~'s power and toughness\. it's still a land\.?$/i, (m) => [{ type: 'landJoins', sub: m[2].toLowerCase(), target: parseTarget('target land you control'), ...(m[1] ? { cond: { k: 'wasCast' } } : {}) }]]); // Woodcaller Automaton
 // ---- v1.178 (fixer A, part 1) ---- Prototype (702.160, 718): the same card with another mana cost, color, mana value and size.
 // sf.prototyped keeps the normal values, so protoBack also works on a saved or copied definition.
 const protoMemo = new WeakMap();
@@ -4909,6 +4914,7 @@ export function parseAbilities(def) {
     if ((m = /^you may have ~ enter as a copy of any (creature|artifact|equipment|artifact or creature) on the battlefield(, except it's an? ([a-z]+) in addition to its other types)?\.?$/.exec(lower))) { def.statics.push({ kind: 'cloneEnter', what: m[1], addType: m[3] || null, text: raw }); continue; }
     // ---- v1.174 (fixer A, part 1) ---- the other "enter as a copy" cards
     // ---- v1.176 (fixer B, part 1) ----
+    if (/^you may have ~ enter as a copy of an artifact or creature you control, except it's an artifact creature in addition to its other types, and its power and toughness are equal to ~'s power and toughness\.?$/.test(lower)) { def.statics.push({ kind: 'cloneEnter', what: 'copy', kinds: ['artifact', 'creature'], own: true, ptSelf: true, except: { types: ['Artifact', 'Creature'] }, text: raw }); continue; } // v1.178: Hulking Metamorph
     { const k = lower.replace(/\.$/, ''); let cl = null; const subs = (w) => w.split(' ').map((z) => z[0].toUpperCase() + z.slice(1));
       if ((m = /^you may have ~ enter as a copy of a creature you control, except it's an? ([a-z ]+) in addition to its other types$/.exec(k)) && m[1].split(' ').every((w) => isSubtype(w))) cl = { kinds: ['creature'], own: true, except: { subs: subs(m[1]) } }; // Glasspool Mimic
       else if ((m = /^you may have ~ enter tapped as a copy of any land card in a graveyard, except it's an? ([a-z]+) in addition to its other types$/.exec(k))) cl = { gyAny: true, gyLand: true, tapped: true, except: { subs: subs(m[1]) } }; // Echoing Deeps
