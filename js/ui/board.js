@@ -11,7 +11,7 @@ import { AIController } from '../ai.js';
 import { snapshot, restoreInto, gameFromSnapshot, writeSave, clearSave, unstickSnapshot, writePvp, readPvp, clearPvp } from '../save.js';
 import { addHistory, listHistory } from '../storage.js';
 import { checkAchievements } from '../achievements.js';
-import { activeHoliday, tableLook } from '../holidays.js';
+import { activeHoliday, tableLook, myLook, cleanLook } from '../holidays.js';
 import { winEffect } from './holifx.js';
 import { roles } from '../analysis.js';
 import { devOn, devUnlocked, recordFound, checkDevCode, cardOverride, APP_VERSION } from '../devfixes.js';
@@ -81,10 +81,10 @@ export class GameView {
       this.resumed = true;
     } else {
       const sleeves = Object.values(SLEEVES).filter((c) => c !== SLEEVES[settings.sleeve]);
-      players.forEach((p, i) => { if (!p.isAI) { if (!p.ctrl?.remote) p.ctrl = this.human; p.sleeve = tableLook(settings).sleeve || SLEEVES[settings.sleeve] || SLEEVES.gold; } else p.sleeve = p.color || sleeves[(i - 1) % sleeves.length]; });
+      players.forEach((p, i) => { if (!p.isAI) { const look = p.ctrl?.remote ? cleanLook(p.look, Object.keys(MATS)) : myLook(settings, SLEEVES); if (!p.ctrl?.remote) p.ctrl = this.human; p.sleeve = look.sleeve || SLEEVES.gold; p.mat = online ? look.mat : null; } else p.sleeve = p.color || sleeves[(i - 1) % sleeves.length]; });
       if (this.watch) players.forEach((p) => { p.ctrl = watchProxy(p.ctrl, this); });
       this.game = new Game({ players, settings: { autoCommandZone: settings.autoCommandZone, mulligan: settings.mulligan || 'commander', ...(settings.testSetup ? { testSetup: settings.testSetup } : {}), ...(settings.stacked ? { stacked: settings.stacked } : {}) }, io });
-      this.game.players.forEach((pl, i) => { pl.sleeve = players[i].sleeve; });
+      this.game.players.forEach((pl, i) => { pl.sleeve = players[i].sleeve; pl.mat = players[i].mat || null; });
     }
     this.me = this.watch ? this.game.players[0] : online?.role === 'guest' ? this.game.players[online.seat] : this.game.players.find((p) => !p.isAI && !p.ctrl?.remote);
     if (online) this.bindOnline();
@@ -150,6 +150,7 @@ export class GameView {
       if (m.v !== APP_VERSION) return refuse(`Your app is ${m.v} but the host has ${APP_VERSION}. Close the app completely and open it again to update, then rejoin.`);
       if (same(m.name) !== same(guest.name)) return refuse(`This duel is waiting for ${guest.name}.`);
       this.online.link = link; this.online.known = new Set();
+      { const look = cleanLook(m.look, Object.keys(MATS)); if (look.mat) guest.mat = look.mat; if (look.sleeve) guest.sleeve = look.sleeve; }
       link.send({ t: 'start', seat: guest.index, snap: this.netSnap(), rejoin: true });
       this.bindHostLink(link);
       guest.ctrl.setLink(link); // asks again whatever was waiting for them
@@ -442,7 +443,7 @@ export class GameView {
     const fan = `<span class="handfan" title="${p.hand.length} cards in hand" style="--sl:${p.sleeve || SLEEVES.gold}">${Array.from({ length: Math.min(p.hand.length, 7) }, (_, i) => `<i style="--i:${i}"></i>`).join('')}<b>${p.hand.length}</b></span>`;
     const where = opts.slot ? ` slot-${opts.slot} ${opts.slot[0] === 't' ? 'top' : 'bot'}` : opts.zoomed ? ' zoomed' : '';
     const zoomAttr = opts.slot && !p.lost ? ` data-zoom="${p.id}"` : '';
-    return `<section data-seat="${p.id}"${zoomAttr} class="seat ${p === this.me ? 'me' : 'opp'}${where} ${active ? 'active' : ''} ${p.lost ? 'lost' : ''} ${cand ? 'cand' : ''} ${picked || defSel ? 'picked' : ''}" style="--seat:${p.color}">
+    return `<section data-seat="${p.id}"${this.online && p !== this.me && p.mat ? ` data-mat="${h(p.mat)}"` : ''}${zoomAttr} class="seat ${p === this.me ? 'me' : 'opp'}${where} ${active ? 'active' : ''} ${p.lost ? 'lost' : ''} ${cand ? 'cand' : ''} ${picked || defSel ? 'picked' : ''}" style="--seat:${p.color}">
       <header data-player="${p.id}">
         <span class="nm">${g.monarch === p ? '<b class="crown" title="The monarch">♛</b> ' : ''}${h(p.name)}${p.isAI && p.ctrl?.style && p.ctrl.personality !== 'balanced' ? ` <span class="persona" title="${h(p.ctrl.style.label)}: ${h(p.ctrl.style.blurb)}">${p.ctrl.style.icon}</span>` : ''}${p.isAI ? `<small>${h(p.deckName)}</small>` : ''}</span>
         <span class="stats">

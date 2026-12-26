@@ -1,7 +1,7 @@
 // Holiday looks: they start and end on the right day, by themselves, every year.
 import assert from 'node:assert/strict';
 const store = {}; globalThis.localStorage = { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } };
-const { holidayOn, activeHoliday, tableLook, tableKey, countdown, nthWeekday, HOLIDAYS } = await import('../js/holidays.js');
+const { holidayOn, activeHoliday, tableLook, tableKey, myLook, cleanLook, countdown, nthWeekday, HOLIDAYS } = await import('../js/holidays.js');
 const { checkAchievements, ACHIEVEMENTS } = await import('../js/achievements.js'); const { holidayCard, holidaySky } = await import('../js/ui/holifx.js');
 let pass = 0; const test = (n, f) => { f(); pass++; console.log('  ✓ ' + n); };
 const D = (y, m, d, hh = 12, mm = 0, ss = 0) => new Date(y, m - 1, d, hh, mm, ss); const id = (d) => holidayOn(d)?.id || null;
@@ -28,6 +28,11 @@ test('the challenge is earned only by a win against the AI on the real days, and
 });
 test('every holiday is complete and its files are kept for offline use', async () => {
   for (const x of HOLIDAYS) { assert.ok(ACHIEVEMENTS.some((a) => a.id === x.challenge.id)); assert.ok(holidaySky(x).includes('<svg')); assert.ok(holidayCard({ ...x, year: 2027 }, {}, false).includes('Challenge')); }
+});
+test('online: each player brings their own playmat and sleeves, and only safe values are accepted', () => {
+  const S = { gold: '#c9a23c', azure: '#2f6ea8' }; const M = ['felt', 'ocean']; assert.deepEqual(myLook({ playmat: 'ocean', sleeve: 'azure', holidays: false }, S), { mat: 'ocean', sleeve: '#2f6ea8' }); assert.deepEqual(myLook({ holidays: false }, S), { mat: 'felt', sleeve: '#c9a23c' });
+  assert.deepEqual(cleanLook({ mat: 'ocean', sleeve: '#2f6ea8' }, M), { mat: 'ocean', sleeve: '#2f6ea8' }); assert.equal(cleanLook({ mat: 'newyear' }, M).mat, 'newyear');
+  assert.deepEqual(cleanLook({ mat: 'x" onclick="', sleeve: 'red;background:url(//x)' }, M), { mat: null, sleeve: null }); assert.deepEqual(cleanLook(undefined, M), { mat: null, sleeve: null });
 });
 const sw = (await import('node:fs')).readFileSync(new URL('../sw.js', import.meta.url), 'utf8'); test('offline list', () => assert.ok(sw.includes("'js/holidays.js'") && sw.includes("'js/ui/holifx.js'")));
 console.log(`\n${pass} passed, 0 failed`);

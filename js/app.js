@@ -28,7 +28,7 @@ import { readSave, clearSave, readPvp, clearPvp, duelLine } from './save.js';
 import { Scanner } from './ui/scanner.js';
 import { installHold, openHold, setArtLookup } from './ui/hold.js';
 import { applyTheme, CUSTOM_DEFAULT, CUSTOM_PRESETS } from './theme.js';
-import { activeHoliday, tableKey } from './holidays.js';
+import { activeHoliday, tableKey, myLook } from './holidays.js';
 import { holidaySky, holidayCard, runCountdown } from './ui/holifx.js';
 import { LADDER, currentRun, startRun, abandonRun, recordResult, bestScores, pastRuns } from './gauntlet.js';
 import { TUTORIALS, hasTutorial, learnProgress } from './tutorials.js';
@@ -245,7 +245,7 @@ async function rejoinDuel(rec) {
   const b = busy(`Looking for ${rec.hostName}'s duel…`);
   let link;
   try { link = await joinRoom(rec.code); } catch { b.close(); toast(`${rec.hostName} hasn't reopened the duel yet. Ask them to tap "Resume duel" on Home, then try again.`, 7000); return; }
-  link.send({ t: 'rejoin', name: rec.name, v: APP_VERSION });
+  link.send({ t: 'rejoin', look: myLook(settings, SLEEVES), name: rec.name, v: APP_VERSION });
   const tm = setTimeout(() => { b.close(); link.close(); toast('The host didn\'t answer. Try again in a moment.', 6000); }, 15000);
   link.on('refuse', (m) => { clearTimeout(tm); b.close(); link.close(); toast(m.msg, 7000); if (/ended/.test(m.msg)) { clearPvp(); if (!active) go('home'); } });
   link.on('start', (m) => {
@@ -1656,7 +1656,7 @@ function onlineView(arg) {
       stEl.textContent = 'Connecting…';
       try {
         const link = await joinRoom(code); online = { role: 'guest', link, code };
-        link.send({ t: 'hello', name: nameOf(), deck: onlineDeck(st.deck), deckTitle: st.deck === 'random' ? 'Random precon' : getDeck(st.deck)?.title, v: APP_VERSION });
+        link.send({ t: 'hello', name: nameOf(), deck: onlineDeck(st.deck), deckTitle: st.deck === 'random' ? 'Random precon' : getDeck(st.deck)?.title, look: myLook(settings, SLEEVES), v: APP_VERSION });
         stEl.innerHTML = `<b>Connected!</b> Waiting for the host to start…`;
         link.on('lobby', (m) => { stEl.innerHTML = `<b>Connected to ${h(m.host)}.</b> ${m.ais ? `${m.ais} AI opponent${m.ais > 1 ? 's' : ''} · ` : 'Just the two of you · '}waiting for the host to start…`; });
         link.on('refuse', (m) => { toast(m.msg, 7000); stEl.textContent = m.msg; });
@@ -1683,7 +1683,7 @@ function onlineView(arg) {
         link.on('hello', (m) => {
           if (m.v !== APP_VERSION) { link.send({ t: 'refuse', msg: `Your app is ${m.v} but the host has ${APP_VERSION}. Close the app completely and open it again to update, then rejoin.` }); toast(`${m.name} has an older version (${m.v}) — they need to reopen the app.`, 6000); return; }
           if (o.guest && o.guest.link !== link) { link.send({ t: 'refuse', msg: 'This game already has a second player.' }); return; }
-          o.guest = { link, name: m.name, deck: m.deck, deckTitle: m.deckTitle }; o.link = link;
+          o.guest = { link, name: m.name, deck: m.deck, deckTitle: m.deckTitle, look: m.look }; o.link = link;
           link.send({ t: 'lobby', host: nameOf(), ais: st.ais }); render();
         });
         link.on('close', () => { if (o.guest?.link === link) { o.guest = null; o.link = null; if (online === o) { toast('Your friend left the lobby'); render(); } } });
@@ -1769,7 +1769,7 @@ async function startOnline(o, myName) {
     const remote = new RemoteController(g2.link, { game: () => holder.view.game, onSnap: () => holder.view.netSnap(), onChange: () => holder.view?.queueRender() });
     const players = [
       { name: myName, isAI: false, deck: myDefs, deckName: mine.name, color: SEAT_COLORS[0] },
-      { name: g2.name, isAI: false, ctrl: remote, deck: theirDefs, deckName: theirs.name, color: SEAT_COLORS[1] },
+      { name: g2.name, isAI: false, ctrl: remote, look: g2.look, deck: theirDefs, deckName: theirs.name, color: SEAT_COLORS[1] },
       ...seats.map((s2, i) => ({ name: s2.name, isAI: true, ctrl: new AIController(st.diff, s2.style), deck: s2.defs, deckName: s2.deckName, color: SEAT_COLORS[i + 2] })),
     ];
     b.close();

@@ -40,6 +40,10 @@ export function activeHoliday(settings = {}, now = new Date(), search = globalTh
 export function tableLook(settings = {}, hol = activeHoliday(settings)) {
   return hol && settings.holidayTable === hol.id + hol.year ? { mat: hol.mat, sleeve: hol.sleeve } : { mat: settings.playmat || 'felt', sleeve: null };
 }
+// v1.175, online duels: each player's own playmat and sleeve travel with them, so both phones show everyone's choice.
+export const myLook = (settings, sleeves) => { const t = tableLook(settings); return { mat: t.mat, sleeve: t.sleeve || sleeves[settings.sleeve] || sleeves.gold }; };
+// What another player's phone sent goes into the page, so only known playmats and plain colours are accepted.
+export const cleanLook = (look, mats) => ({ mat: mats.includes(look?.mat) || HOLIDAYS.some((x) => x.mat === look?.mat) ? look.mat : null, sleeve: /^#[0-9a-f]{6}$/i.test(look?.sleeve || '') ? look.sleeve : null });
 export const tableKey = (hol) => hol.id + hol.year; // a new year asks again
 
 // "5h 12m 09s" until midnight, or null once the new year has begun.
