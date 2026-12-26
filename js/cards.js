@@ -2606,7 +2606,7 @@ function parseEffectText0(text, depth = 0) {
   const starts = []; // v1.110: "If you do / When you do" sentences depend on the sentence before actually happening
   for (let s of splitSentences(t)) {
     const orig = s;
-    starts.push({ at: effects.length, ifDo: /^(?:if|when) you do\b/i.test(s.trim()) });
+    starts.push({ at: effects.length, ifDo: /^(?:if|when) you do\b/i.test(s.trim()), whenDo: /^when you do\b/i.test(s.trim()) });
     // Rule fixes can rewrite one sentence ("" means ignore it).
     const fix = depth < 2 ? fixFor(orig) : null;
     if (fix != null) { if (fix.trim()) { const r = parseEffectText(fix, depth + 1); effects.push(...r.effects); unhandled.push(...r.unhandled); } continue; }
@@ -2723,6 +2723,7 @@ function parseEffectText0(text, depth = 0) {
   }
   // v1.159: "At the beginning of the next end step, sacrifice it. If you do, you gain life equal to its toughness." — all of it then, not now.
   if (/at the beginning of the next end step, sacrifice it\. if you do, you gain life equal to its toughness/i.test(text)) for (let i = 1; i < effects.length; i++) if (effects[i].type === 'gainLife' && effects[i].n === '@subjectToughness' && effects[i - 1].type === 'atEnd') { effects[i - 1].act = 'sacLife'; effects[i] = { type: 'noop' }; }
+  { const w = starts.find((z) => z.whenDo); if (w) for (let j = w.at; j < effects.length; j++) if (effects[j].target) effects[j].whenDo = 1; } // v1.179 (fixer A, part 1): a "When you do" sentence is its own ability (603.12), so ward asks for it then
   for (let i = 0; i < starts.length; i++) {
     const { at, ifDo } = starts[i]; const end = starts[i + 1]?.at ?? effects.length;
     if (!ifDo || !at || !DID_SETTERS.has(effects[at - 1]?.type)) continue;
@@ -6029,6 +6030,7 @@ function parseStatic(l) {
   if ((m = /^activated abilities of creatures cost \{(\d+)\} less to activate\. this effect can't reduce the mana in that cost to less than one mana$/.exec(l))) return { kind: 'heartstone', n: +m[1] }; // Heartstone
   if ((m = /^you may pay ((?:\{[wubrgc0-9]\})+) rather than pay the mana cost for ([a-z]+) spells you cast$/.exec(l)) && isSubtype(m[2])) return { kind: 'altCostSub', cost: m[1].toUpperCase(), sub: m[2] }; // Runeforge Champion
   // ---- v1.178 (fixer B, part 2) ----
+  if ((m = /^((?:equipped|enchanted) creature gets .+ attached to it) and has ward \{(\d+)\}$/.exec(l))) { const r = parseStatic(m[1]); return r?.kind === 'attached' ? { ...r, keywords: [...(r.keywords || []), 'ward'], ward: +m[2] } : null; } // v1.179 (fixer A, part 1): Thran Power Suit
   if ((m = /^(as long as enchanted creature is .+) and has ward \{(\d+)\}$/.exec(l))) { const r = parseStatic(m[1]); return r?.kind === 'attachedIf' ? { ...r, keywords: [...r.keywords, 'ward'], ward: +m[2] } : null; } // Combat Research
   if ((m = /^creatures your opponents control have base toughness (\d+)$/.exec(l))) return { kind: 'foeToughness', n: +m[1] }; // Maha
   if ((m = /^enchanted creature gets ([+-]\d+\/[+-]\d+) and can't be blocked except by creatures with flying$/.exec(l))) { const r = parseStatic(`enchanted creature gets ${m[1]}`); return r?.kind === 'attached' ? { ...r, keywords: ['evadeOnly:flying'] } : null; } // Treetop Bracers
@@ -6867,7 +6869,7 @@ function parseStatic(l) {
   // Thornbite Staff (v1.88): two quoted abilities — 'Equipped creature has "…" and "…"'.
   if ((m = /^(equipped|enchanted) creature (?:gets ([+-]\d+)\/([+-]\d+) and )?has "([^"]+)" and "([^"]+)"$/.exec(l))) { const gr = grantedAbilities(`${m[4].replace(/\.?$/, '.')}\n${m[5].replace(/\.?$/, '.')}`); if (gr) return { kind: 'attached', p: m[2] ? +m[2] : 0, t: m[3] ? +m[3] : 0, keywords: [], abilities: gr }; }
   if ((m = /^(equipped|enchanted) creature (?:gets ([+-]\d+)\/([+-]\d+) and )?has "(.+)"$/.exec(l))) { const tr = parseTrigger(m[4].replace(/\.$/, '').replace(/this creature/g, '~')); if (tr) return { kind: 'attached', p: m[2] ? +m[2] : 0, t: m[3] ? +m[3] : 0, keywords: [], grant: tr }; const gr = grantedAbilities(m[4].replace(/\.?$/, '.')); return gr?.activated?.length || gr?.mana?.length ? { kind: 'attached', p: m[2] ? +m[2] : 0, t: m[3] ? +m[3] : 0, keywords: [], abilities: gr } : null; } // v1.144 (nightly): or a mana ability (Karametra's Favor) // v1.129: a granted activated ability (Fire Whip, Power of Fire)
-  if ((m = /^(equipped|enchanted) creature gets ([+-]\d+)\/([+-]\d+) and has ward \{\d+\}$/.exec(l))) return { kind: 'attached', p: +m[2], t: +m[3], keywords: ['ward'] };
+  if ((m = /^(equipped|enchanted) creature gets ([+-]\d+)\/([+-]\d+) and has ward \{(\d+)\}$/.exec(l))) return { kind: 'attached', p: +m[2], t: +m[3], keywords: ['ward'], ward: +m[4] };
   if ((m = /^(equipped|enchanted) creature gets ([+-]\d+)\/([+-]\d+)(?: and has ([a-z ,]+))?$/.exec(l))) {
     // v1.154: every keyword has to be understood; otherwise the fuller reader below gets it, or it stays a Manual step.
     const kws = kwList(m[4]); const want = m[4] ? m[4].replace(/ and from /g, ' & ').replace(/ and /g, ', ').split(/,\s*/).filter((k) => k.trim()).reduce((n, k) => n + 1 + (k.match(/ & /g) || []).length, 0) : 0;

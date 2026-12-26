@@ -304,8 +304,12 @@ export class AIController {
     }
     const avoid = g.avoidTargets;
     const sc = (c) => score(c) - (neg && avoid?.has(c.perm || c.player) && (c.perm || c.player)?.controller !== pl && c.player !== pl ? 30 : 0);
-    const sorted = [...cands].sort((a, b) => sc(b) - sc(a));
-    const out = sorted.filter((c) => sc(c) > -40).slice(0, count);
+    // v1.179 (fixer A, part 1): a target with ward it can't pay for comes last (the whole spell or ability would be countered), and several targets stay within what it can pay.
+    const ward = new Map(); if (g.wardStops) for (const c of cands) { const o = c.perm ? c.perm.controller : c.player; if (o && o !== pl && (c.player || c.perm.def.wardAlt || g.wardDue(pl, c))) { const due = g.wardDue(pl, c); if (due || c.perm?.def.wardAlt) ward.set(c, g.wardStops(pl, [c], source) ? 'no' : due); } }
+    const sw = (c) => { const w = ward.get(c); return w === 'no' ? -45 + Math.min(4, Math.max(0, sc(c)) * 0.1) : sc(c) - (w || 0) * 0.5; };
+    const sorted = [...cands].sort((a, b) => sw(b) - sw(a));
+    let out = sorted.filter((c) => sw(c) > -40).slice(0, count);
+    if (ward.size && out.length > 1 && g.wardStops(pl, out, source)) { const fit = []; for (const c of out) if (!ward.has(c) || !g.wardStops(pl, [...fit, c], source)) fit.push(c); if (fit.length && (spec.upTo || fit.length >= (spec.min || count))) out = fit; }
     if (!out.length && !spec.upTo) return sorted.slice(0, count);
     return out;
   }
