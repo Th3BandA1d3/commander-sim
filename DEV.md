@@ -750,6 +750,12 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - New activation costs: "Discard a <type> card", "Reveal a <colour> card in your hand", "Return two <type>s you control".
 - Tests: tests/tokens.mjs "v1.156".
 
+## v1.176: popular one-sentence cards and two-sided cards with an unread back (fourth agent-team round)
+- Two fixers and two testers, split by the 5-hour usage limit into two parts. The list: Commander-legal cards with one unread sentence, ranked by Forge's deck lists and reprints; then backs with an unread line.
+- Built for every card that uses them: Craft (it was stored but never offered), printed Rebound, [-X] loyalty abilities ask for X, "when this dies" on a back face.
+- Fixed on the joined code: Faceless Haven stayed a creature for good; Meglonoth hit its own controller; Gutter Grime's Oozes counted their own counters (`flags.makerId`); "it gains haste" after a copied token. Tests: "v1.176 joined".
+- Known gaps: the engine has no battle rules, yet 19 older Battles count as automated; about 25 Class cards count as automated with an unread higher level; tokens used to craft add no power; Surgical Extraction and Extirpate choose their card on resolution; Prismatic Ending doesn't try to spend extra colours.
+
 ## v1.175: New Year's look, own playmats online, speed, two-faced cards, honest counts
 - Holiday looks: `js/holidays.js` (dates, `activeHoliday`, `tableLook`, `countdown`), `js/ui/holifx.js` (drawings, win fireworks), `tests/holidays.mjs`. Add a holiday = one entry in HOLIDAYS + its sky, playmat and card styles. `?holiday=newyear` in the address shows a look early. Off switch: settings.holidays.
 - Online: `myLook` goes out with hello/rejoin, `cleanLook` accepts only known playmats and #rrggbb colours (it ends up in the page), `pl.mat` + `pl.sleeve` travel in the snapshot; `.seat[data-mat]` draws the other player's table.

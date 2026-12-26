@@ -556,7 +556,7 @@ rule(/^put target permanent card with mana value (\d+) or less from a graveyard 
 rule(/^put a \+1\/\+1 counter on that creature and each other creature you control that shares a creature type with it$/, () => ({ type: 'kinGrow' })); // Holy Frazzle-Cannon
 
 // ---- v1.176 (fixer A, part 3) ----
-rule(/^~ becomes an? (\d+)\/(\d+) creature with ([a-z ]+?)(?: and (all creature types))?$/, (m) => { const k = kwList(m[3]); return k.length ? { type: 'stayCreature', p: +m[1], t: +m[2], keywords: [...k, ...(m[4] ? ['changeling'] : [])] } : null; }); // Soulstone Sanctuary
+rule(/^~ becomes an? (\d+)\/(\d+) creature with ([a-z ]+?)(?: and (all creature types))?$/, (m) => { if (/until/.test(m[3])) { const w = /^([a-z ]+?) and all creature types until end of turn$/.exec(m[3]); const j = w ? kwList(w[1]) : []; return j.length ? { type: 'animateSelf', p: +m[1], t: +m[2], subtypes: [], keywords: [...j, 'changeling'] } : null; } const k = kwList(m[3]); return k.length ? { type: 'stayCreature', p: +m[1], t: +m[2], keywords: [...k, ...(m[4] ? ['changeling'] : [])] } : null; }); // Soulstone Sanctuary
 rule(/^until your next turn, it becomes an? (\d+)\/(\d+) ([a-z]+) creature with ([a-z ]+)$/, (m) => (isSubtype(m[3]) && kwList(m[4]).length ? { type: 'wakeNext', p: +m[1], t: +m[2], sub: m[3], keywords: kwList(m[4]) } : null)); // Nissa, Vital Force
 rule(/^destroy each artifact, creature, and enchantment with mana value less than or equal to the amount of \{e\} paid this way$/, () => ({ type: 'skyWrath' })); // Wrath of the Skies
 rule(/^(?:converge — )?exile (target nonland permanent) if its mana value is less than or equal to the number of colou?rs of mana spent to cast ~$/, (m) => ({ type: 'prismatic', target: parseTarget(m[1]) })); // Prismatic Ending
@@ -2557,7 +2557,7 @@ function parseEffectText0(text, depth = 0) {
   // v1.170: "Untap ~. It gains hexproof …" (Trench Behemoth): it = this card.
   for (let i = 1; i < effects.length; i++) if (effects[i].type === 'pump' && effects[i].onPrev && effects[i - 1].type === 'untap' && effects[i - 1].who === 'self') { delete effects[i].onPrev; effects[i].who = 'self'; }
   // v1.164: "Put target creature card … onto the battlefield. It gains haste": it = the card that came back, not the card saying so.
-  for (let i = 1; i < effects.length; i++) if (effects[i].type === 'pump' && effects[i].who === 'subject' && ((effects[i - 1].type === 'reanimate' && effects[i - 1].dest === 'battlefield') || (effects[i - 1].type === 'copyToken' && effects[i - 1].who === 'imprinted'))) { delete effects[i].who; effects[i].onCreated = true; }
+  for (let i = 1; i < effects.length; i++) if (effects[i].type === 'pump' && effects[i].who === 'subject' && ((effects[i - 1].type === 'reanimate' && effects[i - 1].dest === 'battlefield') || effects[i - 1].type === 'copyToken' /* v1.176: Cabaretti Confluence */)) { delete effects[i].who; effects[i].onCreated = true; }
   // "~ becomes a 3/2 creature. It's still a land. It can't be blocked this turn." (Creeping Tar Pit)
   for (let i = 1; i < effects.length; i++) if (effects[i].type === 'pump' && effects[i].onPrev && effects.slice(0, i).every((e) => ['animateSelf', 'noop'].includes(e.type)) && effects[0].type === 'animateSelf') { delete effects[i].onPrev; effects[i].who = 'self'; }
   for (let i = 0; i < effects.length; i++) if (effects[i].type === 'playExiled') { // it needs something that was exiled just before

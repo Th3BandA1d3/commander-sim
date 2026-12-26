@@ -589,7 +589,7 @@ export class Game {
       case 'plOrPw': return [...new Set((ctx.targets || []).flat().map((z) => (z?.kind === 'player' ? z.player : z?.kind === 'perm' ? z.perm.controller : null)))].filter((q) => q && !q.lost); // v1.174 (fixer C)
       case 'prevPlayer': return (ctx.targets || []).flat().filter((z) => z?.kind === 'player' && !z.player.lost).map((z) => z.player);
       case 'that': return [ctx.that].filter((q) => q && !q.lost);
-      case 'prevController': { if (!(ctx.memo?.prev || []).length && ctx.subject?.controller) return [ctx.subject.controller].filter((q) => !q.lost); return [...new Set((ctx.memo?.prev || []).map((z) => z.controller))].filter((q) => q && !q.lost); } // v1.113; v1.114: or the trigger's creature (Curse of the Forsaken)
+      case 'prevController': { if (!(ctx.memo?.prev || []).length && ctx.subject && ctx.subject === source && ctx.that?.def && ctx.that.controller) return [ctx.that.controller].filter((q) => !q.lost); /* v1.176: Meglonoth, the creature it blocks */ if (!(ctx.memo?.prev || []).length && ctx.subject?.controller) return [ctx.subject.controller].filter((q) => !q.lost); return [...new Set((ctx.memo?.prev || []).map((z) => z.controller))].filter((q) => q && !q.lost); } // v1.113; v1.114: or the trigger's creature (Curse of the Forsaken)
       case 'eachNamed': return this.alive.filter((q) => q.battlefield.some((c) => c.def.name === source?.def?.name)); // v1.163: Bonder's Ornament
       case 'attachedCtl': return [source?.attachedTo?.controller].filter((q) => q && !q.lost); // v1.133: "its controller" of the enchanted permanent
       case 'thatPermCtl': return [ctx.that?.def ? ctx.that.controller : null].filter((q) => q && !q.lost); // v1.129: Gloom Sower (the blocker's controller)
@@ -803,6 +803,7 @@ export class Game {
     if (text === '@oppsBelowHalf') return this.oppsBelowHalf(pl);
     if (text === '@chosenGy') return this.players.find((q) => q.id === self?.flags?.chosenPlayer)?.graveyard.length || 0; // v1.168
     if (text === '@exiledTwins') { const n = this.exiledWith(self)[0]?.def.name; return n ? this.allPerms().filter((c) => this.isLand(c) && c.def.name === n).length : 0; } // v1.172 (fixer A): Strata Scythe
+    if (/^(?:the number of )?slime counters on ~$/.test(text || '') && self?.flags?.makerId) return this.allPerms().find((q) => q.id === self.flags.makerId)?.counters?.slime || 0; // v1.176: Gutter Grime's Oozes count Gutter Grime's counters
     if (text === '@exiledWithMe') return this.exiledWith(self).length; // v1.176 (fixer A)
     if (/^(?:the )?total power of the exiled cards used to craft (?:it|~)$/.test(text || '')) return this.exiledWith(self).reduce((k, c) => k + (parseInt(c.def.power, 10) || 0), 0); // v1.176: Mastercraft Raptor, Wretched Bonemass
     if (text === '@exiledCardMv') return this.exiledWith(self)[0]?.def.cmc || 0;
@@ -8232,7 +8233,7 @@ export class Game {
           for (const kind of manu ? ['clue', 'food', 'treasure'] : [e.kind]) {
             const e2 = { ...e, forPrev: false, kind, name: kind ? kind[0].toUpperCase() + kind.slice(1) : e.name };
             const k = this.tokenCount(owner, e2, n);
-            for (let i = 0; i < k; i++) { const tk = await this.createToken(owner, e2, x, e.forPrev ? null : source); if (ctx.memo && tk) (ctx.memo.created ||= []).push(tk); }
+            for (let i = 0; i < k; i++) { const tk = await this.createToken(owner, e2, x, e.forPrev ? null : source); if (tk && source && /slime counters on ~/.test(e2.text || '')) tk.flags.makerId = source.id; /* v1.176: Gutter Grime */ if (ctx.memo && tk) (ctx.memo.created ||= []).push(tk); }
             if (k) this.log(`${owner.name} creates ${k} ${e2.name}${k > 1 ? ' tokens' : ' token'}${k > n ? ' (doubled)' : ''}.`);
           }
           if (e.inv && n > 0) this.noteInvestigate(owner, n); // v1.173

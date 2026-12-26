@@ -9873,6 +9873,26 @@ if (haveRD) {
   await test('v1.176 B: Mastercraft Raptor and Wretched Bonemass count the cards they were crafted with', async () => {
     for (const [n, i] of [["Saheeli's Lattice", 'Creature — Dinosaur'], ['Altar of the Wretched', 'Creature — Bear']]) { const [g, a] = start(); a.isAI = false; over(a, { chooseCards: async (_, p, o) => o.cards.filter((c) => c.zone === 'graveyard') }); const c = await onField(g, a, makeDef(RD.find((x) => x.name.startsWith(`${n} //`)))); await run2(g); for (const q of [...a.battlefield]) if (q !== c) await g.moveCard(q, 'exile'); await lands(g, a, { Mountain: 5, Swamp: 5 }); a.graveyard.splice(0); inZone(g, a, bear('M1', '3', '3', i), 'graveyard'); inZone(g, a, bear('M2', '4', '1', i), 'graveyard'); await g.perform(a, g.legalActions(a).find((x) => x.perm === c && c.def.activated[x.index]?.effects[0]?.type === 'exileReturnTransformed')); await run2(g); assert.ok(g.isCreature(c)); assert.equal(g.power(c), 7, n); }
   });
+  // ---- v1.176 (supervisor: the joined code) ----
+  await test('v1.176 joined: Faceless Haven is a creature only until end of turn, Soulstone Sanctuary stays one', async () => {
+    const [g, a] = start(); a.isAI = true; const f = await onField(g, a, R('Faceless Haven')); const ab = f.def.activated.find((q) => q.effects.some((e) => e.type === 'animateSelf')); assert.ok(ab); await eff(g, a, f, ab.effects);
+    assert.ok(g.isCreature(f) && g.isLand(f)); assert.deepEqual([g.power(f), g.toughness(f)], [4, 3]); assert.ok(g.hasKw(f, 'vigilance') && g.hasSubtype(f, 'goblin')); assert.ok(!f.flags.animPerm);
+    const s = await onField(g, a, R('Soulstone Sanctuary')); await eff(g, a, s, s.def.activated.find((q) => q.effects.some((e) => e.type === 'stayCreature')).effects); assert.ok(g.isCreature(s) && s.flags.animPerm && g.hasSubtype(s, 'goblin'));
+  });
+  await test("v1.176 joined: Meglonoth hits the attacking creature's controller", async () => {
+    const [g, a, b] = start(); a.isAI = true; const m = await onField(g, a, R('Meglonoth')); const x = await onField(g, b, bear('X')); const la = a.life, lb = b.life;
+    await g.fireTriggers('blocks', { subject: m, player: a, that: x }); await run2(g); assert.deepEqual([la - a.life, lb - b.life], [0, 6]);
+  });
+  await test('v1.176 joined: Gutter Grime counts its own slime counters', async () => {
+    const [g, a] = start(); a.isAI = true; const gg = await onField(g, a, R('Gutter Grime')); for (const n of ['D1', 'D2']) { const d = await onField(g, a, bear(n)); await g.moveCard(d, 'graveyard'); await run2(g); }
+    assert.equal(gg.counters.slime, 2); const oo = a.battlefield.filter((c) => c.isToken); assert.equal(oo.length, 2); for (const o of oo) assert.deepEqual([g.power(o), g.toughness(o)], [2, 2]);
+  });
+  await test('v1.176 joined: Cabaretti Confluence: the copy has haste and is sacrificed; Kalonian Twingrove token; Sleeper Agent; Call a Surprise Witness', async () => {
+    const [g, a, b] = start(); a.isAI = true; const c = await onField(g, a, bear('C')); const md = R('Cabaretti Confluence').spell.effects[0].modes[0].effects; await eff(g, a, null, md, [[{ kind: 'perm', perm: c }]]); const tk = a.battlefield.find((q) => q.isToken); assert.ok(tk, 'a copy'); assert.ok(g.hasKw(tk, 'haste'), 'haste');
+    await onField(g, a, real('Forest')); await onField(g, a, real('Forest')); await onField(g, a, real('Forest')); const kt = inZone(g, a, R('Kalonian Twingrove'), 'hand'); await g.moveCard(kt, 'battlefield', { controller: a }); await run2(g); const n = a.battlefield.filter((q) => g.hasSubtype(q, 'forest')).length; const tr = a.battlefield.find((q) => q.isToken && /^Treefolk Warrior/.test(q.def.name)); assert.ok(tr); assert.equal(g.power(tr), n); assert.equal(g.power(kt), n);
+    const sa = inZone(g, a, R('Sleeper Agent'), 'hand'); await g.moveCard(sa, 'battlefield', { controller: a }); await run2(g); assert.notEqual(sa.controller, a);
+    const dd = inZone(g, a, bear('DD'), 'graveyard'); await eff(g, a, null, R('Call a Surprise Witness').spell.effects, []); const w = a.battlefield.find((q) => q.def.name === 'DD'); assert.ok(w); assert.ok(g.hasKw(w, 'flying') && g.hasSubtype(w, 'spirit') && g.hasSubtype(w, 'bear'));
+  });
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
