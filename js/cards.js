@@ -524,6 +524,21 @@ rule(/^(?:you may )?gain 1 life for each of that spell's colors$/, () => ({ type
 rule(/^station ~$/, () => ({ type: 'station' }));
 // A first paragraph read as a whole, then the rest of the spell (null when the rest isn't understood).
 const withRest = (rest, first) => { const t = (rest || '').trim(); if (!t) return first; const r = parseEffectText(t); return r.effects.length && !r.unhandled.length ? [...first, ...r.effects] : null; };
+// ---- v1.176 (fixer A, part 3) ----
+rule(/^~ becomes an? (\d+)\/(\d+) creature with ([a-z ]+?)(?: and (all creature types))?$/, (m) => { const k = kwList(m[3]); return k.length ? { type: 'stayCreature', p: +m[1], t: +m[2], keywords: [...k, ...(m[4] ? ['changeling'] : [])] } : null; }); // Soulstone Sanctuary
+rule(/^until your next turn, it becomes an? (\d+)\/(\d+) ([a-z]+) creature with ([a-z ]+)$/, (m) => (isSubtype(m[3]) && kwList(m[4]).length ? { type: 'wakeNext', p: +m[1], t: +m[2], sub: m[3], keywords: kwList(m[4]) } : null)); // Nissa, Vital Force
+rule(/^destroy each artifact, creature, and enchantment with mana value less than or equal to the amount of \{e\} paid this way$/, () => ({ type: 'skyWrath' })); // Wrath of the Skies
+rule(/^(?:converge — )?exile (target nonland permanent) if its mana value is less than or equal to the number of colou?rs of mana spent to cast ~$/, (m) => ({ type: 'prismatic', target: parseTarget(m[1]) })); // Prismatic Ending
+rule(/^return all permanents to their owners' hands except for ([a-z]+), ([a-z]+), and lands$/, (m) => { const s = [m[1], m[2]].map((w) => PLURALS[w] || w.replace(/s$/, '')); return s.every((w) => isSubtype(w)) ? { type: 'cyclone', subs: s } : null; }); // Cyclone Summoner
+rule(/^(?:then, )?destroy all other creatures if its power is exactly (\d+)$/, (m) => ({ type: 'exactWipe', n: +m[1] })); // Amalia Benavides Aguirre
+rule(/^shuffle ~ and (target creature with a stun counter on it) into their owners' libraries$/, (m) => ({ type: 'tuckBoth', target: parseTarget(m[1]) })); // Floodpits Drowner
+rule(/^return ~ from your graveyard to the battlefield attached to (target creature(?: you control)?)$/, (m) => ({ type: 'gyAttach', target: parseTarget(m[1]) })); // Gryff's Boon
+rule(/^exile (target nonland permanent an opponent controls) and all other nonland permanents that player controls with the same name as that permanent until ~ leaves the battlefield$/, (m) => ({ type: 'deputy', target: parseTarget(m[1]) })); // Deputy of Detention
+rule(/^if you can't, sacrifice ~ and draw a card$/, () => ({ type: 'elseSacDraw' })); // Egon, God of Death
+rule(/^create an? (white|blue|black|red|green) ([a-z ]+) creature token with "~'s power and toughness are each equal to (.+?)\.?"\.?$/, (m) => parseOne(`create a 0/0 ${m[1]} ${m[2]} creature token with "~'s power and toughness are each equal to ${m[3]}."`)); // Hallowed Haunting
+rule(/^its controller searches their library for a basic land card, puts it on(?:to)? the battlefield tapped( with a stun counter on it)?, then shuffles$/, (m) => ({ type: 'fetchForThem', stun: !!m[1] })); // Magmatic Hellkite
+rule(/^put all cards exiled with ~ into their owners' hands$/, () => ({ type: 'exiledHome' })); // Bomat Courier
+
 // ---- v1.176 (fixer A, part 2) ----
 rule(/^draw cards equal to the number of cards in your hand plus one$/, () => ({ type: 'draw', n: 'x', who: 'you', xCount: '@hand', xAdd: 1 })); // Sea Gate Restoration
 rule(/^~ deals damage to that player equal to the number of noncreature spells they've cast this turn$/, () => ({ type: 'castToll' })); // Magebane Lizard
@@ -1757,6 +1772,14 @@ const WHOLE = [
   [/^choose a player with the most life or tied for most life\. target creature can't be blocked by creatures that player controls this turn\.?$/i, () => [{ type: 'noBlockFrom', target: parseTarget('target creature') }]], // The Black Gate
   [/^each opponent draws a card\. you draw a card for each card drawn this way\.?$/i, () => [{ type: 'oppsDrawYou' }]], // Struggle for Project Purity
   [/^(?:you may )?return a nonland permanent you own to your hand\. if you do, draw a card\.?$/i, () => [{ type: 'returnOwnDraw' }]], // Phenomenon Investigators
+  // ---- v1.176 (fixer A, corrections) ----
+  [/^~ deals (\d+) damage to (target creature(?: or planeswalker)?)\. if that creature is (white|blue|black|red|green) or (white|blue|black|red|green), ~ deals (\d+) damage to it instead\.?$/i, (m) => { const f = [parseOne(`~ deals ${m[1]} damage to ${m[2].toLowerCase()}`)].flat(); return f.length === 1 && f[0]?.type === 'damage' ? [{ ...f[0], nIf: { cond: { k: 'aimColor', colors: [m[3], m[4]].map((z) => COLOR_WORDS[z.toLowerCase()].toUpperCase()) }, n: m[5] } }] : null; }], // Lightning Dart
+  [/^put target creature on top of its owner's library\. if that creature is (white|blue|black|red|green), you may put it on the bottom of its owner's library instead\.?$/i, (m) => [{ type: 'etherWell', color: COLOR_WORDS[m[1].toLowerCase()].toUpperCase(), target: parseTarget('target creature') }]], // Ether Well
+  [/^if you cast it from your hand, tap all (non(?:white|blue|black|red|green) creatures)\. those creatures don't untap during their controllers' next untap steps?\.?$/i, (m) => { const g = groupOf(m[1].toLowerCase()); return g ? [{ type: 'ifCastFromHand', effects: [{ type: 'tapEvery', ...g, stay: true }] }] : null; }], // Breaching Leviathan
+  [/^target artifact or creature you control gains protection from artifacts or from the colou?r of your choice until end of turn\.?$/i, () => [{ type: 'apostle', target: parseTarget('target artifact or creature you control') }]], // Apostle's Blessing
+  // ---- v1.176 (fixer A, part 3) ----
+  [/^target opponent sacrifices a creature\. if they can't, they lose (\d+) life and you draw a card\. then repeat this process for an enchantment and a planeswalker\.?$/i, (m) => [{ type: 'invokeDespair', n: +m[1], target: { playersOnly: true, opponentOnly: true, count: 1, types: [] } }]], // Invoke Despair
+  [/^copy target instant or sorcery spell you control\. if ~ was cast from a graveyard, copy that spell twice instead\. you may choose new targets for the copies\.?$/i, () => { const r = parseEffectText('Copy target instant or sorcery spell you control.'); return r.unhandled.length || r.effects.length !== 1 ? null : [{ ...r.effects[0], cond: { k: 'not', c: { k: 'castFromGy' } } }, { ...r.effects[0], n: 2, cond: { k: 'castFromGy' } }]; }], // Increasing Vengeance
   // ---- v1.176 (fixer A, part 2) ----
   [/^if you've drawn more than one card this turn, put x \+1\/\+1 counters on target creature you control, where x is the number of cards you've drawn this turn minus one\.?$/i, () => [{ type: 'proft', target: parseTarget('target creature you control'), cond: { k: 'drewN', n: 2 } }]], // Proft's Eidetic Memory
   [/^(put a \+1\/\+1 counter on target creature you control)\. then ~ deals x damage to each opponent, where x is the number of modified creatures you control other than ~\.?$/i, (m) => [...parseEffectText(m[1] + '.').effects, { type: 'modifiedHit' }]], // Thundering Raiju
@@ -5032,7 +5055,7 @@ function parseTriggerWhole(p) {
   // ---- v1.176 (fixer A, part 1) ----
   if ((m = /^whenever a player casts a spell, if no mana was spent to cast (?:it|that spell), (?!counter)(.+)$/.exec(l))) return trig({ event: 'cast', scope: 'any', castFilter: null, noManaSpent: true }, m[1]); // Roiling Vortex
   if (/^whenever a player casts a spell, if no colou?red mana was spent to cast it, counter that spell\.?$/.test(l)) return trig({ event: 'cast', scope: 'any', castFilter: null, noColorSpent: true }, 'counter the triggering spell'); // Void Mirror
-  if ((m = /^whenever ~ becomes the target of a spell or ability you control for the first time each turn, (.+)$/.exec(l))) { const t = trig({ event: 'becameTargetAny', self: true, mySpell: true }, m[1]); if (t) t.oncePerTurn = true; return t; } // Valiant: Heartfire Hero, Emberheart Challenger
+  if ((m = /^whenever ~ becomes the target of a spell or ability you control for the first time each turn, (.+)$/.exec(l)) && !/from among them.* if it's your turn/.test(m[1])) { const t = trig({ event: 'becameTargetAny', self: true, mySpell: true }, m[1]); if (t) t.oncePerTurn = true; return t; } // Valiant: Heartfire Hero, Emberheart Challenger
   // ---- v1.175 (fixer A, part 2) ----
   if ((m = /^whenever a permanent becomes untapped, that permanent's controller (mills .+)$/.exec(l))) return trig({ event: 'becameUntapped', scope: 'any' }, `that player ${m[1]}`); // Mesmeric Orb
   if ((m = /^whenever ~ become untapped, (.+)$/.exec(l))) return trig({ event: 'becameUntapped', self: true }, m[1].replace(/ on them$/, ' on ~')); // Tui and La
@@ -5910,7 +5933,7 @@ function parseStatic(l) {
   if (/^if you would get one or more \{e\}, you get twice that many \{e\} instead$/.test(l)) return { kind: 'energyTwice' }; // Aether Refinery
   if ((m = /^if one or more artifact tokens would be created under your control, those tokens plus an additional (.+? tokens?(?: with .+)?) are created instead$/.exec(l))) { const e = [parseOne(`create a ${m[1]}`)].flat(); return e.length === 1 && e[0]?.type === 'token' ? { kind: 'plusArtTokens', token: e[0] } : null; } // Stridehangar Automaton
   { const om = /^(other )?([a-z]+(?:, [a-z]+)+),? and ([a-z]+) you control get \+(\d+)\/\+(\d+)$/.exec(l); const subs = om && [...om[2].split(', '), om[3]].map((w) => PLURALS[w] || w.replace(/s$/, '')); if (subs && subs.every((w) => isSubtype(w))) return { kind: 'anthem', filter: { types: ['creature'], controller: 'you', ...(om[1] ? { other: true } : {}), subtypeAny: subs }, p: +om[4], t: +om[5], keywords: [] }; } // v1.176 (fixer A): Valley Questcaller
-  { const dm = /^(.+?) don't untap during their controllers' untap steps$/.exec(l); const g = dm && !/chosen/.test(dm[1]) && groupOf(dm[1]); if (g && !g.of) return { kind: 'groupNoUntap', filter: g.filter }; } // v1.176 (fixer A): Choke, Back to Basics, Crackdown
+  { const dm = /^(.+?) don't untap during their controllers' untap steps$/.exec(l); const g = dm && !/chosen|snow/.test(dm[1]) && groupOf(dm[1]); if (g && !g.of) return { kind: 'groupNoUntap', filter: g.filter }; } // v1.176 (fixer A): Choke, Back to Basics, Crackdown
   if (/^if a nontoken creature would enter and it wasn't cast, exile it instead$/.test(l)) return { kind: 'containPriest' }; // Containment Priest
   if (/^during your turn, your opponents can't cast spells or activate abilities of artifacts, creatures, or enchantments$/.test(l)) return [{ kind: 'noOppCastMyTurn' }, { kind: 'abolisher' }]; // Grand Abolisher
   if ((m = /^equipped creature gets \+(\d+)\/\+(\d+) for each land on the battlefield with the same name as the exiled card$/.exec(l))) return { kind: 'attached', p: 0, t: 0, keywords: [], perEach: { p: +m[1], t: +m[2], count: '@exiledTwins' } }; // Strata Scythe
@@ -6193,6 +6216,7 @@ function parseStatic(l) {
   // */* creatures and "gets +1/+1 for each".
   // A size the game can't count isn't automated: it becomes a Manual step, and the creature isn't killed for
   // having 0 toughness (ptManual) — you set its size with counters instead (v1.65).
+  if (/^~'s power and toughness are each equal to the number of cards exiled with (?:it|~)$/.test(l)) return { kind: 'cdaPT', count: '@exiledWithMe', which: 'both' }; // v1.176 (fixer A): Unlicensed Hearse
   if ((m = /^~'s power and toughness are each equal to (?:the number of |twice the number of )?(.+)$/.exec(l))) return countable(m[1]) ? { kind: 'cdaPT', count: m[1], twice: /twice/.test(l), which: 'both' } : { kind: 'ptManual', count: m[1], unhandled: true };
   // Lhurgoyf, Barrowgoyf (v1.112): "… and its toughness is equal to that number plus 1"
   if ((m = /^~'s power is equal to (?:the number of )?(.+?) and its toughness is equal to that number plus (\d+)$/.exec(l)) && countable(m[1])) return { kind: 'cdaPT', count: m[1], which: 'both', plusT: +m[2] };
