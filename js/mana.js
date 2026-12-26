@@ -321,7 +321,7 @@ export async function executePayment(game, player, plan) {
   for (const s of plan.sources) {
     const c = s.ability.cost;
     if (s.infinite) continue; // looped as often as needed and left untapped
-    if (c.tap) { s.perm.tapped = true; game.queueEvent?.('tapped', { subject: s.perm, player }); if (!s.convoke && game.isLand(s.perm)) game.landTappedForMana?.(player, s.perm); if (!s.convoke && s.perm.def.types.includes('artifact')) game.queueEvent?.('artifactMana', { subject: s.perm, player }); }
+    if (c.tap) { s.perm.tapped = true; game.queueEvent?.('tapped', { subject: s.perm, player }); if (!s.convoke) game.tappedForMana?.(player, s.perm); if (!s.convoke && game.isLand(s.perm)) game.landTappedForMana?.(player, s.perm); if (!s.convoke && s.perm.def.types.includes('artifact')) game.queueEvent?.('artifactMana', { subject: s.perm, player }); }
     if (!s.convoke && !s.channel) game.abilityActivated?.(player, s.perm, true); // v1.115: a mana ability was activated (Elrond, Moon-Reader)
     if (c.life) game.loseLife(player, c.life, null, true);
     payCounterCost(game, s.perm, s.ability);
@@ -358,7 +358,7 @@ export async function tapForMana(game, player, perm, color) {
   const src = manaSources(game, player).find((s) => s.perm === perm);
   if (!src) return false;
   const c = src.ability.cost;
-  if (c.tap) { perm.tapped = true; game.queueEvent?.('tapped', { subject: perm, player }); }
+  if (c.tap) { perm.tapped = true; game.queueEvent?.('tapped', { subject: perm, player }); game.tappedForMana?.(player, perm); }
   game.abilityActivated?.(player, perm, true); // v1.115
   if (c.life) game.loseLife(player, c.life, null, true);
   payCounterCost(game, perm, src.ability);
