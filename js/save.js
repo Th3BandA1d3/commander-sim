@@ -6,7 +6,7 @@ import { bumpIds } from './util.js';
 import { Game } from './engine.js';
 
 const ZONES = ['library', 'hand', 'graveyard', 'exile', 'command', 'battlefield', 'merged']; // v1.162: cards merged by Mutate
-const PLAYER_FIELDS = ['name', 'isAI', 'deckName', 'color', 'life', 'poison', 'lost', 'lostReason', 'commanderDamage', 'commanderCasts', 'landsPlayed', 'landLimit', 'drewEmpty', 'mulligans', 'kardurOn', 'comeTurn', 'nextSub', 'pool', 'turnsTaken', 'sleeve', 'energy', 'experience', 'goldfish', 'sparring', 'spar', 'ringLevel', 'ringTempts', 'dungeon', 'dungeonsDone', 'emblems', 'extraManaEot', 'noMaxHand', 'cityBlessing', 'story', 'hawkEnd', 'noAttackOn', 'noCastTurn', 'palms', 'sorcFlash', 'searchedTurn', 'noNames', 'mustAttackTurn', 'preventAllTurn', 'shields', 'pacts', 'nextMana', 'exhaust', 'castLock', 'gyTypes', 'rad', 'flashNext', 'gyOnceTurn', 'milledLand', 'milledCast', 'nextLess', 'hexTurn', 'gyMany', 'lure', 'creatureUncounter', 'copyNext', 'invTurn', 'noCast', 'noGainTurn'];
+const PLAYER_FIELDS = ['name', 'isAI', 'deckName', 'color', 'life', 'poison', 'lost', 'lostReason', 'commanderDamage', 'commanderCasts', 'landsPlayed', 'landLimit', 'drewEmpty', 'mulligans', 'kardurOn', 'comeTurn', 'nextSub', 'pool', 'turnsTaken', 'sleeve', 'energy', 'experience', 'goldfish', 'sparring', 'spar', 'ringLevel', 'ringTempts', 'dungeon', 'dungeonsDone', 'emblems', 'extraManaEot', 'noMaxHand', 'cityBlessing', 'story', 'hawkEnd', 'noAttackOn', 'noCastTurn', 'palms', 'sorcFlash', 'searchedTurn', 'noNames', 'mustAttackTurn', 'preventAllTurn', 'shields', 'pacts', 'nextMana', 'exhaust', 'castLock', 'gyTypes', 'rad', 'flashNext', 'gyOnceTurn', 'milledLand', 'milledCast', 'nextLess', 'hexTurn', 'gyMany', 'lure', 'creatureUncounter', 'copyNext', 'invTurn', 'noCast', 'noGainTurn', 'speed', 'speedTurn'];
 const clone = (o) => JSON.parse(JSON.stringify(o ?? null));
 // Card flags and temp effects can hold live players or cards (e.g. "may play it" exile sets flags.playBy to a
 // player). Those are cyclic, so they're written as {$p: index} / {$c: id} and turned back into objects on load.
@@ -126,6 +126,7 @@ export function restoreInto(game, snap, makeCtrl, defCache) {
   game.logLines = clone(g.log) || [];
   if (g.stats) game.stats = clone(g.stats);
   game.hist = g.hist ? clone(g.hist) : game.newHist(); game.ghist = clone(g.ghist) || { combatDmg: [] }; if (g.lastHist) game.lastHist = clone(g.lastHist); game.lastActiveIndex = g.lastActiveIndex; game.dayNight = g.dayNight || null; // v1.125
+  game.syncSpeed?.(); // v1.175: Max speed abilities, also for online guests
   bumpIds(snap.cards.map((c) => c.id));
   return game;
 }

@@ -524,6 +524,9 @@ rule(/^(?:you may )?gain 1 life for each of that spell's colors$/, () => ({ type
 rule(/^station ~$/, () => ({ type: 'station' }));
 // A first paragraph read as a whole, then the rest of the spell (null when the rest isn't understood).
 const withRest = (rest, first) => { const t = (rest || '').trim(); if (!t) return first; const r = parseEffectText(t); return r.effects.length && !r.unhandled.length ? [...first, ...r.effects] : null; };
+// ---- v1.175 (fixer B, part 1: speed) ----
+rule(/^creatures you control get \+1\/\+0 until end of turn for each creature you control with first strike or double strike$/, () => ({ type: 'strikePump' })); // Tsagan
+
 // ---- v1.174 (fixer A, part 2: emblems, tokens, attached cards) ----
 rule(/^whenever (.+?) this turn, (.+)$/, (m) => { if (/^you (?:next|cast your next)|copy the exiled card/.test(m[1] + m[2])) return null; const text = `Whenever ${/become the monarch/.test(m[2]) ? m[1].replace(/to one or more players$/, 'to a player') : m[1]}, ${m[2]}.`; return emblemDef(text) ? { type: 'turnEmblem', text } : null; }); // Forth Eorlingas!, Ondu Rising
 rule(/^whenever a creature dies this turn, each creature other than ~ gets ([+-]\d+)\/([+-]\d+) until end of turn$/, (m) => ({ type: 'massacre', p: +m[1], t: +m[2] })); // Massacre Girl
@@ -1654,6 +1657,12 @@ const WHOLE = [
   [/^choose a player with the most life or tied for most life\. target creature can't be blocked by creatures that player controls this turn\.?$/i, () => [{ type: 'noBlockFrom', target: parseTarget('target creature') }]], // The Black Gate
   [/^each opponent draws a card\. you draw a card for each card drawn this way\.?$/i, () => [{ type: 'oppsDrawYou' }]], // Struggle for Project Purity
   [/^(?:you may )?return a nonland permanent you own to your hand\. if you do, draw a card\.?$/i, () => [{ type: 'returnOwnDraw' }]], // Phenomenon Investigators
+  // ---- v1.175 (fixer B, part 1: speed) ----
+  [/^search your library for up to x basic land cards, where x is your speed\. put those cards onto the battlefield tapped, then shuffle\.?$/i, () => { const f = [parseOne('search your library for up to x basic land cards, put them onto the battlefield tapped, then shuffle')].flat(); return f.length === 1 && f[0]?.type === 'ramp' ? [{ ...f[0], n: 'x', xCount: '@speed' }] : null; }], // Point the Way
+  [/^([^.]+?), where x is your speed\.?$/i, (m) => { const r = parseEffectText(m[1][0].toUpperCase() + m[1].slice(1) + '.'); return r.effects.length && !r.unhandled.length && r.effects.every((e) => /x/i.test(String(e.n ?? '') + String(e.p ?? '') + String(e.t ?? ''))) ? r.effects.map((e) => ({ ...e, xCount: '@speed' })) : null; }], // The Speed Demon
+  [/^you gain life equal to your speed\.?$/i, () => [{ type: 'gainLife', n: 'x', xCount: '@speed' }]],
+  [/^(?:it|~) deals (\d+) damage to each player who doesn't have max speed\.?$/i, (m) => [{ type: 'slowDamage', n: +m[1] }]], // Outpace Oblivion
+  [/^creatures and vehicles you control gain ([a-z ]+) until end of turn\.?$/i, (m) => (KEYWORDS.includes(m[1].toLowerCase()) ? [{ types: ['creature'], controller: 'you' }, { types: ['permanent'], subtype: "vehicle", controller: 'you' }].map((filter) => ({ type: 'pump', p: '+0', t: '+0', keywords: [m[1].toLowerCase()], who: 'group', filter })) : null)], // Kickoff Celebrations
   // ---- v1.174 (fixer A, part 2) ----
   [/^target creature gets ([+-]\d+)\/([+-]\d+) until end of turn\.\s*(?:landfall — )?if you had a land enter the battlefield under your control this turn, that creature gets ([+-]\d+)\/([+-]\d+) until end of turn instead\.?$/i, (m) => { const c = parseCond('a land entered the battlefield under your control this turn') || { k: 'landTurn' }; const f = (p, t, cond) => ({ type: 'pump', p, t, keywords: [], target: parseTarget('target creature'), cond }); return c ? [{ ...f(m[1], m[2]), better: { cond: c, p: m[3], t: m[4] } }] : null; }], // Groundswell
   // ---- v1.174 (fixer A, part 1) ----
@@ -3360,6 +3369,8 @@ function countCond(c) {
   return null;
 }
 export function parseCond(c) {
+  // ---- v1.175 (fixer B, part 1) ----
+  if (/^you have max speed$/.test(c)) return { k: 'maxSpeed' };
   // ---- v1.174 (fixer C) ----
   if (/^you had a land enter the battlefield under your control this turn$/.test(c)) return { k: 'enteredSub', sub: 'land' }; // Searing Blaze
   if (/^it's the first combat phase of the turn$/.test(c)) return { k: 'firstCombat' }; // Finest Hour, Genji Glove
@@ -3791,6 +3802,21 @@ export function stationDef(sf, charge) {
   if (charge < 999) { const u = unhandledOf(stationDef(sf, 999)).filter((z) => !unhandledOf(d).includes(z)); if (u.length) d.unhandledOther = [...new Set([...(d.unhandledOther || []), ...u])]; }
   stationCache.set(key, d); return d;
 }
+// ---- v1.175 (fixer B, part 1: speed) ----
+// "Max speed — [ability]" (702.178): the object has that ability as long as its controller (or owner, outside the battlefield)
+// has speed 4. speedDef builds the card without (on = false) or with those abilities; the engine's syncSpeed switches them.
+const speedCache = new Map();
+export const speedInfo = { seen: false };
+const SPEED_LINE = /^max speed — /i;
+export function speedDef(sf, on) {
+  speedInfo.seen = true;
+  const key = `${sf.name}|${sf.oracle_text}|${sf.type_line}|${sf.power}/${sf.toughness}|${sf.id || ''}|${on ? 1 : 0}`; const hit = speedCache.get(key); if (hit) return hit;
+  const text = String(sf.oracle_text).split('\n').flatMap((l) => (SPEED_LINE.test(l.trim()) ? (on ? [l.trim().replace(SPEED_LINE, '')] : []) : [l])).join('\n');
+  const d = makeDef({ ...sf, oracle_text: text, _sp: true }, { noOverride: true }); d.sf = sf; d.oracle = sf.oracle_text; d.speed = { on: !!on };
+  speedCache.set(key, d);
+  if (!on) { const u = unhandledOf(speedDef(sf, true)).filter((z) => !unhandledOf(d).includes(z)); if (u.length) d.unhandledOther = [...new Set([...(d.unhandledOther || []), ...u])]; }
+  return d;
+}
 export function makeDef(sf, opts = {}) {
   // Raw Scryfall objects (e.g. from older saves or caches) are converted so images and faces are found.
   if (sf && !sf._t && (sf.image_uris || sf.object === 'card')) sf = trim(sf);
@@ -3806,6 +3832,7 @@ export function makeDef(sf, opts = {}) {
   if (sf && /if your control your commander/i.test(sf.oracle_text || '')) sf = { ...sf, oracle_text: sf.oracle_text.replace(/if your control your commander/i, 'if you control your commander') }; // v1.171: a typo in the card data (Ironwill Forger)
   if (sf && !sf._st && !sf.card_faces?.length && / enters, choose /.test(sf.oracle_text || '') && anchorWords(sf.oracle_text)) return anchorDef(sf, null);
   if (sf && !sf._st && !sf.card_faces?.length && /^station\b/im.test(sf.oracle_text || '') && String(sf.oracle_text).split('\n').some((l) => STATION_LEVEL.test(l.trim()))) return stationDef(sf, 0);
+  if (sf && !sf._sp && !sf.card_faces?.length && /^max speed — /im.test(sf.oracle_text || '')) return speedDef(sf, false); // v1.175
   // Split cards (Double Jump // Flying Kick): each half is its own spell; fuse casts both from hand.
   if (sf.layout === 'split' && sf.card_faces?.length >= 2) return makeSplitDef(sf, opts);
   const face0 = sf.card_faces && ['transform', 'modal_dfc', 'flip', 'adventure', 'meld', 'reversible_card'].includes(sf.layout) ? sf.card_faces[0] : null;
@@ -4001,7 +4028,6 @@ export const KW_EXPAND = [
   [/^read ahead$/, () => '', 'Sagas start at chapter I'],
   [/^enlist$/, () => '', 'enlist is ignored'],
   [/^living metal$/, () => '', 'living metal is ignored'],
-  [/^start your engines!$/, () => '', 'speed is not tracked'],
   [/^cumulative upkeep \{([^}]+)\}$/, () => '', 'the upkeep cost is not charged'],
   // v1.125: Firebending N (Avatar): mana on attack. Mana empties when the combat phase ends, which is "until end of combat".
   [/^firebending (\d+)$/, (m) => `Whenever ~ attacks, add ${'{R}'.repeat(+m[1])}.`],
@@ -4423,6 +4449,7 @@ export function parseAbilities(def) {
     if (!def.isPermanentCard && /^at the beginning of your next end step, you lose the game\.?$/.test(lower)) { def.loseNextEnd = true; continue; }
     // v1.168: Glimpse the Impossible — a second paragraph that belongs to the spell, not a trigger of a permanent.
     if (!def.isPermanentCard && /^at the beginning of the next end step, if any of those cards remain exiled, /.test(lower)) { def.spellText = (def.spellText ? def.spellText + '\n' : '') + raw; continue; }
+    if (/^start your engines!(?: \(.*\))?$/.test(lower)) { speedInfo.seen = true; kws.add('start your engines!'); continue; } // v1.175 (702.179)
     if (/^affinity for equipment(?: \(.*\))?\.?$/.test(lower)) { def.selfReduceSub = 'equipment'; continue; } // v1.170: Goldwardens' Gambit
     if (/^~ enters with a number of \+1\/\+1 counters on it equal to the amount of mana spent to cast it\.?$/.test(lower)) { def.statics.push({ kind: 'etbCounters', n: '@manaSpent', counter: 'p1p1', text: raw }); continue; } // v1.170: Gyrus
     if (/^reveal the player you chose: choose new targets for target spell or ability if it's controlled by the chosen player and if it targets you or a permanent you control\. activate only once\.?$/.test(lower)) { def.activated.push({ cost: parseActivatedCost('{0}'), effects: [{ type: 'grudges' }], unhandled: [], oncePerGame: true, text: raw }); continue; } // v1.170: Emissary of Grudges
@@ -4458,7 +4485,6 @@ export function parseAbilities(def) {
     const trig = parseTrigger(stripReminder(para).replace(/^[A-Z][a-z'!]+(?: [a-zA-Z0-9'!]+)*(?: \([^)]*\))?\s+—\s+/, ''));
     if (trig) { def.triggers.push({ ...trig, text: raw }); continue; }
     // Static buffs
-    if (/^max speed —.*draw two cards instead/i.test(raw)) { def.unhandledStatic.push(raw); continue; } // v1.174: Vnwxt — speed isn't counted here
     const st = parseStatic(lower);
     if (st) { for (const one of [].concat(st)) { def.statics.push({ ...one, text: raw }); if (one.unhandled) def.unhandledStatic.push(raw); } continue; }
     // Activated abilities "Cost: Effect"
@@ -5572,6 +5598,11 @@ function parseStatic(l) {
   if (/^creatures don't untap during their controllers' untap steps$/.test(l)) return { kind: 'creaturesStayTapped' }; // Intruder Alarm
   if (/^~ can't be the target of black or red spells your opponents control$/.test(l)) return { kind: 'targetLimit', colors: ['B', 'R'], spells: true, opps: true }; // Fiendslayer Paladin
   if (/^~ can't be the target of nongreen spells or abilities from nongreen sources$/.test(l)) return { kind: 'targetLimit', only: 'G' }; // Gaea's Revenge
+  // ---- v1.175 (fixer B, part 1: speed) ----
+  if (/^~ can't attack or block unless you have max speed$/.test(l)) return { kind: 'selfIf', p: 0, t: 0, keywords: ['pacified'], cond: { k: 'not', c: { k: 'maxSpeed' } } }; // Hazoret, Godseeker
+  if (/^other creatures you control get \+x\/\+0, where x is your speed$/.test(l)) return { kind: 'anthem', filter: { types: ['creature'], controller: 'you', other: true }, p: 1, t: 0, keywords: [], perCount: 'your speed' }; // Samut
+  if (/^noncreature spells you cast cost \{x\} less to cast, where x is your speed$/.test(l)) return { kind: 'costReduce', filter: 'noncreature', n: 1, perSpeed: true };
+  if ((m = /^~ has ([a-z ]+) and other creatures you control have ([a-z ]+)$/.exec(l)) && KEYWORDS.includes(m[1]) && KEYWORDS.includes(m[2])) return [{ kind: 'selfIf', p: 0, t: 0, keywords: [m[1]] }, { kind: 'anthem', filter: { types: ['creature'], controller: 'you', other: true }, p: 0, t: 0, keywords: [m[2]] }]; // Tsagan
   // ---- v1.174 (fixer B, part 1) ---- casting, activating, drawing, attacking and blocking limits
   if (/^spells with the chosen name can't be cast$/.test(l)) return { kind: 'castBan', who: 'all', named: true }; // Meddling Mage, Nevermore
   if (/^your opponents can't cast spells with the same name as the exiled card$/.test(l)) return { kind: 'castBan', who: 'opps', linked: true }; // Ixalan's Binding

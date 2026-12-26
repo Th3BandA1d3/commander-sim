@@ -8954,7 +8954,7 @@ if (haveRD) {
   });
 
   await test('v1.174 testers\' findings: Vnwxt unread, Narset\'s filter, Harsh Mentor and sacrificed sources, Noble Purpose, Underrealm Lich taps, Prismatic Strands flashback, Dread, modal back faces, halves named by Meddling Mage', async () => {
-    assert.ok(unhandledOf(real('Vnwxt, Verbose Host')).length);
+    assert.ok(!unhandledOf(real('Vnwxt, Verbose Host')).length);
     { const { g, a } = await S4(); const nv = await onField(g, a, R('Narset, Parter of Veils')); a.isAI = false; let seen = null; over(a, { chooseCards: async (q, p, o) => { seen = o; return []; } }); a.library.splice(0); for (const d of [bear('Cc'), landT(), zero('Ii')]) inZone(g, a, d, 'library'); await g.runEffects(nv.def.loyaltyAbilities[0].effects, { source: nv, controller: a, targets: [[]] }); assert.deepEqual(seen.cards.map((c) => c.def.name), ['Ii']); assert.ok(seen.source === nv); }
     { const { g, a, b } = await S4(); await onField(g, a, R('Harsh Mentor')); const ms = await onField(g, b, card('Ms', 'Artifact', '{T}, Sacrifice ~: You gain 1 life.')); const l = b.life; await g.activate(b, ms, 0); await run2(g); assert.equal(ms.zone, 'graveyard'); assert.equal(b.life, l - 1); }
     { const { g, a, b } = await S4(); await onField(g, a, R('Noble Purpose')); const t = await onField(g, a, bear('Tr', '5', '5')); const w = await onField(g, b, bear('Ww')); const l = a.life; g.dealDamage(t, P(w), 2, { combat: true }); g.dealDamage(t, { kind: 'player', player: b }, 3, { combat: true }); await run2(g); assert.equal(a.life, l + 5); }
@@ -9286,6 +9286,28 @@ if (haveRD) {
   await test('v1.174 Blood Moon: nonbasic lands make only red while it is in play, and are normal again when it leaves', async () => {
     const [g, a, b] = start(); g.turn = 2; for (const q of g.players) for (const c of [...q.battlefield]) await g.moveCard(c, 'exile'); await onField(g, a, R('Hallowed Fountain')); await onField(g, a, R('Forest')); const pay = (c) => g.canAfford(a, parseCost(c));
     for (const l of a.battlefield) l.tapped = false; assert.ok(pay('{U}') && !pay('{R}')); const bm = await onField(g, b, R('Blood Moon')); await g.checkSBA(); assert.ok(pay('{R}') && !pay('{U}') && pay('{G}')); await g.destroy(bm); await run2(g); await g.checkSBA(); assert.ok(pay('{U}') && !pay('{R}'));
+  });
+
+  // ---- v1.175 (fixer B, part 1: speed) ----
+  await test('v1.175 speed: starts at 1, +1 once each of your turns when an opponent loses life, max speed abilities only at 4, kept after save and load', async () => {
+    let [g, a, b] = start(); g.turn = 10; g.active = a.index; g.phase = 'main1'; g.loseLife(b, 1); assert.ok(!a.speed);
+    const bb = await onField(g, a, R('Burnout Bashtronaut')); const rw = await onField(g, a, R('Muraganda Raceway')); const vx = await onField(g, a, R('Vnwxt, Verbose Host')); await g.checkSBA(); assert.equal(a.speed, 1); assert.ok(!g.hasKw(bb, 'double strike'));
+    g.loseLife(b, 1); g.loseLife(b, 1); await g.checkSBA(); assert.equal(a.speed, 2, 'once each turn');
+    g.turn++; g.active = b.index; g.loseLife(b, 1); assert.equal(a.speed, 2, 'only on your own turn'); g.turn++; g.active = a.index; g.loseLife(a, 1); assert.equal(a.speed, 2, 'only opponents'); g.dealDamage(null, { kind: 'player', player: b }, 2); assert.equal(a.speed, 3);
+    const gs = inZone(g, a, R('Goblin Surveyor'), 'graveyard'); const h0 = a.hand.length; for (let i = 0; i < 6; i++) await onField(g, a, R('Mountain')); await g.checkSBA(); const gy = () => g.legalActions(a).some((x) => x.perm === gs); assert.ok(!gy()); assert.equal(rw.def.mana.length, 1); await g.draw(a, 1); assert.equal(a.hand.length, h0 + 1);
+    g.turn++; g.loseLife(b, 1); await g.checkSBA(); assert.equal(a.speed, 4); assert.ok(g.hasKw(bb, 'double strike')); assert.equal(rw.def.mana.length, 2); assert.ok(gy(), 'offered from the graveyard'); await g.draw(a, 1); assert.equal(a.hand.length, h0 + 3, 'two cards instead');
+    g.turn++; g.loseLife(b, 1); assert.equal(a.speed, 4); await g.changeControl(bb, b); await g.checkSBA(); assert.ok(!g.hasKw(bb, 'double strike'), 'the new controller has speed 1'); assert.equal(b.speed, 1);
+    const g2 = gameFromSnapshot(JSON.parse(JSON.stringify(snapshot(g))), { io: g.io, makeCtrl: () => a.ctrl }); const a2 = g2.players[a.index]; assert.equal(a2.speed, 4); assert.ok(a2.battlefield.find((c) => c.def.name === 'Muraganda Raceway').def.mana.length === 2);
+    await g.moveCard(vx, 'graveyard'); await g.moveCard(rw, 'graveyard'); assert.equal(a.speed, 4, 'never goes away');
+  });
+  await test('v1.175 your speed: The Speed Demon, Samut, Point the Way, Outpace Oblivion, Hazoret, Kickoff Celebrations, Racers\' Scoreboard, Embalmed Ascendant', async () => {
+    let [g, a, b] = start(); g.turn = 10; g.active = a.index; g.phase = 'main1'; a.speed = 3; const sd = await onField(g, a, R('The Speed Demon')); const h0 = a.hand.length; const l0 = a.life; await g.fireTriggers('endstep', { player: a }); await run2(g); assert.equal(a.hand.length, h0 + 3); assert.equal(a.life, l0 - 3);
+    const sm = await onField(g, a, R('Samut, the Driving Force')); const base = g.power(sd); a.speed = 1; assert.equal(g.power(sd), base - 2); const oo = await onField(g, a, R('Outpace Oblivion')); a.speed = 4; const bl = b.life; const al = a.life; for (let i = 0; i < 2; i++) await onField(g, a, R('Mountain')); await acts(g, a, oo, 0); assert.equal(b.life, bl - 2); assert.equal(a.life, al);
+    const hz = await onField(g, a, R('Hazoret, Godseeker')); a.speed = 3; await g.checkSBA(); assert.ok(g.hasKw(hz, 'pacified')); a.speed = 4; assert.ok(!g.hasKw(hz, 'pacified'));
+    const pw = await onField(g, a, R('Point the Way')); a.speed = 2; for (let i = 0; i < 4; i++) { await onField(g, a, R('Forest')); inZone(g, a, R('Island'), 'library'); } const n = a.battlefield.filter((c) => c.def.isLand).length; await acts(g, a, pw, 0); const nw = a.battlefield.filter((c) => c.def.isLand); assert.equal(nw.length, n + 2); assert.ok(nw.slice(-2).every((c) => c.tapped));
+    a.speed = 4; const rs = await onField(g, a, R("Racers' Scoreboard")); await g.checkSBA(); assert.ok(rs.def.statics.some((s) => s.kind === 'costReduce')); const em = await onField(g, a, R('Embalmed Ascendant')); await g.checkSBA(); const v = await onField(g, a, bear('V')); const bl2 = b.life; await g.destroy(v); await run2(g); assert.equal(b.life, bl2 - 1); assert.ok(em);
+    const vh = await onField(g, a, card('Vh', 'Artifact — Vehicle', 'Crew 1', { power: '3', toughness: '3' })); const kc = await onField(g, a, R('Kickoff Celebrations')); await g.checkSBA(); await acts(g, a, kc, 0); assert.ok(g.hasKw(vh, 'haste') && g.hasKw(hz, 'haste'));
+    const ts = await onField(g, a, R('Tsagan, Raider Warlord')); await g.checkSBA(); assert.ok(g.hasKw(ts, 'deathtouch') && g.hasKw(em, 'first strike') && !g.hasKw(ts, 'first strike')); const p0 = g.power(em); const k = a.battlefield.filter((c) => g.isCreature(c) && (g.hasKw(c, 'first strike') || g.hasKw(c, 'double strike'))).length; await g.fireTriggers('attacks', { subject: ts, player: a }); await run2(g); assert.equal(g.power(em), p0 + k);
   });
 }
 
