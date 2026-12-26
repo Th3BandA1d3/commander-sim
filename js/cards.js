@@ -524,6 +524,13 @@ rule(/^(?:you may )?gain 1 life for each of that spell's colors$/, () => ({ type
 rule(/^station ~$/, () => ({ type: 'station' }));
 // A first paragraph read as a whole, then the rest of the spell (null when the rest isn't understood).
 const withRest = (rest, first) => { const t = (rest || '').trim(); if (!t) return first; const r = parseEffectText(t); return r.effects.length && !r.unhandled.length ? [...first, ...r.effects] : null; };
+// ---- v1.177 (fixer B, part 2) ---- popular cards with one unread sentence
+rule(/^when that creature dies this turn, ~ deals (\d+) damage to (?:the|that) creature's controller$/, (m) => ({ type: 'onDieAct', act: 'hit', n: +m[1] })); // Searing Blood
+rule(/^you gain 1 life for each \{s\} spent to cast (?:~|this spell)$/, () => ({ type: 'gainLife', n: 'x', who: 'you', xCount: '@snowSpent' })); // Search for Glory
+rule(/^you get an emblem with "instant and sorcery spells you cast have storm\.?"$/, () => ({ type: 'emblem', emblem: 'storm', text: 'Instant and sorcery spells you cast have storm.' })); // Ral, Crackling Wit
+rule(/^artifacts you control become artifact creatures with base power and toughness (\d+)\/(\d+) until end of turn$/, (m) => ({ type: 'artifactsWake', p: +m[1], t: +m[2] })); // Tezzeret the Seeker
+rule(/^creatures dealt damage this way can't be regenerated this turn$/, () => ({ type: 'noRegenHit' })); // Flamebreak
+rule(/^each of those creatures deals damage equal to its power to ~$/, () => ({ type: 'theyHitBack' })); // Polukranos
 // ---- v1.177 (fixer B, part 1) ---- the levels of Classes
 rule(/^each opponent discards (\w+) cards unless they discard (?:a|an) ([a-z ]+?) card$/, (m) => ({ type: 'discardUnless', n: wordToNum(m[1], 2), filter: m[2], who: 'eachOpponent' })); // Bandit's Talent
 rule(/^draw an additional card for each opponent who has (one|two|three|no) or fewer cards in hand$/, (m) => ({ type: 'draw', n: 'x', who: 'you', xCount: `@oppHandMax:${m[1] === 'no' ? 0 : wordToNum(m[1], 1)}` })); // Bandit's Talent
@@ -1818,6 +1825,9 @@ rule(/^(?:you may )?search your library for (?:a|up to \w+) cards? named ~, reve
 rule(new RegExp(`^exile the top (?:${NUM} )?cards? of (that player's|target player's|target opponent's|each opponent's|defending player's) library$`), (m) => { const w = m[2].replace(/'s$/, ''); const e = { type: 'exileTopOf', n: m[1] || 1, who: EXILE_TOP_WHO[w] }; if (e.who === 'target') e.target = { playersOnly: true, count: 1, ...(w === 'target opponent' ? { opponentOnly: true } : {}) }; return e; });
 
 const WHOLE = [
+  // ---- v1.177 (fixer B, part 2) ----
+  [/^(surveil \d+)\. when you do, you may (return target nonland permanent an opponent controls to its owner's hand)\.?$/i, (m) => { const r = parseEffectText(m[1] + '.'), q = parseEffectText(m[2].replace(/^r/i, 'R').replace('target', 'up to one target') + '.'); return r.unhandled.length || q.unhandled.length ? null : [...r.effects, ...q.effects]; }], // Dream Eater
+  [/^each player chooses a creature type\. each player returns all creature cards of a type chosen this way from their graveyard to the battlefield\.?$/i, () => [{ type: 'patriarch' }]], // Patriarch's Bidding
   // ---- v1.177 (fixer B, part 1) ----
   [/^(put \w+ \+1\/\+1 counters? on target artifact you control)\. if it isn't a creature, it becomes a 0\/0 ([a-z]+) creature in addition to its other types\.?$/i, (m) => { const r = parseEffectText(m[1] + '.'); return r.unhandled.length || !isSubtype(m[2].toLowerCase()) ? null : [...r.effects, { type: 'wakeArtifact', sub: m[2].toLowerCase(), onPrev: true }]; }], // Does Machines
   [/^target land you control becomes a creature with haste and "(?:~|this creature)'s power and toughness are each equal to the number of lands you control\.?"\.? it's still a land\.?$/i, () => [{ type: 'landWakes', target: parseTarget('target land you control') }]], // Druid Class
@@ -3638,6 +3648,7 @@ function countCond(c) {
   return null;
 }
 export function parseCond(c) {
+  { const tm = /^there are (\w+) or more card types among cards exiled with ~$/.exec(c); if (tm) return { k: 'exiledTypes', min: wordToNum(tm[1], 4) }; } // Keen-Eyed Curator
   // ---- v1.177 (fixer B, part 1) ----
   if (/^it had a counter on it$/.test(c)) return { k: 'subjHadCounter' }; // Leader's Talent
   if (/^a modified creature died under your control this turn$/.test(c)) return { k: 'modifiedDied' }; // Intermediate Chirography
@@ -5062,6 +5073,7 @@ function fixIt(t, p) {
 function parseTriggerWhole(p) {
   let l = p.toLowerCase().replace(/\.$/, '');
   let m;
+  if ((m = /^whenever one or more creatures you control (?:each )?with power greater than its base power deals? combat damage to a player, (.+)$/.exec(l))) return trig({ event: 'combatDamageOnce', scope: 'you', types: ['creature'], pumped: true }, m[1]); // v1.177 (fixer B): Kutzil
   // ---- v1.177 (fixer B, part 1) ----
   if ((m = /^when ~ becomes level (\d+), (.+)$/.exec(l))) return trig({ event: 'classLevel', self: true, level: +m[1] }, m[2]); // Classes (716)
   if ((m = /^whenever one or more noncreature, nonland permanents you control enter, (.+)$/.exec(l))) return trig({ event: 'etb', scope: 'you', types: [], batch: true, plainPerm: true }, m[1]); // Builder's Talent
@@ -5664,6 +5676,13 @@ function parseStatic(l) {
   if ((m = /^creatures without (flying|first strike|trample|haste) can't attack$/.exec(l))) return { kind: 'onlyKwAttack', kws: [m[1]] }; // Moat
   if ((m = /^if an? (?:([a-z]+) )?source you control would deal damage to a permanent or player, it deals (double|triple) that damage(?: to that permanent or player)? instead$/.exec(l)) && (!m[1] || isSubtype(m[1]))) return { kind: 'dmgRule', op: 'mult', k: m[2] === 'triple' ? 3 : 2, by: 'you', ...(m[1] ? { sub: m[1] } : {}), to: 'any' }; // Calamity Bearer, City on Fire
   if ((m = /^if a (white|blue|black|red|green) or artifact source you control would deal damage to an opponent or a permanent an opponent controls, it deals that much damage plus (\d+) instead$/.exec(l))) return { kind: 'dmgRule', op: 'plus', k: +m[2], by: 'you', color: COLOR_WORDS[m[1]], orArt: true, to: 'oppAll' }; // Mechanized Warfare
+  // ---- v1.177 (fixer B, part 2) ----
+  if (/^as long as there are \w+ or more card types among cards exiled with ~, it gets /.test(l)) return parseStatic(l.replace(/, it gets /, ', ~ gets ')); // Keen-Eyed Curator
+  if (/^as long as ~ entered this turn, you may activate (?:her|his|its|their) loyalty abilities any time you could cast an instant$/.test(l)) return { kind: 'loyaltyFlash' }; // The Wandering Emperor
+  if ((m = /^spells with the chosen name cost \{(\d+)\} more to cast$/.exec(l))) return { kind: 'costTax', all: true, named: true, filter: '', n: +m[1] }; // Disruptor Flute
+  if (/^creatures entering or dying don't cause abilities to trigger$/.test(l)) return { kind: 'noCreatureEtbTriggers', dies: true }; // Hushbringer
+  if ((m = /^you may (play lands and cast spells|cast spells) from among cards exiled with ~$/.exec(l))) return { kind: 'specterPlay', castOnly: m[1] === 'cast spells' }; // Nightveil Specter
+  if (/^during your turn, nonland permanent cards in your graveyard have retrace$/.test(l)) return { kind: 'gyRetrace', subs: [], perm: true, myTurn: true }; // Six
   // ---- v1.177 (fixer B, part 1) ----
   if ((m = /^if a source you control would deal noncombat damage to an opponent or a permanent an opponent controls, it deals that much damage plus (\d+) instead$/.exec(l))) return { kind: 'dmgRule', op: 'plus', k: +m[1], by: 'you', to: 'oppAll', noncombat: true }; // Artist's Talent
   if (/^legendary creatures you control enter with an additional \+1\/\+1 counter on them$/.test(l)) return { kind: 'etbExtra', subtype: "creature", legend: true }; // Bard Class
