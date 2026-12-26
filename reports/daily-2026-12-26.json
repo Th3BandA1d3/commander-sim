@@ -1,0 +1,180 @@
+{
+ "day": "2026-12-26",
+ "version": "v1.181",
+ "tests": [
+  {
+   "file": "tests/run.mjs",
+   "passed": 67,
+   "failed": 0,
+   "fails": []
+  },
+  {
+   "file": "tests/tokens.mjs",
+   "passed": 874,
+   "failed": 0,
+   "fails": []
+  }
+ ],
+ "sim": {
+  "games": 20,
+  "finished": 20,
+  "errors": [],
+  "turnLimit": 1,
+  "avgRounds": 17.4,
+  "manualPerGame": 1.35,
+  "wins": {
+   "easy": 5,
+   "normal": 9,
+   "hard": 6
+  },
+  "cards": [
+   {
+    "name": "Skyship Weatherlight",
+    "n": 10,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "Search your library for any number of artifact and/or creature cards, exile them, then shuffle.",
+      "c": 10
+     }
+    ]
+   },
+   {
+    "name": "The Eternal Wanderer",
+    "n": 5,
+    "why": [
+     "resolve"
+    ],
+    "texts": [
+     {
+      "t": "Return that card to the battlefield under its owner's control at the beginning of that player's next end step.",
+      "c": 5
+     }
+    ]
+   },
+   {
+    "name": "Drain Life",
+    "n": 2,
+    "why": [
+     "resolve"
+    ],
+    "texts": [
+     {
+      "t": "You gain life equal to the damage dealt, but not more life than the player's life total before the damage was dealt, the planeswalker's loyalty before the damage was dealt, or the creature's toughness.",
+      "c": 2
+     }
+    ]
+   },
+   {
+    "name": "Paralyze",
+    "n": 2,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "That player may pay {4}.",
+      "c": 2
+     },
+     {
+      "t": "if the player does, untap the creature.",
+      "c": 2
+     }
+    ]
+   },
+   {
+    "name": "Cannibalize",
+    "n": 2,
+    "why": [
+     "resolve"
+    ],
+    "texts": [
+     {
+      "t": "Choose two target creatures controlled by the same player.",
+      "c": 2
+     },
+     {
+      "t": "Exile one of those creatures and put two +1/+1 counters on the other.",
+      "c": 2
+     }
+    ]
+   },
+   {
+    "name": "Realmbreaker, the Invasion Tree",
+    "n": 2,
+    "why": [
+     "resolve"
+    ],
+    "texts": [
+     {
+      "t": "Put a land card from their graveyard onto the battlefield tapped under your control.",
+      "c": 2
+     },
+     {
+      "t": "It gains \"If ~ would leave the battlefield, exile it instead of putting it anywhere else.\"",
+      "c": 2
+     }
+    ]
+   },
+   {
+    "name": "Grim Harvest",
+    "n": 1,
+    "why": [
+     "resolve"
+    ],
+    "texts": [
+     {
+      "t": "Recover {2}{B}",
+      "c": 1
+     }
+    ]
+   },
+   {
+    "name": "Brenard, Ginger Sculptor",
+    "n": 1,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "if you do, create a token that's a copy of that creature, except it's a 1/1 food golem artifact creature in addition to its other types and it has \"{2}, {t}, sacrifice ~: you gain 3 life.\".",
+      "c": 1
+     }
+    ]
+   },
+   {
+    "name": "Blood Lust",
+    "n": 1,
+    "why": [
+     "resolve"
+    ],
+    "texts": [
+     {
+      "t": "If target creature has toughness 5 or greater, it gets +4/-4 until end of turn.",
+      "c": 1
+     },
+     {
+      "t": "Otherwise, it gets +4/-X until end of turn, where X is its toughness minus 1.",
+      "c": 1
+     }
+    ]
+   },
+   {
+    "name": "Dwarven Mattock",
+    "n": 1,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "Attach it to target dwarf you control.",
+      "c": 1
+     }
+    ]
+   }
+  ]
+ },
+ "coverage": 97.8
+}
