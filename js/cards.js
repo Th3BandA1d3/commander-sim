@@ -1264,6 +1264,8 @@ rule(/^until your next turn, creatures can't attack you$/, () => ({ type: 'noAtt
 rule(/^put your choice of a \+1\/\+1 counter or two charge counters on (up to one other target artifact)$/, (m) => ({ type: 'counterChoice', target: parseTarget(m[1]) })); // Inspirit
 rule(/^each noncreature artifact you control becomes an? (\d+)\/(\d+) artifact creature until end of turn$/, (m) => ({ type: 'animateArtifacts', p: +m[1], t: +m[2] })); // Cyberdrive Awakener
 rule(/^put those counters on target permanent you control$/, () => ({ type: 'giveLostCounters', target: parseTarget('target permanent you control') })); // Resourceful Defense
+rule(/^put (those|its) counters on ((?:up to one )?target (?:creature|artifact or creature)(?: you control)?)$/, (m) => (m[1] === 'its' && !/^up to/.test(m[2]) ? null : { type: 'giveLostCounters', target: parseTarget(m[2]) })); // Iron Apprentice, Reluctant Role Model, Host of the Hereafter (#158)
+rule(new RegExp(`^put ${NUM} \\+1/\\+1 counters? on each artifact creature and/or vehicle you control$`), (m) => ({ type: 'counters', n: m[1], who: 'creatureOrVehicle', artifacts: true })); // Iron Spider, Stark Upgrade (#158)
 rule(/^move any number of counters from target permanent you control to another target permanent you control$/, () => ({ type: 'moveAllCounters', target: { ...parseTarget('target permanent you control'), count: 2 } }));
 rule(/^~ becomes a copy of target nontoken artifact you control with mana value x$/, () => ({ type: 'copyArtifactX' })); // The Mycosynth Gardens
 rule(/^if you gained life this turn, distribute up to that many \+1\/\+1 counters among any number of other target creatures$/, () => ({ type: 'distribute', n: 'x', xCount: '@gainedTurn', target: { types: ['creature'], controller: null, count: 9, upTo: true, other: true }, cond: { k: 'gainedLife', min: 1 } })); // Lathiel
@@ -1906,6 +1908,10 @@ rule(/^(?:you may )?search your library for (?:a|up to \w+) cards? named ~, reve
 rule(new RegExp(`^exile the top (?:${NUM} )?cards? of (that player's|target player's|target opponent's|each opponent's|defending player's) library$`), (m) => { const w = m[2].replace(/'s$/, ''); const e = { type: 'exileTopOf', n: m[1] || 1, who: EXILE_TOP_WHO[w] }; if (e.who === 'target') e.target = { playersOnly: true, count: 1, ...(w === 'target opponent' ? { opponentOnly: true } : {}) }; return e; });
 
 const WHOLE = [
+  // ---- issue #158: Iron Spider's deck ----
+  [/^put a blight counter on target land\. for as long as that land has a blight counter on it, it loses all land types and abilities and has "\{t\}: add \{c\}\.?"\.?$/i, () => [{ type: 'blightLand', target: parseTarget('target land') }]], // Ultima, Origin of Oblivion
+  [/^choose a counter on (target [a-z ]+?)\. (?:give that permanent or player another counter of that kind|put (?:another|an additional) counter of that kind on (?:it|that permanent))\.?$/i, (m) => { const t = parseTarget(m[1]); return t && [{ type: 'anotherCounter', target: t }]; }], // Animation Module, Dathon, Ichormoon Gauntlet
+  [/^for each kind of counter on (target permanent or player), give that permanent or player another counter of that kind\.?$/i, (m) => [{ type: 'anotherCounter', all: true, target: parseTarget(m[1]) }]], // Maulfist Revolutionary, Skyship Plunderer, Powerful Broker
   [/^you draw x cards and you lose x life, where x is the mana value of a commander you own on the battlefield or in the command zone\.?$/i, () => [{ type: 'stingingStudy' }]], // v1.177 (fixer B, part 5): Stinging Study
   // ---- v1.177 (fixer B, part 4) ----
   [/^exile the top card of that player's library\. you may play that card for as long as it remains exiled, and you may spend mana as though it were mana of any color to cast it\.?$/i, () => [{ type: 'predExile', open: true }]], // Cunning Rhetoric
@@ -3910,6 +3916,7 @@ export function parseCond(c) {
   if (/^it doesn't have the same name as another creature you control or a creature card in your graveyard$/.test(c)) return { k: 'uniqueName' };
   if (/^that creature's power is greater than ~'s power or its toughness is greater than ~'s toughness$/.test(c)) return { k: 'evolve' };
   if (/^the amount of mana you spent is greater than ~'s power or toughness$/.test(c)) return { k: 'increment' }; // v1.150 (nightly)
+  if (/^the amount of mana spent to cast that spell is greater than ~'s power$/.test(c)) return { k: 'increment', powerOnly: true }; // Liberator, Urza's Battlethopter (#158)
   // The Ozolith (v1.73)
   if (/^(?:it|that creature) had counters on it$/.test(c)) return { k: 'subjectHadCounters' };
   if (/^~ has counters on it$/.test(c)) return { k: 'selfHasCounters' };
@@ -5346,6 +5353,7 @@ function fixIt(t, p) {
 function parseTriggerWhole(p) {
   let l = p.toLowerCase().replace(/\.$/, '');
   let m;
+  if ((m = /^whenever ~ attacks, blocks, or becomes the target of a spell, (.+)$/.exec(l))) return trig([{ event: 'attacks', self: true }, { event: 'blocks', self: true }, { event: 'becameTargetSpell', self: true }], m[1]); // Giggling Skitterspike (#158)
   if ((m = /^whenever one or more creatures you control (?:each )?with power greater than its base power deals? combat damage to a player, (.+)$/.exec(l))) return trig({ event: 'combatDamageOnce', scope: 'you', types: ['creature'], pumped: true }, m[1]); // v1.177 (fixer B): Kutzil
   // ---- v1.178 (fixer B, part 6) ----
   if ((m = /^when an? ([a-z]+) is championed with ~, (.+)$/.exec(l)) && isSubtype(m[1])) return trig({ event: 'championed', self: true, thatSub: m[1] }, m[2]); // Mistbind Clique
@@ -5754,6 +5762,7 @@ function parseTriggerWhole(p) {
   if ((m = /^whenever one or more land cards are put into your graveyard from anywhere, (.+)$/.exec(l))) return trig({ event: 'landToGy', scope: 'you' }, m[1]);
   // Simic Ascendancy (v1.43): "Whenever one or more +1/+1 counters are put on a creature you control, …"
   if ((m = /^whenever one or more \+1\/\+1 counters are put on (a|another) creature you control, (.+)$/.exec(l))) return trig({ event: 'countersPut', scope: 'you', types: ['creature'], other: m[1] === 'another' }, m[2]);
+  if ((m = /^whenever one or more \+1\/\+1 counters are put on a permanent you control, (.+)$/.exec(l))) return trig({ event: 'countersPut', scope: 'you', types: [] }, m[1]); // Animation Module (#158)
   if ((m = /^whenever you put one or more \+1\/\+1 counters on another colorless creature, (.+)$/.exec(l))) return trig({ event: 'countersPut', scope: 'you', types: ['creature'], other: true, colorless: true }, m[1]);
   if ((m = /^whenever you attack with creatures with total power (\d+) or greater, (.+)$/.exec(l))) { const t = trig({ event: 'youAttack', scope: 'you' }, m[2]); t.effects.forEach((e) => { e.cond = { k: 'attackPower', min: +m[1] }; }); return t; }
   if ((m = /^when ~ dies or is put into exile from the battlefield, (.+)$/.exec(l))) return trig([{ event: 'dies', self: true }, { event: 'leaves', self: true, toZone: 'exile' }], m[1]);
@@ -6332,6 +6341,10 @@ function parseStatic(l) {
   if (/^once each turn, you may pay \{0\} rather than pay the mana cost for a colorless spell (?:that )?you cast from your hand$/.test(l)) return { kind: 'monolithAlt' };
   if (/^as long as a card exiled with ~ is a creature card, ~ has the power, toughness, and creature types of the last creature card exiled with ~\. it's still a shapeshifter$/.test(l)) return { kind: 'duplicant' };
   if (/^whenever you tap a permanent for \{c\}, add an additional \{c\}$/.test(l)) return { kind: 'extraColorless' };
+  if (/^whenever you tap a land for \{c\}, add an additional \{c\}$/.test(l)) return { kind: 'extraColorless', land: true }; // Ultima, Origin of Oblivion (#158)
+  if ((m = /^enchanted land loses all land types and abilities and has "(\{t\}[^"]+?)\.?" and "(\{t\}[^"]+?)\.?"$/.exec(l))) return { kind: 'transmute', bareLand: true, gives: `${m[1]}.\n${m[2]}.` }; // Lithoform Blight (#158)
+  // Marvin, Robaran Mercenaries, Experiment Kraj (#158): the activated abilities of a group of creatures on the battlefield
+  if ((m = /^~ has all activated abilities of (?:(creatures you control) that don't have the same name as (?:~|this creature)|all (legendary creatures you control)|each (other creature with a \+1\/\+1 counter on it))$/.exec(l))) return { kind: 'boardAbilities', filter: parseGroup(m[1] || m[2] || m[3]), ...(m[1] ? { notName: true } : {}) };
   // Crypt Ghast, Nirkana Revenant, Mana Flare-style: "Whenever you tap a Swamp for mana, add an additional {B}."
   if ((m = /^whenever you tap an? (swamp|forest|island|mountain|plains) for mana, add an additional \{([wubrg])\}$/.exec(l))) return { kind: 'extraLandMana', sub: m[1], color: m[2].toUpperCase() };
   if ((m = /^each land is an? (swamp|forest|island|mountain|plains) in addition to its other land types$/.exec(l))) return { kind: 'allLandsType', sub: m[1] };
