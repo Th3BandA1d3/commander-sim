@@ -534,6 +534,23 @@ rule(/^(?:you may )?return ~ from your graveyard to the battlefield face up or f
 rule(/^return (?:it|~) to the battlefield face down under your control$/, () => ({ type: 'returnFace' })); // Ashcloud Phoenix
 rule(/^(?:you may )?cast it from your graveyard as an adventure until the end of your next turn$/, () => ({ type: 'gyAdventure' })); // Mosswood Dreadknight
 rule(/^if that player lost less than (\d+) life this turn, they lose life equal to the difference$/, (m) => ({ type: 'loseToN', n: +m[1] })); // Lolth, Spider Queen
+rule(/^(?:~|it) deals damage to each player equal to the number of nonbasic lands (?:that player controls|they control)$/, () => ({ type: 'hitPl', who: 'each', per: 'nonbasic' })); // Sunspine Lynx
+rule(/^return ~ to its owner's hand at the beginning of the next cleanup step$/, () => ({ type: 'cleanupHand' })); // Thawing Glaciers
+rule(/^attach all equipment you control to ~$/, () => ({ type: 'gearAll' })); // Balan
+rule(/^that player skips their next combat phase$/, () => ({ type: 'thatSkipCombat' })); // Blinding Angel
+rule(/^create (a|two|three) tokens? that(?:'s a copy| are copies) of the sacrificed creature$/, (m) => ({ type: 'copySacrificed', n: wordToNum(m[1], 1) })); // Cleaver Skaab
+rule(/^if ~ is destroyed this way, (?:it|~) (deals \d+ damage to you)$/, (m) => withCond(parseOne(`~ ${m[1]}`), { k: 'selfDestroyed' })); // Cosmic Horror
+rule(/^(?:it|~) loses defender$/, () => ({ type: 'loseKwFor', kws: ['defender'] })); // Elder Land Wurm
+rule(/^if you return (\w+) or more nontoken permanents you control this way, (.+)$/, (m) => withCond(parseOne(m[2]), { k: 'bouncedMine', min: wordToNum(m[1], 1) })); // Flood of Tears
+rule(/^if the discarded card wasn't a land card, (.+)$/, (m) => withCond(parseOne(m[1]), { k: 'costNonland' })); // Grab the Prize
+rule(/^(?:that (?:permanent|creature)|if a creature is dealt damage this way, it) loses indestructible until end of turn$/, () => ({ type: 'loseKw', kws: ['indestructible'], onPrev: true })); // Soul Sear, Burn from Within
+rule(/^target noncreature artifact you control becomes an? (\d+)\/(\d+) artifact creature until end of turn$/, (m) => ({ type: 'animateTarget', target: parseTarget('target noncreature artifact you control'), p: +m[1], t: +m[2], keywords: [] })); // Tough Cookie
+rule(/^if that player had another land enter the battlefield under their control this turn, (.+)$/, (m) => withCond(parseOne(m[1]), { k: 'thatSecondLand' })); // Tunnel Ignus
+rule(/^((?:[a-z]+, ){2,}and [a-z]+) you control get \+(\d+)\/\+(\d+) until end of turn$/, (m) => { const subs = m[1].split(/,? and |, /).map((w) => PLURALS[w] || w.replace(/s$/, '')); return subs.every((w) => isSubtype(w)) ? { type: 'pump', p: `+${m[2]}`, t: `+${m[3]}`, keywords: [], who: 'group', filter: { types: ['creature'], controller: 'you', subtypeAny: subs } } : null; }); // Valley Floodcaller
+rule(/^target (opponent|player) chooses a creature they control$/, (m) => ({ type: 'theyPick', target: { playersOnly: true, ...(m[1] === 'opponent' ? { opponentOnly: true } : {}), count: 1 } })); // Imperial Edict, Wei Assassins
+rule(/^create a colorless artifact token named ([a-z]+) with "(.+)"$/, (m) => { const name = m[1][0].toUpperCase() + m[1].slice(1); const text = m[2].replace(/\bthis token\b/g, '~').replace(/^./, (z) => z.toUpperCase()).replace(/\.?$/, '.'); const d = makeDef({ name, type_line: 'Token Artifact', oracle_text: text, mana_cost: '', cmc: 0, colors: [], color_identity: [], keywords: [], oracle_id: `token:${name}` }, { noOverride: true }); return unhandledOf(d).length || !d.triggers.length ? null : { type: 'namedArt', name, text }; }); // Weapons Manufacturing
+rule(/^~ deals x plus (\d+) damage to you, where x is the number of creatures that died this way$/, (m) => ({ type: 'diedBurn', plus: +m[1] })); // Hellfire
+rule(/^~ deals damage to each creature and each player equal to the number of mountains put into a graveyard this way$/, () => ({ type: 'diedBurn', sub: 'mountain', all: true })); // Volcanic Eruption
 // ---- v1.180 (fixer A: effects) ----
 // ---- v1.179 (fixer B, part 4) ----
 rule(/^if ~ would deal damage to a creature, that damage can't be prevented or dealt instead to another permanent or player$/, () => ({ type: 'sureMark' })); // Lava Burst
@@ -3802,6 +3819,7 @@ function countCond(c) {
   return null;
 }
 export function parseCond(c) {
+  if (/^this is the first time this ability has resolved this turn$/.test(c)) return { k: 'resolvedNth', n: 1 }; // v1.180 (fixer A): Teething Wurmlet
   { const tm = /^there are (\w+) or more card types among cards exiled with ~$/.exec(c); if (tm) return { k: 'exiledTypes', min: wordToNum(tm[1], 4) }; } // Keen-Eyed Curator
   // ---- v1.177 (fixer B, part 1) ----
   if (/^it had a counter on it$/.test(c)) return { k: 'subjHadCounter' }; // Leader's Talent
@@ -4134,6 +4152,7 @@ function parseManaProduce(s, ci) {
   if (/^x mana in any combination of colou?rs, where x is the greatest power among creatures you control$/i.test(s)) { const r = [COLORS]; r.dynamic = '@greatestPower'; return r; }
   // Mox Amber, Plaza of Heroes: one mana of a colour among your legendary permanents (none: no mana).
   if (/^one mana of any colou?r among legendary creatures and planeswalkers you control$/i.test(s)) { const r = [COLORS]; r.dynamic = '@amongLegendaryCP'; return r; }
+  if (/^one mana of any of (?:~|this creature)'s colou?rs$/i.test(s)) { const r = [COLORS]; r.dynamic = '@ownColors'; return r; } // v1.180 (fixer A): Katilda
   if (/^one mana of any of the exiled card's colou?rs$/i.test(s)) { const r = [COLORS]; r.dynamic = '@imprintColors'; return r; } // v1.122: Chrome Mox
   if (/^one mana of any colou?r among legendary permanents you control$/i.test(s)) { const r = [COLORS]; r.dynamic = '@amongLegendary'; return r; }
   // v1.113: "Add an amount of {G} equal to the greatest power among creatures you control" (Bighorner Rancher);
@@ -6128,6 +6147,9 @@ function parseStatic(l) {
   if ((m = /^if a (white|blue|black|red|green) or artifact source you control would deal damage to an opponent or a permanent an opponent controls, it deals that much damage plus (\d+) instead$/.exec(l))) return { kind: 'dmgRule', op: 'plus', k: +m[2], by: 'you', color: COLOR_WORDS[m[1]], orArt: true, to: 'oppAll' }; // Mechanized Warfare
   // ---- v1.179 (fixer B, part 4) ----
   if (/^whenever a time counter is removed from ~ while it's exiled, draw a card$/.test(l)) return { kind: 'timeOffDraw' }; // Aeon Chronicler
+  // ---- v1.180 (fixer A: statics) ----
+  if (/^all damage is dealt as though its source had wither$/.test(l)) return { kind: 'allWither' }; // Everlasting Torment
+  if ((m = /^(?:chroma — )?each creature you control gets \+1\/\+1 for each (white|blue|black|red|green) mana symbol in its mana cost$/.exec(l))) return { kind: 'anthem', filter: { types: ['creature'], controller: 'you' }, p: 1, t: 1, keywords: [], perPip: COLOR_WORDS[m[1]] }; // Light from Within
   if (/^at the beginning of enchanted player's first upkeep each turn, that player gets an additional upkeep step after this step$/.test(l)) return { kind: 'extraUpkeep' }; // Paradox Haze
   if ((m = /^creatures you control with \+1\/\+1 counters on them have base power and toughness (\d+)\/(\d+), have ([a-z]+), and are ([a-z]+?)s in addition to their other types$/.exec(l)) && isSubtype(m[4]) && kwList(m[3]).length) return [{ kind: 'groupBase', base: [+m[1], +m[2]], addSub: m[4], withP1: true }, { kind: 'anthem', filter: { types: ['creature'], controller: 'you', counters: 'p1p1' }, p: 0, t: 0, keywords: kwList(m[3]) }]; // Sigarda's Summons
   if (/^enchanted permanent is a treasure artifact with "\{t\}, sacrifice ~: add one mana of any color,?" and it loses all other abilities$/.test(l)) return { kind: 'transmute', treasure: true }; // Minimus Containment
