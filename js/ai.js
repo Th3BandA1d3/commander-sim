@@ -367,7 +367,8 @@ export class AIController {
       if (ab.outlast) return g.phase === 'main2' && !a.perm.tapped ? 0.9 + rnd : -1; // v1.161: after combat, with a creature that stayed home
       if (!ab.effects.length) return -1; // nothing the engine can do automatically
       let v = this.effectsValue(g, pl, ab.effects, a.perm, { combat }) + (ab.unhandled.length ? 0.5 : 0);
-      if (ab.cost.sacSelf) v -= this.permValue(g, a.perm) * 0.8;
+      { const d0 = a.perm.def; const spent = !g.isCreature(a.perm) && !g.isLand(a.perm) && !d0.mana?.length && !(d0.statics || []).length && (d0.activated || []).length === 1 && (d0.triggers || []).every((t) => t.on?.every((o) => o.event === 'etb' && o.self)); // v1.175: nothing else left to do on the battlefield (Hour of Victory): giving it up costs next to nothing
+      if (ab.cost.sacSelf) v -= spent ? 0.3 : this.permValue(g, a.perm) * 0.8; }
       if (ab.cost.more) v -= ab.cost.more.reduce((s, m) => s + (m.pay === 'discardSelf' ? 1.5 + (a.perm.def.isLand && pl.battlefield.filter((p) => g.isLand(p)).length < 5 ? 3 : 0) : m.pay === 'energy' ? 0.3 : 0.4), 0); // v1.170
       if (ab.cost.life) v -= ab.cost.life * 0.2;
       if (ab.cost.addCounter === 'm1m1') { if (g.toughness(a.perm) <= 1) return -1; v -= 1.5; } // Devoted Druid: don't kill it (v1.112)

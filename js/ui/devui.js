@@ -137,6 +137,7 @@ export function kwStatus(k) {
   else if (['Cast', 'Play', 'Activate'].includes(k.n)) st = { s: 'builtin', why: 'Built in: a basic game action (casting spells, playing lands, activating abilities) that the game does for every card.' };
   // Keywords the engine handles directly by name (v1.43).
   else if (KW_ENGINE[k.n]) st = { s: 'auto', why: `Automated: ${KW_ENGINE[k.n]}.` };
+  else if (k.n === 'Max speed' || k.n === 'Start your engines!') st = { s: 'auto', why: 'Automated (v1.175): your speed starts at 1 and goes up by 1 (to 4) once on each of your turns when an opponent loses life. Max speed abilities work only at speed 4.' };
   else if (k.n === 'Ascend') st = { s: 'auto', why: "Automated (v1.38): with ten or more permanents while you control an ascend card (or cast an ascend spell) you get the city's blessing for the rest of the game." };
   else if (k.n === 'Boast') st = { s: 'auto', why: 'Automated (v1.42): a boast ability can be activated only if the creature attacked this turn, and only once each turn (twice during your turn with Birgi). "Whenever you activate a boast ability" triggers.' };
   else if (k.n === 'Fuse') st = { s: 'auto', why: 'Automated: split cards with fuse offer both halves together from your hand (v35).' };

@@ -450,6 +450,7 @@ export class GameView {
           ${p.poison ? `<span class="stat poison" title="Poison">☣${p.poison}</span>` : ''}
           ${p.energy ? `<span class="stat" title="Energy">⚡${p.energy}</span>` : ''}
           ${p.experience ? `<span class="stat" title="Experience counters">✦${p.experience}</span>` : ''}
+          ${p.speed ? `<span class="stat speed" data-speed="${p.id}" title="Speed ${p.speed} of 4${p.speed >= 4 ? ': max speed' : ''}">🏁${p.speed}</span>` : ''}
           ${p.dungeon ? `<span class="stat" title="Dungeon: ${h(p.dungeon.name)} — in ${h(p.dungeon.room)}">🏰</span>` : ''}${p.emblems?.length ? `<span class="stat" title="Emblem${p.emblems.length > 1 ? 's' : ''}: ${h(p.emblems.map((z) => z.text).join(' · '))}">✦${p.emblems.length > 1 ? p.emblems.length : ''}</span>` : ''}
           ${cmdDmg ? `<span class="stat" title="Most commander damage taken">⚔${cmdDmg}</span>` : ''}
           ${p.goldfish ? `<span class="stat">${p.sparring ? 'fights back' : 'target dummy'}</span>` : `${fan}
@@ -1466,6 +1467,7 @@ export class GameView {
       <p>${p.isAI ? `AI · ${h(p.deckName)} · ${h(p.ctrl.difficulty)}` : p === this.me ? 'You' : `Online player · ${h(p.deckName)}`}</p>
       <div class="lifeadj"><button class="btn ghost" data-d="-5">−5</button><button class="btn ghost" data-d="-1">−1</button><span class="life big">${lifeTxt(p.life)}</span><button class="btn ghost" data-d="1">+1</button><button class="btn ghost" data-d="5">+5</button></div>
       <div class="acts"><button class="btn ghost" data-pz="poison">+1 poison</button><button class="btn ghost" data-z="graveyard">Graveyard (${p.graveyard.length})</button><button class="btn ghost" data-z="exile">Exile (${p.exile.length})</button>${p === this.me ? '<button class="btn ghost" data-z="library">Library</button>' : ''}</div>
+      ${p.speed ? `<h4>Speed: ${p.speed} of 4${p.speed >= 4 ? ' (max speed)' : ''}</h4><p>Speed goes up by 1 once on each of ${p === this.me ? 'your turns when an opponent loses' : `${h(p.name)}'s turns when one of their opponents loses`} life. At speed 4, abilities that say "Max speed" work. Speed never goes away.</p>` : ''}
       ${cmd ? `<h4>Commander damage taken</h4><ul>${cmd}</ul>` : ''}`);
     s.el.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;

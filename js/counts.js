@@ -118,6 +118,7 @@ export const COUNT_RULES = [
   // Inspiring Call (v1.73)
   { id: 'withP1P1', label: 'your creatures with a +1/+1 counter on them', example: 'creature you control with a +1/+1 counter on it',
     re: /^(other )?creatures? you control with (?:a |one or more )?\+1\/\+1 counters? on (?:it|them)$/, count: (g, pl, m, self) => pl.battlefield.filter((p) => g.isCreature(p) && (p.counters?.p1p1 || 0) > 0 && !(m[1] && p === self)).length },
+  { id: 'speed', label: 'your speed', example: 'your speed', re: /^your speed$/, count: (g, pl) => pl.speed || 0 }, // v1.175
   { id: 'experience', label: 'experience counters you have', example: 'experience counter you have', re: /^experience counters? you have$/, count: (g, pl) => pl.experience || 0 },
   // v1.113: Wolfcaller's Howl "your opponents with four or more cards in hand"; Heidegger "opponents who control more creatures than you";
   // Carrion Grub "the greatest power among creature cards in your graveyard"; Prophet of the Scarab "A or B, whichever is greater".
