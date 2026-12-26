@@ -1111,7 +1111,7 @@ export class Game {
       case 'hostGy': return (source?.attachedTo?.controller?.graveyard.length || 0) >= c.min;
       case 'noOthers': return !pl.battlefield.some((q) => q !== source && (c.what === 'creature' ? this.isCreature(q) : this.isType(q, c.what))); // v1.179 (fixer B, part 2)
       case 'foeHandMax': return this.opponents(pl).some((o) => o.hand.length <= c.n); // v1.178 (fixer B, part 4)
-      case 'colorPerm': return (c.opp ? this.opponents(pl) : this.alive).some((o) => o.battlefield.some((q) => this.colorsOf(q).includes(c.color)));
+      case 'colorPerm': return (c.opp ? this.opponents(pl) : this.alive).some((o) => o.battlefield.some((q) => !(c.nontoken && q.isToken) && this.colorsOf(q).includes(c.color)));
       case 'notThatTurn': return !!ctx?.that && this.activePlayer() !== ctx.that;
       case 'landsBoth': return this.opponents(pl).some((o) => o.battlefield.some((q) => this.hasSubtype(q, c.opp))) && pl.battlefield.some((q) => this.hasSubtype(q, c.you));
       case 'oppCastN': return this.opponents(pl).some((o) => this.histCount('casts', { ctl: o }) >= c.n); // v1.180 (fixer B): Ertai's Scorn
@@ -5835,6 +5835,7 @@ export class Game {
     return this.colorsOf(src).some((c) => kw.has('prot:' + c));
   }
   matchesFilter(p, f, controller, source) {
+    if (f?.sameName && p.def.name !== source?.def?.name) return false; // v1.180 (fixer B): Ivory Guardians
     if (f?.notNamed === 'self' && source?.def && p.def.name === source.def.name) return false; // v1.175: Detention Sphere
     if (f.other && p === source) return false;
     if (f.noFlying && this.hasKw(p, 'flying')) return false;

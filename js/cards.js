@@ -3297,6 +3297,7 @@ rule(/^prevent all damage that would be dealt this turn to another target creatu
 rule(/^untap that creature and remove it from combat$/, () => ({ type: 'untapRemoveCombat', ofSubject: true })); // Gustcloak Savior
 WHOLE.push([/^each player reveals the top card of their library\. you may put the revealed cards into their owners' graveyards\. if you don't, each player draws a card\.?$/i, () => [{ type: 'dakra' }]]); // Dakra Mystic
 rule(/^when a creature dealt damage this way dies this turn, create a 1\/1 black skeleton creature token with "\{b\}: regenerate ~\.?"$/, () => ({ type: 'onDieAct', act: 'skel' })); // v1.180 (fixer B): Skeletonize
+rule(/^if ~ was kicked, that creature can't be regenerated this turn and if it would die this turn, exile it instead$/, () => { const c = parseCond('~ was kicked'); return c ? [{ type: 'noRegenPrev', cond: c }, { type: 'exileIfDiesTurn', cond: c }] : null; }); // v1.180 (fixer B): Scorching Lava
 rule(/^at the beginning of the next end step, destroy that creature if it attacked this turn$/, () => ({ type: 'atEnd', act: 'destroy', onPrev: true, ifAttacked: true })); // v1.180 (fixer B): Berserk
 rule(/^players can't search libraries this turn$/, () => ({ type: 'noSearchTurn' })); // v1.180 (fixer B): Shadow of Doubt
 rule(/^destroy that creature at the beginning of the next end step$/, () => ({ type: 'atEnd', act: 'destroy', onPrev: true }));
@@ -6311,6 +6312,7 @@ function parseStatic(l) {
   if ((m = /^equipped creature gets ([+-]\d+)\/([+-]\d+) and is every creature type$/.exec(l))) return { kind: 'attached', p: +m[1], t: +m[2], keywords: [], everyType: true }; // Runed Stalactite
   // ---- v1.180 (fixer B, part 5) ----
   if ((m = /^if a creature an opponent controls would die, exile it instead\. when you do, (create an? .+? token)$/.exec(l))) { const e = parseOne(m[1]); if (e?.length === 1 && e[0].type === 'token') return { kind: 'exileInsteadDie', token: e[0], tokensToo: true }; } // Nemata, Primeval Warden
+  if ((m = /^creatures named ~ get \+(\d+)\/\+(\d+) as long as an opponent controls a nontoken (white|blue|black|red|green) permanent$/.exec(l))) return { kind: 'anthem', filter: { types: ['creature'], controller: null, sameName: true }, p: +m[1], t: +m[2], keywords: [], cond: { k: 'colorPerm', color: { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' }[m[3]], opp: true, nontoken: true } }; // Ivory Guardians
   // ---- v1.180 (fixer B, part 6) ----
   if ((m = /^enchanted creature has base power and toughness (\d+)\/(\d+), has ([a-z ]+), loses all other abilities, and is an? (white|blue|black|red|green) ([a-z]+) in addition to its other colou?rs and types$/.exec(l)) && kwList(m[3]).length && isSubtype(m[5])) return { kind: 'transmute', pt: [m[1], m[2]], sub: m[5], add: true, gives: m[3], plusColor: { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' }[m[4]] }; // Deep Freeze
   if (/^prevent all damage that would be dealt to creatures you control$/.test(l)) return { kind: 'dmgRule', op: 'prevent', to: 'yourCreatures' }; // Rune-Tail's Essence
