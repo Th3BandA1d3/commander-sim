@@ -44,6 +44,7 @@ export const DEFAULT_SETTINGS = {
   animations: true,
   shuffleAnim: true,       // v1.84: the deck shuffle animation (needs animations on)
   sleeve: 'gold',
+  holidays: true,          // v1.175: small decorations around big US holidays (js/holidays.js)
   flipbook: true,         // v1.93: open binders and decks as a flip book (📖 buttons)
   theme: 'custom',         // 'dark' | 'light' | 'custom' — new installs start on the Realms purple custom scheme (customTheme: { accent, bg, panel, ink })
 };
