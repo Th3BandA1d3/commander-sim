@@ -534,6 +534,7 @@ const E = {
   eocFoes: () => 'at end of combat, destroy the creatures it fought in combat',
   flankNow: () => 'each creature without flanking that blocks it gets -1/-1 until end of turn', fluxEach: () => 'each player discards any number of cards, then draws that many', handHit: () => 'it deals damage to that player equal to the cards in their hand',
   treasureForThat: () => 'the attacking player creates a Treasure token', auraFor: () => 'search your library for an Aura that fits and attach it to that creature', cryoLoot: () => 'draw two cards, discard two; for each nonland card discarded, tap a creature and give it a stun counter', spoilGear: () => 'destroy the creature and take all Equipment that was on it', copyAttacker: () => 'create a tapped and attacking token copy of another attacking creature',
+  brume: (e) => `each player loses ${e.k} life for each attacking creature they control`,
   noSearchTurn: () => "players can't search libraries this turn", // v1.180 (fixer B)
   atEnd: (e) => e.ifAttacked ? 'destroy it at the next end step if it attacked this turn' : `${e.act === 'exile' ? 'exile' : 'sacrifice'} it at ${e.eoc ? 'end of combat' : 'the next end step'}`,
   // ---- v1.176 (fixer A) ----
@@ -798,6 +799,7 @@ export const EVENTS = {
   outlasted: "its outlast ability is activated", emergeSac: 'it is sacrificed for emerge', // v1.161
   blocks: 'blocks', blocked: 'becomes blocked', blockedBy: 'becomes blocked by a creature (once for each blocker)', draw: 'a card is drawn', gainLife: 'life is gained', loseLife: 'life is lost', boast: 'you activate a boast ability', sacrificed: 'a permanent is sacrificed', youAttack: 'you attack', landfall: 'a land enters',
   loyaltyAct: 'you use a loyalty ability of it', // v1.180 (fixer B)
+  playerTargeted: 'you become the target of a spell or ability', // v1.180 (fixer B)
   enlists: 'it enlists a creature', excessDealt: 'is dealt more damage than needed (excess damage)', // v1.180 (fixer B)
   championed: 'a card is championed with it', // v1.178 (fixer B)
   renownNow: 'it becomes renowned', // v1.179 (fixer B)
@@ -901,6 +903,7 @@ export function explainStatic(st) {
     castersCantAttack: () => "opponents who cast a spell this turn can't attack", attackersCantCast: () => "opponents who attacked this turn can't cast spells", noCastCombat: () => "players can't cast spells during combat", colorCantBlock: () => "creatures of that color can't block",
     // ---- v1.180 (fixer B, part 1) ----
     wallsAttack: () => 'your creatures can attack despite defender', monarchCantBlock: () => "creatures the monarch controls can't block it", attackAlone: () => "it can't attack while another creature is on the battlefield",
+    flipAtLife: () => `it flips once you have ${st.n} or more life`,
     grudgeAttack: () => 'it can attack players who attacked you during their last turn, despite defender', noFaceUp: () => "the enchanted creature can't be turned face up",
     counterHalf: () => 'your opponents put only half as many counters, rounded down', searchTax: () => `players can't search libraries unless they pay {${st.n}} (once each turn)`, hexWardOff: () => "hexproof and ward of your opponents' creatures do nothing",
     oppsCantSearch: () => "your opponents can't search their libraries", oppsNoExtraTurns: () => 'your opponents skip their extra turns', payForCounters: () => 'when you cast a creature spell you may pay more mana; it enters with that many more +1/+1 counters',
