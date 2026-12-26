@@ -532,6 +532,11 @@ rule(/^target (player|opponent) sacrifices a creature or planeswalker and loses 
 rule(/^put a \+1\/\+1 counter on ~ if a permanent was put into a graveyard from the battlefield this turn$/, () => ({ type: 'counters', n: 'a', who: 'self', cond: { k: 'permDied' } })); // Ashen Reaper
 rule(/^~ and another target creature each get ([+-]\d+)\/([+-]\d+) until end of turn$/, (m) => [{ type: 'pump', p: m[1], t: m[2], keywords: [], who: 'self' }, { type: 'pump', p: m[1], t: m[2], keywords: [], target: { types: ['creature'], count: 1, other: true } }]); // Deadly Dancer
 rule(/^return target (enchantment|artifact|creature) card that isn't an? ([a-z]+) from your graveyard to your hand$/, (m) => (isSubtype(m[2]) ? { type: 'reanimate', filter: `non-${m[2]} ${m[1]}`, dest: 'hand', from: 'you' } : null)); // Heliod, the Radiant Dawn
+rule(/^exile ~, then return it to the battlefield$/, () => ({ type: 'blinkFront' })); // Bahamut, Shiva (front face up)
+rule(/^return (?:it|~) to the battlefield transformed under its owner's control$/, () => ({ type: 'exileReturnTransformed', owner: true, fromGy: true })); // Edgar, Charmed Groom
+rule(/^tap all lands your opponents control$/, () => ({ type: 'tapOppLands' })); // Shiva, Warden of Ice
+rule(/^~ deals (\d+) damage to each opponent and each planeswalker they control$/, (m) => ({ type: 'burnOppsPw', k: +m[1] })); // Kumano Faces Kakkazan
+rule(/^when you cast your next creature spell this turn, that creature enters with an additional \+1\/\+1 counter on it$/, () => ({ type: 'nextCreMore' })); // Kumano Faces Kakkazan
 rule(/^gain control of all ([a-z]+) tokens$/, (m) => (isSubtype(m[1]) ? { type: 'takeTokens', sub: m[1] } : null)); // Echo of Death's Wail
 rule(/^a creature dealt damage this way can't block this turn$/, () => ({ type: 'noBlockPrev' })); // Ballista Wielder
 rule(/^each player dealt damage this way gets an (emblem with ".+")$/, (m) => { const r = parseEffectText(`You get an ${m[1]}.`); return !r.unhandled.length && r.effects.length === 1 && r.effects[0].type === 'emblem' ? { type: 'burnedGet', fx: r.effects[0] } : null; }); // Chandra, Roaring Flame
@@ -1729,6 +1734,8 @@ rule(new RegExp(`^exile the top (?:${NUM} )?cards? of (that player's|target play
 const WHOLE = [
   // ---- v1.176 (fixer B, part 1) ----
   [/^(?:you may )?sacrifice any number of (other )?(creatures|artifacts|lands|permanents)\. if you do, draw that many cards\.?$/i, (m) => [{ type: 'sacManyDraw', other: !!m[1], what: m[2].toLowerCase().slice(0, -1) }]], // Sephiroth, One-Winged Angel
+  [/^(create .+? token(?: with [a-z ]+)?) and (put an? ([a-z]+) counter on ~)\. then if there are (two|three|four|five) or more \3 counters on it, remove those counters and transform it\.?$/i, (m) => { const r = parseEffectText(`${m[1]}.`), q = parseEffectText(`${m[2][0].toUpperCase()}${m[2].slice(1)}.`); return r.unhandled.length || q.unhandled.length ? null : [...r.effects, ...q.effects, { type: 'fullTurn', kind: m[3].toLowerCase(), k: wordToNum(m[4].toLowerCase(), 3) }]; }], // Edgar Markov's Coffin
+  [/^target opponent reveals their hand\. you may choose a nonland card from it\. if you do, that player discards that card, then draws a card\.?$/i, () => [{ type: 'handPick', who: 'target', filter: 'nonland', dest: 'graveyard', may: true, gy: false, target: { playersOnly: true, opponentOnly: true, count: 1 } }, { type: 'draw', n: 'a', who: 'prevPlayer', cond: { k: 'didIt' } }]], // Revealing Eye
   [/^unattach ~, then transform it\.?$/i, () => [{ type: 'unattachTurn' }]], // Elbrus
   [/^(?:you may )?exile a card from a graveyard\. if a (creature|land) card was exiled this way, (put an? .+ counter on ~)\.?$/i, (m) => { const r = parseEffectText(m[2][0].toUpperCase() + m[2].slice(1) + '.'); return r.unhandled.length ? null : [{ type: 'nibbleGy', what: m[1].toLowerCase() }, ...r.effects.map((e) => ({ ...e, cond: { k: 'didIt' } }))]; }], // Deathbonnet Hulk
   [/^look at the top card of your library\. you may reveal that card and put it into your hand\. if you do, you lose life equal to its mana value\.?$/i, () => [{ type: 'topForLife' }]], // Sorin the Mirthless
@@ -4094,6 +4101,7 @@ export function unhandledOf(d) {
   const un = (a) => [...(a?.unhandled || []), ...(a?.effects || []).flatMap((e) => (e.type === 'modal' ? e.modes.flatMap((md) => md.unhandled || []) : []))];
   const grants = (d.statics || []).flatMap((s) => (s.grant ? [...(s.grant.triggers || []), ...(s.grant.activated || [])].flatMap(un).concat(s.grant.unhandled || []) : []));
   if (d.omen) d = { ...d, unhandledOther: [...(d.unhandledOther || []), ...unhandledOf(d.omen)] }; // v1.172 (fixer A)
+  if (/^Invasion of (?:Amonkhet|Regatha|Azgol) \/\//.test(d.sf?.name || '')) d = { ...d, unhandledOther: [...(d.unhandledOther || []), "Battle: attacking it, its defense counters and casting the back when it's defeated."] }; // v1.176 (fixer B): the wordings are read, but the game has no rules for battles yet, so these stay Manual
   { const bk = backUnread(d); if (bk.length) d = { ...d, unhandledOther: [...(d.unhandledOther || []), ...bk] }; } // v1.175: the back of a transforming card counts too
   const spells = d.halves ? d.halves.flatMap((x) => un(x.spell)) : un(d.spell);
   return [...new Set([...spells, ...(d.unhandledStatic || []), ...(d.triggers || []).flatMap(un),
@@ -5506,6 +5514,8 @@ function parseStatic(l) {
   if ((m = /^if a (white|blue|black|red|green) or artifact source you control would deal damage to an opponent or a permanent an opponent controls, it deals that much damage plus (\d+) instead$/.exec(l))) return { kind: 'dmgRule', op: 'plus', k: +m[2], by: 'you', color: COLOR_WORDS[m[1]], orArt: true, to: 'oppAll' }; // Mechanized Warfare
   if ((m = /^prevent all noncombat damage that would be dealt to (you and |other )?creatures you control$/.exec(l))) return { kind: 'dmgRule', op: 'prevent', to: m[1] === 'other ' ? 'otherCreatures' : m[1] ? 'youCreatures' : 'yourCreatures', noncombat: true }; // Blessed Sanctuary, Crystal Barricade
   // ---- v1.176 (fixer B, part 2) ----
+  if ((m = /^(?:[a-z ]+ — )?during your turn, ~ and other ([a-z]+)s you control have ([a-z ,]+)$/.exec(l)) && isSubtype(m[1])) { const r = [parseStatic(`during your turn, ~ has ${m[2]}`), parseStatic(`as long as it's your turn, other ${m[1]}s you control have ${m[2]}`)]; return r.every((z) => z && !z.unhandled) ? r : null; } // Dion
+  if (/^if a creature dealt damage this turn by a source you controlled would die, exile it instead$/.test(l)) return { kind: 'exileBurned' }; // Etching of Kumano
   if ((m = /^if an? ([a-z]+) you control would deal damage to a permanent or player, it deals double that damage instead$/.exec(l)) && isSubtype(m[1])) return { kind: 'dmgRule', op: 'mult', k: 2, by: 'you', sub: m[1], onBf: true, to: 'any' }; // Trance Kuja
   if ((m = /^if a noncreature source you control would deal damage to a creature, battle, or opponent, it deals that much damage plus (\d+) instead$/.exec(l))) return { kind: 'dmgRule', op: 'plus', k: +m[1], by: 'you', nonCre: true, to: 'creBatOpp' }; // Disciples of the Inferno
   if (/^enchanted creature can't be blocked as long as it's attacking alone$/.test(l)) return { kind: 'attached', p: 0, t: 0, keywords: ['aloneUnblock'] }; // Gutter Shortcut

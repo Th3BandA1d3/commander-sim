@@ -1383,6 +1383,7 @@ export class Game {
     if (onBf && zone === 'graveyard' && this.isCreature(card) && card.flags.dmgBy?.turn === this.turn && this.allPerms().some((q) => card.flags.dmgBy.ids.includes(q.id) && q.def.statics.some((st) => st.kind === 'exileDamagedBySelf'))) { this.log(`${card.def.name} is exiled instead of dying.`); zone = 'exile'; } // v1.132: Frostwielder
     else if (onBf && zone === 'graveyard' && wasCreature && !card.isToken && (card.def.statics.some((st) => st.kind === 'exileSelfDying') || this.allPerms().some((q) => q !== card && q.controller !== controller && q.def.statics.some((st) => st.kind === 'exileOppDying')) || this.exileDyingTurn === this.turn || (this.exileDyingOpps?.turn === this.turn && this.exileDyingOpps.who.includes(controller?.index)))) { this.log(`${card.def.name} is exiled instead of dying.`); zone = 'exile'; } // v1.133: Gloomshrieker, Misery's Shadow, Flaying Tendrils
     else if (onBf && zone === 'graveyard' && card.flags.exileIfDiesTurn === this.turn && this.isCreature(card)) { this.log(`${card.def.name} is exiled instead of dying.`); zone = 'exile'; }
+    else if (onBf && zone === 'graveyard' && wasCreature && !card.isToken && this.allPerms().some((q) => q.def.statics.some((st) => st.kind === 'exileBurned') && this.th.damage.some((r) => r.toC === card.id && r.srcCtl === q.controller.index))) { this.log(`${card.def.name} is exiled instead of dying.`); zone = 'exile'; } // v1.176: Etching of Kumano
     else if (onBf && zone === 'graveyard' && wasCreature && !card.isToken && card.def.statics.some((st) => st.kind === 'bottomDying')) { this.log(`${card.def.name} goes to the bottom of its owner's library instead of dying.`); zone = 'library'; opts = { ...opts, top: false }; } // v1.176
     // Progenitus: shuffled into its owner's library instead of going to a graveyard from anywhere.
     if (zone === 'graveyard' && card.def.statics?.some((st) => st.kind === 'shuffleInsteadOfGy')) { this.log(`${card.def.name} is revealed and shuffled into ${card.owner.name}'s library instead.`); zone = 'library'; opts = { ...opts, shuffleAfter: true }; }
@@ -4077,6 +4078,7 @@ export class Game {
     const item = { id: uid('s'), kind: 'spell', card, controller: pl, fromGy: fromGyCast, kickedWith: card.flags.kickedWith || null, flashSac: !!def.flashSac && offSpeed, x, chosen, attachTo, kicks, revealedMv: card.def.addCost && /^reveal/.test(card.def.addCost) ? this.revealedMv : undefined, revealedPow: card.def.addCost && /^reveal/.test(card.def.addCost) ? this.revealedPow : undefined, flashback: altMode === 'flashback' || (altMode === 'escape' && !def.isPermanentCard), escaped: altMode === 'escape', artifactMana, spell: (def.halves && altMode) || altMode === 'awaken' ? this.spellFor(def, altMode) : undefined, fromHand, enchantPlayer };
     if (hasteMana) item.hasteMana = true;
     item.spent = opts.free ? [] : [...(pl.lastSpent || [])];
+    if (pl.nextCreMore && def.isCreature) { if (pl.nextCreMore.turn === this.turn) card.flags.chorus = (card.flags.chorus || 0) + pl.nextCreMore.n; pl.nextCreMore = null; } // v1.176: Kumano Faces Kakkazan
     if (card.flags.exileAfterCast) { item.toExile = true; delete card.flags.exileAfterCast; } // v1.166: Dire Fleet Daredevil
     if (card.flags.bottomAfter) { item.toBottom = true; delete card.flags.bottomAfter; } // v1.169: Quintorius
     if (opts.exileAfter || (fromGyCast && card.flags.fbTurn === this.turn)) item.toExile = true; // v1.150: Snapcaster-style flashback, "exile it instead"
@@ -4346,7 +4348,7 @@ export class Game {
     }
     card.zone = null;
     if (item.shuffleBack) { this.put(card, card.owner, 'library'); this.shuffleLibrary(card.owner); this.io.update(); return; }
-    if (item.rebound && item.fromHand && !item.flashback) { this.put(card, card.owner, 'exile'); card.flags.rebound = true; this.log(`${def.name} is exiled with rebound.`); this.io.update(); return; }
+    if ((item.rebound || (def.keywords.has('rebound') && !item.isCopy)) && item.fromHand && !item.flashback) { this.put(card, card.owner, 'exile'); card.flags.rebound = true; this.log(`${def.name} is exiled with rebound.`); this.io.update(); return; }
     if (item.adventure && item.adventured && !card.isToken) { // v1.173 (fixer A): it goes on an adventure (715.3d); put() gives it back its normal characteristics
       const aName = def.name; this.put(card, card.owner, 'exile');
       if (card.isCommander && !(await card.owner.ctrl.yesNo(this, card.owner, `${aName} resolved. Leave ${card.def.frontName || card.def.name} in exile, so ${pl === card.owner ? 'you' : pl.name} can ${card.def.isLand ? 'play' : 'cast'} it from there? (No: put it into the command zone.)`, card))) { await this.moveCard(card, 'command'); this.io.update(); return; }
@@ -4617,12 +4619,15 @@ export class Game {
 
   async loyalty(pl, perm, index) {
     const ab = perm.def.loyaltyAbilities[index];
-    const chosen = await this.chooseForEffects(pl, ab.effects, perm);
+    let x = 0; if (ab.cost === 'X') { const cap = Math.max(0, perm.counters.loyalty || 0); // v1.176 (fixer B): [-X] asks for X and removes that much loyalty (606.4)
+      const foes = this.opponents(pl).flatMap((q) => q.battlefield).filter((c) => this.isCreature(c)).map((c) => this.toughness(c) - (c.damage || 0)).filter((k) => k > 0 && k <= cap);
+      x = pl.isAI ? (ab.effects.some((e) => e.type === 'damage' && e.target) && foes.length ? Math.max(...foes) : Math.max(cap ? 1 : 0, cap - 1)) : await pl.ctrl.chooseX(this, pl, perm, cap); x = Math.max(0, Math.min(cap, x || 0)); }
+    const chosen = await this.chooseForEffects(pl, ab.effects, perm, x);
     if (!chosen) { this.log(`${perm.def.name}: ability not used (no target chosen).`); return false; }
     perm.flags.loyaltyUsed = true; perm.flags.loyTurn = this.turn;
-    perm.counters.loyalty = (perm.counters.loyalty || 0) + (typeof ab.cost === 'number' ? ab.cost : 0);
-    this.log(`${pl.name} uses ${perm.def.name} [${ab.cost > 0 ? '+' : ''}${ab.cost}]${this.describeTargets(chosen.targets)}.`);
-    await this.runEffects(chosen.effects, { source: perm, controller: pl, targets: chosen.targets });
+    perm.counters.loyalty = (perm.counters.loyalty || 0) + (typeof ab.cost === 'number' ? ab.cost : -x);
+    this.log(`${pl.name} uses ${perm.def.name} [${ab.cost > 0 ? '+' : ''}${ab.cost === 'X' ? `-${x}` : ab.cost}]${this.describeTargets(chosen.targets)}.`);
+    await this.runEffects(chosen.effects, { source: perm, controller: pl, targets: chosen.targets, x });
     if (ab.unhandled.length) await this.assist(pl, perm, ab.unhandled);
     await this.checkSBA();
     return true;
@@ -6043,6 +6048,11 @@ export class Game {
       // ---- v1.176 (fixer B, part 2) ----
       case 'sacManyDraw': { const pool = pl.battlefield.filter((c) => (!e.other || c !== source) && !this.cantSac(c) && (e.what === 'permanent' || (e.what === 'creature' ? this.isCreature(c) : this.isType(c, e.what)))); if (!pool.length) return; const xs = pl.isAI ? pool.filter((c) => c.isToken && this.power(c) <= 1 && !(this.combat?.attackers || []).some((a) => a.attacker === c)).slice(0, Math.max(0, pl.library.length - 5)) : await pl.ctrl.chooseCards(this, pl, { title: `Sacrifice any number of ${e.what}s to draw that many cards`, cards: pool, min: 0, max: pool.length, purpose: 'sacrifice', source }) || []; for (const c of xs) { this.log(`${pl.name} sacrifices ${c.def.name}.`); await this.sacrifice(c); } if (xs.length) await this.draw(pl, xs.length); return; }
       case 'unattachTurn': if (source?.zone !== 'battlefield') return; source.attachedTo = null; await this.runEffect({ type: 'transformSelf' }, ctx); return;
+      case 'blinkFront': { const c = source; if (!c || c.zone !== 'battlefield') return; await this.moveCard(c, 'exile', { returnsAtOnce: !c.isToken }); if (c.zone === 'exile' && !c.isToken) { this.log(`${c.def.name} returns to the battlefield.`); await this.moveCard(c, 'battlefield', { controller: c.owner }); } return; }
+      case 'tapOppLands': for (const q of this.opponents(pl)) for (const c of q.battlefield) if (this.isLand(c) && !c.tapped) { c.tapped = true; this.queueEvent('tapped', { subject: c, player: q }); } return;
+      case 'burnOppsPw': for (const q of this.opponents(pl)) { const pws = q.battlefield.filter((c) => this.isType(c, 'planeswalker')); await this.dealDamage(source, { kind: 'player', player: q }, e.k); for (const c of pws) await this.dealDamage(source, { kind: 'perm', perm: c }, e.k); } return;
+      case 'nextCreMore': pl.nextCreMore = pl.nextCreMore?.turn === this.turn ? { turn: this.turn, n: pl.nextCreMore.n + 1 } : { turn: this.turn, n: 1 }; return;
+      case 'fullTurn': if (source?.zone === 'battlefield' && (source.counters[e.kind] || 0) >= e.k) { source.counters[e.kind] = 0; await this.runEffect({ type: 'transformSelf' }, ctx); } return;
       case 'takeTokens': for (const p of this.allPerms().filter((q) => q.isToken && this.hasSubtype(q, e.sub) && q.controller !== pl)) { this.log(`${pl.name} gains control of ${p.def.name}.`); this.changeControl(p, pl, {}); } return;
       case 'noBlockPrev': for (const z of ctx.memo?.prev || []) if (z.perm?.zone === 'battlefield' && this.isCreature(z.perm)) z.perm.temp.push({ p: 0, t: 0, keywords: ['cantblock'] }); return;
       case 'burnedGet': { const hit = new Set(this.th.damage.slice(ctx.memo?.dmg0 || 0).filter((r) => r.src === (source?.id ?? null) && r.toP != null).map((r) => r.toP)); for (const q of this.alive.filter((z) => hit.has(z.index))) await this.runEffect(e.fx, { ...ctx, controller: q, targets: [], t: null }); return; }
@@ -7204,10 +7214,10 @@ export class Game {
       }
       case 'exileOnDies': { const c = ctx.subject; if (c) { c.exileOnDiesNext = true; this.log(`${c.def.name} gains "When this creature dies, exile it."`); } return; }
       case 'exileReturnTransformed': {
-        const c = source; if (!c || c.zone !== 'battlefield') return;
-        const back = this.backFaceDef(c);
-        await this.moveCard(c, 'exile', { returnsAtOnce: !!back });
-        if (!back || c.zone !== 'exile') { this.log(`${c.def.name} is exiled.`); return; }
+        const c = source; if (!c || c.isToken || c.zone !== (e.fromGy ? 'graveyard' : 'battlefield')) return;
+        const back = this.backFaceDef(c); if (e.fromGy && !back) return; // v1.176: Edgar, Charmed Groom comes back from the graveyard
+        if (!e.fromGy) await this.moveCard(c, 'exile', { returnsAtOnce: !!back });
+        if (!back || c.zone !== (e.fromGy ? 'graveyard' : 'exile')) { this.log(`${c.def.name} is exiled.`); return; }
         const front = c.def; c.def = back; c.frontDef = front;
         this.log(`${front.name} returns transformed as ${back.name}.`, 'big');
         await this.moveCard(c, 'battlefield', { controller: e.owner ? c.owner : pl });
