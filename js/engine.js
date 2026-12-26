@@ -2035,8 +2035,9 @@ export class Game {
   }
   // Every library shuffle goes through here (v1.84): the UI's io.shuffled hook plays the shuffle animation. It's a
   // fire-and-forget notice — the engine never waits for it, so headless games (tests, the AI sim) run at full speed.
-  shuffleLibrary(pl) {
+  shuffleLibrary(pl, again = false) { // again: the same shuffle, already announced (v1.180: a search that was stopped)
     shuffle(pl.library, this.rng);
+    if (again) return;
     this.shuffleCount = (this.shuffleCount || 0) + 1;
     if (this.turn > 0 && this.allPerms().some((q) => q.def.triggers.some((t) => t.on?.some((o) => o.event === 'shuffled')))) this.queueEvent('shuffled', { player: pl }); // v1.174
     try { this.io.shuffled(pl); } catch (e) { /* an animation must never break the game */ }
@@ -5933,7 +5934,7 @@ export class Game {
     const barred = []; for (const z of this.searchersOf(e, ctx)) if (!(await this.maySearch(z[0], z[2]))) barred.push(z); if (!barred.length) return false;
     const hid = [...new Set(barred.flatMap((z) => z[1]))].map((q) => [q, q.library.splice(0)]); const sc = this.shuffleCount || 0;
     try { await this.runEffect({ ...e, noLib: true, searchSeen: true }, ctx); }
-    finally { for (const [q, l] of hid) { q.library.unshift(...l); if ((this.shuffleCount || 0) > sc) shuffle(q.library, this.rng); else this.shuffleLibrary(q); } }
+    finally { for (const [q, l] of hid) { q.library.unshift(...l); this.shuffleLibrary(q, (this.shuffleCount || 0) > sc); } }
     if (SEARCHES.includes(e.type)) this.lastDid = false; return true;
   }
   // Nowhere to Run: creatures of its controller's opponents can be targeted as though they had no hexproof (by anyone), and their ward doesn't trigger.
