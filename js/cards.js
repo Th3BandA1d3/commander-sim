@@ -3764,6 +3764,9 @@ export function parseCond(c) {
   { const pm = /^there are (\w+) or more permanent cards in your graveyard$/.exec(c); if (pm && wordToNum(pm[1], 0)) return { k: 'gyPerms', min: wordToNum(pm[1], 0) }; } // Watertight Gondola
   if (/^a permanent was put into a graveyard from the battlefield this turn$/.test(c)) return { k: 'permDied' }; // Ashen Reaper
   if (/^~ or another artifact entered (?:the battlefield )?under your control this turn$/.test(c)) return { k: 'enteredSub', sub: 'artifact' }; // Master's Manufactory
+  if (/^it was cast$/.test(c)) return { k: 'subjCast' }; // v1.178: it read this as "the exiled card was a cast"
+  if (/^an enchantment was put into your graveyard from the battlefield this turn$/.test(c)) return { k: 'enchGone' }; // v1.178: Kami of Transience
+  if (/^(?:it's|~ is|it is) enchanted or equipped$/.test(c)) return { k: 'hasGear' }; // v1.178: Warchanter Skald
   if (/^a player discarded a card this turn$/.test(c)) return { k: 'anyDiscarded' }; // v1.178: The Raven Man
   { const am = /^any player controls a (white|blue|black|red|green) permanent$/.exec(c); if (am) return { k: 'anyControls', color: COLOR_WORDS[am[1]] }; } // v1.178: Knight of Grace
   if (/^that creature has greater power or toughness than ~$/.test(c)) return { k: 'biggerThanSelf' }; // v1.178: Evolving Adaptive
@@ -4379,6 +4382,23 @@ rule(/^if that card is snow, you may reveal it and put it into your hand$/, () =
 rule(/^until end of turn, each creature target player controls loses all abilities and becomes a (white|blue|black|red|green) ([a-z]+) with base power and toughness (\d+)\/(\d+)$/, (m) => (isSubtype(m[2]) ? { type: 'frogs', colors: [COLOR_WORDS[m[1]]], sub: m[2], p: +m[3], t: +m[4], target: { playersOnly: true, count: 1 } } : null)); // Polymorphist's Jest
 WHOLE.push([/^(create two tapped .+? creature tokens)( with [a-z ]+)?\. if that creature is legendary, instead create two of those tokens that are tapped and attacking\.?$/i, (m) => { const r = parseEffectText(`${m[1]}${m[2] || ''}.`); if (r.unhandled.length || r.effects.length !== 1) return null; const c = { k: 'attachedLegend' }; return [{ ...r.effects[0], cond: { k: 'not', c } }, { ...r.effects[0], attacking: true, cond: c }]; }]); // Andúril
 WHOLE.push([/^create cragflame, a legendary colorless equipment artifact token with "(equipped creature [^"]+?)\.?" and equip (\{\d+\})\.?$/i, (m) => [{ type: 'namedGear', name: 'Cragflame', legendary: true, text: `${m[1][0].toUpperCase()}${m[1].slice(1)}.\nEquip ${m[2]}` }]]); // Mabel
+// ---- v1.178 (fixer A, part 2) ---- popular cards, batch 5
+rule(/^return target spell or creature to its owner's hand$/, () => ({ type: 'bounceAny', target: { types: ['creature'], controller: null, count: 1, orSpell: true } })); // Unsubstantiate
+rule(/^this turn, each creature you control enters with an additional \+1\/\+1 counter on it$/, () => ({ type: 'enterPlus' })); // Zameck Guildmage
+rule(/^~ becomes an? (\d+)\/(\d+) ([a-z]+) artifact creature that's still a land$/, (m) => (isSubtype(m[3]) ? { type: 'stoneWake', p: +m[1], t: +m[2], subs: [m[3]], artifact: true } : null)); // Stalking Stones
+rule(/^target opponent reveals their hand and discards a creature card at random$/, () => ({ type: 'ragMan', target: { playersOnly: true, opponentOnly: true, count: 1 } })); // Rag Man
+rule(/^exile the bottom card of target player's graveyard$/, () => ({ type: 'gyBottom', target: { playersOnly: true, count: 1 } })); // Phyrexian Furnace
+rule(/^destroy ~ unless you pay (\{\d+\})$/, (m) => ({ type: 'sacUnlessPay', cost: m[1], destroy: true })); // The Tabernacle at Pendrell Vale
+rule(/^put that many incubation counters on it$/, () => ({ type: 'addCounter', kind: `incubation`, n: 'x', xCount: '@amount', who: 'self' })); // Drake Hatcher
+WHOLE.push([/^put five \+1\/\+1 counters on target creature\. if ~ was cast from a graveyard, put ten \+1\/\+1 counters on that creature instead\.?$/i, () => [{ type: 'counters', n: 'x', xCount: '@fiveOrTen', target: parseTarget('target creature') }]], // Increasing Savagery
+  [/^if there are cards exiled with ~, put them into their owner's graveyard, then ~ deals that much damage to each opponent\.?$/i, () => [{ type: 'valakut' }]], // Valakut Exploration
+  [/^create x tokens that are copies of target artifact or creature you control\. those tokens gain haste until end of turn\. sacrifice them at the beginning of the next end step\.?$/i, () => [{ type: 'copyToken', n: 'x', nonLegendary: false, target: parseTarget('target artifact or creature you control') }, { type: 'pump', p: '+0', t: '+0', keywords: ['haste'], onCreated: true }, { type: 'atEnd', act: 'sacrifice', onCreated: true }]]); // Devastating Onslaught
+// ---- v1.178 (fixer A, part 2) ---- popular cards, batch 6
+rule(/^until end of turn, (target creature(?: defending player controls| an opponent controls| you control)?) loses all abilities and has base power and toughness (\d+)\/(\d+)$/, (m) => { const target = parseTarget(m[1]); return target && { type: 'loseBase', p: +m[2], t: +m[3], target }; }); // Humble
+rule(/^target player sacrifices a creature and loses (\d+) life$/, (m) => { const e = [parseOne('target player sacrifices a creature')].flat(); return e.length === 1 && e[0] ? [e[0], { type: 'loseLife', n: m[1], who: 'prevPlayer' }] : null; }); // Geth's Verdict
+rule(/^that player returns a permanent they control to its owner's hand$/, () => ({ type: 'thatBounces', any: true })); // Blizzard Specter
+rule(/^target spell can't be countered$/, () => ({ type: 'shush', target: { types: ['spell'], controller: null, count: 1, orSpell: true } })); // Vexing Shusher
+rule(/^if it was cast, each player exiles all but the bottom six cards of their library face down$/, () => ({ type: 'excruciate', cond: { k: 'wasCast' } })); // Doomsday Excruciator
 // ---- v1.178 (fixer A, part 2) ---- "Ward—<a cost that isn't only mana>" (702.21a): { life, mana, discard, sac, n, poison }
 function wardAlt(arg) {
   const t = String(arg).replace(/^\s*—\s*/, '').replace(/\s*\([^)]*\)\s*$/, '').replace(/\.$/, '').trim().toLowerCase(); let m; const text = t.replace(/~/g, 'its').replace("its's", 'its');
@@ -5033,6 +5053,10 @@ export function parseAbilities(def) {
       def.triggers.push({ on: [{ event: 'etb', scope: 'you', types: ['creature'], other: true, soulbond: true }], optional: false, oncePerTurn: false, effects: [{ type: 'soulbond', entering: true }], unhandled: [], text: 'Soulbond: when another creature you control enters, you may pair it with this creature.' });
       continue;
     }
+    // v1.178: Quakebringer, Firemane Angel — an upkeep ability that also works from the graveyard.
+    if ((m = /^(at the beginning of your upkeep, )(.+?)\. this ability triggers only if ~ is on the battlefield or if ~ is in your graveyard and you control an? ([a-z]+)\.?$/.exec(lower)) || (m = /^(at the beginning of your upkeep, )if ~ is in your graveyard or on the battlefield, (you may gain \d+ life)\.?$/.exec(lower))) {
+      const r = parseEffectText(m[2].replace(/^you may /, '').replace(/^./, (z) => z.toUpperCase()) + '.');
+      if (r.effects.length && !r.unhandled.length) { const c = m[3] ? parseCond(`you control a ${m[3]}`) : null; const t = { optional: /^you may /.test(m[2]), oncePerTurn: false, unhandled: [], text: raw }; def.triggers.push({ ...t, on: [{ event: 'upkeep', scope: 'you' }], effects: r.effects }, { ...t, on: [{ event: 'upkeep', scope: 'you', fromGy: true }], effects: r.effects.map((e) => (c ? { ...e, cond: c } : { ...e })) }); continue; } }
     if ((m = /^prototype ((?:\{[^}]+\})+) — (\d+)\/(\d+)(?: \(.*\))?\.?$/.exec(lower))) { if (!def.sf?.prototyped) def.proto = { cost: m[1].toUpperCase(), p: m[2], t: m[3] }; continue; } // ---- v1.178 (fixer A, part 1) ----
     if (/^affinity for artifact creatures(?: \(.*\))?\.?$/.test(lower)) { def.selfReduceArtCre = true; continue; } // v1.171: Urza, Chief Artificer
     if (/^~ enters with twice x \+1\/\+1 counters on it\.?$/.test(lower)) { def.statics.push({ kind: 'etbCounters', n: '@twiceX', counter: 'p1p1', text: raw }); continue; } // v1.173: Banquet Guests
@@ -5102,7 +5126,9 @@ export function parseAbilities(def) {
   for (const a of def.activated) if ((a.effects || []).some((e) => e.type === 'returnSelfGy' || e.type === 'gySelfTop' || e.type === 'unearth')) a.fromGy = true;
   for (const a of def.activated) if (a.effects?.some((e) => e.type === 'gyAttach')) a.fromGy = true; // v1.176 (fixer A): Gryff's Boon
   for (const a of def.activated) if (a.cost?.fromGraveyard) a.fromGy = true;
+  for (const t of def.triggers) if (!t.optional && /, you may return ~ from your graveyard/i.test(t.text || '')) for (const e of t.effects) if (e.type === 'returnSelfGy') e.ask = true; // v1.178: "if …, you may return it" asks
   for (const st of def.statics) if (st.subtype === 'mice') st.subtype = 'mouse'; // v1.178: Mabel
+  for (const q of def.mana || []) if (!q.restrict && !q.restrictSub && /spend this mana only to cast artifact spells or activate abilities of artifacts/i.test(q.text || '')) q.restrict = 'artifact'; // v1.178: Renowned Weaponsmith
   // v1.178: a creature sacrificed as a COST (Life's Legacy, Momentous Fall, Greater Good): there is no "if you do", and "its toughness" is that creature's.
   for (const a of [...def.activated.filter((z) => z.cost?.sac), ...(def.spell && /^sacrifice an? /.test(def.addCost || '') ? [def.spell] : [])]) for (const e of a.effects || []) { if (e.xCount === '@sacPower' && e.cond?.k === 'didIt') delete e.cond; if (e.type === 'gainLife' && e.n === '@subjectToughness') { e.n = 'x'; e.xCount = '@sacToughness'; } }
   { const xc = /^(?:.*[:.] )?spend only (white|blue|black|red|green) mana on x\.?/im.exec(def.oracle || ''); if (xc) { const k = COLOR_WORDS[xc[1].toLowerCase()]; if (def.cost?.X) def.cost = { ...def.cost, xColor: k }; for (const a of def.activated) if (a.cost?.mana?.X) a.cost.mana = { ...a.cost.mana, xColor: k }; } } // v1.178: Consume Spirit, Crypt Rats
@@ -6210,7 +6236,11 @@ function parseStatic(l) {
   if (/^this spell costs \{1\} less to cast for each opponent you attacked this turn$/.test(l)) return { kind: 'costLessPerOppAttacked' };
   if (/^each creature you control enters with an additional \+1\/\+1 counter on it for each mana from an artifact source spent to cast it$/.test(l)) return { kind: 'coinOfMastery' };
   // v1.178: Esika — "Other legendary creatures you control have vigilance and '…'" (keywords and an ability).
-  if ((m = /^((?:other |each other )?[a-z ]+? you control) (?:have|has) ([a-z, ]+?),? and ("(?:.+?)\.?")$/.exec(l)) && kwList(m[2]).length === m[2].split(/,\s*(?:and )?/).length) { const a = parseStatic(`${m[1]} have ${m[2]}`); const b = parseStatic(`${m[1]} have ${m[3]}`); if (a && b && !Array.isArray(a) && !Array.isArray(b)) return [a, b]; }
+  if ((m = /^((?:other |each other )?[a-z ]+? you control) (?:have|has) ([a-z, ]+?),? and ("(?:.+?)\.?")$/.exec(l)) && kwList(m[2]).length === m[2].split(/,\s*(?:and )?/).length) { const list = [m[2], ...(m[3].match(/"[^"]+"/g) || [])].map((w) => parseStatic(`${m[1]} have ${w}`)); if (list.length > 1 && list.every((x) => x && !Array.isArray(x)) && m[3].replace(/"[^"]+"/g, '').replace(/,|and|\s/g, '') === '') return list; }
+  if ((m = /^other ([a-z]+) you control have toxic (\d+)$/.exec(l)) && isSubtype(singularSub(m[1]) || '')) return { kind: 'groupToxic', sub: singularSub(m[1]), n: +m[2] }; // v1.178: Karumonix
+  if (/^foretelling cards from your hand costs \{1\} less and can be done on any player's turn$/.test(l)) return { kind: 'charger' }; // v1.178: Cosmos Charger
+  if (/^all creatures able to block equipped creature do so$/.test(l)) return { kind: 'attached', p: 0, t: 0, keywords: ['lure'] }; // v1.178: Nemesis Mask
+  if (/^artifact creature spells you cast have affinity for artifacts(?: \(.*\))?$/.test(l)) return { kind: 'artCreAffinity' }; // v1.178: Mycosynth Golem
   if (/^all creatures of the chosen type get -1\/-1$/.test(l)) return parseStatic('creatures of the chosen type get -1/-1'); // v1.178: Engineered Plague
   if (/^if a creature dying causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time$/.test(l)) return { kind: 'dieTriggersTwice' }; // v1.178: Teysa Karlov
   if (/^(?:domain — )?creatures can't attack you unless their controller pays \{x\} for each creature they control that's attacking you, where x is the number of basic land types among lands you control$/.test(l)) return { kind: 'attackTax', n: 0, per: 'basic land types among lands you control' }; // v1.178: Collective Restraint
