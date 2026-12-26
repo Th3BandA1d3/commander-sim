@@ -6,7 +6,7 @@ import { bumpIds } from './util.js';
 import { Game } from './engine.js';
 
 const ZONES = ['library', 'hand', 'graveyard', 'exile', 'command', 'battlefield', 'merged']; // v1.162: cards merged by Mutate
-const PLAYER_FIELDS = ['name', 'isAI', 'deckName', 'color', 'life', 'poison', 'lost', 'lostReason', 'commanderDamage', 'commanderCasts', 'landsPlayed', 'landLimit', 'drewEmpty', 'mulligans', 'kardurOn', 'comeTurn', 'nextSub', 'pool', 'turnsTaken', 'sleeve', 'mat', 'energy', 'experience', 'goldfish', 'sparring', 'spar', 'ringLevel', 'ringTempts', 'dungeon', 'dungeonsDone', 'emblems', 'extraManaEot', 'noMaxHand', 'cityBlessing', 'story', 'hawkEnd', 'noAttackOn', 'noCastTurn', 'palms', 'sorcFlash', 'searchedTurn', 'noNames', 'mustAttackTurn', 'preventAllTurn', 'shields', 'pacts', 'nextMana', 'exhaust', 'castLock', 'gyTypes', 'rad', 'flashNext', 'gyOnceTurn', 'milledLand', 'milledCast', 'nextLess', 'hexTurn', 'gyMany', 'lure', 'creatureUncounter', 'copyNext', 'invTurn', 'noCast', 'noGainTurn'];
+const PLAYER_FIELDS = ['name', 'isAI', 'deckName', 'color', 'life', 'poison', 'lost', 'lostReason', 'commanderDamage', 'commanderCasts', 'landsPlayed', 'landLimit', 'drewEmpty', 'mulligans', 'kardurOn', 'comeTurn', 'nextSub', 'pool', 'turnsTaken', 'sleeve', 'mat', 'energy', 'experience', 'goldfish', 'sparring', 'spar', 'ringLevel', 'ringTempts', 'dungeon', 'dungeonsDone', 'emblems', 'extraManaEot', 'noMaxHand', 'cityBlessing', 'story', 'hawkEnd', 'noAttackOn', 'noCastTurn', 'palms', 'sorcFlash', 'searchedTurn', 'noNames', 'mustAttackTurn', 'preventAllTurn', 'shields', 'pacts', 'nextMana', 'exhaust', 'castLock', 'gyTypes', 'rad', 'flashNext', 'gyOnceTurn', 'milledLand', 'milledCast', 'nextLess', 'hexTurn', 'gyMany', 'lure', 'creatureUncounter', 'copyNext', 'invTurn', 'noCast', 'noGainTurn', 'plusTurn', 'plusCreTurn'];
 const clone = (o) => JSON.parse(JSON.stringify(o ?? null));
 // Card flags and temp effects can hold live players or cards (e.g. "may play it" exile sets flags.playBy to a
 // player). Those are cyclic, so they're written as {$p: index} / {$c: id} and turned back into objects on load.
@@ -53,7 +53,7 @@ export function snapshot(game, extra = {}, opts = {}) {
     for (const z of ZONES) {
       for (const c of pl[z]) {
         cards.push({
-          id: c.id, d: defRef(c.def), pd: c.permDef ? defRef(c.permDef) : undefined, // v1.156: a face-down, bestowed or changed card's real definition
+          id: c.id, d: defRef(c.def), pd: c.permDef ? defRef(c.permDef) : undefined, fd: c.frontDef ? defRef(c.frontDef) : undefined /* v1.175: a card with its back face up keeps its front */, // v1.156: a face-down, bestowed or changed card's real definition
           o: pIdx(c.owner), c: pIdx(c.controller), z, zo: pl.index,
           t: c.tapped || undefined, s: c.sick || undefined, n: Object.keys(c.counters).length ? c.counters : undefined,
           dm: c.damage || undefined, dt: c.deathtouched || undefined, at: c.attachedTo?.id, tok: c.isToken || undefined,
@@ -108,7 +108,7 @@ export function restoreInto(game, snap, makeCtrl, defCache) {
       counters: clone(r.n) || {}, goadedBy: r.gd || null, damage: r.dm || 0, deathtouched: !!r.dt, isToken: !!r.tok, isCommander: !!r.cmd,
       temp: clone(r.tmp) || [], ts: r.ts || 0, flags: clone(r.f) || {},
     });
-    if (r.pd != null) c.permDef = defs[r.pd];
+    if (r.pd != null) c.permDef = defs[r.pd]; if (r.fd != null) c.frontDef = defs[r.fd];
     if (r.z === 'battlefield' && c.def.bfDef) c.def = c.def.bfDef; // v1.172: Grist is only a planeswalker here
     if (r.z === 'battlefield' && c.def.room) c.def = roomDef(c.def.sf, c.flags.doors || ''); // v1.172: which doors are open
     c._at = r.at;

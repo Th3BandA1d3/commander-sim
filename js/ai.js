@@ -90,6 +90,7 @@ export class AIController {
           else if (e.target) v += this.bestTargetScore(g, me, e, source).score;
           break;
         case 'destroy': case 'exile': v += this.bestTargetScore(g, me, e, source).score * (e.type === 'exile' ? 1.1 : 1); break;
+        case 'tuck': if (e.target) v += this.bestTargetScore(g, me, e, source).score * 0.9; break; // v1.175
         case 'bounce': v += this.bestTargetScore(g, me, e, source).score * 0.5; break;
         case 'destroyAll': case 'exileAll': case 'bounceAll': {
           const hit = g.allPerms().filter((p) => g.matchesFilter(p, e.filter, me, source) && !(e.type === 'destroyAll' && g.hasKw(p, 'indestructible')));
@@ -146,7 +147,7 @@ export class AIController {
     return v;
   }
 
-  isNegative(e) { return ['exileWithAuras', 'attachedFights', 'attachedBite', 'eitherPump', 'commit', 'grind', 'spiral', 'slaughter', 'bounceAny', 'bounceOf', 'settle', 'markTarget', 'oppDragon', 'damage', 'destroy', 'exile', 'bounce', 'tap', 'loseLife', 'discard', 'mill', 'edict', 'fight', 'bite', 'counter', 'exileWholeGy', 'subjectDealsAmount', 'subjectDealsPower', 'setColor', 'lookHand', 'manaShort', 'loseKw', 'skipNextUntap', 'lookTopOf', 'forceAttack', 'millHalf', 'buryFromLib', 'drawOrMillDamage'].includes(e.type) || (e.type === 'aura' && e.negative) || (e.type === 'pump' && (String(e.p).startsWith('-'))) || (e.type === 'counters' && e.kind === 'm1m1'); }
+  isNegative(e) { return ['exileWithAuras', 'tuck', 'attachedFights', 'attachedBite', 'eitherPump', 'commit', 'grind', 'spiral', 'slaughter', 'bounceAny', 'bounceOf', 'settle', 'markTarget', 'oppDragon', 'damage', 'destroy', 'exile', 'bounce', 'tap', 'loseLife', 'discard', 'mill', 'edict', 'fight', 'bite', 'counter', 'exileWholeGy', 'subjectDealsAmount', 'subjectDealsPower', 'setColor', 'lookHand', 'manaShort', 'loseKw', 'skipNextUntap', 'lookTopOf', 'forceAttack', 'millHalf', 'buryFromLib', 'drawOrMillDamage'].includes(e.type) || (e.type === 'aura' && e.negative) || (e.type === 'pump' && (String(e.p).startsWith('-'))) || (e.type === 'counters' && e.kind === 'm1m1'); }
 
   bestTargetScore(g, me, e, source) {
     const cands = g.legalTargets(e.target, me, source);
@@ -328,8 +329,14 @@ export class AIController {
         v = this.effectsValue(g, pl, sp.effects, a.card, { combat }) + (sp.unhandled.length ? d.cmc * 0.5 : 0);
         if (a.flashback === 'fuse') v += 0.5;
         if (d !== a.card.def && d.subtypes.includes('adventure') && v > 0.5) v += 1.5; // v1.173: the card isn't used up, its other half can be cast later
-        const removal = sp.effects.some((e) => ['destroy', 'exile', 'damage', 'bounce'].includes(e.type) && e.target);
+        const removal = sp.effects.some((e) => ['destroy', 'exile', 'damage', 'bounce', 'tuck'].includes(e.type) && e.target);
         const fast = d.types.includes('instant') || d.keywords.has('flash');
+        if (d.selfTgtLess?.specs && v > -1 && sp.effects.some((e) => ['destroy', 'exile', 'damage', 'bounce', 'tuck'].includes(e.type) && e.target)) { // v1.175 (fixer A): "costs less if it targets …": worth it for the cheap target; never pointed at its own things for the discount
+          const real = a.card.def; let good; a.card.def = d; try { good = g.castCands(pl, a.card).filter((z) => z.perm && z.perm.controller !== pl && g.selfTgtOk(pl, a.card, z)); } finally { a.card.def = real; }
+          const full = totalAvailable(g, pl) >= d.cmc; if (!good.length && !full) return -1;
+          if (good.length) { const top = Math.max(...good.map((z) => this.permValue(g, z.perm))); const back = sp.effects.some((e) => e.type === 'bounce'); if (!full) v = top * (back ? 0.7 : 0.9); return v + d.selfTgtLess.total * 0.5 < 2 ? -1 : v + d.selfTgtLess.total * 0.5 + (instant || !fast ? 0 : -2); }
+          if (sp.effects.some((e) => e.type === 'bounce') && v >= 1.5) return v + (instant ? 1.5 : -1); // both targets count, not only the best one
+        }
         if (removal && v < (fast && !instant && this.profile.holdInstants ? 4.5 : 2.5)) return -1;
         if (fast && !instant && this.profile.holdInstants && !removal) v -= 2; // prefer casting at end of turn
       } else {
