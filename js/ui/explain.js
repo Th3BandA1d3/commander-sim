@@ -126,7 +126,7 @@ export function explainCond(c) {
     greatestPower: 'you control the creature with the greatest power', selfPower: `this creature has power ${c.min} or more`, lastExiledType: `the exiled card was a ${c.what}`,
     oppPoison: `an opponent has ${c.min} or more poison counters`, castFromHand: 'you cast it from your hand', // v1.133
     castFromHandCrowd: `you cast it from your hand and there are ${c.min}+ other creatures on the battlefield`, thatAttackedYou: 'that player attacked you during their last turn',
-    gift: 'the gift was promised', oppLife: `an opponent has ${c.max} or less life`, libEmpty: 'your library has no cards in it', inFightWith: `it's fighting ${(c.subs || []).map((z) => `a ${cap(z)}`).join(' or ')} in combat`, spentAtLeast: `at least ${c.n} ${c.color === 'C' ? 'colorless' : COLOR[c.color]} mana was spent to cast it`, attackPower: `you attacked with total power ${c.min} or more`, oppCount: `an opponent controls ${c.min} or more ${c.what}s`,
+    gift: 'the gift was promised', oppLife: `an opponent has ${c.max} or less life`, oppGyTurn: `an opponent had ${c.min} or more cards put into their graveyard this turn`, subjectSub: `it's a ${cap(c.sub || '')} card`, libEmpty: 'your library has no cards in it', inFightWith: `it's fighting ${(c.subs || []).map((z) => `a ${cap(z)}`).join(' or ')} in combat`, spentAtLeast: `at least ${c.n} ${c.color === 'C' ? 'colorless' : COLOR[c.color]} mana was spent to cast it`, attackPower: `you attacked with total power ${c.min} or more`, oppCount: `an opponent controls ${c.min} or more ${c.what}s`,
     lifeAboveStart: `you have at least ${c.n} life more than your starting life total`,
     uniqueName: "it doesn't share a name with another creature you control or a creature card in your graveyard",
     diedThisTurn: c.min > 1 ? `${c.min} or more creatures died this turn` : `${c.other ? 'another' : 'a'} ${c.what} died under ${c.any ? 'anyone\'s' : 'your'} control this turn`,
@@ -497,6 +497,7 @@ const E = {
   tokenChoice: (e) => `create a ${(e.kinds || []).map(cap).join(' or ')} token (your choice)`, tokenPerOpp: (e) => `for each opponent, create a ${e.p}/${e.t} ${e.name} token${e.tapped ? ' tapped and attacking that player' : ''}`,
   atEnd: (e) => `${e.act === 'exile' ? 'exile' : 'sacrifice'} it at ${e.eoc ? 'end of combat' : 'the next end step'}`,
   // ---- v1.175 (fixer A) ----
+  oppDraws: () => 'an opponent draws a card', backCounter: () => 'if it comes back under your control, put a +1/+1 counter on this creature', climbFlip: (e) => `if that creature has ${e.n} or more +1/+1 counters, transform this`,
   detainAll: (e) => `detain each nonland permanent your opponents control${e.maxMv != null ? ` with mana value ${e.maxMv} or less` : ''} (until your next turn it can't attack, block or use activated abilities)`, eocSacHit: (e) => `at end of combat, sacrifice this and it deals ${e.n} damage to you`,
   venomSac: () => 'you may sacrifice another creature; if you do, draw cards equal to its mana value, then you may put a permanent card with that mana value or less from your hand onto the battlefield', untapTapAny: () => 'untap all your creatures, then tap any number of them', gearOnMe: () => "if it's an Equipment, attach it to this creature", doubleKinds: (e) => `double each kind of counter on each ${cap(e.sub)} and legendary creature you control`,
   // ---- v1.174 (fixer A) ----
@@ -751,6 +752,7 @@ export function explainStatic(st) {
     theater: () => 'on your turn, if an opponent lost life, you may play the cards exiled with this', sanwellShield: () => 'takes no damage while your artifact creature is attacking', artEncore: () => 'artifact creature cards in your graveyard have encore', bigUncounter: (s = {}) => `your creature spells with power ${s.n} or more can't be countered`,
     cagedSun: () => 'lands that make the chosen color make one more mana of it', subLock: (s = {}) => `opponents' ${s.sub}s can't block and can't attack you`, artifactConvoke: () => 'your artifact spells have convoke',
     // v1.175 (fixer A)
+    monarchShield: () => "while you're the monarch, damage doesn't make you lose life", gyGive: (s = {}) => `creature cards in your graveyard have ${(s.kw || '').toLowerCase()} ${s.cost || 'for their mana cost'}`,
     grantMayhem: () => 'nonland cards in your graveyard have mayhem for their mana cost',
     // v1.174 (fixer A)
     pariah: () => 'damage that would be dealt to you is dealt to the enchanted creature instead', kiraSelf: () => 'the first spell or ability that targets this each turn is countered',

@@ -44,9 +44,11 @@ export function manaSources(game, player, opts = {}) {
   // Urborg, Tomb of Yawgmoth: every land is also a Swamp (so it can tap for {B}).
   const allType = game.allPerms().flatMap((c) => c.def.statics.filter((s) => s.kind === 'allLandsType'));
   const allType0 = allType;
+  const landAuras = game.allPerms().filter((c) => c.attachedTo && c.def.statics.some((s) => s.kind === 'attached' && s.addSub?.some((z) => /^(?:plains|island|swamp|mountain|forest)$/.test(z)))); // v1.175
   const abo = game.abolisherOver?.(player); // v1.172 (fixer A)
   for (const p of player.battlefield) {
-    const allType = p.flags?.flooded && p.counters?.flood > 0 ? [...allType0, { sub: 'island' }] : allType0; // v1.171: Xolatoyac
+    let allType = p.flags?.flooded && p.counters?.flood > 0 ? [...allType0, { sub: 'island' }] : allType0; // v1.171: Xolatoyac
+    if (landAuras.length) for (const au of landAuras) if (au.attachedTo === p) allType = [...allType, ...au.def.statics.flatMap((s) => (s.kind === 'attached' && s.addSub ? s.addSub.filter((z) => /^(?:plains|island|swamp|mountain|forest)$/.test(z)).map((sub) => ({ sub })) : []))]; // v1.175 (fixer A): Nylea's Presence
     if (opts.only && !opts.only.has(p)) continue;
     if (game.karnLocked?.(player, p)) continue;
     if (abo && game.abolished(p)) continue; // v1.172 (fixer A): Grand Abolisher

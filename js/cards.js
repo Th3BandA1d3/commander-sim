@@ -561,6 +561,19 @@ rule(/^create (an?|two|three|x) ((?:tapped )?\d+\/\d+ (?!.*\bcreature\b)[a-z ]+?
 rule(/^(?:you may )?attach any number of auras and equipment you control to it$/, () => ({ type: 'gearUp' })); // Heavenly Blademaster
 rule(/^~ becomes a copy of target permanent card in your graveyard until end of turn$/, () => ({ type: 'woodland' })); // Shifting Woodland
 rule(/^(?:then )?if there are no charge counters on ~, create a treasure token and a 1\/1 colorless pilot creature token with "~ crews vehicles as though its power were 2 greater\.?"$/, () => ({ type: 'bankbuster' })); // Reckoner Bankbuster
+// ---- v1.175 (fixer A, part 3) ----
+rule(/^gain control of (up to one )?target creature with lesser power for as long as you control ~$/, (m) => { const r = [parseOne('gain control of target creature for as long as you control ~')].flat(); return r.length === 1 && r[0]?.target ? { ...r[0], target: { ...r[0].target, lessPow: true, ...(m[1] ? { upTo: true } : {}) } } : null; }); // Rangers of Ithilien
+rule(/^(that creature|up to one target creature|target creature) can't (attack or block|block) for as long as you control ~$/, (m) => ({ type: 'pump', p: '+0', t: '+0', keywords: m[2] === 'block' ? ['cantblock'] : ['noattack', 'cantblock'], whileSrc: true, ...(m[1] === 'that creature' ? { onCreated: true } : { target: parseTarget(m[1]) }) })); // Extraction Specialist, There and Back Again
+rule(/^~ deals (\d+) damage to them$/, (m) => ({ type: 'damage', n: m[1], who: 'that' })); // Davriel, Rogue Shadowmage
+rule(/^the token created this way gains haste$/, () => ({ type: 'pump', p: '+0', t: '+0', keywords: ['haste'], onCreated: true })); // Determined Iteration
+rule(/^if the \{1\}\{b\} cost was paid, an opponent draws a card$/, () => ({ type: 'oppDraws', cond: { k: 'altPaid', mode: 'fist' } })); // Baleful Mastery
+rule(/^if the sacrificed creature was legendary, (.+)$/, (m) => { const r = [parseOne(m[1])].flat(); return r.length && r.every((e) => e && !e.cond) ? r.map((e) => ({ ...e, cond: { k: 'sacWas', what: 'legendary' } })) : null; }); // Gríma Wormtongue
+rule(/^return that card to the battlefield under your control if it's an? ([a-z]+) card$/, (m) => { const r = [parseOne('return that card to the battlefield under your control')].flat(); return isSubtype(m[1]) && r.length === 1 && r[0] ? { ...r[0], cond: { k: 'subjectSub', sub: m[1] } } : null; }); // Oathkeeper, Takeno's Daisho
+rule(/^if it entered under your control, put a \+1\/\+1 counter on ~$/, () => ({ type: 'backCounter' })); // Phelia, Exuberant Shepherd
+rule(/^for each nontoken creature destroyed this way, (create a .+ token)$/, (m) => { const r = [parseOne(m[1])].flat(); return r.length === 1 && r[0]?.type === 'token' ? { ...r[0], n: 'x', xCount: '@destroyedReal' } : null; }); // Blood Money
+rule(/^create x (.+ tokens?(?: with [a-z ,]+)?), where x is the number of counters it had on it$/, (m) => { const r = [parseOne(`create x ${m[1]}`)].flat(); return r.length === 1 && r[0]?.type === 'token' ? { ...r[0], xCount: '@subjectCounters' } : null; }); // Felisa, Fang of Silverquill
+rule(/^(?:then )?if that creature has (three|four|five) or more \+1\/\+1 counters on it, transform ~$/, (m) => ({ type: 'climbFlip', n: wordToNum(m[1], 3) })); // Hadana's Climb
+rule(/^target non-wall creature an opponent controls gains ([a-z]+walk) until your next upkeep$/, (m) => ({ type: 'pump', p: '+0', t: '+0', keywords: [m[1]], dur: 'next', target: parseTarget('target non-wall creature an opponent controls') })); // Erhnam Djinn
 // ---- v1.175 (fixer A, part 2) ----
 const DETAIN = { type: 'pump', p: '+0', t: '+0', keywords: ['noattack', 'cantblock', 'noactivate'], dur: 'next' };
 rule(/^detain (target .+|up to (?:one|two|three) target .+|each .+)$/, (m) => { if (/^each /.test(m[1])) { const c = /^each nonland permanent your opponents control(?: with mana value (\d+) or less)?$/.exec(m[1]); return c ? { type: 'detainAll', maxMv: c[1] ? +c[1] : null } : null; } const t = parseTarget(m[1]); return t && { ...DETAIN, detain: true, target: t }; }); // Azorius Justiciar, Archon of the Triumvirate, Lavinia of the Tenth (701.29)
@@ -1672,6 +1685,8 @@ const WHOLE = [
   [/^choose a player with the most life or tied for most life\. target creature can't be blocked by creatures that player controls this turn\.?$/i, () => [{ type: 'noBlockFrom', target: parseTarget('target creature') }]], // The Black Gate
   [/^each opponent draws a card\. you draw a card for each card drawn this way\.?$/i, () => [{ type: 'oppsDrawYou' }]], // Struggle for Project Purity
   [/^(?:you may )?return a nonland permanent you own to your hand\. if you do, draw a card\.?$/i, () => [{ type: 'returnOwnDraw' }]], // Phenomenon Investigators
+  // ---- v1.175 (fixer A, part 3) ----
+  [/^(target opponent reveals their hand(?: and|\.) you choose .+?\. exile that card) until ~ leaves the battlefield\.?$/i, (m) => { const r = parseEffectText(`${m[1]}.`); return !r.unhandled.length && r.effects.length === 1 && r.effects[0].type === 'handPick' ? [{ ...r.effects[0], untilLeaves: true }] : null; }], // Brain Maggot, Kitesail Freebooter
   // ---- v1.175 (fixer A, part 2) ----
   [/^creatures you control gain first strike and trample until end of turn and can't be blocked by creature tokens this turn\.?$/i, () => [{ type: 'pump', p: '+0', t: '+0', keywords: ['first strike', 'trample', 'notokenblock'], who: 'group', filter: { types: ['creature'], controller: 'you' } }]], // Legion Loyalist
   // "You gain 5 life. You gain 10 life instead if …" is "You gain 5 life. If …, you gain 10 life instead."
@@ -4341,6 +4356,11 @@ export function parseAbilities(def) {
       const tr = parseTrigger(m[4]);
       if (tr && !tr.unhandled.length) { def.statics.push({ kind: 'attached', p: +m[1], t: +m[2], keywords: kwList(m[3]), grant: { ...tr, text: m[4] }, text: raw }); continue; }
     }
+    // ---- v1.175 (fixer A, part 3) ----
+    if ((m = /^if (.+?), you may cast (?:~|this spell) as though it had flash\.?$|^you may cast (?:~|this spell) as though it had flash if (.+?)\.?$/.exec(lower)) && !/ pay | cast | your commander/.test(m[1] || m[2]) && (km = parseCond(m[1] || m[2]))) { def.flashIf = km; continue; } // Serpent of the Pass
+    if (/^if an opponent had three or more cards put into their graveyard from anywhere this turn, you may pay \{0\} rather than pay (?:~|this spell)'s mana cost\.?$/.test(lower)) { def.freeIf = { k: 'oppGyTurn', min: 3 }; continue; } // Ravenous Trap
+    if ((m = /^as an additional cost to cast (?:~|this spell), (return an? (?:land|creature|artifact|permanent) you control to its owner's hand|discard a card or sacrifice an? (?:permanent|creature|artifact|land))\.?$/.exec(lower))) { def.addCost = m[1]; continue; } // Devour in Flames, Souls of the Lost
+    if ((m = /^you may have ~ enter as a copy of any ([a-z]+) creature on the battlefield\.?$/.exec(lower)) && isSubtype(m[1])) { def.statics.push({ kind: "cloneEnter", kinds: ['creature'], sub: m[1], text: raw }); continue; } // Jwari Shapeshifter
     // ---- v1.175 (fixer A, part 1) ---- "This spell costs {N} less to cast if it targets …": counted once the targets are chosen (tgtLess).
     if ((m = /^(?:~|this spell) costs ((?:\{[\dwubrg]\})+) less to cast if it targets (.+?)\.?$/.exec(lower))) { const w = selfTgtSpec(m[2]); if (!w) { def.unhandledStatic.push(raw); continue; } const c = parseCost(m[1]); def.selfTgtLess = { n: c.generic || 0, pips: Object.fromEntries(['W', 'U', 'B', 'R', 'G'].filter((k) => c[k]).map((k) => [k, c[k]])), total: costTotal(c), ...w }; continue; }
     if ((m = /^(?:~|this spell) costs \{(\d+)\} less to cast if (.+?)\.?$/.exec(lower))) { def.selfReduceIf = { cond: m[2], n: +m[1], c: parseCond(m[2]) }; continue; } // v1.174 (fixer C): c — the condition is really checked now
@@ -5567,6 +5587,12 @@ function parseStatic(l) {
   if (/^combat damage that would be dealt by creatures you control can't be prevented$/.test(l)) return { kind: 'sureCombat' }; // Questing Beast
   if (/^instant and sorcery spells you control can't be countered$/.test(l)) return { kind: 'uncounterable', filter: ['instant', 'sorcery'] }; // Sphinx of the Final Word
   if (/^during each of your turns, you may play a land and cast a spell from among cards in graveyards that were put there from libraries this turn$/.test(l)) return { kind: 'playMilled' }; // v1.173 (fixer A, part 2): Coram
+  // ---- v1.175 (fixer A, part 3) ----
+  if (/^as long as you're the monarch, damage doesn't cause you to lose life$/.test(l)) return { kind: 'monarchShield' }; // Archon of Coronation
+  if ((m = /^whenever you or a permanent you control becomes the target of a spell or ability an opponent controls, counter that spell or ability unless its controller pays \{(\d+)\}$/.exec(l))) return { kind: 'targetTax', filter: { types: ['permanent'], controller: 'you' }, you: true, n: +m[1] }; // Unsettled Mariner
+  if (/^enchanted land is every basic land type in addition to its other types$/.test(l)) return { kind: 'attached', p: 0, t: 0, keywords: [], addSub: ['plains', 'island', 'swamp', 'mountain', 'forest'] }; // Nylea's Presence
+  if ((m = /^each creature card in your graveyard has unearth ((?:\{[^}]+\})+)$/.exec(l))) return { kind: 'gyGive', kw: 'Unearth', cost: m[1].toUpperCase() }; // Sedris, the Traitor King
+  if (/^each creature card in your graveyard has scavenge\. the scavenge cost is equal to its mana cost$/.test(l)) return { kind: 'gyGive', kw: 'Scavenge' }; // Varolz, the Scar-Striped
   // ---- v1.175 (fixer A, part 2) ----
   if ((m = /^(?:adamant — )?if (at least three (?:(?:white|blue|black|red|green) mana|mana of the same color) was spent to cast ~), ~ enters with (an?|two|three) \+1\/\+1 counters? on it$/.exec(l))) { const cs = /same color/.test(m[1]) ? ['white', 'blue', 'black', 'red', 'green'].map((c) => parseCond(`at least three ${c} mana was spent to cast ~`)) : [parseCond(m[1])]; if (cs.every(Boolean)) return { kind: 'etbCounters', n: String(wordToNum(m[2], 1)), counter: 'p1p1', cond: cs.length > 1 ? { k: 'anyOf', of: cs } : cs[0] }; } // the Paladins of Eldraine, Henge Walker
   if (/^~ enters with a \+1\/\+1 counter on it for each other spell cast this turn$/.test(l)) return { kind: 'etbCounters', n: '@count', count: '@otherSpells', counter: 'p1p1' }; // Storm Entity
