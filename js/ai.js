@@ -149,7 +149,7 @@ export class AIController {
     return v;
   }
 
-  isNegative(e) { return ['exileWithAuras', 'tuck', 'attachedFights', 'attachedBite', 'eitherPump', 'commit', 'grind', 'spiral', 'slaughter', 'bounceAny', 'bounceOf', 'settle', 'markTarget', 'oppDragon', 'damage', 'destroy', 'exile', 'bounce', 'tap', 'loseLife', 'discard', 'mill', 'edict', 'fight', 'bite', 'counter', 'exileWholeGy', 'subjectDealsAmount', 'subjectDealsPower', 'setColor', 'lookHand', 'manaShort', 'loseKw', 'skipNextUntap', 'lookTopOf', 'forceAttack', 'millHalf', 'buryFromLib', 'drawOrMillDamage'].includes(e.type) || (e.type === 'aura' && e.negative) || (e.type === 'pump' && (String(e.p).startsWith('-'))) || (e.type === 'counters' && e.kind === 'm1m1'); }
+  isNegative(e) { return ['tapLandsOf', 'tapAllOf', 'exileWithAuras', 'tuck', 'attachedFights', 'attachedBite', 'eitherPump', 'commit', 'grind', 'spiral', 'slaughter', 'bounceAny', 'bounceOf', 'settle', 'markTarget', 'oppDragon', 'damage', 'destroy', 'exile', 'bounce', 'tap', 'loseLife', 'discard', 'mill', 'edict', 'fight', 'bite', 'counter', 'exileWholeGy', 'subjectDealsAmount', 'subjectDealsPower', 'setColor', 'lookHand', 'manaShort', 'loseKw', 'skipNextUntap', 'lookTopOf', 'forceAttack', 'millHalf', 'buryFromLib', 'drawOrMillDamage'].includes(e.type) || (e.type === 'aura' && e.negative) || (e.type === 'pump' && (String(e.p).startsWith('-'))) || (e.type === 'counters' && e.kind === 'm1m1'); }
 
   bestTargetScore(g, me, e, source) {
     const cands = g.legalTargets(e.target, me, source);
