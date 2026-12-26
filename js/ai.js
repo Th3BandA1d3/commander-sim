@@ -3,6 +3,7 @@
 // attacking it ("grudges"), holds counterspells and instant-speed removal on harder settings, keeps
 // blockers back when the crack-back would be dangerous, and goes for lethal when it sees it.
 import { protoDef } from './cards.js'; // v1.178
+import { parseCost } from './cards.js'; // v1.180
 import { totalAvailable, colorsAvailable } from './mana.js';
 import { sum, maxBy, minBy } from './util.js';
 
@@ -326,9 +327,18 @@ export class AIController {
   async commanderToCommandZone() { return true; }
 
   // ----- main phase -----
+  // ---- v1.180 (fixer B) ---- a search that won't find anything: the library can't be searched, or there isn't mana left for Leonin Arbiter.
+  vainSearch(g, pl, a) {
+    if (!g.arbiters || !(g.searchBan(pl, true) || g.arbiters(pl).length)) return false;
+    const ab = a.type === 'activate' ? (a.perm.zone === 'battlefield' ? g.activatedOf(a.perm) : a.perm.def.activated)[a.index] : null; const fx = a.type === 'cast' ? castDef(a).spell?.effects : ab?.effects; const e = fx?.[0];
+    if (!e || !g.ownSearch(e)) return false; if (g.searchBan(pl, true)) return true; const more = `{${g.arbiters(pl).reduce((n, z) => n + z.n, 0)}}`;
+    if (a.type === 'cast') return !g.canAfford(pl, parseCost(`${castDef(a).sf?.mana_cost || ''}${more}`));
+    const was = a.perm.tapped; if (ab.cost?.tap) a.perm.tapped = true; try { return !g.canAfford(pl, parseCost(`${(String(ab.cost?.raw || '').match(/\{[^}]+\}/g) || []).filter((z) => !/^\{[tqex]\}$/i.test(z)).join('')}${more}`)); } finally { a.perm.tapped = was; }
+  }
   scoreAction(g, pl, a, { instant = false, combat = false } = {}) {
     const rnd = (Math.random() - 0.5) * 2 * this.profile.randomness * 3;
     if (a.type === 'land') return 100;
+    if (this.vainSearch(g, pl, a)) return -1; // v1.180 (fixer B): Leonin Arbiter
     if (a.type === 'cast') {
       const d = castDef(a); // v1.172 (fixer A)
       const sp = d.halves ? g.spellFor(d, a.flashback) : d.spell; // split cards: the half (or both halves) being cast
