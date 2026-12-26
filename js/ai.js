@@ -146,7 +146,7 @@ export class AIController {
     return v;
   }
 
-  isNegative(e) { return ['commit', 'markTarget', 'oppDragon', 'damage', 'destroy', 'exile', 'bounce', 'tap', 'loseLife', 'discard', 'mill', 'edict', 'fight', 'bite', 'counter', 'exileWholeGy', 'subjectDealsAmount', 'setColor', 'lookHand', 'manaShort', 'loseKw', 'skipNextUntap', 'lookTopOf', 'forceAttack', 'millHalf', 'buryFromLib', 'drawOrMillDamage'].includes(e.type) || (e.type === 'aura' && e.negative) || (e.type === 'pump' && (String(e.p).startsWith('-'))) || (e.type === 'counters' && e.kind === 'm1m1'); }
+  isNegative(e) { return ['exileWithAuras', 'attachedFights', 'attachedBite', 'eitherPump', 'commit', 'markTarget', 'oppDragon', 'damage', 'destroy', 'exile', 'bounce', 'tap', 'loseLife', 'discard', 'mill', 'edict', 'fight', 'bite', 'counter', 'exileWholeGy', 'subjectDealsAmount', 'setColor', 'lookHand', 'manaShort', 'loseKw', 'skipNextUntap', 'lookTopOf', 'forceAttack', 'millHalf', 'buryFromLib', 'drawOrMillDamage'].includes(e.type) || (e.type === 'aura' && e.negative) || (e.type === 'pump' && (String(e.p).startsWith('-'))) || (e.type === 'counters' && e.kind === 'm1m1'); }
 
   bestTargetScore(g, me, e, source) {
     const cands = g.legalTargets(e.target, me, source);
@@ -256,6 +256,10 @@ export class AIController {
   }
 
   async chooseTargets(g, pl, spec, cands, effect, source) {
+    // v1.174 (fixer A): choices where "mine or theirs" isn't the question
+    if (effect?.type === 'cloneLegion') { const v = (q) => q.battlefield.filter((c) => g.isCreature(c)).reduce((z, c) => z + this.defValue(g, c.def), 0); return cands.filter((c) => c.kind === 'player').sort((x, y) => v(y.player) - v(x.player)).slice(0, 1); }
+    if (effect?.type === 'stageCopy') { const cs = cands.filter((c) => c.perm && c.perm !== source && c.perm.def.name !== source?.def.name && !(c.perm.controller === pl && g.isLegend(c.perm))); return (cs.filter((c) => !(c.perm.def.supertypes || []).includes('basic')).length ? cs.filter((c) => !(c.perm.def.supertypes || []).includes('basic')) : cs).slice(0, 1); }
+    if (effect?.type === 'becomeSub') { const n = effect.p + effect.t; const size = (c) => g.power(c.perm) + g.toughness(c.perm); const gain = (c) => (c.perm === source && !effect.self ? -9 : c.perm.controller === pl ? n - (g.isCreature(c.perm) ? size(c) : 0) : size(c) - n); return [...cands].filter((c) => c.perm && gain(c) > -9).sort((x, y) => gain(y) - gain(x)).slice(0, 1); }
     const count = spec.count || 1;
     const neg = this.isNegative(effect || {});
     const score = (c) => {
