@@ -1381,10 +1381,7 @@ export class Game {
     if (zone === 'graveyard' && card.def.statics?.some((st) => st.kind === 'shuffleInsteadOfGy')) { this.log(`${card.def.name} is revealed and shuffled into ${card.owner.name}'s library instead.`); zone = 'library'; opts = { ...opts, shuffleAfter: true }; }
     if (zone === 'battlefield' && !onBf && card.def.statics?.some((st) => st.kind === 'enterOpp')) { const ctl = opts.controller || card.controller || card.owner; const os = this.opponents(ctl); if (os.length) { const o = ctl.isAI || os.length === 1 ? [...os].sort((a2, b2) => b2.life - a2.life)[0] : (await ctl.ctrl.pickPlayer(`${card.def.name}: which opponent controls it?`, os, card)) || os[0]; opts = { ...opts, controller: o }; this.log(`${card.def.name} enters under ${o.name}'s control.`); } } // v1.170: Xantcha
     // Phantasmal Terrain (v1.123): "As ~ enters, choose a basic land type."
-    if (zone === 'battlefield' && !onBf && card.def.flags?.chooseLandType && !card.flags.chosenType) { const ctl = opts.controller || card.controller || card.owner; const TYPES = ['plains', 'island', 'swamp', 'mountain', 'forest']; const COLS = { plains: 'W', island: 'U', swamp: 'B', mountain: 'R', forest: 'G' };
-      const opp = this.opponents(ctl)[0]; const oci = new Set(opp?.command?.flatMap((c) => c.def.ci || []) || []);
-      card.flags.chosenType = ctl.isAI ? (TYPES.find((t) => !oci.has(COLS[t])) || 'island') : ((await ctl.ctrl.chooseModes(this, ctl, TYPES.map((t) => ({ text: t[0].toUpperCase() + t.slice(1), effects: [], t })), 1, card))?.[0]?.t || 'island');
-      this.log(`${card.def.name}: ${card.flags.chosenType} is chosen.`); }
+    if (zone === 'battlefield' && !onBf && card.def.flags?.chooseLandType && !card.flags.chosenType) await this.pickLandType(card, opts.controller || card.controller || card.owner);
     if (zone === 'battlefield' && !onBf && card.def.statics?.some((st) => st.kind === 'mustBePaid') && !(card.flags.wasPaid)) { this.log(`${card.def.name} is exiled instead (no mana was spent to cast it).`); zone = 'exile'; } // v1.170: Primeval Spawn
     if (zone === 'battlefield' && !onBf && !card.isToken && !opts.viaCast && from !== 'stack' && card.def.types.includes('creature') && this.containPriest()) { this.log(`${card.def.name} is exiled instead (it wasn't cast).`); zone = 'exile'; opts = { ...opts, controller: undefined }; } // v1.172 (fixer A): Containment Priest
     // Clone / Copy Artifact (v1.123): "You may have ~ enter as a copy of any creature (artifact) on the battlefield."
@@ -1706,6 +1703,7 @@ export class Game {
     }
     if (card.def.flags?.choosesName && !card.flags.chosenName) { card.flags.chosenName = await this.pickCardName(card.controller, card, card.def.flags.choosesName); this.log(`${card.def.name}: ${card.controller.name} names ${card.flags.chosenName || 'no card'}.`); } // v1.174
     if (card.def.flags?.payLifeIn) { const q = card.controller; const cap = Math.max(0, q.life); const k = q.isAI ? Math.max(0, Math.min(8, Math.floor(q.life / 4))) : Math.max(0, Math.min(cap, (await q.ctrl.chooseX(this, q, card, cap)) || 0)); card.flags.lifePaidIn = k; if (k) this.loseLife(q, k, card, true); this.log(`${q.name} pays ${k} life for ${card.def.name}.`); } // v1.167: Phyrexian Processor
+    if (card.def.flags?.chooseLandType && !card.flags.chosenType) await this.pickLandType(card, card.controller); // v1.175: a cast Aura comes in here without moveCard
     if (card.def.flags?.choosesType) { card.flags.chosenType = await this.pickCreatureType(card.controller, card, `As ${card.def.name} enters, choose a creature type`); this.log(`${card.def.name}: ${card.controller.name} chooses ${card.flags.chosenType || 'no type'}.`); }
     if (this.isCreature(card) && !this.colorsOf(card).length && this.condMet(card.controller, { k: 'oppDamagedTurn' }, card)) for (const src of card.controller.battlefield) for (const st of src.def.statics) if (st.kind === 'grantBloodthirst' && src !== card) this.addCounters(card, 'p1p1', st.n); // v1.155: Twins of Discord
     // v1.155: "As ~ enters, choose a color[ other than green]." (Heraldic Banner, Diamond Mare, the Thriving lands)
@@ -2038,6 +2036,12 @@ export class Game {
     this.log(`${p.def.name} phases out until ${pl.name}'s next untap step.`);
   }
   // The back face of a transforming double-faced card (The Kami War → O-Kagachi Made Manifest).
+  async pickLandType(card, ctl) {
+    const TYPES = ['plains', 'island', 'swamp', 'mountain', 'forest']; const COLS = { plains: 'W', island: 'U', swamp: 'B', mountain: 'R', forest: 'G' };
+    const opp = this.opponents(ctl)[0]; const oci = new Set(opp?.command?.flatMap((c) => c.def.ci || []) || []);
+    card.flags.chosenType = ctl.isAI ? (TYPES.find((t) => !oci.has(COLS[t])) || 'island') : ((await ctl.ctrl.chooseModes(this, ctl, TYPES.map((t) => ({ text: t[0].toUpperCase() + t.slice(1), effects: [], t })), 1, card))?.[0]?.t || 'island');
+    this.log(`${card.def.name}: ${card.flags.chosenType} is chosen.`);
+  }
   backFaceDef(c) {
     const sf = c.frontDef?.sf || c.def.sf; const f = sf?.card_faces?.[1];
     if (!f) return null;
@@ -6020,6 +6024,10 @@ export class Game {
       case 'manyDraw': { for (const q of this.turnOrder(pl)) { if (q.lost) continue; const yes = pl.isAI ? (q === pl ? pl.library.length > e.n + 5 : this.opponents(pl).includes(q) && q.library.length < e.n) : await pl.ctrl.yesNo(this, pl, `${q === pl ? 'You draw' : `${q.name} draws`} ${e.n} cards?`, source); if (yes) await this.draw(q, e.n); } return; }
       case 'weakBounce': { const p = perms[0]; if (p?.zone !== 'battlefield' || this.power(p) >= (source?.zone === 'battlefield' ? this.power(source) : source?.lastPower || 0)) return; if (pl.isAI && p.controller === pl) return; this.log(`${p.def.name} returns to its owner's hand.`); await this.moveCard(p, 'hand'); return; }
       case 'leftGrow': { const k = this.histCount('left', { ctl: pl, what: 'creature' }); if (k && source?.zone === 'battlefield') { this.addCounters(source, 'p1p1', k); this.log(`${source.def.name} gets ${k} +1/+1 counter(s).`); } return; }
+      case 'sorinLink': for (const p of perms) if (p.zone === 'battlefield' && pl.battlefield.some((q) => q !== p && q !== source && this.colorsOf(q).includes('W'))) this.addCounters(p, 'kw:lifelink', 1); return; // v1.175
+      case 'legendLoss': for (const p of perms) if (p.def.isLegendary) this.loseLife(p.controller || p.owner, e.n, source); return;
+      case 'leaveBottom': { const q = players[0]; if (!q) return; const k = Math.max(0, q.library.length - 1); while (q.library.length > 1) { const c = q.library[q.library.length - 1]; await this.moveCard(c, 'exile'); if (q.library.includes(c)) break; } this.log(`${q.name}'s library: ${k} cards exiled, only the bottom card is left.`); return; }
+      case 'selfGyToHand': if (source?.zone === 'graveyard') { await this.moveCard(source, 'hand'); this.log(`${source.def.name} returns to ${source.owner.name}'s hand.`); } return;
       case 'colorBurn': { const p = perms[0]; if (p) this.dealDamage(source, { kind: 'perm', perm: p }, this.colorsOf(p).includes(e.color) ? e.more : e.n); return; }
       case 'tangle': for (const at of this.combat?.attackers || []) if (at.attacker.zone === 'battlefield') at.attacker.flags.skipUntap = true; return;
       case 'batPeek': { const q = players[0]; if (!q) return; this.log(`${pl.name} looks at ${q.name}'s hand.`); if (source?.zone !== 'battlefield') return; const cs = q.hand.filter((c) => !c.def.isLand); const [c] = pl.isAI ? [...cs].sort((x1, x2) => (x2.def.cmc || 0) - (x1.def.cmc || 0)) : await pl.ctrl.chooseCards(this, pl, { title: `${q.name}'s hand: exile a nonland card until ${source.def.name} leaves?`, cards: [...q.hand], min: 0, max: 1, purpose: 'discard', source }) || []; if (!c || c.def.isLand) return; await this.moveCard(c, 'exile'); c.flags.exiledWith = source.id; c.flags.batHeld = source.id; this.log(`${pl.name} exiles ${c.def.name}.`); return; }

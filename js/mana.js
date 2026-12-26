@@ -78,6 +78,7 @@ export function manaSources(game, player, opts = {}) {
       if (a.restrict === 'fromGy' && !(opts.types && game._ccZone === 'graveyard')) continue; // v1.171: Lord of the Forsaken
       if (a.restrict === 'monoChosen' && !(opts.colors?.length === 1 && opts.colors[0] === p.flags?.chosenColor)) continue; // v1.168: Throne of Eldraine
       if (a.restrictSub && !(opts.subtypes || []).includes(a.restrictSub) && !(a.restrictSub === 'legendary' && (opts.supertypes || []).includes('legendary'))) continue;
+      if (a.restrictChosen && (opts.types || a.restrictChosen === 'cast') && !(opts.types && opts.creature && p.flags?.chosenType && ((opts.subtypes || []).includes(p.flags.chosenType) || (opts.subtypes || []).includes('shapeshifter')))) continue; // v1.175: Cavern of Souls, Unclaimed Territory
       if (a.restrictSubs && !a.restrictSubs.some((k) => (opts.subtypes || []).includes(k))) continue; // v1.153: either type (Moon Palace, Command Center)
       if (a.cost.tap && (p.tapped || (p.sick && game.isCreature(p) && !game.hasKw(p, 'haste') && !game.abilityHaste?.(p)))) continue;
       if (a.cost.life && player.life <= a.cost.life) continue;

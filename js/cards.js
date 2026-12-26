@@ -631,6 +631,7 @@ rule(/^it deals damage to any target equal to twice the number of ([a-z]+)s it d
 const fireB = (n) => `"Whenever this creature attacks, add ${'{R}'.repeat(+n)}."`;
 rule(/^(create .+? creature tokens?) with firebending (\d+)$/, (m) => parseOne(`${m[1]} with ${fireB(m[2])}`)); // Fire Nation Attacks (702.189)
 rule(/^(target creature you control) gains firebending (\d+) until end of turn$/, (m) => ({ type: 'giveEot', p: 0, t: 0, keywords: [], text: fireB(m[2]).slice(1, -1), target: parseTarget(m[1]) })); // Fire Nation Palace
+rule(/^(.+?) if \{([wubrg])\} was spent to cast ~, and (.+?) if \{([wubrg])\} was spent to cast ~$/, (m) => { const h = (t, c) => { const r = [parseOne(t)].flat(); return r.length && r.every((e) => e && !e.cond) ? r.map((e) => ({ ...e, cond: { k: 'spentAtLeast', n: 1, color: c.toUpperCase() } })) : null; }; const x = h(m[1], m[2]), y = h(m[3], m[4]); return x && y ? [...x, ...y] : null; }); // v1.175: Unnerving Assault
 rule(/^(.+?) if \{([wubrg])\} was spent to cast ~$/, (m) => { if (/ if /.test(m[1])) return null; const r = [parseOne(m[1])].flat(); return r.length && r.every((e) => e && !e.cond) ? r.map((e) => ({ ...e, cond: { k: 'spentAtLeast', n: 1, color: m[2].toUpperCase() } })) : null; }); // Torrent of Souls
 rule(/^~ deals (\d+) damage to each creature without flying if \{([wubrg])\} was spent to cast ~ and (\d+) damage to each creature with flying if \{([wubrg])\} was spent to cast ~$/, (m) => { const a = [parseOne(`~ deals ${m[1]} damage to each creature without flying`)].flat(); const b = [parseOne(`~ deals ${m[3]} damage to each creature with flying`)].flat(); const on = (l, c) => l.map((e) => ({ ...e, cond: { k: 'spentAtLeast', n: 1, color: c.toUpperCase() } })); return a[0] && b[0] ? [...on(a, m[2]), ...on(b, m[4])] : null; }); // Firespout
 rule(/^at end of combat, sacrifice (?:it|~) and it deals (\d+) damage to you$/, (m) => ({ type: 'eocSacHit', n: +m[1] })); // Time Elemental
@@ -1991,6 +1992,8 @@ const WHOLE = [
   [/^remove all charge counters from ~\. add one mana of any color for each charge counter removed this way\.?$/i, () => [{ type: 'relicMana', kind: "charge" }]], // Coalition Relic
   [/^exile the top ten cards of your library\. you may cast any number of spells with total mana value (\d+) or less from among them without paying their mana costs\.?$/i, (m) => [{ type: 'castUpToTotal', n: 10, total: +m[1] }]], // Primeval Spawn
   // ---- v1.170 (seventh part) ----
+  [/^(gain control of target creature\. it becomes a [a-z]+ in addition to its other types)\. put a lifelink counter on it if you control a white permanent other than that creature or ~\.?$/i, (m) => { const r = parseEffectText(m[1] + '.'); return r.unhandled.length ? null : [...r.effects, { type: 'sorinLink', onPrev: true }]; }], // v1.175: Sorin, Ravenous Neonate
+  [/^(target creature[^.]* gets? -\d+\/-\d+ until end of turn)\. if that creature is legendary, its controller loses (\d+) life\.?$/i, (m) => { const r = parseEffectText(m[1] + '.'); return r.unhandled.length ? null : [...r.effects, { type: 'legendLoss', n: +m[2], onPrev: true }]; }], // v1.175: Ringwraiths
   [/^gain control of target creature\. it becomes a ([a-z]+) in addition to its other types\.?$/i, (m) => [...[parseOne('gain control of target creature')].flat(), { type: 'addSubtype', sub: m[1].toLowerCase(), onPrev: true }]], // Captivating Vampire
   [/^choose a creature type\. for each creature you control of the chosen type, create a token that's a copy of that creature\. those tokens gain haste\. exile them at the beginning of the next end step\.?$/i, () => [{ type: 'chooseType' }, { type: 'kindredCharge' }]],
   [/^put a bounty counter on target creature an opponent controls\. for as long as that creature has a bounty counter on it, it has "when (?:~|this creature) dies, each opponent draws a card and gains 2 life\.?"\.?$/i, () => [{ type: 'bounty', target: parseTarget('target creature an opponent controls') }]], // Mathas, Fiend Seeker
@@ -2999,6 +3002,7 @@ rule(/^~ becomes a copy of that card until end of turn$/, () => ({ type: 'tempCo
 rule(/^creatures defending player controls get ([+-]\d+)\/([+-]\d+) until end of turn$/, (m) => ({ type: 'pumpDefending', p: m[1], t: m[2] }));
 rule(/^that spell gains rebound$/, () => ({ type: 'giveRebound' }));
 // The Ring tempts you (v1.66): choose your Ring-bearer; the Ring gains its next ability (rule 701.54).
+rule(/^exile all but the (?:bottom|last) card of target player's library$/, () => ({ type: 'leaveBottom', target: { playersOnly: true, count: 1, types: [] } })); // v1.175: Nicol Bolas, the Arisen
 rule(/^the ring tempts you$/, () => ({ type: 'ringTempts' }));
 rule(/^choose an opponent at random that ~ didn't attack during your last combat$/, () => ({ type: 'territorial' }));
 rule(/^~ attacks that player this combat if able$/, () => ({ type: 'noop' }));
@@ -4027,12 +4031,19 @@ function selfTgtSpec(t) {
 }
 
 // Every piece of a card's rules text the game doesn't automate (Dev → Decks, deck scans, tools/deckcov.mjs).
+const backMemo = new WeakMap();
+function backUnread(d) {
+  const sf = d.sf; const f = sf?.layout === 'transform' ? sf.card_faces?.[1] : null; if (!f?.oracle_text || f.name === d.name) return [];
+  if (!backMemo.has(sf)) { backMemo.set(sf, []); const ft = f.oracle_text.toLowerCase(); let u = []; try { u = unhandledOf(makeDef({ name: f.name, layout: 'normal', mana_cost: '', cmc: sf.cmc || 0, type_line: f.type_line, oracle_text: f.oracle_text, colors: f.colors || [], color_identity: [], keywords: (sf.keywords || []).filter((k) => ft.includes(k.toLowerCase())), power: f.power, toughness: f.toughness, loyalty: f.loyalty })); } catch { u = []; } backMemo.set(sf, u.map((t) => `${f.name}: ${t}`)); }
+  return backMemo.get(sf);
+}
 export function unhandledOf(d) {
   if (!d) return [];
   // An ability's own leftovers plus those inside its modes ("Choose two — • …").
   const un = (a) => [...(a?.unhandled || []), ...(a?.effects || []).flatMap((e) => (e.type === 'modal' ? e.modes.flatMap((md) => md.unhandled || []) : []))];
   const grants = (d.statics || []).flatMap((s) => (s.grant ? [...(s.grant.triggers || []), ...(s.grant.activated || [])].flatMap(un).concat(s.grant.unhandled || []) : []));
   if (d.omen) d = { ...d, unhandledOther: [...(d.unhandledOther || []), ...unhandledOf(d.omen)] }; // v1.172 (fixer A)
+  { const bk = backUnread(d); if (bk.length) d = { ...d, unhandledOther: [...(d.unhandledOther || []), ...bk] }; } // v1.175: the back of a transforming card counts too
   const spells = d.halves ? d.halves.flatMap((x) => un(x.spell)) : un(d.spell);
   return [...new Set([...spells, ...(d.unhandledStatic || []), ...(d.triggers || []).flatMap(un),
     ...(d.activated || []).flatMap(un), ...(d.activated || []).filter((a) => a.cost?.unhandled && a.text).map((a) => `Cost: ${a.cost.raw}`) /* v1.170: an ability nobody can pay for isn't automated */, ...(d.loyaltyAbilities || []).flatMap(un), ...(d.unhandledOther || []), ...grants])];
@@ -4327,7 +4338,7 @@ export function parseAbilities(def) {
     if ((m = manaRe.exec(raw)) && !/^\[/.test(raw) && raw.slice(0, m.index).split('"').length % 2 === 1) {
       const produce = parseManaProduce(m[2], def.ci);
       const cost = parseActivatedCost(m[1]);
-      if (produce && !cost.unhandled && !cost.exertSelf && !cost.more && cost.sac?.n !== 'x') { const rs = /spend this mana only to cast (?:an? )?([a-z]+)(?: creature)? spells?/i.exec(raw); const rs2 = /spend this mana only to cast an? ([a-z]+) or ([a-z]+) spell/i.exec(raw); /* v1.153: "a Monster or Zord spell" (Moon Palace), "a Ranger or Zord spell" (Command Center) */ def.mana.push({ cost, produce, dynamic: produce.dynamic, removeAll: produce.removeAll, plus: produce.plus, text: raw, afterCounter: (/\. put an? ([a-z]+) counter on (?:~|this [a-z]+)\.?$/i.exec(raw) || [])[1]?.toLowerCase(), restrict: /can't be spent to cast (?:a )?nonartifact/i.test(raw) ? 'artifact' : null, restrictSub: rs && !rs2 && !['creature', 'artifact', 'instant', 'sorcery'].includes(rs[1].toLowerCase()) ? rs[1].toLowerCase() : null, ...(rs2 ? { restrictSubs: [rs2[1].toLowerCase(), rs2[2].toLowerCase()] } : {}) }); continue; }
+      if (produce && !cost.unhandled && !cost.exertSelf && !cost.more && cost.sac?.n !== 'x') { const rs = /spend this mana only to cast (?:an? )?([a-z]+)(?: creature)? spells?/i.exec(raw); const rs2 = /spend this mana only to cast an? ([a-z]+) or ([a-z]+) spell/i.exec(raw); /* v1.153: "a Monster or Zord spell" (Moon Palace), "a Ranger or Zord spell" (Command Center) */ def.mana.push({ cost, produce, dynamic: produce.dynamic, removeAll: produce.removeAll, plus: produce.plus, text: raw, afterCounter: (/\. put an? ([a-z]+) counter on (?:~|this [a-z]+)\.?$/i.exec(raw) || [])[1]?.toLowerCase(), restrict: /can't be spent to cast (?:a )?nonartifact/i.test(raw) ? 'artifact' : null, ...(/spend this mana only to cast a creature spell of the chosen type/i.test(raw) ? { restrictChosen: / or activate /i.test(raw) ? 'both' : 'cast' } : {}), restrictSub: rs && !rs2 && !['creature', 'artifact', 'instant', 'sorcery'].includes(rs[1].toLowerCase()) ? rs[1].toLowerCase() : null, ...(rs2 ? { restrictSubs: [rs2[1].toLowerCase(), rs2[2].toLowerCase()] } : {}) }); continue; }
     }
     if (!lower.replace(/[.\s]/g, '')) continue; // reminder text only
     if (/enters (the battlefield )?tapped/.test(lower) && !/unless|if you control|if it's not your turn|you may pay|creatures? (your opponents|you don't|an opponent)|tokens?/.test(lower)) {
@@ -4975,7 +4986,7 @@ function parseTriggerWhole(p) {
   // ---- v1.175 (fixer A, part 2) ----
   if ((m = /^whenever a permanent becomes untapped, that permanent's controller (mills .+)$/.exec(l))) return trig({ event: 'becameUntapped', scope: 'any' }, `that player ${m[1]}`); // Mesmeric Orb
   if ((m = /^whenever ~ become untapped, (.+)$/.exec(l))) return trig({ event: 'becameUntapped', self: true }, m[1].replace(/ on them$/, ' on ~')); // Tui and La
-  if ((m = /^whenever ~ (?:enters or )?transforms into ~, (.+)$/.exec(l))) return trig([...(/enters or/.test(l) ? [{ event: 'etb', self: true }] : []), { event: 'transformed', self: true }], m[1]); // Huntmaster of the Fells
+  if ((m = /^when(?:ever)? ~ (?:enters or )?transforms into ~, (.+)$/.exec(l))) return trig([...(/enters or/.test(l) ? [{ event: 'etb', self: true }] : []), { event: 'transformed', self: true }], m[1]); // Huntmaster of the Fells
   if ((m = /^whenever ~ attacks or blocks, (at end of combat, .+)$/.exec(l))) return trig([{ event: 'attacks', self: true }, { event: 'blocks', self: true }], m[1]); // Time Elemental
   // ---- v1.174 (fixer A, part 2) ----
   if ((m = /^whenever you copy an instant spell, (.+)$/.exec(l))) return trig({ event: 'copySpell', scope: 'you', types: ['instant'] }, m[1]); // Kalamax
@@ -5260,6 +5271,7 @@ function parseTriggerWhole(p) {
   // v1.158: a cycled card is discarded too, so "cycle or discard" is the discard event; plain "discard" was only seen when cycling before.
   if ((m = /^whenever you (cycle|discard|cycle or discard) (?:a|another) card, (.+)$/.exec(l))) return trig({ event: m[1] === 'cycle' ? 'cycled' : 'discarded', scope: 'you' }, m[2]);
   // The Ring (v1.66): "Whenever the Ring tempts you, …" (Nazgûl, Call of the Ring, Frodo…).
+  if (/^when(?:ever)? the ring tempts you, return ~ from your graveyard to your hand$/.test(l)) return { on: [{ event: 'ringTempts', scope: 'you', fromGy: true }], optional: false, oncePerTurn: false, effects: [{ type: 'selfGyToHand' }], unhandled: [], text: p }; // v1.175: Ringwraiths
   if ((m = /^whenever the ring tempts you, (.+)$/.exec(l))) return trig({ event: 'ringTempts', scope: 'you' }, m[1]);
   // Mirkwood Bats (v1.84): "Whenever you create or sacrifice a token, …" (a token entering under your control = one you created).
   if ((m = /^whenever you (create|sacrifice|create or sacrifice) (?:a|one or more) tokens?, (.+)$/.exec(l))) return trig([...(/create/.test(m[1]) ? [{ event: 'etb', scope: 'you', token: true }] : []), ...(/sacrifice/.test(m[1]) ? [{ event: 'sacrificed', scope: 'you', token: true }] : [])], m[2]);

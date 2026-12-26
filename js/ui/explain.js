@@ -597,6 +597,7 @@ const E = {
   perOppPick: (e) => `for each opponent, ${e.act} up to one permanent they control with an ${e.parity} mana value`, forgeCounter: () => 'a +1/+1 counter if it is a creature, a loyalty counter if it is a planeswalker',
   stealSubject: () => 'put that card onto the battlefield under your control', exileVictim: () => 'exile the creature it dealt damage to',
   sacSelfTokensPower: (e) => `sacrifice this card and create ${e.token?.name || ''} tokens equal to its power`, sowerExile: (e) => `target opponent exiles their top ${num(e.n)} cards; put any of their exiled lands onto the battlefield under your control`,
+  sorinLink: () => 'put a lifelink counter on it if you control another white permanent', legendLoss: (e) => `if that creature is legendary, its controller loses ${e.n} life`, leaveBottom: () => "exile all but the bottom card of a player's library", selfGyToHand: () => 'return this card from your graveyard to your hand',
   addSubtype: (e) => `${whoText(e)} becomes a ${cap(e.sub)} in addition to its other types`, turnFaceUp: () => 'turn a face-down (manifested) creature you control face up',
   exileTopFaceDown: () => 'exile your top card face down (you may look at it)', linkExiledToToken: () => 'when that token leaves the battlefield, the exiled card goes to your hand',
   copyAbility: () => 'copy an activated or triggered ability you control from a colorless source (offered as it happens)',
