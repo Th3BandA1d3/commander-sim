@@ -561,6 +561,15 @@ rule(/^create (an?|two|three|x) ((?:tapped )?\d+\/\d+ (?!.*\bcreature\b)[a-z ]+?
 rule(/^(?:you may )?attach any number of auras and equipment you control to it$/, () => ({ type: 'gearUp' })); // Heavenly Blademaster
 rule(/^~ becomes a copy of target permanent card in your graveyard until end of turn$/, () => ({ type: 'woodland' })); // Shifting Woodland
 rule(/^(?:then )?if there are no charge counters on ~, create a treasure token and a 1\/1 colorless pilot creature token with "~ crews vehicles as though its power were 2 greater\.?"$/, () => ({ type: 'bankbuster' })); // Reckoner Bankbuster
+// ---- v1.175 (fixer A, part 4) ----
+rule(/^if that land is an? (plains|island|swamp|mountain|forest), (that creature doesn't untap during its controller's next untap step)$/, (m) => { const r = [parseOne(m[2])].flat(); return r.length && r[0] ? r.map((e) => ({ ...e, cond: { k: 'subjectSub', sub: m[1] } })) : null; }); // Guardian of Tazeem
+rule(/^it gains indestructible$/, () => ({ type: 'gainKept', keywords: ['indestructible'] })); // Fated Return
+rule(/^gain control of all creatures until end of turn$/, () => ({ type: 'takeAll', ofType: 'creature', eot: true })); // Rowan, Fearless Sparkmage
+rule(/^create x tokens that are copies of (another target creature you control), where x is one plus the number of instant and sorcery spells you've cast this turn$/, (m) => ({ type: 'copyToken', target: parseTarget(m[1]), haste: true, n: 'x', xCount: '@onePlusIS' })); // Rionya, Fire Dancer
+rule(/^put a \+1\/\+1 counter on that creature, it gains haste until end of turn, and it becomes an? ([a-z]+) in addition to its other types$/, (m) => (isSubtype(m[1]) ? { type: 'oliviaGift', sub: m[1] } : null)); // Olivia, Mobilized for War
+rule(/^it and ([a-z]+)s you control gain ([a-z ]+) until end of turn$/, (m) => (isSubtype(m[1]) && kwList(m[2]).length ? [{ type: 'pump', p: '+0', t: '+0', keywords: kwList(m[2]), onPrev: true }, { type: 'pump', p: '+0', t: '+0', keywords: kwList(m[2]), who: 'group', filter: { types: ['creature'], controller: 'you', subtype: m[1] } }] : null)); // Wand of Orcus
+rule(/^(create .+? creature tokens? with [a-z, ]+?) and devour (\d+)$/, (m) => { const r = [parseOne(m[1])].flat(); return r.length === 1 && r[0]?.type === 'token' ? { ...r[0], text: `Devour ${m[2]}` } : null; }); // Dragon Broodmother
+rule(/^that player adds ((?:\{[wubrgc]\})+)$/, (m) => ({ type: 'thatAdds', symbols: m[1].toUpperCase().match(/[WUBRGC]/g) })); // Magus of the Vineyard, Eladamri's Vineyard
 // ---- v1.175 (fixer A, part 3) ----
 rule(/^gain control of (up to one )?target creature with lesser power for as long as you control ~$/, (m) => { const r = [parseOne('gain control of target creature for as long as you control ~')].flat(); return r.length === 1 && r[0]?.target ? { ...r[0], target: { ...r[0].target, lessPow: true, ...(m[1] ? { upTo: true } : {}) } } : null; }); // Rangers of Ithilien
 rule(/^(that creature|up to one target creature|target creature) can't (attack or block|block) for as long as you control ~$/, (m) => ({ type: 'pump', p: '+0', t: '+0', keywords: m[2] === 'block' ? ['cantblock'] : ['noattack', 'cantblock'], whileSrc: true, ...(m[1] === 'that creature' ? { onCreated: true } : { target: parseTarget(m[1]) }) })); // Extraction Specialist, There and Back Again
@@ -1685,6 +1694,8 @@ const WHOLE = [
   [/^choose a player with the most life or tied for most life\. target creature can't be blocked by creatures that player controls this turn\.?$/i, () => [{ type: 'noBlockFrom', target: parseTarget('target creature') }]], // The Black Gate
   [/^each opponent draws a card\. you draw a card for each card drawn this way\.?$/i, () => [{ type: 'oppsDrawYou' }]], // Struggle for Project Purity
   [/^(?:you may )?return a nonland permanent you own to your hand\. if you do, draw a card\.?$/i, () => [{ type: 'returnOwnDraw' }]], // Phenomenon Investigators
+  // ---- v1.175 (fixer A, part 4) ----
+  [/^other creatures you control get \+1\/\+0 until end of turn\. if that land is an? (plains|island|swamp|mountain|forest), those creatures get \+2\/\+0 until end of turn instead\.?$/i, (m) => { const f = { types: ['creature'], controller: 'you', other: true }; const c = { k: 'subjectSub', sub: m[1].toLowerCase() }; const e = (p, cond) => ({ type: 'pump', p, t: '+0', keywords: [], who: 'group', filter: f, cond }); return [e('+1', { k: 'not', c }), e('+2', c)]; }], // Guul Draz Overseer
   // ---- v1.175 (fixer A, part 3) ----
   [/^(target opponent reveals their hand(?: and|\.) you choose .+?\. exile that card) until ~ leaves the battlefield\.?$/i, (m) => { const r = parseEffectText(`${m[1]}.`); return !r.unhandled.length && r.effects.length === 1 && r.effects[0].type === 'handPick' ? [{ ...r.effects[0], untilLeaves: true }] : null; }], // Brain Maggot, Kitesail Freebooter
   // ---- v1.175 (fixer A, part 2) ----
@@ -3403,6 +3414,8 @@ function countCond(c) {
 }
 export function parseCond(c) {
   // ---- v1.175 (fixer A) ----
+  if (/^a \+1\/\+1 counter was put on a (?:permanent|creature) under your control this turn$/.test(c)) return { k: 'plusPlaced', cre: /creature/.test(c) }; // Fairgrounds Trumpeter
+  { const lm = /^a library has (twenty|\d+) or fewer cards in it$/.exec(c); if (lm) return { k: 'libLow', n: lm[1] === 'twenty' ? 20 : +lm[1] }; } // Shelldock Isle
   { const hm = /^you have (one|two|three|four) or fewer cards in hand$/.exec(c); if (hm) return { k: 'hand', max: wordToNum(hm[1], 1) }; } // Dread Wanderer
   // ---- v1.174 (fixer C) ----
   if (/^you had a land enter the battlefield under your control this turn$/.test(c)) return { k: 'enteredSub', sub: 'land' }; // Searing Blaze
@@ -4356,6 +4369,8 @@ export function parseAbilities(def) {
       const tr = parseTrigger(m[4]);
       if (tr && !tr.unhandled.length) { def.statics.push({ kind: 'attached', p: +m[1], t: +m[2], keywords: kwList(m[3]), grant: { ...tr, text: m[4] }, text: raw }); continue; }
     }
+    // ---- v1.175 (fixer A, part 4) ----
+    if ((m = /^~ enters with your choice of an? ([a-z ]+?) counter or an? ([a-z ]+?) counter on it\.?$/.exec(lower)) && kwList(m[1]).length === 1 && kwList(m[2]).length === 1) { def.flags.pickCounters = [...kwList(m[1]), ...kwList(m[2])]; def.flags.pickN = 1; continue; } // Helica Glider
     // ---- v1.175 (fixer A, part 3) ----
     if ((m = /^if (.+?), you may cast (?:~|this spell) as though it had flash\.?$|^you may cast (?:~|this spell) as though it had flash if (.+?)\.?$/.exec(lower)) && !/ pay | cast | your commander/.test(m[1] || m[2]) && (km = parseCond(m[1] || m[2]))) { def.flashIf = km; continue; } // Serpent of the Pass
     if (/^if an opponent had three or more cards put into their graveyard from anywhere this turn, you may pay \{0\} rather than pay (?:~|this spell)'s mana cost\.?$/.test(lower)) { def.freeIf = { k: 'oppGyTurn', min: 3 }; continue; } // Ravenous Trap
@@ -4423,7 +4438,7 @@ export function parseAbilities(def) {
       continue;
     }
     // Equip
-    if ((m = /^equip((?: [a-z]+(?: creature)?)? (?:\{[^}]+\}(?:\{[^}]+\})*|\d+))/i.exec(stripReminder(para)))) {
+    if ((m = /^equip((?: [a-z]+(?: creature)?)? (?:\{[^}]+\}(?:\{[^}]+\})*|\d+))/i.exec(stripReminder(para).replace(/^[A-Z][A-Za-z' ]* — (?=Equip \{)/, '')))) {
       def.activated.push(equipAbility(m[1].trim(), raw));
       continue;
     }
@@ -4857,6 +4872,8 @@ function parseTriggerWhole(p) {
   if ((m = /^whenever an opponent sacrifices (?:a|an) (nontoken )?(permanent|creature|artifact|land|enchantment), (.+)$/.exec(l))) return trig({ event: 'sacrificed', scope: 'opponent', nontoken: !!m[1], ...(m[2] === 'permanent' ? {} : { types: [m[2]] }) }, m[3]);
   // ---- v1.171 (seventh part) ----
   if (/^at the beginning of your end step, if you gained life this turn, you may cast ~ from your graveyard$/.test(l)) return { on: [{ event: 'endstep', scope: 'you', fromGy: true }], optional: false, oncePerTurn: false, effects: [{ type: 'trudge' }], unhandled: [], text: p }; // Sproutback Trudge
+  // ---- v1.175 (fixer A, part 4) ----
+  if ((m = /^whenever you attack with one or more ([a-z]+?)s, draw that many cards, then discard that many cards\. you gain that much life$/.exec(l.replace(/\.$/, ''))) && isSubtype(m[1])) { const x = `@atkSub:${m[1]}`; return { ...trig({ event: 'youAttack', scope: 'you', atkWith: { scope: 'you', types: ['creature'], subtype: m[1] }, atkMin: 1 }, 'draw a card'), effects: [{ type: 'draw', n: 'x', who: 'you', xCount: x }, { type: 'loot', draw: 0, discard: 'x', discardFirst: true, xCount: x }, { type: 'gainLife', n: 'x', xCount: x }] }; } // Varina, Lich Queen
   // ---- v1.175 (fixer A, part 2) ----
   if ((m = /^whenever a permanent becomes untapped, that permanent's controller (mills .+)$/.exec(l))) return trig({ event: 'becameUntapped', scope: 'any' }, `that player ${m[1]}`); // Mesmeric Orb
   if ((m = /^whenever ~ become untapped, (.+)$/.exec(l))) return trig({ event: 'becameUntapped', self: true }, m[1].replace(/ on them$/, ' on ~')); // Tui and La
@@ -5587,6 +5604,9 @@ function parseStatic(l) {
   if (/^combat damage that would be dealt by creatures you control can't be prevented$/.test(l)) return { kind: 'sureCombat' }; // Questing Beast
   if (/^instant and sorcery spells you control can't be countered$/.test(l)) return { kind: 'uncounterable', filter: ['instant', 'sorcery'] }; // Sphinx of the Final Word
   if (/^during each of your turns, you may play a land and cast a spell from among cards in graveyards that were put there from libraries this turn$/.test(l)) return { kind: 'playMilled' }; // v1.173 (fixer A, part 2): Coram
+  // ---- v1.175 (fixer A, part 4) ----
+  if ((m = /^([a-z]+?)s you control have protection from ([a-z]+?)s$/.exec(l)) && isSubtype(m[1]) && isSubtype(m[2])) return { kind: 'anthem', filter: { types: ['creature'], controller: 'you', subtype: m[1] }, p: 0, t: 0, keywords: [`prot:sub:${m[2]}`] }; // Hungry Lynx
+  if ((m = /^all ([a-z]+?)s have protection from the chosen color$/.exec(l)) && isSubtype(m[1])) return { kind: 'anthem', filter: { types: ['creature'], subtype: m[1] }, p: 0, t: 0, keywords: ['prot:@srcColor'] }; // Ward Sliver
   // ---- v1.175 (fixer A, part 3) ----
   if (/^as long as you're the monarch, damage doesn't cause you to lose life$/.test(l)) return { kind: 'monarchShield' }; // Archon of Coronation
   if ((m = /^whenever you or a permanent you control becomes the target of a spell or ability an opponent controls, counter that spell or ability unless its controller pays \{(\d+)\}$/.exec(l))) return { kind: 'targetTax', filter: { types: ['permanent'], controller: 'you' }, you: true, n: +m[1] }; // Unsettled Mariner
