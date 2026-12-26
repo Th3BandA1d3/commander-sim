@@ -86,6 +86,7 @@ export function manaSources(game, player, opts = {}) {
       if (a.restrictSubs && !a.restrictSubs.some((k) => (opts.subtypes || []).includes(k) || (opts.types || []).includes(k))) continue; // v1.153: either type (Moon Palace, Command Center)
       if (a.cost.tap && (p.tapped || (p.sick && game.isCreature(p) && !game.hasKw(p, 'haste') && !game.abilityHaste?.(p)))) continue;
       if (a.cost.life && player.life <= a.cost.life) continue;
+      if (a.cost.tap && a.cost.removeCounter && !a.removeAll && (opts.noCtr || (p.counters?.[a.cost.removeCounter.kind] || 0) < Math.max(1, +a.cost.removeCounter.n || 1))) continue; // v1.179 (fixer B): Vivid Crag, Peat Bog — no counter left, no mana
       // Bloom Tender: one mana of each colour among permanents you control.
       const colOf = (q) => (game.colorsOf ? game.colorsOf(q) : q.def.colors || []);
       const legCols = (cp) => COLORS.filter((k) => player.battlefield.some((q) => q.def.isLegendary && (!cp || game.isCreature(q) || q.def.types.includes('planeswalker')) && colOf(q).includes(k)));
@@ -194,6 +195,8 @@ export function planPayment(game, player, cost, x = 0, extraGeneric = 0, opts = 
   // With Phyrexian mana, try paying as much as possible with mana, then fall back to more life.
   if (opts.types && !opts.snowWish && game._ccCard && /\{s\} (?:spent|was spent)|amount of \{s\}/i.test(game._ccCard.def?.sf?.oracle_text || '')) opts = { ...opts, snowWish: true }; // v1.179 (fixer B): "for each {S} spent to cast this spell"
   const req = { cost, x, extraGeneric, opts };
+  // v1.179 (fixer B): the counters of Vivid Crag, Peat Bog are spent only when nothing else pays.
+  if (!opts.noCtr && player.battlefield.some((c) => !c.tapped && c.def.mana?.some((m) => m.cost?.tap && m.cost.removeCounter && !m.removeAll))) { const p0 = planPayment1(game, player, cost, x, extraGeneric, { ...opts, noCtr: true }); if (p0) return { ...p0, req }; }
   const plan = planPayment1(game, player, cost, x, extraGeneric, opts);
   if (plan || opts.phyMax !== undefined) return plan && { ...plan, req };
   const k = (cost.phyrexian || []).length + (cost.B && player.battlefield.some((c) => c.def.statics.some((s) => s.kind === 'blackForLife')) ? cost.B : 0);
@@ -353,7 +356,7 @@ export async function executePayment(game, player, plan) {
     if (!s.convoke && !s.channel) game.abilityActivated?.(player, s.perm, true); // v1.115: a mana ability was activated (Elrond, Moon-Reader)
     if (c.life) game.loseLife(player, c.life, null, true);
     payCounterCost(game, s.perm, s.ability);
-    afterMana(game, s.perm, s.ability);
+    if (afterMana(game, s.perm, s.ability)) await game.sacrifice(s.perm);
     if (c.sacSelf) await game.sacrifice(s.perm);
   }
   if (plan.lifePaid) game.loseLife(player, plan.lifePaid, null, true);
@@ -385,7 +388,7 @@ export function maxX(game, player, cost, opts = {}) { // v1.179: opts as in plan
 
 // Tap a single source manually for mana (from the UI).
 export async function tapForMana(game, player, perm, color) {
-  const src = manaSources(game, player).find((s) => s.perm === perm);
+  const src = (color && manaSources(game, player, { noCtr: true }).find((s) => s.perm === perm && s.units.some((u) => u.includes(color)))) || manaSources(game, player).find((s) => s.perm === perm); // v1.179: Vivid Crag's own color costs no counter
   if (!src) return false;
   const c = src.ability.cost;
   if (c.tap) { perm.tapped = true; game.queueEvent?.('tapped', { subject: perm, player }); game.tappedForMana?.(player, perm); }
@@ -395,7 +398,7 @@ export async function tapForMana(game, player, perm, color) {
   // Mana from artifacts sits at the front of the pool count so Coin of Mastery can see it.
   if (perm.def.types.includes('artifact')) player.poolArtifact = (player.poolArtifact || 0) + src.units.length;
   src.units.forEach((u, i) => { const k = color && u.includes(color) ? color : u[0]; player.pool.push(k); if (i < (src.snowN || 0)) (player.poolSnow ||= []).push(k); }); // v1.179: snow
-  afterMana(game, perm, src.ability);
+  if (afterMana(game, perm, src.ability)) await game.sacrifice(perm);
   if (c.sacSelf) await game.sacrifice(perm);
   await game.flushEvents?.();
   return true;
@@ -411,7 +414,9 @@ function payCounterCost(game, perm, ability) {
 
 // "{T}: Add one mana of any color. Put a pressure counter on this artifact." (Exploding Barrel)
 function afterMana(game, perm, ability) {
+  if (ability?.text?.length > 70 && /if you control a god, a demigod, or a legendary enchantment, you gain 1 life/i.test(ability.text)) { const pl = perm.controller; if (pl?.battlefield.some((q) => game.hasSubtype(q, 'god') || game.hasSubtype(q, 'demigod') || (game.isLegend(q) && game.isType(q, 'enchantment')))) game.gainLife(pl, 1); } // v1.179 (fixer B): Altar of the Pantheon
   if (ability?.afterCounter && perm.zone === 'battlefield') game.addCounters(perm, ability.afterCounter, 1, { quiet: true });
   // Mage-Ring Network: "Remove any number of storage counters" — all of them are removed (the extra mana floats).
   if (ability?.removeAll && perm.zone === 'battlefield') perm.counters[ability.dynamic] = 0;
+  const dep = ability?.cost?.removeCounter?.kind; return !!dep && perm.zone === 'battlefield' && !(perm.counters[dep] > 0) && /if there are no [a-z]+ counters on ~, sacrifice it/i.test(ability.text || ''); // v1.179 (fixer B): Peat Bog
 }
