@@ -2544,7 +2544,7 @@ function parseEffectText0(text, depth = 0) {
   // v1.122: Necrodominance / Dauthi Voidwalker.
   if (/^you may pay any amount of life\. if you do, draw that many cards\.?$/i.test(t)) return { effects: [{ type: 'payLifeDraw' }], unhandled: [] };
   if (/^choose an exiled card an opponent owns with a void counter on it\. you may play it this turn without paying its mana cost\.?$/i.test(t)) return { effects: [{ type: 'dauthiPlay' }], unhandled: [] };
-  { const cd = /^if ([^,.]+), (look at the top [a-z]+ cards of your library\..+)$/is.exec(t); const c0 = cd && !/\bother\b/i.test(cd[1]) && parseCond(cd[1].toLowerCase()); const d0 = c0 && parseDig(cd[2]); if (d0) return { effects: [{ ...d0, cond: c0 }], unhandled: [] }; } // v1.180 (fixer B): Sigarda, Champion of Light
+  { const cd = /^if ([^,.]+), (look at the top [a-z]+ cards of your library\..+)$/is.exec(t); const c0 = cd && (/^you control no other creatures$/i.test(cd[1]) ? { k: 'count', what: 'creatures', max: 1 } /* Lone Revenant */ : !/\bother\b/i.test(cd[1]) && parseCond(cd[1].toLowerCase())); const d0 = c0 && parseDig(cd[2]); if (d0) return { effects: [{ ...d0, cond: c0 }], unhandled: [] }; } // v1.180 (fixer B): Sigarda, Champion of Light
   const dig = parseDig(t);
   let fm;
   if (dig) return { effects: [dig], unhandled: [] };

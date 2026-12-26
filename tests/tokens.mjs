@@ -10890,6 +10890,9 @@ if (haveRD) {
     // Maddening Hex
     [g, a, b] = await go180(); const mh = await onField(g, a, R('Maddening Hex')); mh.flags.enchantedPlayer = b.id; let lb = b.life; await cast180(g, b, inZone(g, b, bear('Cr'), 'hand')); assert.equal(b.life, lb, 'a creature spell'); await cast180(g, b, inZone(g, b, card('Art', 'Artifact', ''), 'hand')); assert.equal(b.life, lb - g.lastRoll.result); assert.equal(g.lastRoll.sides, 6); assert.equal(mh.flags.enchantedPlayer, b.id, 'no other opponent'); lb = b.life; await cast180(g, a, inZone(g, a, card('Art2', 'Artifact', ''), 'hand')); assert.equal(b.life, lb);
   });
+  await test('v1.180 B batch 7b: Lone Revenant looks only while it is your only creature', async () => {
+    const [g, a, b] = await go180(); const lr = await onField(g, a, R('Lone Revenant')); const hit = async () => { await g.fireTriggers('combatDamage', { subject: lr, player: a, that: b, amount: 4 }); await run2(g); }; const n = a.hand.length; await onField(g, b, bear('Foe')); await hit(); assert.equal(a.hand.length, n + 1); await onField(g, a, bear('Mate')); await hit(); assert.equal(a.hand.length, n + 1);
+  });
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
