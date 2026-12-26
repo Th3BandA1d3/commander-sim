@@ -3854,7 +3854,7 @@ export function stationDef(sf, charge) {
   stationCache.set(key, d); return d;
 }
 // v1.175: the "As ~ enters, …" choices the engine makes by reading the card text itself; every other one is a Manual step.
-const AS_ENTERS_OK = /^as ~ enters(?: the battlefield)?, (?:choose (?:a colou?r(?: other than [a-z]+)?|a basic land type)|secretly choose an opponent)\.?(?: \(.*\))?$/;
+const AS_ENTERS_OK = /^as ~ enters(?: the battlefield)?, (?:choose (?:a colou?r(?: other than [a-z]+)?)|secretly choose an opponent)\.?(?: \(.*\))?$/;
 // ---- v1.175 (fixer B, part 1: speed) ----
 // "Max speed — [ability]" (702.178): the object has that ability as long as its controller (or owner, outside the battlefield)
 // has speed 4. speedDef builds the card without (on = false) or with those abilities; the engine's syncSpeed switches them.
@@ -4339,7 +4339,7 @@ export function parseAbilities(def) {
     if (/^as ~ enters, you may have it become a copy of any creature on the battlefield until end of turn, except it has haste\.?$/.test(lower)) { def.statics.push({ kind: 'cloneEnter', what: 'creature', eot: true, except: { kws: ['haste'] }, text: raw }); continue; } // Cursed Mirror
     if (/^as ~ enters, you may exile two creature cards from graveyards\. if you do, it enters as a copy of one of those cards with a number of additional \+1\/\+1 counters on it equal to the power of the other card\.?$/.test(lower)) { def.statics.push({ kind: 'cloneEnter', what: 'mimeoplasm', text: raw }); continue; }
     if (/^as ~ enters, remove all counters from all permanents\. ~ enters with a \+1\/\+1 counter on it for each counter removed this way\.?$/.test(lower)) { def.flags.eatCounters = true; continue; } // Thief of Blood
-    if (/^as ~ enters, roll x d6\. it enters with a number of \+1\/\+1 counters on it equal to the total of those results\.?$/.test(lower)) { def.flags.rollXd6 = true; continue; } // Neverwinter Hydra
+    if (/^as ~ enters, roll x (?:d6|six-sided dice)\. (?:it|~) enters with a number of \+1\/\+1 counters on it equal to the total of those results\.?$/.test(lower)) { def.flags.rollXd6 = true; continue; } // Neverwinter Hydra
     if (/^as ~ enters, each player chooses war or peace\.?$/.test(lower)) { def.flags.sides = ['war', 'peace']; continue; } // Archangel of Strife
     if (/^as ~ enters, choose left or right\.?$/.test(lower)) { def.flags.direction = true; continue; } // Pramikon
     if (/^as ~ enters, choose two colou?rs\.?$/.test(lower)) { def.flags.twoColors = true; continue; } // Seal of the Guildpact
@@ -4347,8 +4347,10 @@ export function parseAbilities(def) {
     if (/^as ~ enters, choose (?:a player|an opponent)\.?$/.test(lower)) { def.flags.choosesPlayer = /opponent/.test(lower) ? 'opp' : 'any'; continue; }
     if (/^as ~ enters or is turned face up, you may choose another creature on the battlefield\. if you do, until ~ is turned face down, it becomes a copy/.test(lower)) { def.unhandledStatic.push(raw); continue; } // Vesuvan Shapeshifter: a Manual step (it was skipped)
     if (/^as ~ enters, pay any amount of life\.?$/.test(lower)) { def.flags.payLifeIn = true; continue; } // Phyrexian Processor
+    { const act = /^as ~ enters, discard your hand\.?$/.test(lower) ? 'discardHand' : /^as ~ enters, sacrifice all lands you control\.?$/.test(lower) ? 'sacLands' : /^as ~ enters, roll a six-sided die\. ~ enters with a number of \+1\/\+1 counters on it equal to the result\.?$/.test(lower) ? 'd6' : null; if (act) { def.statics.push({ kind: 'asIn', act, text: raw }); continue; } } // v1.175: Heightened Awareness, Overlaid Terrain, Hammer Jammer
     if ((m = /^as ~ enters, put an? ([a-z]+) counter on an artifact you control\.?$/.exec(lower))) { def.statics.push({ kind: 'etbMark', counter: m[1], text: raw }); continue; } // Phylactery Lich
     if (/^~ enters (the battlefield )?tapped/.test(lower) || (/^as ~ enters/.test(lower) && AS_ENTERS_OK.test(lower)) || /^you may pay 2 life/.test(lower)) continue;
+    if (/^as ~ enters, choose a basic land type\.?$/.test(lower)) { def.flags.chooseLandType = true; continue; } // v1.175: the choice was never made (Convincing Mirage)
     if (/^as ~ enters/.test(lower)) { def.unhandledStatic.push(raw); continue; } // v1.175: these were skipped without a word, so the card looked automated
 
     // Cost changes and restrictions that apply to casting this card.
