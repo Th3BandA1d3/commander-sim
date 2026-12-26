@@ -65,6 +65,8 @@ export function manaSources(game, player, opts = {}) {
       if ((p.counters?.[c.removeCounter.kind] || 0) < Math.max(1, c.removeCounter.n)) return;
       abilities = [...abilities, { cost: { removeCounter: c.removeCounter }, produce: ef[0].symbols.map((k) => [k]), actIdx: idx, oncePerTurn: ab.oncePerTurn }];
     });
+    // ---- v1.178 (fixer A, part 2) ---- Wall of Roots: "Put a -0/-1 counter on ~: Add {G}." (never used up automatically when that would kill it)
+    (p.def.activated || []).forEach((ab, idx) => { if (!ab.cost?.selfCtr || ab.effects?.length !== 1 || ab.effects[0].type !== 'addMana' || !ab.effects[0].symbols?.length || (ab.oncePerTurn && p.flags?.usedTurn?.[idx] === game.turn) || game.toughness(p) - (p.damage || 0) <= 1) return; abilities = [...abilities, { cost: { selfCtr: ab.cost.selfCtr }, produce: ab.effects[0].symbols.map((k) => [k]), actIdx: idx, oncePerTurn: ab.oncePerTurn }]; });
     if (p.flags?.ccFrom?.length && game.isLand(p)) abilities = [...abilities, { cost: { tap: true }, produce: [['C'], ['C']] }]; // v1.161: Emrakul, the Exigent Doom
     if (player.rainTurn === game.turn && game.isLand(p)) abilities = [...abilities, { cost: { sacSelf: true }, produce: [['B']] }]; // v1.122: Rain of Filth
     if (emblemMana.length && game.isLand(p)) for (const z of emblemMana) if (z.sub === 'land' || game.hasSubtype(p, z.sub)) abilities = [...abilities, { cost: { tap: true }, produce: z.symbols.map((k) => [k]) }];
@@ -86,7 +88,7 @@ export function manaSources(game, player, opts = {}) {
       const colOf = (q) => (game.colorsOf ? game.colorsOf(q) : q.def.colors || []);
       const legCols = (cp) => COLORS.filter((k) => player.battlefield.some((q) => q.def.isLegendary && (!cp || game.isCreature(q) || q.def.types.includes('planeswalker')) && colOf(q).includes(k)));
       const impCols = a.dynamic === '@imprintColors' ? [...new Set((game.exiledWith ? game.exiledWith(p) : []).flatMap((c) => c.def.colors || []))] : null; // v1.122: Chrome Mox
-      const produce = a.dynamic === '@luck' ? (p.counters?.luck ? [COLORS] : [['C']]) : impCols ? (impCols.length ? [impCols] : []) : a.dynamic === '@colorsAmong' ? COLORS.filter((k) => player.battlefield.some((q) => colOf(q).includes(k))).map((k) => [k])
+      const produce = a.dynamic === '@luck' ? (p.counters?.luck ? [COLORS] : [['C']]) : impCols ? (impCols.length ? [impCols] : []) : a.dynamic === '@basicColors' ? ((bc) => (bc.length ? [bc] : []))(COLORS.filter((k, i) => player.battlefield.some((q) => (q.def.supertypes || []).includes('basic') && game.hasSubtype(q, ['plains', 'island', 'swamp', 'mountain', 'forest'][['W', 'U', 'B', 'R', 'G'].indexOf(k)])))) /* v1.178: Star Compass */ : a.dynamic === '@colorsAmong' ? COLORS.filter((k) => player.battlefield.some((q) => colOf(q).includes(k))).map((k) => [k])
         : a.dynamic === '@amongLegendaryCP' || a.dynamic === '@amongLegendary' ? (legCols(a.dynamic === '@amongLegendaryCP').length ? [legCols(a.dynamic === '@amongLegendaryCP')] : [])
         : a.dynamic === '@greatestPower' ? Array.from({ length: Math.max(0, ...player.battlefield.filter((q) => game.isCreature(q)).map((q) => game.power(q))) }, () => COLORS)
         : String(a.dynamic || '').startsWith('count:') ? Array.from({ length: Math.max(0, game.countFor ? game.countFor(player, a.dynamic.slice(6), p) : 0) }, () => a.produce[0]) // v1.113
@@ -102,6 +104,8 @@ export function manaSources(game, player, opts = {}) {
       if (!best || score > best.score) best = { a, units, score, same };
     }
     if (!best) continue;
+    // ---- v1.178 (fixer A, part 2) ---- Nyxbloom Ancient, Virtue of Strength: three times as much of what it produces (each one multiplies again).
+    if (best.a.cost.tap && best.units.length) for (const q of player.battlefield) for (const st of q.def.statics) if (st.kind === 'manaTriple' && (!st.basic || (game.isLand(p) && (p.def.supertypes || []).includes('basic'))) && best.units.length < 60) best = { ...best, same: best.same ? best.same * 3 : best.same, units: [...best.units, ...best.units, ...best.units] };
     // Forsaken Monument: "Whenever you tap a permanent for {C}, add an additional {C}."
     if (best.a.cost.tap && monuments && best.units.some((u) => u.length === 1 && u[0] === 'C')) best = { ...best, units: [...best.units, ...Array.from({ length: monuments }, () => ['C'])] };
     if (anyColor && game.isLand(p)) best = { ...best, units: best.units.map(() => COLORS) };
@@ -125,6 +129,7 @@ export function manaSources(game, player, opts = {}) {
     else if (!best.a.cost.mana && best.units.every((u) => u.length === 1 && u[0] === 'C')) pref = -0.5;
     else pref = 2;
     if (best.a.cost.sacSelf) pref = 5;
+    if (best.a.cost.selfCtr) pref = 5; // v1.178
     if (best.a.cost.removeCounter) pref = 6; // spend Ramos's counters last
     if (best.a.cost.life) pref += 1;
     // Sunglasses of Urza (v1.122): white mana can be spent as though it were red. Mana Flare: one more mana of a type the land made.
@@ -242,6 +247,8 @@ function planOnce(game, player, cost, x, extraGeneric, opts, sources) {
     for (const u of units) if (u.opts.every((o) => typeof o === 'string' && /^[WUBRGC]$/.test(o))) u.opts = [...new Set([...u.opts, ...COLORS, ...(anyType ? ['C'] : [])])];
   }
 
+  // ---- v1.178 (fixer A, part 2) ---- "Spend only black mana on X."
+  if (cost.xColor && cost.X) cost = { ...cost, [cost.xColor]: (cost[cost.xColor] || 0) + cost.X * x, X: 0 };
   // Requirements that need a specific colour.
   // K'rrik: each {B} may be paid with 2 life instead.
   if (cost.B && player.battlefield.some((c) => c.def.statics.some((s) => s.kind === 'blackForLife'))) cost = { ...cost, phyrexian: [...(cost.phyrexian || []), ...Array.from({ length: cost.B }, () => 'B')], B: 0 };
@@ -378,6 +385,7 @@ export async function tapForMana(game, player, perm, color) {
 
 // Remove the counters a counter-cost mana ability needs, and mark a once-each-turn ability used (Ramos).
 function payCounterCost(game, perm, ability) {
+  if (ability?.cost?.selfCtr) { game.addCounters(perm, ability.cost.selfCtr, 1, { quiet: true }); if (ability.oncePerTurn && ability.actIdx != null) perm.flags.usedTurn = { ...(perm.flags.usedTurn || {}), [ability.actIdx]: game.turn }; return; } // v1.178
   const rc = ability?.cost?.removeCounter; if (!rc) return;
   perm.counters[rc.kind] = Math.max(0, (perm.counters[rc.kind] || 0) - Math.max(1, rc.n));
   if (ability.oncePerTurn && ability.actIdx != null) perm.flags.usedTurn = { ...(perm.flags.usedTurn || {}), [ability.actIdx]: game.turn };
