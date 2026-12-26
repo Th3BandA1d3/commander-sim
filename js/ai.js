@@ -157,6 +157,7 @@ export class AIController {
       let s = -1;
       if (c.kind === 'perm') {
         const p = c.perm;
+        if (p.def.types.includes('battle') && e.type === 'damage') { if (p.controller !== me) continue; s = n >= (p.counters.defense || 0) ? 9 : n * 0.45; if (s > best.score) best = { score: s, target: c }; continue; } // v1.177 (fixer A): burn finishes your own Siege
         if (p.controller === me) continue;
         if (e.type === 'damage' && g.isCreature(p) && g.toughness(p) - p.damage > n && !(source && g.hasKw(source, 'deathtouch'))) continue;
         if ((e.type === 'destroy') && g.hasKw(p, 'indestructible')) continue;
@@ -586,6 +587,14 @@ export class AIController {
         out.push({ attacker: p, defender: bestO, pw: pw && (this.profile.aggression > 0.5 || (pw.counters.loyalty || 0) >= 4) ? pw : undefined });
       }
     }
+    // ---- v1.177 (fixer A, part 2) ---- attack your own Sieges when that is safe, unless the attack on players wins the game.
+    const sieges = g.allPerms().filter((c) => c.def.types.includes('battle') && c.controller === pl && g.guardOf(c) && g.guardOf(c) !== pl && !g.guardOf(c).lost);
+    if (sieges.length && !opps.some((o) => sum(out.filter((a) => a.defender === o && !a.pw), (a) => g.power(a.attacker)) >= o.life)) for (const s of sieges.sort((a, b) => (a.counters.defense || 0) - (b.counters.defense || 0))) {
+      const d = g.guardOf(s); let left = s.counters.defense || 0; const team = [];
+      const safe = mine.filter((p) => g.power(p) > 0 && !g.goader(p) && !g.mustAttackEach(p) && (!reserved.has(p) || g.hasKw(p, 'vigilance')) && !out.some((a) => a.attacker === p && a.pw) && !this.blockersFor(g, p, d).some((b) => this.canKill(g, b, p)));
+      for (const p of safe.sort((a, b) => this.blockersFor(g, a, d).length - this.blockersFor(g, b, d).length || g.power(b) - g.power(a))) { if (left <= 0) break; team.push(p); left -= g.power(p); }
+      for (const p of team) { const cur = out.find((a) => a.attacker === p); if (cur) { cur.defender = d; cur.pw = s; } else out.push({ attacker: p, defender: d, pw: s }); }
+    }
     return out;
   }
 
@@ -599,7 +608,7 @@ export class AIController {
     const blocks = []; const used = new Set();
     const lethalCmdr = attackers.some((a) => a.attacker.isCommander && (pl.commanderDamage[a.attacker.id] || 0) + g.power(a.attacker) >= 21);
     let mustPrevent = Math.max(0, incoming - pl.life + 1);
-    attackers = attackers.filter((a) => !a.pw || g.power(a.attacker) >= (a.pw.counters.loyalty || 0) || mustPrevent <= 0);
+    attackers = attackers.filter((a) => !a.pw || g.power(a.attacker) >= (a.pw.counters.loyalty || a.pw.counters.defense || 0) || mustPrevent <= 0);
     if (poisonIn + pl.poison >= 10) mustPrevent = Math.max(mustPrevent, 1);
     const sortedAtt = [...attackers].sort((x, y) => g.power(y.attacker) - g.power(x.attacker));
     // 1) Good blocks: kill the attacker and survive.

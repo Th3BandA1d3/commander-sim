@@ -1752,6 +1752,7 @@ export class Game {
         this.log(`${opp.name} ${pay ? 'pays' : "doesn't pay"} tribute for ${card.def.name}.`);
       } }
     if (card.def.types.includes('planeswalker')) card.counters.loyalty = String(card.def.loyalty).toUpperCase() === 'X' ? card.flags.xPaid || 0 : (parseInt(card.def.loyalty, 10) || 0) + (card.flags.plusLoy || 0) /* v1.174: Spark Double */; if (card.def.types.includes('planeswalker')) card.counters.loyalty += card.controller.battlefield.reduce((k, q) => k + q.def.statics.filter((st) => st.kind === 'etbLoyalty').length, 0); // v1.174: Oath of Gideon // v1.171: Nissa, Steward of Elements
+    if (card.def.types.includes('battle')) { if (card.def.defense) this.addCounters(card, 'defense', card.def.defense, { quiet: true }); if (card.def.subtypes.includes('siege')) await this.chooseProtector(card); } // v1.177 (fixer A)
     if (opts.attachTo && opts.attachTo.zone === 'battlefield') card.attachedTo = opts.attachTo;
     if (card.def.unhandledStatic?.length && !card.isToken) { this.log(`Note: ${card.def.name} has text that isn't automated — use the manual tools if it matters.`, 'warn'); this.io.noteUnhandled?.(card, card.def.unhandledStatic); }
     if (card.def.kw?.toxic || card.def.kw?.annihilator) { /* combat keywords, handled in combat */ }
@@ -1994,9 +1995,10 @@ export class Game {
       const p = target.perm;
       if (!np && srcPerm && this.protFrom(p, srcPerm)) { this.log(`${p.def.name} has protection — damage prevented.`); return 0; }
       if (p.zone !== 'battlefield') return 0;
-      { const room = this.isCreature(p) ? Math.max(0, this.toughness(p) - (p.damage || 0)) : p.def.types.includes('planeswalker') ? (p.counters.loyalty || 0) : n; this.recordDamage(srcPerm || source, { toC: p.id, toCtl: p.controller?.index }, n, combat, Math.max(0, n - room)); }
+      { const room = this.isCreature(p) ? Math.max(0, this.toughness(p) - (p.damage || 0)) : p.def.types.includes('planeswalker') ? (p.counters.loyalty || 0) : p.def.types.includes('battle') ? p.counters.defense || 0 : n; this.recordDamage(srcPerm || source, { toC: p.id, toCtl: p.controller?.index }, n, combat, Math.max(0, n - room)); }
       if (srcPerm) { const db = p.flags.dmgBy?.turn === this.turn ? p.flags.dmgBy : (p.flags.dmgBy = { turn: this.turn, ids: [] }); if (!db.ids.includes(srcPerm.id)) db.ids.push(srcPerm.id); }
       if (p.def.types.includes('planeswalker') && !this.isCreature(p)) p.counters.loyalty = Math.max(0, (p.counters.loyalty || 0) - n);
+      else if (p.def.types.includes('battle') && !this.isCreature(p)) { p.counters.defense = Math.max(0, (p.counters.defense || 0) - n); this.log(`${p.def.name} has ${p.counters.defense} defense left.`); } // v1.177 (fixer A)
       else if (infect || (srcPerm && this.hasKw(srcPerm, 'wither'))) p.counters.m1m1 = (p.counters.m1m1 || 0) + n;
       else { p.damage += n; if (dt) p.deathtouched = true; }
       if (this.isCreature(p)) { const first = p.flags.dmgTurn !== this.turn; p.flags.dmgTurn = this.turn; this.queueEvent('dealtDamage', { subject: p, player: p.controller, amount: n, source: srcPerm, srcCtl: srcPerm ? (srcPerm.zone === 'battlefield' ? srcPerm.controller : this.effCtl || srcPerm.controller || srcPerm.owner) : this.effCtl || null, first, combat: !!combat }); }
@@ -2067,6 +2069,22 @@ export class Game {
     const opp = this.opponents(ctl)[0]; const oci = new Set(opp?.command?.flatMap((c) => c.def.ci || []) || []);
     card.flags.chosenType = ctl.isAI ? (TYPES.find((t) => !oci.has(COLS[t])) || 'island') : ((await ctl.ctrl.chooseModes(this, ctl, TYPES.map((t) => ({ text: t[0].toUpperCase() + t.slice(1), effects: [], t })), 1, card))?.[0]?.t || 'island');
     this.log(`${card.def.name}: ${card.flags.chosenType} is chosen.`);
+  }
+  // ---- v1.177 (fixer A, part 1) ---- Battles (rule 310): a Siege has a protector (flags.protector = player index).
+  // guardOf: the player who defends when this planeswalker or battle is attacked.
+  guardOf(p) { return p.def.types.includes('battle') ? this.players[p.flags.protector] || null : p.controller; }
+  async chooseProtector(p) {
+    const me = p.controller; const os = this.opponents(me).filter((o) => !o.lost); if (!os.length) return;
+    const open = (o) => o.battlefield.filter((q) => this.isCreature(q) && !q.tapped).reduce((s, q) => s + 1 + Math.max(0, this.power(q)), 0);
+    const o = os.length === 1 ? os[0] : me.isAI ? [...os].sort((x, y) => open(x) - open(y))[0] : (await me.ctrl.pickPlayer?.(`${p.def.name}: which opponent protects it?`, os, p)) || os[0];
+    p.flags.protector = o.index; this.log(`${o.name} protects ${p.def.name}.`);
+  }
+  async battleCheck(p) {
+    if (p.def.subtypes.includes('siege') && this.opponents(p.controller).some((o) => !o.lost)) { const g = this.players[p.flags.protector]; if (!g || g.lost || g === p.controller) { await this.chooseProtector(p); return true; } }
+    if ((p.counters.defense || 0) > 0) return false;
+    if (!p.flags.defeated && p.def.triggers.some((t) => t.on?.some((o) => o.event === 'defeated')) && p.def.defense) { p.flags.defeated = true; this.queueEvent('defeated', { subject: p, player: p.controller }); return true; }
+    if (this.pendingAbility?.source === p || (this.pendingEv || []).some(([ev, c]) => ev === 'defeated' && c.subject === p) || this.stack.some((it) => it.source === p)) return false;
+    await this.moveCard(p, 'graveyard'); return true;
   }
   backFaceDef(c) {
     const sf = c.frontDef?.sf || c.def.sf; const f = sf?.card_faces?.[1];
@@ -2144,6 +2162,7 @@ export class Game {
           if (!(manualSize && !p.damage) && (p.damage >= t || (p.deathtouched && p.damage > 0)) && !this.hasKw(p, 'indestructible') && !this.regenerate(p)) { this.log(`${p.def.name} dies.`); await this.moveCard(p, 'graveyard'); changed = true; continue; }
         }
         if (p.def.types.includes('planeswalker') && !this.isCreature(p) && (p.counters.loyalty || 0) <= 0) { this.log(`${p.def.name} runs out of loyalty.`); await this.moveCard(p, 'graveyard'); changed = true; continue; }
+        if (p.def.types.includes('battle') && await this.battleCheck(p)) { changed = true; continue; } // v1.177 (fixer A)
         // v1.156: Bestow — an unattached bestowed Aura stops being an Aura and is a creature again (702.103f).
         if (p.permDef && p.def.sf?.bestowed && (!p.attachedTo || p.attachedTo.zone !== 'battlefield')) { p.def = p.permDef; delete p.permDef; p.attachedTo = null; this.log(`${p.def.name} is a creature now.`); changed = true; continue; }
         if (p.def.subtypes.includes('aura') && !(p.flags.enchantedPlayer != null && !p.attachedTo && this.alive.some((q) => q.id === p.flags.enchantedPlayer)) /* v1.171: a Curse is on a player */ && (!p.attachedTo || p.attachedTo.zone !== 'battlefield')) { await this.moveCard(p, 'graveyard'); changed = true; continue; }
@@ -4801,6 +4820,7 @@ export class Game {
   // ctx.player: the player the event is about (whose turn, who cast, who controls the subject).
   trigMatches(on, src, ev, ctx) {
     if (on.event !== ev && !(on.orCopy && on.event === 'cast' && ev === 'copySpell')) return false; // v1.135: magecraft also triggers on copies
+    if (ev === 'combatDamage' && ctx.toBattle) { if (!on.orBattle) return false; } else // v1.177 (fixer A)
     if (ev === 'combatDamage' && ctx.toPw && !on.orPw) return false; // v1.164
     if (on.wasNotCreature && ctx.wasCreature) return false; // v1.173
     if (on.mineMin) return src.zone === 'battlefield' && ctx.player === src.controller && (this.combat?.attackers || []).filter((a) => !a.pw && a.defender === ctx.defender && a.attacker.controller === src.controller).length >= on.mineMin; // v1.173: Landroval
@@ -8565,6 +8585,16 @@ export class Game {
         if (ctx.memo) ctx.memo.prev = [{ perm: c, controller: c.controller, power: this.isCreature(c) ? this.power(c) : 0 }];
         this.log(`${pl.name} exerts ${c.def.name}.`); return;
       }
+      // ---- v1.177 (fixer A, part 1) ---- a defeated Siege: exile it, then its controller may cast the back face for free
+      case 'siegeBack': {
+        const c = source; if (!c || c.zone !== 'battlefield') return;
+        await this.moveCard(c, 'exile'); this.log(`${c.def.name} is defeated.`, 'big'); if (c.zone !== 'exile' || c.isToken) return;
+        const back = this.backFaceDef(c); if (!back) return;
+        const front = c.def; c.def = back; c.frontDef = front;
+        let ok = false; try { ok = (pl.isAI ? back.isPermanentCard || this.castHasTargets(pl, c) : await pl.ctrl.yesNo(this, pl, `Cast ${back.name} without paying its mana cost?`, c)) && await this.castSpell(pl, c, { free: true, disturbed: true }); }
+        finally { if (!ok && c.zone === 'exile' && c.frontDef === front) { c.def = front; delete c.frontDef; } }
+        return;
+      }
       case 'flipSelf': { // v1.144 (nightly): Kamigawa flip cards turn 180° once and stay flipped
         const c = source; if (!c || c.zone !== 'battlefield' || c.frontDef || (c.def.sf?.layout !== 'flip')) return;
         if (e.may && !(pl.isAI || await pl.ctrl.yesNo(this, pl, `Flip ${c.def.name}?`, c))) return;
@@ -9833,7 +9863,8 @@ export class Game {
   }
   async combatPhase(pl) {
     const attackers = this.opponents(pl).length ? this.warcraft?.turn === this.turn ? await this.warcraftAttack(pl) : await pl.ctrl.declareAttackers(this, pl) : [];
-    let valid = (attackers || []).filter((a) => a.attacker.zone === 'battlefield' && this.canAttack(a.attacker) && a.defender && !a.defender.lost && a.defender !== pl && !(this.goader(a.attacker) === a.defender.id && this.alive.filter((q) => q !== pl).length > 1) && (!a.pw || (a.pw.zone === 'battlefield' && a.pw.controller === a.defender)));
+    let valid = (attackers || []).filter((a) => a.attacker.zone === 'battlefield' && this.canAttack(a.attacker) && a.defender && !a.defender.lost && a.defender !== pl && !(this.goader(a.attacker) === a.defender.id && this.alive.filter((q) => q !== pl).length > 1) && (!a.pw || (a.pw.zone === 'battlefield' && this.guardOf(a.pw) === a.defender)));
+    for (const a of valid) if (a.pw?.def.types.includes('battle') && (this.goader(a.attacker) || this.mustAttackP(a.attacker) || this.allPerms().some((q) => q.flags.direction && q.def.statics.some((st) => st.kind === 'attackDirection')))) a.pw = null; // v1.177 (fixer A): goaded creatures attack a player if able
     // Encore tokens attack the opponent they were made for, if able (Territorial Hellkite: this combat only).
     for (const p of pl.battlefield) {
       const must = p.flags.mustAttack ?? p.flags.mustAttackOnce;
@@ -9856,15 +9887,16 @@ export class Game {
       if (gj) for (const p of pl.battlefield) { if (!this.isCreature(p) || !this.canAttack(p) || this.cantAttackPlayers(p).has(gj.controller)) continue; const cur = valid.find((a) => a.attacker === p); if (cur) { cur.defender = gj.controller; cur.pw = gj; } else { valid.push({ attacker: p, defender: gj.controller, pw: gj }); this.log(`${p.def.name} attacks ${gj.def.name} (it must attack if able).`); } } }
     // v1.154: the Vows — "can't attack you or planeswalkers you control" (you = who controls the Aura). The AI picks someone else.
     { const banned = (c, pw) => this.cantAttackPlayers(c, pw);
-      valid = valid.filter((a) => { const no = banned(a.attacker, !!a.pw); if (!no.has(a.defender)) return true; const other = pl.isAI && this.opponents(pl).filter((o) => !no.has(o)).sort((x1, x2) => x1.life - x2.life)[0]; if (other) { a.defender = other; a.pw = null; return true; } this.log(`${a.attacker.def.name} can't attack ${a.defender.name}.`); return false; }); }
+      valid = valid.filter((a) => { if (a.pw?.def.types.includes('battle')) return true; /* v1.177 */ const no = banned(a.attacker, !!a.pw); if (!no.has(a.defender)) return true; const other = pl.isAI && this.opponents(pl).filter((o) => !no.has(o)).sort((x1, x2) => x1.life - x2.life)[0]; if (other) { a.defender = other; a.pw = null; return true; } this.log(`${a.attacker.def.name} can't attack ${a.defender.name}.`); return false; }); }
     if (valid.length > 1 && this.allPerms().some((q) => q.def.statics.some((st) => st.kind === 'oneAttacker'))) { valid = pl.isAI ? [[...valid].sort((x1, x2) => this.power(x2.attacker) - this.power(x1.attacker))[0]] : valid.slice(0, 1); this.log(`Only one creature can attack: ${valid[0].attacker.def.name}.`); } // v1.171: Silent Arbiter
     for (const d of this.alive) if (d.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'crawlspace'))) { const at = valid.filter((a) => a.defender === d && !a.pw); if (at.length > 2) { const keep2 = (pl.isAI ? [...at].sort((x1, x2) => this.power(x2.attacker) - this.power(x1.attacker)) : at).slice(0, 2); valid = valid.filter((a) => !at.includes(a) || keep2.includes(a)); this.log(`Only two creatures can attack ${d.name}.`); } } // v1.171: Crawlspace
     // Attack taxes: pay {N} for each creature attacking a player with Propaganda-style cards; drop what you can't pay for.
     const taxOf = (d) => d.battlefield.reduce((s2, c) => s2 + c.def.statics.filter((st) => st.kind === 'attackTax' && (!st.cond || this.condMet(c.controller, st.cond, c))).reduce((a, st) => a + (st.per ? this.countFor(c.controller, st.per, c) : st.n), 0), 0);
-    if (valid.some((a) => taxOf(a.defender))) {
+    const taxAt = (a) => (a.pw?.def.types.includes('battle') ? 0 : taxOf(a.defender)); // v1.177 (fixer A): a battle isn't its protector
+    if (valid.some((a) => taxAt(a))) {
       const keep = []; let due = 0;
       for (const a of [...valid].sort((p, q) => this.power(q.attacker) - this.power(p.attacker))) {
-        const t = taxOf(a.defender);
+        const t = taxAt(a);
         if (!t) { keep.push(a); continue; }
         if (planPayment(this, pl, { generic: due + t, W: 0, U: 0, B: 0, R: 0, G: 0, C: 0, X: 0, hybrid: [], phyrexian: [] })) { due += t; keep.push(a); }
       }
@@ -10076,6 +10108,7 @@ export class Game {
     // v1.164: "to a player or planeswalker" — the planeswalker half (the event is about its controller).
     { const pw = new Map(); for (const [src, tgt, n] of hits) if (tgt.kind === 'perm' && tgt.perm.def?.types?.includes('planeswalker') && src.controller !== tgt.perm.controller && this.combat?.attackers.some((a) => a.attacker === src && a.pw === tgt.perm)) pw.set(src, { n: (pw.get(src)?.n || 0) + n, to: tgt.perm });
       for (const [src, h] of pw) if (src.zone === 'battlefield') await this.fireTriggers('combatDamage', { subject: src, player: src.controller, that: h.to.controller, amount: h.n, toPw: true }); }
+    { const bh = hits.filter(([src, t]) => t.kind === 'perm' && t.perm.def?.types?.includes('battle') && src.def.triggers.some((q) => q.on?.some((o) => o.orBattle))); for (const [src, t, n] of bh) if (src.zone === 'battlefield') await this.fireTriggers('combatDamage', { subject: src, player: src.controller, that: this.guardOf(t.perm), amount: n, toPw: true, toBattle: true }); } // v1.177 (fixer A)
     const hitBy = new Map(); const dealersOf = new Map(); const toWhom = new Map(); const cdBatch = `c${this.batchSeq = (this.batchSeq || 0) + 1}`; // v1.158: one batch for each player hit
     this.lastHits = [...new Set(playerHits)].map((src) => ({ src, n: dmgTo.get(src) || 0, ctl: src.controller, trample: this.hasKw(src, 'trample'), to: this.combat?.attackers.find((a) => a.attacker === src)?.defender })); // v1.169
     for (const src of new Set(playerHits)) {

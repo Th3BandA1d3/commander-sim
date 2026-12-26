@@ -4106,6 +4106,8 @@ export function speedDef(sf, on) {
   if (!on) { const u = unhandledOf(speedDef(sf, true)).filter((z) => !unhandledOf(d).includes(z)); if (u.length) d.unhandledOther = [...new Set([...(d.unhandledOther || []), ...u])]; }
   return d;
 }
+// ---- v1.177 (fixer A, part 1) ---- Battles: the defense of each Siege, for decks saved before the card data had it.
+export const BATTLE_DEFENSE = { "Invasion of Alara": 7, "Invasion of Amonkhet": 4, "Invasion of Arcavios": 7, "Invasion of Azgol": 4, "Invasion of Belenon": 5, "Invasion of Dominaria": 5, "Invasion of Eldraine": 4, "Invasion of Ergamon": 5, "Invasion of Fiora": 4, "Invasion of Gobakhan": 3, "Invasion of Ikoria": 6, "Invasion of Innistrad": 5, "Invasion of Ixalan": 4, "Invasion of Kaladesh": 4, "Invasion of Kaldheim": 4, "Invasion of Kamigawa": 4, "Invasion of Karsus": 4, "Invasion of Kylem": 5, "Invasion of Lorwyn": 5, "Invasion of Mercadia": 4, "Invasion of Moag": 5, "Invasion of Muraganda": 6, "Invasion of New Capenna": 4, "Invasion of New Phyrexia": 6, "Invasion of Pyrulea": 4, "Invasion of Ravnica": 4, "Invasion of Regatha": 5, "Invasion of Segovia": 4, "Invasion of Shandalar": 4, "Invasion of Tarkir": 5, "Invasion of Theros": 4, "Invasion of Tolvada": 5, "Invasion of Ulgrotha": 5, "Invasion of Vryn": 4, "Invasion of Xerex": 4, "Invasion of Zendikar": 3, "The Battle of Dragon Brothers": 6 };
 export function makeDef(sf, opts = {}) {
   // Raw Scryfall objects (e.g. from older saves or caches) are converted so images and faces are found.
   if (sf && !sf._t && (sf.image_uris || sf.object === 'card')) sf = trim(sf);
@@ -4139,6 +4141,7 @@ export function makeDef(sf, opts = {}) {
     oracle: base.oracle_text ?? sf.oracle_text ?? '',
     power: base.power ?? sf.power, toughness: base.toughness ?? sf.toughness,
     loyalty: base.loyalty ?? sf.loyalty,
+    ...(types.includes('battle') ? { defense: parseInt(base.defense ?? sf.defense ?? BATTLE_DEFENSE[base.name || sf.name], 10) || 0 } : {}), // v1.177 (fixer A): battles
     colors: base.colors || sf.colors || [], ci: sf.color_identity || [],
     image: base.image || sf.image, imageBack: sf.card_faces?.[1]?.image,
     layout: sf.layout, edhrecRank: sf.edhrec_rank, legal: sf.legalities?.commander,
@@ -4216,7 +4219,6 @@ export function unhandledOf(d) {
   const un = (a) => [...(a?.unhandled || []), ...(a?.effects || []).flatMap((e) => (e.type === 'modal' ? e.modes.flatMap((md) => md.unhandled || []) : []))];
   const grants = (d.statics || []).flatMap((s) => (s.grant ? [...(s.grant.triggers || []), ...(s.grant.activated || [])].flatMap(un).concat(s.grant.unhandled || []) : []));
   if (d.omen) d = { ...d, unhandledOther: [...(d.unhandledOther || []), ...unhandledOf(d.omen)] }; // v1.172 (fixer A)
-  if (/^Invasion of (?:Amonkhet|Regatha|Azgol) \/\//.test(d.sf?.name || '')) d = { ...d, unhandledOther: [...(d.unhandledOther || []), "Battle: attacking it, its defense counters and casting the back when it's defeated."] }; // v1.176 (fixer B): the wordings are read, but the game has no rules for battles yet, so these stay Manual
   { const bk = backUnread(d); if (bk.length) d = { ...d, unhandledOther: [...(d.unhandledOther || []), ...bk] }; } // v1.175: the back of a transforming card counts too
   const spells = d.halves ? d.halves.flatMap((x) => un(x.spell)) : un(d.spell);
   return [...new Set([...spells, ...(d.unhandledStatic || []), ...(d.triggers || []).flatMap(un),
@@ -4868,6 +4870,7 @@ export function parseAbilities(def) {
       def.spellText = (def.spellText ? def.spellText + '\n' : '') + raw;
     }
   }
+  if (def.types.includes('battle') && def.subtypes.includes('siege')) def.triggers.push({ on: [{ event: 'defeated', self: true }], effects: [{ type: 'siegeBack' }], unhandled: [], optional: false, text: 'When the last defense counter is removed from ~, exile it, then you may cast it transformed without paying its mana cost.' }); // v1.177 (fixer A)
   if (!def.isPermanentCard) def.spell = parseEffectText(def.spellText || '');
   if (def.loseNextEnd && def.spell) def.spell.effects.unshift({ type: 'loseNextEnd' }); // before "End the turn" (which stops the rest)
   // Scryfall keyword list covers abilities we did not see in text (e.g. granted by type).
@@ -5101,6 +5104,7 @@ function parseTriggerWhole(p) {
   if ((m = new RegExp(`^whenever ${SELF} (blocks or becomes blocked by a creature|becomes blocked by a creature), (.+)$`).exec(l))) { const tr = trig(m[1].startsWith('blocks or') ? [{ event: 'blocks', self: true }, { event: 'blockedBy', self: true }] : { event: 'blockedBy', self: true }, m[2]); for (const e of tr.effects || []) { if (e.type === 'damage' && e.who === 'subject') e.who = 'thatPerm'; if (e.who === 'prevController') e.who = 'thatPermCtl'; } if (!(tr.effects || []).some((e) => e.who === 'subject' || e.onPrev)) return tr; }
   if ((m = new RegExp(`^whenever ${SELF} (blocks or becomes blocked|blocks(?: a creature)?|becomes blocked(?: by a creature)?), (.+)$`).exec(l))) return trig(m[1].startsWith('blocks or') ? [{ event: 'blocks', self: true }, { event: 'blocked', self: true }] : m[1].startsWith('blocks') ? { event: 'blocks', self: true } : { event: 'blocked', self: true }, m[2]);
   if ((m = new RegExp(`^whenever ${SELF} attacks(?: or blocks)?, (.+)$`).exec(l))) return trig({ event: 'attacks', self: true }, m[1]);
+  if ((m = new RegExp(`^whenever ${SELF} deals? combat damage to a player or battle, (.+)$`).exec(l))) return trig({ event: 'combatDamage', self: true, orBattle: true }, m[1]); // v1.177 (fixer A)
   if ((m = new RegExp(`^whenever ${SELF} deals? combat damage to a player(?: or battle)?, (.+)$`).exec(l))) return trig({ event: 'combatDamage', self: true }, m[1]);
   // ---- Captain America, Team Leader deck (v1.110) ----
   if ((m = new RegExp(`^whenever ${SELF} is dealt damage for the first time each turn, (.+)$`).exec(l))) return trig({ event: 'dealtDamage', self: true, firstTime: true }, m[1]);

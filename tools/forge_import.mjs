@@ -39,6 +39,7 @@ function parseFace(lines) {
     else if (k === 'Types') f.type_line = typeLine(v);
     else if (k === 'PT') [f.power, f.toughness] = v.trim().split('/');
     else if (k === 'Loyalty') f.loyalty = v.trim();
+    else if (k === 'Defense') f.defense = v.trim(); // v1.177: battles
     else if (k === 'Oracle') f.oracle_text = v.replace(/\\n/g, '\n').trim();
     else if (k === 'Colors') f.colors = v.split(',').map((c) => COLOR_WORD[c.trim()]).filter(Boolean);
     else if (k === 'K') f.kw.push(v.split(':')[0].trim());
@@ -59,13 +60,13 @@ for (const dir of fs.readdirSync(CARDS)) {
     const [front, back] = text.split(/\n\s*ALTERNATE\s*\n/);
     const f = parseFace(front.split('\n'));
     if (!f.name) continue;
-    const card = { object: 'card', id: 'forge-' + file.replace('.txt', ''), oracle_id: 'forge:' + f.name, name: f.name, layout: 'normal', mana_cost: f.mana_cost, type_line: f.type_line || '', oracle_text: f.oracle_text || '', power: f.power, toughness: f.toughness, loyalty: f.loyalty, colors: f.colors, keywords: f.kw, legalities: { commander: 'legal' } };
+    const card = { object: 'card', id: 'forge-' + file.replace('.txt', ''), oracle_id: 'forge:' + f.name, name: f.name, layout: 'normal', mana_cost: f.mana_cost, type_line: f.type_line || '', oracle_text: f.oracle_text || '', power: f.power, toughness: f.toughness, loyalty: f.loyalty, defense: f.defense, colors: f.colors, keywords: f.kw, legalities: { commander: 'legal' } };
     if (back) {
       const b = parseFace(back.split('\n'));
       const layout = /Modal/i.test(f.alt) ? 'modal_dfc' : /Split/i.test(f.alt) ? 'split' : /Adventure/i.test(f.alt) ? 'adventure' : /Flip/i.test(f.alt) ? 'flip' : 'transform';
       card.layout = layout;
       card.name = layout === 'split' || layout === 'modal_dfc' || layout === 'transform' || layout === 'adventure' ? `${f.name} // ${b.name}` : f.name;
-      card.card_faces = [f, b].map((x) => ({ name: x.name, mana_cost: x.mana_cost, type_line: x.type_line || '', oracle_text: x.oracle_text || '', power: x.power, toughness: x.toughness, loyalty: x.loyalty, colors: x.colors }));
+      card.card_faces = [f, b].map((x) => ({ name: x.name, mana_cost: x.mana_cost, type_line: x.type_line || '', oracle_text: x.oracle_text || '', power: x.power, toughness: x.toughness, loyalty: x.loyalty, defense: x.defense, colors: x.colors }));
     }
     const allCost = card.mana_cost + (card.card_faces || []).map((x) => x.mana_cost).join('') + ' ' + (f.oracle_text || '') + ' ' + (card.card_faces?.[1]?.oracle_text || '');
     card.color_identity = [...new Set((allCost.match(/\{[^}]*\}/g) || []).flatMap((s) => s.match(/[WUBRG]/g) || []).concat(f.colors))].filter((c) => 'WUBRG'.includes(c));

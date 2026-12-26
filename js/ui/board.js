@@ -363,7 +363,7 @@ export class GameView {
     const img = this.settings.showArt === false ? null : d.image?.small;
     const cre = c.zone === 'battlefield' && g.isCreature(c);
     const pt = cre ? `<span class="pt ${g.power(c) !== (parseInt(d.power, 10) || 0) || g.toughness(c) !== (parseInt(d.toughness, 10) || 0) ? 'mod' : ''}">${g.power(c)}/${g.toughness(c) - c.damage}</span>` : '';
-    const ctr = Object.entries(c.counters).filter(([, v]) => v).map(([k, v]) => `<span class="ctr ctr-${k}">${k === 'p1p1' ? '+' : k === 'm1m1' ? '−' : k === 'loyalty' ? '◆' : ''}${v}</span>`).join('');
+    const ctr = Object.entries(c.counters).filter(([, v]) => v).map(([k, v]) => `<span class="ctr ctr-${k}">${k === 'p1p1' ? '+' : k === 'm1m1' ? '−' : k === 'loyalty' ? '◆' : k === 'defense' ? '⛨' : ''}${v}</span>`).join('');
     const sick = c.zone === 'battlefield' && cre && c.sick && !g.hasKw(c, 'haste') && c.controller === g.activePlayer() ? '<span class="sick" title="Summoning sick">z</span>' : '';
     const eq = (c.attachedTo ? '<span class="att" title="Attached">⛓</span>' : '') + (c.flags?.pairedWith && this.game?.pairOf?.(c) ? `<span class="att" title="Paired with ${h(this.game.pairOf(c).def.name)} (soulbond)">⚭</span>` : '') + (c.zone === 'battlefield' && c.flags?.ringBearer ? `<span class="ring" title="Ring-bearer — the Ring has ${c.controller?.ringLevel || 0} of 4 abilities">💍${c.controller?.ringLevel || ''}</span>` : '');
     const mkw = c.zone === 'battlefield' && c.temp?.length ? g.manualKeywords(c) : [];
@@ -513,9 +513,9 @@ export class GameView {
       case 'instant': return `<div class="prompt"><p>${h(m.msg)}</p><div class="btns">${this.emblemBtns(btn)}${btn('pass', 'Continue', 'go')}</div></div>`;
       case 'attack': {
         const opps = g.opponents(me);
-        const pws = opps.flatMap((o) => o.battlefield.filter((c) => c.def.types.includes('planeswalker') && !g.isCreature(c)));
+        const pws = opps.flatMap((o) => o.battlefield.filter((c) => c.def.types.includes('planeswalker') && !g.isCreature(c))).concat(g.allPerms().filter((c) => c.def.types.includes('battle') && g.guardOf(c) && g.guardOf(c) !== me && !g.guardOf(c).lost)); // v1.177 (fixer A): battles too, your own included
         const chips = opps.map((o) => `<button class="chip ${m.defender === o && !m.pw ? 'on' : ''}" data-def="${o.id}">${h(o.name)} <small>${lifeTxt(o.life)}</small></button>`).join('')
-          + pws.map((c) => `<button class="chip pw ${m.pw === c ? 'on' : ''}" data-def="pw:${c.id}">◆ ${h(c.def.name)} <small>${c.counters.loyalty || 0}</small></button>`).join('');
+          + pws.map((c) => `<button class="chip pw ${m.pw === c ? 'on' : ''}" data-def="pw:${c.id}">${c.def.types.includes('battle') ? '⛨' : '◆'} ${h(c.def.name)} <small>${c.def.types.includes('battle') ? `${c.counters.defense || 0} · ${h(g.guardOf(c)?.name || '')} protects it` : c.counters.loyalty || 0}</small></button>`).join('');
         const many = opps.length > 1 || pws.length;
         return `<div class="prompt"><p>Tap creatures to attack${many ? '. New attackers go at:' : ''}</p>${many ? `<div class="chips">${chips}</div>` : ''}<div class="btns">${this.coachOn() ? btn('hint', '💡', 'ghost') : ''}${btn('attackall', 'All', 'ghost')}${btn('noattack', 'No attack', 'ghost')}${btn('attack', `Attack (${m.sel.size})`, 'go')}</div></div>`;
       }
@@ -759,7 +759,7 @@ export class GameView {
     if (t.dataset.expand) { const p = this.game.players.find((x) => x.id === t.dataset.expand); if (p) this.boardSheet(p); return; }
     if (t.dataset.def) {
       if (m?.kind === 'attack') {
-        if (t.dataset.def.startsWith('pw:')) { const c = this.findCard(t.dataset.def.slice(3)); if (c) { m.pw = c; m.defender = c.controller; } }
+        if (t.dataset.def.startsWith('pw:')) { const c = this.findCard(t.dataset.def.slice(3)); if (c) { m.pw = c; m.defender = this.game.guardOf(c); } }
         else { m.defender = this.game.players.find((p) => p.id === t.dataset.def); m.pw = null; }
         this.render();
       }
@@ -781,6 +781,7 @@ export class GameView {
       const c = this.findCard(t.dataset.card);
       if (!c) return;
       if (m?.kind === 'target') { const cand = m.cands.find((x) => x.kind === 'perm' && x.perm === c); if (cand) return this.pickTarget(cand); }
+      if (m?.kind === 'attack' && c.zone === 'battlefield' && c.def.types.includes('battle') && this.game.guardOf(c) && this.game.guardOf(c) !== this.me) { m.pw = c; m.defender = this.game.guardOf(c); return this.render(); } // v1.177 (fixer A)
       if (m?.kind === 'attack' && c.controller === this.me && c.zone === 'battlefield') {
         if (this.game.canAttack(c)) { m.sel.has(c) ? m.sel.delete(c) : m.sel.set(c, { player: m.defender, pw: m.pw || null }); return this.render(); }
         if (this.game.isCreature(c)) { toast(this.cantAttackReason(c), 3500); return; }
@@ -887,7 +888,7 @@ export class GameView {
     const prots = [...kwSet].filter((k) => k.startsWith('prot:')).map((k) => (k.startsWith('prot:sub:') ? `${k[9].toUpperCase()}${k.slice(10)}s` : PROTN[k.slice(5)]));
     if (prots.length) kw.push(`protection from ${prots.join(', ')}`);
     if (kwSet.has('noabilities')) kw.push('has lost its abilities');
-    const CN = { p1p1: '+1/+1', m1m1: '−1/−1', loyalty: 'Loyalty' };
+    const CN = { p1p1: '+1/+1', m1m1: '−1/−1', loyalty: 'Loyalty', defense: 'Defense' };
     const counters = Object.entries(c.counters).filter(([, v]) => v > 0);
     const myKw = onBf ? g.manualKeywords(c) : [];
     const tokens = (d.tokenParts || []).filter((t) => t.id);
@@ -898,6 +899,7 @@ export class GameView {
         <div class="info">
           <h3>${h(d.name)} ${manaCost(d.manaCostStr)}</h3>
           <p class="type">${h(d.typeLine)}${onBf && g.isCreature(c) ? ` · <b>${g.power(c)}/${g.toughness(c)}</b>${c.damage ? ` (${c.damage} damage)` : ''}` : ''}</p>
+          ${onBf && d.types.includes('battle') ? `<p class="kw">Defense ${c.counters.defense || 0}${g.guardOf(c) ? ` · protected by ${h(g.guardOf(c) === me ? 'you' : g.guardOf(c).name)}` : ''}</p>` : ''}
           ${kw.length ? `<p class="kw">${kw.map(h).join(' · ')}</p>` : ''}
           <p class="oracle">${manaSymbols(h(d.oracle)).replace(/\n/g, '<br>')}</p>${secondHalf(d)}
           ${fromOthers.length ? `<p class="kw from-others"><b>From other cards:</b><br>${fromOthers.map((x) => `${h(x.src.def.name)}${x.src.controller !== c.controller ? ` <small>(${h(x.src.controller === me ? 'you' : x.src.controller.name)})</small>` : ''}: ${manaSymbols(h(x.text))}`).join('<br>')}</p>` : ''}

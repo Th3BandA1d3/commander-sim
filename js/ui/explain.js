@@ -184,6 +184,8 @@ const E = {
   squadTokens: () => 'create a token copy of this for each time its squad cost was paid', oppChoice: (e) => (e.act === 'destroy' ? `an opponent chooses another ${describeTarget(e.spec).replace(/^target /, '')} to destroy` : `an opponent chooses another ${describeTarget(e.spec).replace(/^target /, '')} to be dealt ${e.n} damage`),
   unlessDamage: (e) => `${explainEffect({ ...e.effect, target: e.target })}, unless its controller takes ${e.n === 'x' ? 'that much' : e.n} damage instead`, flipAgain: (e) => `destroy ${describeTarget(e.target)}, unless you pay ${e.cost.toUpperCase()} and flip again`, tuckAll: (e) => `put all ${e.what} on the bottom of their owners' libraries`,
   // v1.158
+  // ---- v1.177 (fixer A) ----
+  siegeBack: () => 'exile it, then you may cast its back face without paying its mana cost',
   exploited: () => 'it exploits that creature', damagePlayerAndBoard: (e) => `deals ${num(e.n)} damage to ${describeTarget(e.target)} and each creature${e.pw ? ' and planeswalker' : ''} they control`,
   spreadLike: (e) => `${explainEffect({ ...e.effect, target: e.target })}, and the same for every other one that ${e.by === 'color' ? 'shares a color with it' : 'has the same name'}`,
   // v1.110 (Captain America deck)
@@ -749,7 +751,7 @@ export const EVENTS = {
 
 
 
-  fought: 'fights', becameUntapped: 'becomes untapped', transformed: 'transforms', spellDmgPrevented: 'damage from your spell to an opponent is prevented', destroyedByOpp: "an opponent's spell or ability destroys it", exiledFromLG: 'one or more cards are exiled from your library or graveyard', // v1.169
+  fought: 'fights', becameUntapped: 'becomes untapped', transformed: 'transforms', defeated: 'loses its last defense counter', spellDmgPrevented: 'damage from your spell to an opponent is prevented', destroyedByOpp: "an opponent's spell or ability destroys it", exiledFromLG: 'one or more cards are exiled from your library or graveyard', // v1.169
   cardToGy: 'a card is put into a graveyard from anywhere', abilityActivated: 'an ability (mana abilities too) is activated', discarded: 'a card is discarded', surveil: 'you surveil',
 };
 export function explainTrigger(t) {
