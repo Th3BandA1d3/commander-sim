@@ -1177,6 +1177,7 @@ export class Game {
   // Pick k cards at random (discard at random, return a card at random…).
   randomPick(list, k) { const a = [...list]; shuffle(a, this.rng); return a.slice(0, Math.max(0, Math.min(k, a.length))); }
   addCounters(p, kind, n, opts = {}) {
+    if (kind === 'indestructible') kind = 'kw:indestructible'; // v1.177 (fixer B): Solphim, Mondrak, Tekuthal, Zopandrel
     if (!p || n <= 0) return 0;
     // Replacement effects that change how many counters are put (Hardened Scales, Doubling Season, Primal Vigor…).
     // The permanent's controller orders them, so the "+1"s come first and then the doublings (v1.73).
@@ -8200,7 +8201,7 @@ export class Game {
       case 'exileOwnUntil': { // Abdel Adrian
         const cands = pl.battlefield.filter((p) => p !== source && !this.isLand(p) && (!e.creNot || (this.isCreature(p) && !this.hasSubtype(p, e.creNot)))); // v1.177: Glorious Protector
         // The AI only exiles what does something again when it comes back, or a token about to be worth less than a 1/1 Soldier.
-        const picks = pl.isAI ? cands.filter((p) => !p.isCommander && !p.attachedTo && (p.isToken ? !this.isCreature(p) : p.def.triggers.some((t2) => [t2.on].flat().some((o) => o?.event === 'etb' && o.self)))) : await pl.ctrl.chooseCards(this, pl, { title: `${source?.def?.name}: exile any number of other nonland permanents until it leaves`, cards: cands, min: 0, max: cands.length, purpose: 'blink' });
+        const picks = pl.isAI ? cands.filter((p) => !p.isCommander && !p.attachedTo && (p.isToken ? !this.isCreature(p) : p.def.triggers.some((t2) => [t2.on].flat().some((o) => o?.event === 'etb' && o.self)))) : await pl.ctrl.chooseCards(this, pl, { title: `${source?.def?.name}: exile any number of ${e.creNot ? `non-${e.creNot[0].toUpperCase()}${e.creNot.slice(1)} creatures` : 'other nonland permanents'} until it leaves`, source, cards: cands, min: 0, max: cands.length, purpose: 'blink' });
         if (source?.zone !== 'battlefield') return;
         for (const p of picks || []) { await this.moveCard(p, 'exile'); if (p.zone === 'exile') { p.flags.exiledWith = source.id; p.flags.exiledUntil = source.id; } if (ctx.memo && p.zone !== 'battlefield') ctx.memo.exiled.push(p); } if (picks?.length) this.log(`${picks.map((p) => p.def.name).join(', ')} exiled until ${source.def.name} leaves.`); return;
       }
