@@ -127,6 +127,7 @@ export function explainCond(c) {
     greatestPower: 'you control the creature with the greatest power', selfPower: `this creature has power ${c.min} or more`, lastExiledType: `the exiled card was a ${c.what}`,
     oppPoison: `an opponent has ${c.min} or more poison counters`, castFromHand: 'you cast it from your hand', // v1.133
     castFromHandCrowd: `you cast it from your hand and there are ${c.min}+ other creatures on the battlefield`, thatAttackedYou: 'that player attacked you during their last turn',
+    aimColor: `the target is ${c.not ? 'not ' : ''}${(c.colors || []).join(' or ')}`, aimSub: `the target is ${c.sub || ''}`, selfEmpty: `there are no ${c.counter} counters on this`, // v1.176 (fixer A)
     gift: 'the gift was promised', oppLife: `an opponent has ${c.max} or less life`, oppGyTurn: `an opponent had ${c.min} or more cards put into their graveyard this turn`, subjectSub: `it's a ${cap(c.sub || '')} card`, plusPlaced: 'you put a +1/+1 counter on something of yours this turn', libLow: `a library has ${c.n} or fewer cards in it`, libEmpty: 'your library has no cards in it', inFightWith: `it's fighting ${(c.subs || []).map((z) => `a ${cap(z)}`).join(' or ')} in combat`, spentAtLeast: `at least ${c.n} ${c.color === 'C' ? 'colorless' : COLOR[c.color]} mana was spent to cast it`, attackPower: `you attacked with total power ${c.min} or more`, oppCount: `an opponent controls ${c.min} or more ${c.what}s`,
     lifeAboveStart: `you have at least ${c.n} life more than your starting life total`,
     uniqueName: "it doesn't share a name with another creature you control or a creature card in your graveyard",
@@ -500,6 +501,9 @@ const E = {
   tempCopy: (e) => `this card becomes a copy of ${e.fromFound ? 'the card found' : whoText(e)} until end of turn${e.addType ? ` (also an ${e.addType})` : ''}${e.keepName ? ', keeping its own name' : ''}${e.legendary ? ' and legendary' : ''}`, irmaCopy: (e) => `this card becomes a copy of ${whoText(e)} (keeping its name and this ability) and gets a +1/+1 counter`,
   tokenChoice: (e) => `create a ${(e.kinds || []).map(cap).join(' or ')} token (your choice)`, tokenPerOpp: (e) => `for each opponent, create a ${e.p}/${e.t} ${e.name} token${e.tapped ? ' tapped and attacking that player' : ''}`,
   atEnd: (e) => `${e.act === 'exile' ? 'exile' : 'sacrifice'} it at ${e.eoc ? 'end of combat' : 'the next end step'}`,
+  // ---- v1.176 (fixer A) ----
+  returnPlus: (e) => `return that card to the battlefield${e.tapped ? ' tapped' : ''} under its owner's control with a +1/+1 counter`, aimedGyGone: () => "exile that player's graveyard", aimedSacGain: () => "that player gains life equal to the creature's toughness", tapEvery: (e) => `tap all ${e.filter?.notColor || e.filter?.colorsAny ? 'matching ' : ''}creatures`, phasePrev: () => 'it phases out', vines: () => "target creature can't be targeted by your opponents this turn",
+  lastDrop: (e) => `remove one ${e.counter} counter from this; if none are left, you lose the game`, conniveX: (e) => `target creature connives${e.count ? ` X (the number of ${e.count})` : ''}`,
   // ---- v1.175 (fixer A) ----
   gainKept: (e) => `it gains ${(e.keywords || []).join(', ')}`, oliviaGift: (e) => `put a +1/+1 counter on that creature; it gains haste until end of turn and becomes a ${cap(e.sub)} too`, thatAdds: (e) => `that player adds ${(e.symbols || []).map((z) => `{${z}}`).join('')}`,
   oppDraws: () => 'an opponent draws a card', backCounter: () => 'if it comes back under your control, put a +1/+1 counter on this creature', climbFlip: (e) => `if that creature has ${e.n} or more +1/+1 counters, transform this`,
@@ -761,6 +765,7 @@ export function explainStatic(st) {
     visitation: () => 'your creature tokens are 4/4 Angels with flying and vigilance instead', stewardAbilities: () => 'your creatures have the abilities of the land cards exiled with this',
     theater: () => 'on your turn, if an opponent lost life, you may play the cards exiled with this', sanwellShield: () => 'takes no damage while your artifact creature is attacking', artEncore: () => 'artifact creature cards in your graveyard have encore', bigUncounter: (s = {}) => `your creature spells with power ${s.n} or more can't be countered`,
     cagedSun: () => 'lands that make the chosen color make one more mana of it', subLock: (s = {}) => `opponents' ${s.sub}s can't block and can't attack you`, artifactConvoke: () => 'your artifact spells have convoke',
+    groupNoUntap: () => "matching permanents don't untap during their controllers' untap steps", // v1.176 (fixer A)
     // v1.175 (fixer A)
     monarchShield: () => "while you're the monarch, damage doesn't make you lose life", gyGive: (s = {}) => `creature cards in your graveyard have ${(s.kw || '').toLowerCase()} ${s.cost || 'for their mana cost'}`,
     grantMayhem: () => 'nonland cards in your graveyard have mayhem for their mana cost',

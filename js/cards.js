@@ -524,6 +524,20 @@ rule(/^(?:you may )?gain 1 life for each of that spell's colors$/, () => ({ type
 rule(/^station ~$/, () => ({ type: 'station' }));
 // A first paragraph read as a whole, then the rest of the spell (null when the rest isn't understood).
 const withRest = (rest, first) => { const t = (rest || '').trim(); if (!t) return first; const r = parseEffectText(t); return r.effects.length && !r.unhandled.length ? [...first, ...r.effects] : null; };
+// ---- v1.176 (fixer A, part 1) ----
+rule(/^if there are no ([a-z]+) counters on ~, sacrifice it$/, (m) => ({ type: 'sacSelfNow', cond: { k: 'selfEmpty', counter: m[1] } })); // Serrated Arrows
+rule(/^(?:return it|return that card) to the battlefield( tapped)? under its owner's control with a \+1\/\+1 counter on it$/, (m) => ({ type: 'returnPlus', tapped: !!m[1] })); // Undying Malice, Feign Death
+rule(/^double the power of (target creature you control|another target creature you control) until end of turn$/, (m) => ({ type: 'doublePT', who: 'target', both: false, target: parseTarget(m[1]) })); // Mightform Harmonizer
+rule(/^put (an? [a-z ]+? counter(?:, an? [a-z ]+? counter)*),? and (an? [a-z ]+? counter) on (target creature(?: you control)?)$/, (m) => { const k = [...m[1].split(/, /), m[2]].map((z) => z.replace(/^an? /, '').replace(/ counter$/, '')); return k.every((z) => KEYWORDS.includes(z)) ? k.map((kw, i) => ({ type: 'kwCounter', kw, ...(i ? { onPrev: true } : { target: parseTarget(m[3]) }) })) : null; }); // Qarsi Revenant
+rule(/^exile each (.+?) until ~ leaves the battlefield$/, (m) => { const g = groupOf(m[1] + 's') || groupOf(m[1].replace(/^((?:non)?[a-z]+ )?(permanent|creature|artifact|enchantment)\b/, '$1$2s')); const f = groupOf(m[1].replace(/\b(permanent|creature|artifact|enchantment)\b/, '$1s')); return f && !f.of && g ? { type: 'exileAll', ...f, untilLeaves: true } : null; }); // Temporary Lockdown
+rule(/^target opponent exiles a creature they control and their graveyard$/, () => [parseOne('target opponent exiles a creature they control'), { type: 'aimedGyGone' }].flat()); // Strategic Betrayal
+rule(/^tap all ((?:non)?(?:white|blue|black|red|green) creatures|creatures you don't control|creatures)$/, (m) => { const g = groupOf(m[1]); return g && !g.of ? { type: 'tapEvery', ...g } : null; }); // Blinding Light, Ivory Giant, Riptide
+rule(/^it phases out$/, () => ({ type: 'phasePrev' })); // Slip Out the Back
+rule(/^if ~ entered this turn, (?:he|she|it) phases out$/, () => ({ type: 'phaseOut', onSelf: true, cond: { k: 'enteredSelf' } })); // Kaito Shizuki
+rule(/^if a non(white|blue|black|red|green) permanent is dealt damage this way, you sacrifice a land$/, (m) => ({ type: 'sacOwn', filter: 'land', cond: { k: 'aimColor', colors: [COLOR_WORDS[m[1]].toUpperCase()], not: true } })); // Redcap Melee
+rule(/^target creature can't be the target of spells or abilities your opponents control this turn$/, () => ({ type: 'vines', target: parseTarget('target creature') })); // Vines of Vastwood
+rule(/^(target [a-z ]+?) connives$/, (m) => { const t = parseTarget(m[1]); return t && { type: 'conniveX', count: null, target: t }; }); // Villainous Hideout
+
 // ---- v1.175 (fixer B, batch 2) ----
 rule(/^target player takes two extra turns after this one$/, () => ({ type: 'extraTurn', n: 2, target: { playersOnly: true, count: 1, types: [] } })); // Time Stretch
 rule(/^~ target nonwhite attacking creature$/, () => ({ type: 'exile', target: parseTarget('target nonwhite attacking creature') })); // Exile (the card's own name is the verb)
@@ -1728,6 +1742,12 @@ const WHOLE = [
   [/^choose a player with the most life or tied for most life\. target creature can't be blocked by creatures that player controls this turn\.?$/i, () => [{ type: 'noBlockFrom', target: parseTarget('target creature') }]], // The Black Gate
   [/^each opponent draws a card\. you draw a card for each card drawn this way\.?$/i, () => [{ type: 'oppsDrawYou' }]], // Struggle for Project Purity
   [/^(?:you may )?return a nonland permanent you own to your hand\. if you do, draw a card\.?$/i, () => [{ type: 'returnOwnDraw' }]], // Phenomenon Investigators
+  // ---- v1.176 (fixer A, part 1) ----
+  [/^(target [a-z ]+?) connives x, where x is the number of (attacking creatures|creatures that died this turn)\.?$/i, (m) => { const t = parseTarget(m[1].toLowerCase()); return t ? [{ type: 'conniveX', count: m[2].toLowerCase(), target: t }] : null; }], // Raffine, Spymaster's Vault
+  [/^remove an? ([a-z]+) counter from ~\. then if it has no \1 counters on it, you lose the game\.?$/i, (m) => [{ type: 'lastDrop', counter: m[1].toLowerCase() }]], // Archfiend of the Dross
+  [/^(~ deals \d+ damage to target .+?)\. if that permanent is an? ([a-z]+) planeswalker, you may discard a card\. if you do, draw a card\.?$/i, (m) => { const r = parseEffectText(m[1] + '.'); return r.unhandled.length ? null : [...r.effects, { type: 'loot', draw: 1, discard: 1, discardFirst: true, may: true, cond: { k: 'aimSub', sub: m[2].toLowerCase() } }]; }], // Chandra's Defeat
+  [/^choose (target .+?)\. its owner shuffles it into their library\.?$/i, (m) => { const t = parseTarget(m[1].toLowerCase()); return t ? [{ type: 'tuck', shuffle: true, target: t }] : null; }], // Unravel the Aether
+  [/^target player sacrifices a creature, then gains life equal to that creature's toughness\.?$/i, () => [...parseEffectText('Target player sacrifices a creature.').effects, { type: 'aimedSacGain' }]], // Devour Flesh
   // ---- v1.175 (fixer A, part 4) ----
   [/^other creatures you control get \+1\/\+0 until end of turn\. if that land is an? (plains|island|swamp|mountain|forest), those creatures get \+2\/\+0 until end of turn instead\.?$/i, (m) => { const f = { types: ['creature'], controller: 'you', other: true }; const c = { k: 'subjectSub', sub: m[1].toLowerCase() }; const e = (p, cond) => ({ type: 'pump', p, t: '+0', keywords: [], who: 'group', filter: f, cond }); return [e('+1', { k: 'not', c }), e('+2', c)]; }], // Guul Draz Overseer
   // ---- v1.175 (fixer A, part 3) ----
@@ -3471,6 +3491,8 @@ function countCond(c) {
   return null;
 }
 export function parseCond(c) {
+  // ---- v1.176 (fixer A) ----
+  { const am = /^that (?:target|creature|permanent|planeswalker) is (white|blue|black|red|green)(?: (?:and\/or|or) (white|blue|black|red|green))?$/.exec(c); if (am) return { k: 'aimColor', colors: [am[1], am[2]].filter(Boolean).map((z) => COLOR_WORDS[z].toUpperCase()) }; } // Lithomantic Barrage, Ray of Enfeeblement
   // ---- v1.175 (fixer A) ----
   if (/^a \+1\/\+1 counter was put on a (?:permanent|creature) under your control this turn$/.test(c)) return { k: 'plusPlaced', cre: /creature/.test(c) }; // Fairgrounds Trumpeter
   { const lm = /^a library has (twenty|\d+) or fewer cards in it$/.exec(c); if (lm) return { k: 'libLow', n: lm[1] === 'twenty' ? 20 : +lm[1] }; } // Shelldock Isle
@@ -4983,6 +5005,8 @@ function parseTriggerWhole(p) {
   if (/^at the beginning of your end step, if you gained life this turn, you may cast ~ from your graveyard$/.test(l)) return { on: [{ event: 'endstep', scope: 'you', fromGy: true }], optional: false, oncePerTurn: false, effects: [{ type: 'trudge' }], unhandled: [], text: p }; // Sproutback Trudge
   // ---- v1.175 (fixer A, part 4) ----
   if ((m = /^whenever you attack with one or more ([a-z]+?)s, draw that many cards, then discard that many cards\. you gain that much life$/.exec(l.replace(/\.$/, ''))) && isSubtype(m[1])) { const x = `@atkSub:${m[1]}`; return { ...trig({ event: 'youAttack', scope: 'you', atkWith: { scope: 'you', types: ['creature'], subtype: m[1] }, atkMin: 1 }, 'draw a card'), effects: [{ type: 'draw', n: 'x', who: 'you', xCount: x }, { type: 'loot', draw: 0, discard: 'x', discardFirst: true, xCount: x }, { type: 'gainLife', n: 'x', xCount: x }] }; } // Varina, Lich Queen
+  // ---- v1.176 (fixer A, part 1) ----
+  if ((m = /^whenever ~ becomes the target of a spell or ability you control for the first time each turn, (.+)$/.exec(l))) { const t = trig({ event: 'becameTargetAny', self: true, mySpell: true }, m[1]); if (t) t.oncePerTurn = true; return t; } // Valiant: Heartfire Hero, Emberheart Challenger
   // ---- v1.175 (fixer A, part 2) ----
   if ((m = /^whenever a permanent becomes untapped, that permanent's controller (mills .+)$/.exec(l))) return trig({ event: 'becameUntapped', scope: 'any' }, `that player ${m[1]}`); // Mesmeric Orb
   if ((m = /^whenever ~ become untapped, (.+)$/.exec(l))) return trig({ event: 'becameUntapped', self: true }, m[1].replace(/ on them$/, ' on ~')); // Tui and La
@@ -5859,6 +5883,7 @@ function parseStatic(l) {
   if ((m = /^you may pay (\w+) \{e\} rather than pay the mana cost for permanent spells you cast$/.exec(l))) return { kind: 'energyAlt', n: wordToNum(m[1], 8) }; // Nissa, Worldsoul Speaker
   if (/^if you would get one or more \{e\}, you get twice that many \{e\} instead$/.test(l)) return { kind: 'energyTwice' }; // Aether Refinery
   if ((m = /^if one or more artifact tokens would be created under your control, those tokens plus an additional (.+? tokens?(?: with .+)?) are created instead$/.exec(l))) { const e = [parseOne(`create a ${m[1]}`)].flat(); return e.length === 1 && e[0]?.type === 'token' ? { kind: 'plusArtTokens', token: e[0] } : null; } // Stridehangar Automaton
+  { const dm = /^(.+?) don't untap during their controllers' untap steps$/.exec(l); const g = dm && !/chosen/.test(dm[1]) && groupOf(dm[1]); if (g && !g.of) return { kind: 'groupNoUntap', filter: g.filter }; } // v1.176 (fixer A): Choke, Back to Basics, Crackdown
   if (/^if a nontoken creature would enter and it wasn't cast, exile it instead$/.test(l)) return { kind: 'containPriest' }; // Containment Priest
   if (/^during your turn, your opponents can't cast spells or activate abilities of artifacts, creatures, or enchantments$/.test(l)) return [{ kind: 'noOppCastMyTurn' }, { kind: 'abolisher' }]; // Grand Abolisher
   if ((m = /^equipped creature gets \+(\d+)\/\+(\d+) for each land on the battlefield with the same name as the exiled card$/.exec(l))) return { kind: 'attached', p: 0, t: 0, keywords: [], perEach: { p: +m[1], t: +m[2], count: '@exiledTwins' } }; // Strata Scythe
