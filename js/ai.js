@@ -258,6 +258,7 @@ export class AIController {
   }
 
   async chooseTargets(g, pl, spec, cands, effect, source) {
+    if (effect?.type === 'doppel') return [...cands].sort((a, b) => this.permValue(g, b.perm) - this.permValue(g, a.perm)).slice(0, spec.count); // v1.177 (fixer A): copy the best permanents, whoever controls them
     // v1.174 (fixer A): choices where "mine or theirs" isn't the question
     if (effect?.type === 'cloneLegion') { const v = (q) => q.battlefield.filter((c) => g.isCreature(c)).reduce((z, c) => z + this.defValue(g, c.def), 0); return cands.filter((c) => c.kind === 'player').sort((x, y) => v(y.player) - v(x.player)).slice(0, 1); }
     if (effect?.type === 'stageCopy') { const cs = cands.filter((c) => c.perm && c.perm !== source && c.perm.def.name !== source?.def.name && !(c.perm.controller === pl && g.isLegend(c.perm))); return (cs.filter((c) => !(c.perm.def.supertypes || []).includes('basic')).length ? cs.filter((c) => !(c.perm.def.supertypes || []).includes('basic')) : cs).slice(0, 1); }

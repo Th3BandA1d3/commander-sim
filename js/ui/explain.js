@@ -108,7 +108,7 @@ export function explainCond(c) {
     anyLostLife: `${c.opp ? 'an opponent' : 'a player'} lost ${c.min} or more life this turn`, totalPower: `creatures you control have total power ${c.min} or greater`,
     countersAmong: `there are ${c.min} or more counters among artifacts and creatures you control`,
     topIs: `the top card of your library is ${/^[aeiou]/.test(c.what || '') ? 'an' : 'a'} ${c.what}${/^(white|blue|black|red|green|colorless|multicolored)$/.test(c.what || '') ? '' : ' card'}`,
-    gyAbove: `${c.min} or more creature cards are above it in your graveyard`, thatFromMyGy: 'it came from your graveyard',
+    hasWalker: `you control a ${c.sub} planeswalker`, gyAbove: `${c.min} or more creature cards are above it in your graveyard`, thatFromMyGy: 'it came from your graveyard',
     exiledSome: 'a card was exiled this way', putSub: `you put a ${c.sub} onto the battlefield this way`, fromLibrary: 'it came from your library', enteredAny: `a ${(c.subs || []).join(' or ')} entered under your control this turn`,
     unhitSince: 'no combat damage was dealt to you since your last turn', revealedDfc: 'the revealed card is a land or has two faces', // v1.177
     noneAttackedYou: 'none of those creatures attacked you', spellMutate: 'it has mutate', // v1.162
@@ -188,6 +188,7 @@ const E = {
   unlessDamage: (e) => `${explainEffect({ ...e.effect, target: e.target })}, unless its controller takes ${e.n === 'x' ? 'that much' : e.n} damage instead`, flipAgain: (e) => `destroy ${describeTarget(e.target)}, unless you pay ${e.cost.toUpperCase()} and flip again`, tuckAll: (e) => `put all ${e.what} on the bottom of their owners' libraries`,
   // v1.158
   // ---- v1.177 (fixer A) ----
+  wrenchHand: (e) => `target player discards ${e.n} cards unless they discard a ${e.filter} card`, crumble: () => 'destroy target artifact; its controller gains life equal to its mana value', desire: () => 'shuffle, exile the top card of your library and play it this turn for free', drownBoard: () => 'tap an opponent\'s nonland permanents; they don\'t untap during their next untap step', drawBig: (e) => `draw a card for each other permanent you control with mana value ${e.min} or greater`,
   raidTop: (e) => `that player exiles the top ${e.n} cards of their library; you may play them this turn for free`, stackTop: (e) => `search for any number of ${e.sub} cards and put them on top of your library`, landRush: () => 'put lands from your hand onto the battlefield tapped, drawing a card for each', impulseFree: () => 'you may play those cards without paying their mana costs',
   fetchNames: (e) => `search for up to ${e.n} ${e.what} cards with different names and put them onto the battlefield`, demolish: () => 'destroy an artifact; if it was yours, create three 1/1 red Phyrexian Goblins', doppel: () => 'create X copies of each of X target permanents', happyEnd: () => 'with five colors, six card types and at least your starting life, you win the game',
   gyStrike: () => 'return this from your graveyard tapped and attacking with a +1/+1 counter', lateToken: () => 'create a token at the beginning of the next end step', icyManalith: () => 'create an Icy Manalith token ({T}: Add one mana of any color)', pawAura: () => 'if you cast that Aura, search for a cheaper or equal Aura with another name and attach it to this',

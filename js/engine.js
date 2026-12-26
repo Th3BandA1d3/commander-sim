@@ -979,6 +979,7 @@ export class Game {
       case 'enteredAny': return c.subs.some((sub) => this.histList('entered', { ctl: pl, what: sub }).length > 0);
       case 'gyAbove': { const g2 = source?.owner?.graveyard || []; const i = g2.indexOf(source); return i >= 0 && g2.slice(i + 1).filter((q) => q.def.isCreature).length >= c.min; } // v1.177 (fixer A)
       case 'thatFromMyGy': { const q = ctx?.subject; return !!q && (q.cameFrom === 'graveyard' ? q.owner === pl : (!q.cameFrom || q.cameFrom === 'stack') && q.castZone === 'graveyard' && q.owner === pl && q.controller === pl); }
+      case 'hasWalker': return pl.battlefield.some((q) => this.isType(q, 'planeswalker') && this.hasSubtype(q, c.sub)); // v1.177 (fixer A)
       case 'unhitSince': return pl.hitTt !== (pl.turnsTaken || 0) - 1; // v1.177 (fixer A)
       case 'revealedDfc': { const c2 = ctx?.memo?.revealed; return !!c2 && (c2.def.isLand || (['transform', 'modal_dfc', 'meld', 'reversible_card'].includes(c2.def.layout) && (c2.def.sf?.card_faces || []).length > 1)); }
       case 'noneAttackedYou': return !(this.combat?.attackers || []).some((a) => a.defender === pl && !a.pw); // v1.162
@@ -8620,6 +8621,12 @@ export class Game {
         if (ctx.memo) ctx.memo.prev = [{ perm: c, controller: c.controller, power: this.isCreature(c) ? this.power(c) : 0 }];
         this.log(`${pl.name} exerts ${c.def.name}.`); return;
       }
+      // ---- v1.177 (fixer A, part 6) ---- popular cards
+      case 'wrenchHand': for (const q of players) await this.runEffect({ type: 'discardUnless', n: e.n, filter: e.filter }, { ...ctx, controller: q, targets: [], t: [] }); return;
+      case 'crumble': { const p = perms[0]; if (!p) return; const q = p.controller; const mv = p.def.cmc || 0; await this.runEffect({ type: 'destroy', target: e.target, noRegen: true }, ctx); if (!q.lost && mv) { this.gainLife(q, mv); this.log(`${q.name} gains ${mv} life.`); } return; }
+      case 'desire': { this.shuffleLibrary(pl); const c = pl.library[pl.library.length - 1]; if (!c) return; await this.moveCard(c, 'exile'); if (c.zone !== 'exile') return; Object.assign(c.flags, { playBy: pl, playUntil: 1e9, playOnlyTurn: this.turn, playFree: true }); this.log(`${pl.name} exiles ${c.def.name} and may play it this turn without paying its mana cost.`); return; }
+      case 'drownBoard': for (const q of players) { for (const c of q.battlefield) if (!this.isLand(c)) { if (!c.tapped) { c.tapped = true; this.queueEvent('tapped', { subject: c, player: q }); } c.flags.skipUntap = true; } this.log(`${pl.name} taps ${q.name}'s nonland permanents; they don't untap next time.`); } return;
+      case 'drawBig': { const k = pl.battlefield.filter((c) => c !== source && (c.def.cmc || 0) >= e.min).length; if (k) { await this.draw(pl, k); this.log(`${pl.name} draws ${k}.`); } return; }
       // ---- v1.177 (fixer A, part 5) ---- popular cards
       case 'raidTop': { const q = ctx.that; if (!q?.library || q.lost) return; const got = []; for (let i = 0; i < e.n && q.library.length; i++) { const c = q.library[q.library.length - 1]; await this.moveCard(c, 'exile'); if (c.zone === 'exile') { Object.assign(c.flags, { playBy: pl, playUntil: 1e9, playOnlyTurn: this.turn, playFree: true }); got.push(c.def.name); } } if (got.length) this.log(`${q.name} exiles ${got.join(', ')}; ${pl.name} may play them this turn for free.`); return; }
       case 'stackTop': { const cs = pl.library.filter((c) => this.defHasSubtype(c.def, e.sub, pl)); const got = !cs.length ? [] : pl.isAI ? cs.slice(0, 6) : await pl.ctrl.chooseCards(this, pl, { title: `Search for any number of ${e.sub} cards (the first you pick will be on top)`, cards: cs, min: 0, max: cs.length, purpose: 'tutor', source }) || []; for (const c of got) this.remove(c); this.shuffleLibrary(pl); for (const c of [...got].reverse()) this.put(c, pl, 'library', true); this.log(`${pl.name} reveals ${got.map((c) => c.def.name).join(', ') || 'nothing'} and puts them on top of their library.`); return; }
@@ -8642,7 +8649,7 @@ export class Game {
       case 'markEach': for (const c of pl.battlefield) if (this.hasSubtype(c, e.sub)) this.addCounters(c, e.kind, 1); return;
       case 'wakeMay': if (source?.zone !== 'battlefield' || !(pl.isAI ? !this.isCreature(source) && this.activePlayer() === pl && this.phase === 'main1' && !source.tapped : await pl.ctrl.yesNo(this, pl, `Have ${source.def.name} become a ${e.p}/${e.t} creature until end of turn?`, source))) return; await this.runEffect({ type: 'animateSelf', p: e.p, t: e.t, subtypes: [e.sub], keywords: [] }, ctx); return;
       // ---- v1.177 (fixer A, part 4) ---- popular cards
-      case 'moonlight': this.noUncast = this.turn; this.log('Creatures that are not cast are exiled instead of entering this turn.'); return;
+      case 'moonlight': if (e.cardsOnly) this.noUncastCard = this.turn; else this.noUncast = this.turn; this.log('Creatures that are not cast are exiled instead of entering this turn.'); return;
       case 'boneRise': { const cs = this.exiledWith(source).filter((c) => c.def.isCreature); if (!cs.length) return; const [c] = pl.isAI ? [...cs].sort((a2, b2) => (b2.def.cmc || 0) - (a2.def.cmc || 0)) : cs.length === 1 ? cs : await pl.ctrl.chooseCards(this, pl, { title: 'Put which exiled creature onto the battlefield?', cards: cs, min: 1, max: 1, purpose: 'reanimate', source }); if (!c) return;
         await this.moveCard(c, 'battlefield', { controller: pl }); if (c.zone !== 'battlefield') return; this.addCounters(c, 'finality', 1); c.temp.push({ p: 0, t: 0, keywords: ['haste'], perm: true }); this.log(`${pl.name} puts ${c.def.name} onto the battlefield.`); await this.runEffect({ type: 'atEnd', act: 'sacrifice', onCreated: true }, { ...ctx, memo: { created: [c] } }); return; }
       case 'copyFresh': { this.checkAscend(pl); if (!this.condMet(pl, { k: 'cityBlessing' }, source)) return; for (const c of pl.battlefield.filter((q) => q.isToken && q.flags.enteredTurn === this.turn)) await this.runEffect({ type: 'copyToken', target: { types: ['permanent'], controller: 'you', count: 1 } }, { ...ctx, targets: [[{ kind: 'perm', perm: c }]], t: [{ kind: 'perm', perm: c }] }); return; }
@@ -9835,7 +9842,7 @@ export class Game {
 
   // v1.161: put a card onto the battlefield face down as a 2/2 (from the library, or from hand for Kozilek).
   artToken(c, pl) { if (!this._artExtra && c.def.types.includes('artifact') && pl.battlefield.some((q) => q.def.statics.some((s) => s.kind === 'plusArtTokens'))) (this._artTok ||= new Set()).add(pl.index); } // v1.172 (fixer A): Stridehangar Automaton
-  containPriest() { return this.noUncast === this.turn || this.allPerms().some((q) => q.def.statics.some((st) => st.kind === 'containPriest')); } // v1.172 (fixer A)
+  containPriest() { return this.noUncast === this.turn || this.noUncastCard === this.turn || this.allPerms().some((q) => q.def.statics.some((st) => st.kind === 'containPriest')); } // v1.172 (fixer A)
   async manifestCard(o, card) {
     if (this.containPriest()) { this.log(`${card.def.name} is exiled instead (it wasn't cast).`); this.remove(card); this.put(card, card.owner, 'exile'); return null; } // v1.172 (fixer A)
     this.remove(card); card.zone = null; this.put(card, o, 'exile'); card.flags.manifested = true;

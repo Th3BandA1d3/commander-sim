@@ -1030,6 +1030,11 @@ rule(/^you gain control of that creature for as long as it has a shield counter 
 rule(/^destroy target planeswalker that was activated this turn or tapped creature$/, () => ({ type: 'destroy', target: { types: ['creature', 'planeswalker'], controller: null, count: 1, cutShort: true } })); // Cut Short
 rule(/^the next spell you cast this turn has convoke$/, () => ({ type: 'nextConvoke' })); // Flockchaser Phantom, Wand of the Worldsoul
 rule(/^~ deals (\d+) damage to each opponent and each battle they protect$/, (m) => [{ type: 'damage', n: +m[1], who: 'eachOpponent' }, { type: 'hitGuarded', n: +m[1] }]); // Joyful Stormsculptor; v1.177: the battles too
+// ---- v1.177 (fixer A, part 6) ----
+rule(/^return each other creature you control to its owner's hand$/, () => ({ type: 'bounceAll', filter: { types: ['creature'], controller: 'you', other: true } })); // Denizen of the Deep
+rule(/^if you control a ([a-z]+) planeswalker, each opponent also discards a card$/, (m) => ({ type: 'discard', n: 'a', who: 'eachOpponent', cond: { k: 'hasWalker', sub: m[1] } })); // Liliana's Triumph
+rule(/^draw a card for each other permanent you control with mana value (\d+) or greater$/, (m) => ({ type: 'drawBig', min: +m[1] })); // Keruga, the Macrosage
+rule(/^put a stun counter on up to one target tapped creature$/, () => ({ type: 'addCounter', kind: 'stun', n: 1, target: { types: ['creature'], controller: null, count: 1, upTo: true, tapped: true } })); // Cryogen Relic
 // ---- v1.177 (fixer A, part 5) ----
 rule(/^for each of x target permanents, create x tokens that are copies of that permanent$/, () => ({ type: 'doppel', target: { types: ['permanent'], controller: null, count: 'x', upTo: false } })); // Doppelgang
 rule(/^this ability costs \{1\} less to activate for each instant and sorcery card in your graveyard$/, () => ({ type: 'abilityCostLess', forEach: 'instant or sorcery card in your graveyard' })); // Pteramander
@@ -1926,6 +1931,12 @@ const WHOLE = [
   [/^creatures you control gain first strike and trample until end of turn and can't be blocked by creature tokens this turn\.?$/i, () => [{ type: 'pump', p: '+0', t: '+0', keywords: ['first strike', 'trample', 'notokenblock'], who: 'group', filter: { types: ['creature'], controller: 'you' } }]], // Legion Loyalist
   // "You gain 5 life. You gain 10 life instead if …" is "You gain 5 life. If …, you gain 10 life instead."
   [/^([^.]+)\.\s*(?:ferocious — )?(you gain|draw|~ deals) ([^.]+?) instead if ([^.]+)\.?$/i, (m) => { const r = parseEffectText(`${m[1]}. If ${m[4]}, ${m[2].toLowerCase()} ${m[3]} instead.`); return r.unhandled.length || !r.effects.some((e) => e.insteadOfPrev) ? null : r.effects; }], // Feed the Clan
+  // ---- v1.177 (fixer A, part 6) ---- popular cards
+  [/^target player discards two cards unless they discard an? (artifact|creature|land|enchantment) card\.?$/i, (m) => [{ type: 'wrenchHand', n: 2, filter: m[1].toLowerCase(), target: { playersOnly: true, count: 1, types: [] } }]], // Wrench Mind
+  [/^until end of turn, if a nontoken creature would enter and it wasn't cast, exile it instead\.?$/i, () => [{ type: 'moonlight', cardsOnly: true }]], // Mistcaller
+  [/^destroy target artifact\. it can't be regenerated\. that artifact's controller gains life equal to its mana value\.?$/i, () => [{ type: 'crumble', target: { types: ['artifact'], controller: null, count: 1, upTo: false } }]], // Crumble
+  [/^shuffle your library\. then exile the top card of your library\. until end of turn, you may play that card without paying its mana cost\.?$/i, () => [{ type: 'desire' }]], // Mind's Desire
+  [/^tap all nonland permanents target opponent controls\. they don't untap during their controller's next untap step\.?$/i, () => [{ type: 'drownBoard', target: { playersOnly: true, opponentOnly: true, count: 1, types: [] } }]], // Kiora Bests the Sea God
   // ---- v1.177 (fixer A, part 5) ---- popular cards
   [/^create an? ([^."]+? creature token[^."]*?) at the beginning of the next end step\.?$/i, (m) => { const e = parseEffectText(`Create a ${m[1]}.`); return e.effects.length === 1 && !e.unhandled.length && e.effects[0].type === 'token' ? [{ type: 'lateToken', token: e.effects[0] }] : null; }], // Rukh Egg
   [/^~ deals 1 damage to any target, 2 damage to another target, and 3 damage to a third target\.?$/i, () => [1, 2, 3].map((n) => ({ type: 'damage', n, target: { types: ['creature', 'planeswalker', 'battle'], controller: null, any: true, players: true, count: 1, upTo: false, ...(n > 1 ? { notChosen: true } : {}) } }))], // Cone of Flame
