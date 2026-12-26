@@ -8952,6 +8952,9 @@ if (haveRD) {
     [g, a, b] = start(); const m = await onField(g, a, bear('M')); const v = await onField(g, b, bear('V', '6', '6')); await casts(g, a, 'Clone Legion'); assert.equal(named(a, 'V').length, 1); await casts(g, a, 'Silence the Believers'); assert.ok(m.zone === 'battlefield' && v.zone === 'exile'); const v2 = await onField(g, b, bear('V2', '7', '7'));
     for (const [n, want] of [["Thespian's Stage", 'Wd'], ['Omnibian', 'V2']]) { const s = await onField(g, a, R(n)); await onField(g, b, card('Wd', 'Land', '{T}: Add {B}.')); s.sick = false; const e = s.def.activated[0].effects[0]; const got = await a.ctrl.chooseTargets(g, a, e.target, g.legalTargets(e.target, a, s), e, s); assert.equal(got[0].perm.def.name, want); } assert.ok(v2);
   });
+  await test('v1.174 "… instead" never does both, even when the first half makes the condition true', async () => {
+    const [g, a] = start(); await onField(g, a, card('A1', 'Artifact', '')); await onField(g, a, card('A2', 'Artifact', '')); const fx = parseEffectText('Create a 1/1 colorless Thopter artifact creature token with flying. If you control three or more artifacts, create four of those tokens instead.'); assert.deepEqual(fx.unhandled, []); const go = () => g.runEffects(fx.effects, { source: a.battlefield[0], controller: a, targets: [] }); await go(); assert.equal(a.battlefield.length, 3); await go(); assert.equal(a.battlefield.length, 7);
+  });
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

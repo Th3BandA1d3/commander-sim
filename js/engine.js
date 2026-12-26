@@ -4872,6 +4872,8 @@ export class Game {
       // v1.153: "Create a 3/3 Monster token, then put three +1/+1 counters on it." — "it" is the token just made.
       if (effects[i].onPrev && effects[i - 1]?.type === 'token' && memo.tokStep?.i === i - 1 && memo.tokStep.list.length) { memo.before = memo.prev; memo.prev = memo.tokStep.list.filter((c) => c.zone === 'battlefield').map((c) => ({ perm: c, controller: c.controller, power: this.isCreature(c) ? this.power(c) : 0 })); }
       const d0 = this.dmgSeq || 0; const c0 = memo.created?.length || 0;
+      if (effects[i].insteadOfPrev && memo.altDone === i) continue; // v1.174: "create two …; if …, create five instead" — the first one happened, so never both
+      if (effects[i + 1]?.insteadOfPrev && effects[i].cond?.k === 'not' && this.condMet(ctx.controller, effects[i].cond, ctx.source, ctx.x || 0, { ...ctx, memo })) memo.altDone = i + 1;
       this.effSeq = this.effCount = (this.effCount || 0) + 1;
       let stop; try { stop = await this.runEffect(effects[i], { ...ctx, t, tAll: ctx.chosenAll?.[i], memo, ...(memo.that ? { that: memo.that } : {}) }); } finally { this.effSeq = outerSeq; }
       if (this._artTok?.size) { const who = [...this._artTok]; this._artTok.clear(); this._artExtra = true; // v1.172 (fixer A): Stridehangar Automaton — artifact tokens this effect made
