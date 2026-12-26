@@ -4345,7 +4345,7 @@ export class Game {
       const ch = await this.chooseForEffects(pl, item.chosen.effects, copyCard, item.x);
       if (ch) { this.stack.push({ id: uid('s'), kind: 'spell', card: copyCard, controller: pl, x: item.x, chosen: ch, isCopy: true }); this.queueEvent('copySpell', { player: pl, subject: copyCard }); this.log(`Unbound Flourishing copies ${def.name}.`); }
     }
-    this.log(`${pl.name} casts ${def.name}${x ? ` (X=${x})` : ''}${this.describeTargets(chosen.targets)}.`, 'cast');
+    this.log(`${pl.name} casts ${def.name}${card.def?.sf?.prototyped ? ` as a prototype (${card.def.power}/${card.def.toughness})` : ''}${x ? ` (X=${x})` : ''}${this.describeTargets(chosen.targets)}.`, 'cast');
     this.io.update();
     await this.io.fx?.('cast', { card, player: pl });
     await this.fireTriggers('cast', { player: pl, subject: card, fromHand, fromGy: fromGyCast, castRec, spentN: item.spent.length, spellX: item.x || 0 }); // spellX: "When you cast this spell … X" (Old Stickfingers)
