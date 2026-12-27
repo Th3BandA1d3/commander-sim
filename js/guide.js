@@ -246,10 +246,10 @@ export const GUIDE = [
     html: `<ul>
       <li><b>Get online:</b> pick a player name and tap <b>Go online</b>.</li>
       <li><b>Add friends:</b> search for their name and tap ☆. A green dot means they're online now; tap <b>Invite</b> to ask them to play.</li>
-      <li><b>Or use a code:</b> both players pick a deck. One taps <b>Host a game</b> and sends the 5-letter code or invite link. The other taps <b>Join a game</b> and enters it.</li>
-      <li><b>Computer players:</b> the host can add 1 or 2, or it can be just the two of you.</li>
-      <li><b>Host, keep the app open.</b> The game runs on the host's phone. If anyone loses connection, a computer player takes their seat.</li>
-      <li><b>Can't connect?</b> Both phones need the same app version. Close the app fully and open it again to update.</li>
+      <li><b>Or use a code:</b> everyone picks a deck. One player taps <b>Host a game</b> and sends the 5-letter code or invite link. Up to three others tap <b>Join a game</b> and enter it.</li>
+      <li><b>Computer players:</b> if fewer than four people join, the host decides whether computer players fill the open seats.</li>
+      <li><b>Host, keep the app open.</b> The game runs on the host's phone. If someone loses connection, their seat waits for them, or the host can let a computer player take over until they're back.</li>
+      <li><b>Can't connect?</b> All phones need the same app version. Close the app fully and open it again to update.</li>
     </ul>`,
   },
   {

@@ -43,13 +43,13 @@ export class GameView {
   constructor(root, { players, snapshot: snap, settings, deckId, onExit, onRematch, guide, watch, onWatchAgain, online, gauntlet, tutorial }) {
     this.tutorial = tutorial || null; this.tutWhy = false; // guided Learn tutorial (js/tutorial.js)
     this.gauntlet = gauntlet || null;
-    this.online = online || null; // { role: 'host' | 'guest', link, ... } for a game between two phones
+    this.online = online || null; // { role: 'host' | 'guest', link, ... } for a game between 2 to 4 phones
     this.guide = guide || null;
     // Watch mode: 2 to 4 AIs play while you spectate. mode 'paced' (auto, pausable) or 'step' (Next before every decision).
     this.watch = watch ? { mode: watch.mode || 'paced', speed: watch.speed || 900, showHands: watch.showHands !== false, paused: false, pending: null, next: null } : null;
     this.onWatchAgain = onWatchAgain;
     this.root = root; this.settings = settings; this.onRematch = onRematch; this.deckId = deckId; this.skipCards = new Set();
-    this.onExit = () => { if (this.online) { this.online.link.send({ t: 'bye' }); setTimeout(() => this.online.link.close(), 300); } this.destroy(); onExit(); };
+    this.onExit = () => { for (const l of this.netLinks()) { l.send({ t: 'bye' }); setTimeout(() => l.close(), 300); } this.destroy(); onExit(); };
     this.mode = null; this.logOpen = false; this.pending = false; this.expanded = new Set();
     this.zoom = null; // null: whole table; a player id: zoomed into that player's board
     this.anim = new Map(); this.fxPrev = null; this.rects = new Map(); this.htmlCache = new Map();
@@ -62,7 +62,7 @@ export class GameView {
       pace: async (pl) => { this.beat(); if (this.dead) await new Promise(() => {}); if (this.watch) { this.queueRender(); if (this.watch.mode === 'paced') await this.watchWait(this.watch.speed * 0.5); else await sleep(40); return; } if (pl?.isAI) { this.queueRender(); await sleep(this.settings.aiSpeed); } },
       assist: (info) => { if (info.player?.ctrl?.remote) return info.player.ctrl.assist(info); for (const t of info.texts || []) recordFound({ card: info.source?.def?.name, text: t, oracle: info.source?.def?.oracle, typeLine: info.source?.def?.typeLine, where: 'game' }); return this.human.assist(info); },
       noteUnhandled: (card, texts) => { for (const t of texts) recordFound({ card: card.def.name, text: t, oracle: card.def.oracle, typeLine: card.def.typeLine, where: 'game' }); },
-      gameOver: (w) => { if (this.online) clearPvp(); else clearSave(); if (this.online?.role === 'host') this.online.link.send({ t: 'over', w: w ? w.index : null, snap: this.netSnap() }); this.gameOver(w); },
+      gameOver: (w) => { if (this.online) clearPvp(); else clearSave(); if (this.online?.role === 'host') this.toGuests((c) => ({ t: 'over', w: w ? w.index : null, snap: this.netSnap(c) })); this.gameOver(w); },
       checkpoint: (g) => this.autosave(g),
       fx: (type, data) => this.playFx(type, data),
       shuffled: (pl) => this.shuffleFx(pl),
@@ -77,7 +77,7 @@ export class GameView {
       applyNetSnapshot(this.game, online.snap, this.defCache);
       const idle = new AIController('normal'); this.game.players.forEach((p) => { p.ctrl = p.index === online.seat ? this.human : idle; });
     } else if (snap) {
-      this.game = gameFromSnapshot(snap, { io, makeCtrl: (sp, i) => (online?.remote && i === online.seat ? online.remote : sp.isAI ? new AIController(sp.diff || 'normal', sp.style) : this.human) });
+      this.game = gameFromSnapshot(snap, { io, makeCtrl: (sp, i) => (online?.remotes?.[i] ? online.remotes[i] : sp.isAI ? new AIController(sp.diff || 'normal', sp.style) : this.human) });
       this.resumed = true;
     } else {
       const sleeves = Object.values(SLEEVES).filter((c) => c !== SLEEVES[settings.sleeve]);
@@ -102,10 +102,9 @@ export class GameView {
   // ---------- online play ----------
   bindOnline() {
     const o = this.online; const L = o.link;
-    o.known ||= new Set();
     if (o.role === 'host') {
       o.code ||= readPvp()?.code;
-      this.bindHostLink(L);
+      for (const p of this.guestSeats()) if (p.ctrl.link) this.bindHostLink(p.ctrl.link, p);
       return;
     }
     this.saveGuestDuel();
@@ -126,15 +125,20 @@ export class GameView {
     L.on('close', () => { if (!this.dead && !this.game.over && !this.me.lost) { toast('Lost the host. Your duel is saved: tap "Rejoin duel" when they\'re back.', 7000); this.queueRender(); } });
   }
   // ---------- saved duels (v1.120) ----------
-  guestSeat() { return this.game.players.find((p) => p.ctrl?.remote); }
-  // Host: listen to the guest's connection (the first one, or a new one after they rejoin).
-  bindHostLink(L) {
-    const guest = this.guestSeat();
-    L.on('diff', (m) => { if (this.online.link !== L) return; try { applyBoardDiff(this.game, m.d); } catch (e) { console.error(e); } this.queueRender(); });
+  // Host: the seats played on other phones (up to 3, v1.190), and the ones still in the game whose player is gone.
+  guestSeats() { return this.online?.role === 'host' ? this.game.players.filter((p) => p.ctrl?.remote) : []; }
+  awaySeats() { return this.guestSeats().filter((p) => !p.lost && p.ctrl.away); }
+  // Every open connection this phone has: the host's guests, or a guest's host.
+  netLinks() { return !this.online ? [] : this.online.role === 'host' ? this.guestSeats().map((p) => p.ctrl.link).filter(Boolean) : [this.online.link]; }
+  // Host: send each connected guest its own message (make gets that guest's controller).
+  toGuests(make) { for (const p of this.guestSeats()) { const c = p.ctrl; if (!c.away && c.link?.open) c.link.send(make(c)); } }
+  // Host: listen to one guest's connection (the first one, or a new one after they rejoin).
+  bindHostLink(L, guest) {
+    L.on('diff', (m) => { if (guest.ctrl.link !== L) return; try { applyBoardDiff(this.game, m.d); } catch (e) { console.error(e); } this.queueRender(); });
     L.on('concede', async () => { if (guest && !guest.lost) { await this.game.eliminate(guest, 'conceded'); await this.game.checkSBA(); this.queueRender(); } });
     L.on('bye', () => { L.leftOnPurpose = true; });
     L.on('close', () => {
-      if (this.online.link !== L || this.dead || this.game.over || !guest || guest.lost) return;
+      if (guest.ctrl.link !== L || this.dead || this.game.over || guest.lost) return;
       toast(`${guest.name} disconnected. Waiting for them to rejoin…`, 5000);
       this.game.log(`${guest.name} disconnected. Their seat waits for them (or let an AI play it).`, 'warn');
       this.autosave(this.game, true); this.queueRender();
@@ -145,14 +149,16 @@ export class GameView {
     const refuse = (msg) => { link.send({ t: 'refuse', msg }); setTimeout(() => link.close(), 500); };
     link.on('hello', () => refuse('This game has already started.'));
     link.on('rejoin', (m) => {
-      const guest = this.guestSeat(); const same = (a) => String(a || '').trim().toLowerCase();
-      if (this.dead || this.game.over || !guest || guest.lost) return refuse('That duel has ended.');
+      const nm = (a) => String(a || '').trim().toLowerCase(); const seats = this.guestSeats();
+      const guest = seats.find((p) => p.index === m.seat && nm(p.name) === nm(m.name)) || seats.find((p) => nm(p.name) === nm(m.name));
+      if (this.dead || this.game.over || !seats.some((p) => !p.lost)) return refuse('That duel has ended.');
       if (m.v !== APP_VERSION) return refuse(`Your app is ${m.v} but the host has ${APP_VERSION}. Close the app completely and open it again to update, then rejoin.`);
-      if (same(m.name) !== same(guest.name)) return refuse(`This duel is waiting for ${guest.name}.`);
-      this.online.link = link; this.online.known = new Set();
+      if (!guest) return refuse(`This game is waiting for ${seats.filter((p) => !p.lost).map((p) => p.name).join(' or ')}.`);
+      if (guest.lost) return refuse('You are out of that game, so it has ended for you.');
+      guest.ctrl.known = new Set();
       { const look = cleanLook(m.look, Object.keys(MATS)); if (look.mat) guest.mat = look.mat; if (look.sleeve) guest.sleeve = look.sleeve; }
-      link.send({ t: 'start', seat: guest.index, snap: this.netSnap(), rejoin: true });
-      this.bindHostLink(link);
+      link.send({ t: 'start', seat: guest.index, snap: this.netSnap(guest.ctrl), rejoin: true });
+      this.bindHostLink(link, guest);
       guest.ctrl.setLink(link); // asks again whatever was waiting for them
       toast(`${guest.name} is back!`); this.game.log(`${guest.name} rejoined the duel.`);
       this.queueRender();
@@ -164,7 +170,7 @@ export class GameView {
     const host = this.game.players.find((p) => p !== this.me && !p.isAI) || this.game.players[0];
     writePvp({ role: 'guest', code: o.code, seat: o.seat, name: this.me.name, hostName: host.name, deckId: this.deckId, ...this.meta() });
   }
-  netSnap() { return netSnapshot(this.game, this.online.known); }
+  netSnap(ctrl) { return netSnapshot(this.game, ctrl.known); }
   applySnap(snap, force) {
     if (!snap || this.dead) return;
     if (!force && (this.mode || this.ptr || document.querySelector('.sheet-wrap'))) { this.pendingSnap = snap; return; }
@@ -188,7 +194,7 @@ export class GameView {
     this.netT = setTimeout(() => {
       this.netT = null; if (this.dead) return;
       const o = this.online;
-      if (o.role === 'host') { if (o.link.open) o.link.send({ t: 'snap', snap: this.netSnap() }); return; }
+      if (o.role === 'host') { this.toGuests((c) => ({ t: 'snap', snap: this.netSnap(c) })); return; }
       this.netFlush();
       if (this.pendingSnap && !this.mode && !this.ptr && !document.querySelector('.sheet-wrap')) this.applySnap(this.pendingSnap);
       else if (this.pendingSnap) this.netTick();
@@ -281,7 +287,7 @@ export class GameView {
   writeSlot() {
     if (!this.saveSnap || this.game.over) return;
     const o = this.online;
-    if (o?.role === 'host') { const gs = this.guestSeat(); if (gs && !gs.lost && o.code) writePvp({ role: 'host', code: o.code, seat: gs.index, guestName: gs.name, deckId: this.deckId, meta: this.saveSnap.meta, snap: this.saveSnap }); else clearPvp(); return; }
+    if (o?.role === 'host') { const all = this.guestSeats(); const still = all.filter((p) => !p.lost); if (still.length && o.code) writePvp({ role: 'host', code: o.code, seats: all.map((p) => p.index), guestNames: still.map((p) => p.name), guestName: still.map((p) => p.name).join(' & '), deckId: this.deckId, meta: this.saveSnap.meta, snap: this.saveSnap }); else clearPvp(); return; }
     writeSave(this.saveSnap);
   }
   // Save the exact current state when it is safe (your main phase, nothing on the stack);
@@ -495,9 +501,9 @@ export class GameView {
     const opp = g.activePlayer() !== me;
     if (g.over) return `<div class="prompt"><p>${g.winner ? (g.winner === me ? 'You win!' : h(g.winner.name) + ' wins!') : 'Draw.'}</p><button class="btn" data-ui="gameover">Results</button></div>`;
     const waitFor = this.online?.role === 'host' && g.players.find((p) => p.ctrl?.remote && p.ctrl.waiting.size);
-    const gs = this.online?.role === 'host' ? this.guestSeat() : null;
-    if (!m && gs && !gs.lost && gs.ctrl.away && !gs.ctrl.ai) return `<div class="prompt warn"><p><b>${h(gs.name)}</b> disconnected. Waiting for them to rejoin${this.online.code ? ` (code <b>${h(this.online.code)}</b>)` : ''}…</p><div class="btns"><button class="btn ghost" data-ui="duelai">Let an AI play them</button><button class="btn go" data-ui="duelleave">Save &amp; leave</button></div></div>`;
-    if (!m && gs && !gs.lost && gs.ctrl.away && gs.ctrl.ai) return `<div class="prompt warn"><p>${h(gs.name)} disconnected — an AI plays their seat until they rejoin.</p></div>`;
+    const away = this.awaySeats(); const gs = away.find((p) => !p.ctrl.ai) || away[0];
+    if (!m && gs && !gs.ctrl.ai) return `<div class="prompt warn"><p><b>${h(gs.name)}</b> disconnected. Waiting for them to rejoin${this.online.code ? ` (code <b>${h(this.online.code)}</b>)` : ''}…</p><div class="btns"><button class="btn ghost" data-ui="duelai" data-seat-i="${gs.index}">Let an AI play them</button><button class="btn go" data-ui="duelleave">Save &amp; leave</button></div></div>`;
+    if (!m && gs && waitFor == null && opp && g.activePlayer() === gs) return `<div class="prompt warn"><p>${h(gs.name)} disconnected — an AI plays their seat until they rejoin.</p></div>`;
     if (!m && this.online?.role === 'guest' && this.online.link.closed) return `<div class="prompt warn"><p>Lost the connection to the host. Your duel is saved.</p><div class="btns"><button class="btn ghost" data-ui="duelleave">Leave</button><button class="btn go" data-ui="duelrejoin">Rejoin</button></div></div>`;
     if (!m && waitFor) return `<div class="prompt quiet"><p>Waiting for <b>${h(waitFor.name)}</b>…</p></div>`;
     if (!m && this.stuck) return `<div class="prompt warn"><p><b>The game seems stuck.</b> Nothing has happened for a while.</p><div class="btns"><button class="btn ghost" data-ui="menu">Menu</button><button class="btn go" data-ui="unstick">⚡ Unstick</button></div></div>`;
@@ -697,7 +703,7 @@ export class GameView {
   // blocks the game. Off with Settings → Shuffle animation, with Animations off, or with reduced motion.
   shuffleFx(pl) {
     const o = this.online;
-    if (o?.role === 'host' && o.link?.open) { try { o.link.send({ t: 'fx', k: 'shuffle', p: pl.index }); } catch { /* offline */ } }
+    if (o?.role === 'host' && pl) { try { this.toGuests(() => ({ t: 'fx', k: 'shuffle', p: pl.index })); } catch { /* offline */ } }
     if (this.dead || !fx.fxOn() || this.settings.shuffleAnim === false || !pl) return;
     const now = performance.now(); this.shufAt ||= new Map();
     if (now - (this.shufAt.get(pl.id) ?? -1e9) < 1500) return;
@@ -844,7 +850,7 @@ export class GameView {
     switch (id) {
       case 'menu': return this.menuSheet();
       case 'unstick': return this.unstickSheet();
-      case 'duelai': { const gs = this.guestSeat(); if (gs) { gs.ctrl.letAI(); this.game.log(`An AI plays ${gs.name}'s seat until they rejoin.`, 'warn'); } return this.render(); }
+      case 'duelai': { const gs = this.game.players[+el?.dataset?.seatI]; if (gs?.ctrl?.away) { gs.ctrl.letAI(); this.game.log(`An AI plays ${gs.name}'s seat until they rejoin.`, 'warn'); } return this.render(); }
       case 'duelleave': return this.onExit();
       case 'duelrejoin': { const rec = readPvp(); this.onExit(); if (rec) document.dispatchEvent(new CustomEvent('duelrejoin', { detail: rec })); return; }
       case 'undo': return this.doUndo();

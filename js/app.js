@@ -2,7 +2,7 @@
 import { ACHIEVEMENTS, unlocked } from './achievements.js';
 import { STARTERS, starterByKey, loadStarterDeck } from './starters.js';
 import { devOn, devUnlocked, lockDev, checkDevCode, recordFound, APP_VERSION } from './devfixes.js';
-import { hostRoom, joinRoom, newCode, cleanCode, RemoteController, deadLink } from './net.js';
+import { hostRoom, joinRoom, newCode, cleanCode, RemoteController } from './net.js';
 import { readFriends, writeFriends, addFriend, removeFriend, isFriend, isActive, agoText, sortPlayers, startFriends, friendsNet, cleanName as cleanPlayerName } from './friends.js';
 import { reportIssue, flags, reportSettingsHtml, bindReportSettings, importFromHash, COMMUNITY_URL } from './ui/report.js';
 import { devScreen, devUnlock } from './ui/devui.js';
@@ -159,7 +159,7 @@ function home() {
     <div class="tiles">
       ${tile('learn', '🎓', 'Learn', 'starter decks &amp; guides', 'learnbtn')}
       ${tile('gauntlet', '🏆', 'Gauntlet', run && !run.over ? `round ${run.round + 1} of ${LADDER.length}` : 'climb a ladder of precons')}
-      ${tile('online', '🌐', 'Play a friend', 'online · with or without AI')}
+      ${tile('online', '🌐', 'Play friends', 'online · 2 to 4 players')}
       ${tile('watch', '👀', 'Watch', '2 to 4 AIs play each other')}
     </div>
     <h3 class="sub">Your stuff</h3>
@@ -206,6 +206,8 @@ function okToReplaceDuel() {
   if (!confirm(`You have a saved duel vs ${pv.role === 'host' ? pv.guestName : pv.hostName} (${duelLine(pv.meta)}). Only one online duel can be saved: a new one replaces it. Start a new one anyway?`)) return false;
   clearPvp(); return true;
 }
+// Host: the controller for one guest's seat. holder.view is filled in once the board exists.
+const remoteFor = (link, holder) => new RemoteController(link, { game: () => holder.view.game, onSnap: (c) => holder.view.netSnap(c), onChange: () => holder.view?.queueRender() });
 // Host: reopen the duel on the same game code and wait for the other player to rejoin.
 async function resumeDuel(rec) {
   closeOnline();
@@ -222,9 +224,10 @@ async function resumeDuel(rec) {
   if (!peer) { b.close(); toast('Couldn\'t reopen the duel yet. Try again in a minute.', 6000); return; }
   b.close(); app.innerHTML = '';
   try {
-    const remote = new RemoteController(null, { game: () => holder.view.game, onSnap: () => holder.view.netSnap(), onChange: () => holder.view?.queueRender() });
+    const remotes = {}; // seat → that guest's controller (saves from before v1.190 have one seat)
+    for (const i of rec.seats || [rec.seat]) remotes[i] = remoteFor(null, holder);
     const leave = () => { try { peer.destroy(); } catch { /* ignore */ } };
-    const view = holder.view = new GameView(app, { snapshot: rec.snap, settings, deckId: rec.deckId, online: { role: 'host', link: deadLink(), peer, code: rec.code, seat: rec.seat, remote }, onExit: () => { leave(); go('home'); }, onRematch: () => { leave(); go('online'); } });
+    const view = holder.view = new GameView(app, { snapshot: rec.snap, settings, deckId: rec.deckId, online: { role: 'host', peer, code: rec.code, remotes }, onExit: () => { leave(); go('home'); }, onRematch: () => { leave(); go('online'); } });
     setActive(view);
     view.start();
     toast(`Waiting for ${rec.guestName} to rejoin. Code: ${rec.code}`, 6000);
@@ -235,8 +238,8 @@ async function resumeDuel(rec) {
 async function inviteBack(rec) {
   try {
     const net = friendsNet(); if (!net) return;
-    const p = (friendsCache.list || []).find((x) => String(x.name).trim().toLowerCase() === String(rec.guestName).trim().toLowerCase() && isActive(x));
-    if (p) { await net.invite(p.pk, rec.code); toast(`Invite sent to ${p.name}`); }
+    const low = (s) => String(s).trim().toLowerCase();
+    for (const nm of rec.guestNames || [rec.guestName]) { const p = (friendsCache.list || []).find((x) => low(x.name) === low(nm) && isActive(x)); if (p) { await net.invite(p.pk, rec.code); toast(`Invite sent to ${p.name}`); } }
   } catch { /* they can still rejoin from Home */ }
 }
 // Guest: connect to the host's code again and take our seat back.
@@ -245,7 +248,7 @@ async function rejoinDuel(rec) {
   const b = busy(`Looking for ${rec.hostName}'s duel…`);
   let link;
   try { link = await joinRoom(rec.code); } catch { b.close(); toast(`${rec.hostName} hasn't reopened the duel yet. Ask them to tap "Resume duel" on Home, then try again.`, 7000); return; }
-  link.send({ t: 'rejoin', look: myLook(settings, SLEEVES), name: rec.name, v: APP_VERSION });
+  link.send({ t: 'rejoin', seat: rec.seat, look: myLook(settings, SLEEVES), name: rec.name, v: APP_VERSION });
   const tm = setTimeout(() => { b.close(); link.close(); toast('The host didn\'t answer. Try again in a moment.', 6000); }, 15000);
   link.on('refuse', (m) => { clearTimeout(tm); b.close(); link.close(); toast(m.msg, 7000); if (/ended/.test(m.msg)) { clearPvp(); if (!active) go('home'); } });
   link.on('start', (m) => {
@@ -1633,9 +1636,13 @@ async function bootFriends() {
 
 // ---------- play with a friend (online) ----------
 let online = null; // { role, code, peer, link, guest, ... } while on the lobby screen
-function closeOnline() { for (const pk of online?.invited?.keys() || []) friendsNet()?.cancelInvite(pk).catch(() => {}); try { online?.link?.close(); } catch { /* ignore */ } try { online?.peer?.destroy(); } catch { /* ignore */ } online = null; }
+function closeOnline() { for (const pk of online?.invited?.keys() || []) friendsNet()?.cancelInvite(pk).catch(() => {}); for (const l of [online?.link, ...(online?.guests || []).map((x) => x.link)]) try { l?.close(); } catch { /* ignore */ } try { online?.peer?.destroy(); } catch { /* ignore */ } online = null; }
 const deckPick = (sel) => { const ds = listDecks(); return `<select name="deck">${ds.map((d) => `<option value="${h(d.id)}" ${sel === d.id ? 'selected' : ''}>${h(d.title)}</option>`).join('')}<option value="random" ${sel === 'random' || !ds.length ? 'selected' : ''}>Random precon</option></select>`; };
 const onlineDeck = (id) => { if (id === 'random') return null; const d = getDeck(id); return d ? { title: d.title, commanders: d.commanders, cards: d.cards } : null; };
+// v1.190: up to 4 people. A person joining always takes a seat before an AI does.
+const MAX_GUESTS = 3;
+const lobbyAis = (o) => Math.min(onlineView.st.ais, MAX_GUESTS - o.guests.length);
+const lobbySeats = (players = [], ais = 0) => `<ul class="lobbyseats">${Array.from({ length: 4 }, (_, i) => { const p = players[i]; const ai = !p && i < players.length + ais; return `<li class="${p ? '' : ai ? 'ai' : 'open'}" style="--seat:${SEAT_COLORS[i]}"><b>${p ? h(p.name) : ai ? `AI ${i - players.length + 1}` : 'Open seat'}</b><small>${p ? h(p.deck || '') : ai ? 'computer player' : ''}</small></li>`; }).join('')}</ul>`;
 function onlineView(arg) {
   closeOnline();
   const st = (onlineView.st ||= { deck: listDecks()[0]?.id || 'random', ais: 0, diff: 'normal' });
@@ -1643,13 +1650,13 @@ function onlineView(arg) {
   const inv = arg && typeof arg === 'object' ? arg : null;
   const code0 = cleanCode(inv ? inv.join : arg || (/[#&]join=([A-Za-z0-9]+)/.exec(location.hash) || [])[1]);
   if (code0) history.replaceState(null, '', location.pathname + location.search);
-  screen('Play with a friend', `
-    <p class="hint">Play on two phones over the internet — just the two of you (PvP), or both of you against AI opponents too. One phone hosts and runs the game; the other joins with a code. Each of you plays your own deck.</p>
+  screen('Play with friends', `
+    <p class="hint">Play with 2 to 4 people over the internet, each on their own phone with their own deck. One phone hosts and runs the game; the others join with a code. If seats are left over, the host decides whether AI players fill them.</p>
     <label class="field">Your name<input name="name" value="${h(settings.name === 'You' ? '' : settings.name || '')}" placeholder="Your name"></label>
     <label class="field">Your deck${deckPick(st.deck)}</label>
     <div class="seg two"><button class="btn ${code0 ? 'ghost' : 'go'}" data-k="host">Host a game</button><button class="btn ${code0 ? 'go' : 'ghost'}" data-k="join">Join a game</button></div>
     <div class="online-body"></div>
-    <p class="hint">Both phones need the same app version (${APP_VERSION}). Works best on Wi-Fi; some mobile networks block direct connections between phones. The game runs on the host's phone, so the host should keep the app open.</p>`);
+    <p class="hint">All phones need the same app version (${APP_VERSION}). Works best on Wi-Fi; some mobile networks block direct connections between phones. The game runs on the host's phone, so the host should keep the app open.</p>`);
   const body = $('.online-body');
   const nameOf = () => { const v = $('[name=name]').value.trim(); if (v) { settings = { ...settings, name: v }; saveSettings(settings); } return v || (settings.name !== 'You' && settings.name) || 'Player'; };
   $('[name=deck]').onchange = (e) => { st.deck = e.target.value; };
@@ -1666,7 +1673,7 @@ function onlineView(arg) {
         const link = await joinRoom(code); online = { role: 'guest', link, code };
         link.send({ t: 'hello', name: nameOf(), deck: onlineDeck(st.deck), deckTitle: st.deck === 'random' ? 'Random precon' : getDeck(st.deck)?.title, look: myLook(settings, SLEEVES), v: APP_VERSION });
         stEl.innerHTML = `<b>Connected!</b> Waiting for the host to start…`;
-        link.on('lobby', (m) => { stEl.innerHTML = `<b>Connected to ${h(m.host)}.</b> ${m.ais ? `${m.ais} AI opponent${m.ais > 1 ? 's' : ''} · ` : 'Just the two of you · '}waiting for the host to start…`; });
+        link.on('lobby', (m) => { stEl.innerHTML = `<b>Connected to ${h(m.host)}.</b> Waiting for the host to start…${lobbySeats(m.players, m.ais)}`; });
         link.on('refuse', (m) => { toast(m.msg, 7000); stEl.textContent = m.msg; });
         link.on('loading', (m) => { stEl.textContent = m.msg; });
         link.on('start', (m) => {
@@ -1684,30 +1691,39 @@ function onlineView(arg) {
     const code = newCode();
     body.innerHTML = `<p class="status hint">Opening a game…</p>`;
     try {
-      const o = online = { role: 'host', code, guest: null, invited: new Map() };
+      const o = online = { role: 'host', code, guests: [], invited: new Map() };
+      const tellLobby = () => { for (const x of o.guests) x.link.send({ t: 'lobby', host: nameOf(), ais: lobbyAis(o), players: [{ name: nameOf(), deck: 'host' }, ...o.guests.map((y) => ({ name: y.name, deck: y.deckTitle }))] }); };
       o.peer = await hostRoom(code, (link) => {
         if (o.view) { o.view.acceptRejoin(link); return; } // the duel has started: only a rejoin is welcome
         if (online !== o) { link.close(); return; }
         link.on('hello', (m) => {
           if (m.v !== APP_VERSION) { link.send({ t: 'refuse', msg: `Your app is ${m.v} but the host has ${APP_VERSION}. Close the app completely and open it again to update, then rejoin.` }); toast(`${m.name} has an older version (${m.v}) — they need to reopen the app.`, 6000); return; }
-          if (o.guest && o.guest.link !== link) { link.send({ t: 'refuse', msg: 'This game already has a second player.' }); return; }
-          o.guest = { link, name: m.name, deck: m.deck, deckTitle: m.deckTitle, look: m.look }; o.link = link;
-          link.send({ t: 'lobby', host: nameOf(), ais: st.ais }); render();
+          const old = o.guests.find((x) => x.link === link);
+          if (o.starting) { link.send({ t: 'refuse', msg: 'This game is already starting.' }); return; }
+          if (!old && o.guests.length >= MAX_GUESTS) { link.send({ t: 'refuse', msg: 'This game is full: it already has 4 players.' }); return; }
+          const taken = [nameOf(), ...o.guests.filter((x) => x !== old).map((x) => x.name)].map((x) => x.toLowerCase());
+          let name = String(m.name || 'Player').trim().slice(0, 24) || 'Player'; // names must differ: a rejoin finds its seat by name
+          for (let k = 2, base = name; taken.includes(name.toLowerCase()); k++) name = `${base} ${k}`;
+          const g = { link, name, deck: m.deck, deckTitle: m.deckTitle, look: m.look };
+          if (old) o.guests[o.guests.indexOf(old)] = g; else o.guests.push(g);
+          if (!old) toast(`${name} joined`);
+          tellLobby(); render();
         });
-        link.on('close', () => { if (o.guest?.link === link) { o.guest = null; o.link = null; if (online === o) { toast('Your friend left the lobby'); render(); } } });
+        link.on('close', () => { const g = o.guests.find((x) => x.link === link); if (!g) return; o.guests.splice(o.guests.indexOf(g), 1); if (online === o) { toast(`${g.name} left the lobby`); tellLobby(); render(); } });
       });
       if (online !== o) { o.peer.destroy(); return; }
       const render = () => {
-        const g2 = o.guest;
+        const n = o.guests.length; const open = MAX_GUESTS - n; const ais = lobbyAis(o);
         body.innerHTML = `<div class="joincode"><small>Game code</small><b>${code}</b></div>
           <div class="acts col"><button class="btn ghost" data-k="invite">Send the invite</button>${readFriends().name ? '<button class="btn ghost" data-k="finv">Invite a friend in the app</button>' : ''}</div>
-          ${!g2 && o.invited.size ? `<p class="hint">📨 Invited ${[...o.invited.values()].map((n) => `<b>${h(n)}</b>`).join(', ')}, waiting for an answer…</p>` : ''}
-          <label class="field">AI opponents<select name="ais">${[[0, 'None — just us (PvP)'], [1, '1 AI'], [2, '2 AIs']].map(([v, l]) => `<option value="${v}" ${st.ais === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-          ${st.ais ? `<label class="field">AI decks<select name="aideck"><option value="random">Random precons</option>${listDecks().map((d) => `<option value="${h(d.id)}" ${st.aiDeck === d.id ? 'selected' : ''}>${h(d.title)}</option>`).join('')}</select></label>` : ''}
-          ${st.ais ? `<label class="field">AI difficulty<select name="diff">${['easy', 'normal', 'hard'].map((d) => `<option ${st.diff === d ? 'selected' : ''}>${d}</option>`).join('')}</select></label>` : ''}
-          <p class="hint">${g2 ? `✅ <b>${h(g2.name)}</b> joined with ${h(g2.deckTitle || 'a deck')}.` : 'Waiting for your friend to join with the code…'}</p>
-          <div class="acts"><button class="btn go" data-k="start" ${g2 ? '' : 'disabled'}>Start game</button></div>`;
-        body.querySelector('[name=ais]').onchange = (e) => { st.ais = +e.target.value; o.link?.send({ t: 'lobby', host: nameOf(), ais: st.ais }); render(); };
+          ${open && o.invited.size ? `<p class="hint">📨 Invited ${[...o.invited.values()].map((x) => `<b>${h(x)}</b>`).join(', ')}, waiting for an answer…</p>` : ''}
+          ${lobbySeats([{ name: nameOf(), deck: 'you' }, ...o.guests.map((x) => ({ name: x.name, deck: x.deckTitle }))], ais)}
+          ${open ? `<div class="field">Fill open seats with AI players?<div class="seg">${Array.from({ length: open + 1 }, (_, i) => `<button class="${ais === i ? 'on' : ''}" data-ais="${i}">${i === 0 ? 'No AI' : `${i} AI${i > 1 ? 's' : ''}`}</button>`).join('')}</div></div>` : ''}
+          ${ais ? `<label class="field">AI decks<select name="aideck"><option value="random">Random precons</option>${listDecks().map((d) => `<option value="${h(d.id)}" ${st.aiDeck === d.id ? 'selected' : ''}>${h(d.title)}</option>`).join('')}</select></label>` : ''}
+          ${ais ? `<label class="field">AI difficulty<select name="diff">${['easy', 'normal', 'hard'].map((d) => `<option ${st.diff === d ? 'selected' : ''}>${d}</option>`).join('')}</select></label>` : ''}
+          <p class="hint">${!n ? 'Waiting for a friend to join with the code…' : open ? `You can start now with ${n + 1 + ais} players, or wait for more friends.` : 'The table is full. Ready to start!'}</p>
+          <div class="acts"><button class="btn go" data-k="start" ${n ? '' : 'disabled'}>Start game${n ? ` (${n + 1 + ais} players)` : ''}</button></div>`;
+        body.querySelectorAll('[data-ais]').forEach((b) => (b.onclick = () => { st.ais = +b.dataset.ais; tellLobby(); render(); }));
         body.querySelector('[name=diff]')?.addEventListener('change', (e) => { st.diff = e.target.value; });
         body.querySelector('[name=aideck]')?.addEventListener('change', (e) => { st.aiDeck = e.target.value; });
         body.querySelector('[data-k=invite]').onclick = async () => {
@@ -1747,47 +1763,51 @@ async function pickInvitee(o) {
 }
 
 async function startOnline(o, myName) {
-  const st = onlineView.st; const g2 = o.guest; if (!g2) return;
+  const st = onlineView.st; const guests = [...o.guests]; const ais = lobbyAis(o); if (!guests.length || o.starting) return;
+  o.starting = true; // nobody else can join while the decks load
   const b = busy('Preparing decks…');
-  const tell = (msg) => g2.link.send({ t: 'loading', msg });
+  const tell = (msg) => guests.forEach((x) => x.link.send({ t: 'loading', msg }));
   try {
+    const total = 1 + guests.length + ais; let at = 0;
+    const load = async (deck, label) => { const i = at++; b.set(`Loading ${label}…`, i / total); return loadDefs(deck, (d, t) => b.set(`Loading ${label}… ${d}/${t}`, (i + d / t) / total)); };
     const used = new Set();
-    const deckFor = async (rec, who) => { if (rec) return { deck: rec, name: rec.title }; const r = await oppDeck({ src: 'random' }, used); return { deck: r.deck, name: r.name }; };
+    const deckFor = async (rec) => { if (rec) return { deck: rec, name: rec.title }; const r = await oppDeck({ src: 'random' }, used); return { deck: r.deck, name: r.name }; };
     tell('The host is loading the decks…');
-    b.set('Loading your deck…', 0);
     const mine = await deckFor(onlineDeck(st.deck));
-    const myDefs = await loadDefs(mine.deck, (d, t) => b.set(`Loading your deck… ${d}/${t}`, d / t / (st.ais + 2)));
+    const myDefs = await load(mine.deck, 'your deck');
     if (!myDefs.commanders.length) throw new Error('Your deck has no commander. Open it in My decks and tap "Set commander".');
     if (onlineDeck(st.deck)) needLegalSize(mine.deck, myDefs);
-    b.set(`Loading ${g2.name}'s deck…`, 1 / (st.ais + 2));
-    const theirs = await deckFor(g2.deck);
-    const theirDefs = await loadDefs(theirs.deck, (d, t) => b.set(`Loading ${g2.name}'s deck… ${d}/${t}`, (1 + d / t) / (st.ais + 2)));
-    if (!theirDefs.commanders.length) throw new Error(`${g2.name}'s deck has no commander.`);
-    if (g2.deck) needLegalSize(g2.deck, theirDefs, `${g2.name}'s deck`);
-    const seats = [];
-    for (let i = 0; i < st.ais; i++) {
-      b.set(`Loading AI ${i + 1}…`, (2 + i) / (st.ais + 2));
-      const { deck, name } = st.aiDeck && st.aiDeck !== 'random' && getDeck(st.aiDeck) ? { deck: getDeck(st.aiDeck), name: getDeck(st.aiDeck).title } : await oppDeck({ src: 'random' }, used);
-      const defs = await loadDefs(deck);
-      if (st.aiDeck && st.aiDeck !== 'random') needLegalSize(deck, defs, 'The AI deck');
+    const seats = []; // everyone but the host, in seat order: guests first, then AIs
+    for (const x of guests) {
+      const d = await deckFor(x.deck);
+      const defs = await load(d.deck, `${x.name}'s deck`);
+      if (!defs.commanders.length) throw new Error(`${x.name}'s deck has no commander.`);
+      if (x.deck) needLegalSize(x.deck, defs, `${x.name}'s deck`);
+      seats.push({ guest: x, name: x.name, deckName: d.name, defs });
+    }
+    for (let i = 0; i < ais; i++) {
+      const own = st.aiDeck && st.aiDeck !== 'random' && getDeck(st.aiDeck);
+      const { deck, name } = own ? { deck: own, name: own.title } : await oppDeck({ src: 'random' }, used);
+      const defs = await load(deck, `AI ${i + 1}`);
+      if (own) needLegalSize(deck, defs, 'The AI deck');
       seats.push({ name: `AI ${i + 1}`, deckName: name, defs, style: randomPersonality() });
     }
-    if (!g2.link.open) throw new Error(`${g2.name} disconnected.`);
+    const gone = guests.filter((x) => !x.link.open);
+    if (gone.length) throw new Error(`${gone.map((x) => x.name).join(' and ')} disconnected.`);
     const holder = {};
-    const remote = new RemoteController(g2.link, { game: () => holder.view.game, onSnap: () => holder.view.netSnap(), onChange: () => holder.view?.queueRender() });
     const players = [
       { name: myName, isAI: false, deck: myDefs, deckName: mine.name, color: SEAT_COLORS[0] },
-      { name: g2.name, isAI: false, ctrl: remote, look: g2.look, deck: theirDefs, deckName: theirs.name, color: SEAT_COLORS[1] },
-      ...seats.map((s2, i) => ({ name: s2.name, isAI: true, ctrl: new AIController(st.diff, s2.style), deck: s2.defs, deckName: s2.deckName, color: SEAT_COLORS[i + 2] })),
+      ...seats.map((s2, i) => ({ name: s2.name, deck: s2.defs, deckName: s2.deckName, color: SEAT_COLORS[i + 1], ...(s2.guest ? { isAI: false, ctrl: remoteFor(s2.guest.link, holder), look: s2.guest.look } : { isAI: true, ctrl: new AIController(st.diff, s2.style) }) })),
     ];
     b.close();
-    const link = g2.link; online = null; // the game owns the connection now
+    online = null; // the game owns the connections now
     app.innerHTML = ''; const prev = active; active = null; prev?.destroy?.();
-    const view = o.view = holder.view = new GameView(app, { players, settings, deckId: st.deck === 'random' ? null : st.deck, online: { role: 'host', link, peer: o.peer, code: o.code }, onExit: () => { try { o.peer.destroy(); } catch { /* ignore */ } go('home'); }, onRematch: () => { try { o.peer.destroy(); } catch { /* ignore */ } go('online'); } });
+    const leave = () => { try { o.peer.destroy(); } catch { /* ignore */ } };
+    const view = o.view = holder.view = new GameView(app, { players, settings, deckId: st.deck === 'random' ? null : st.deck, online: { role: 'host', peer: o.peer, code: o.code }, onExit: () => { leave(); go('home'); }, onRematch: () => { leave(); go('online'); } });
     setActive(view);
-    link.send({ t: 'start', seat: 1, snap: view.netSnap() });
+    view.toGuests((c) => ({ t: 'start', seat: view.guestSeats().find((p) => p.ctrl === c).index, snap: view.netSnap(c) }));
     view.start();
-  } catch (e) { b.close(); toast(e.message, 7000); console.error(e); tell('The host couldn\'t start: ' + e.message); }
+  } catch (e) { o.starting = false; b.close(); toast(e.message, 7000); console.error(e); tell('The host couldn\'t start: ' + e.message); }
 }
 
 // ---------- deck lab ----------

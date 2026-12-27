@@ -1257,3 +1257,10 @@ a.btn { text-decoration: none; color: inherit; }
 @media (prefers-reduced-motion: reduce) { .hb { animation: none; } }
 .pile170 { margin: 10px 0; padding: 8px 10px; border: 1px solid #ffffff26; border-radius: 12px; }
 .pile170 p { margin: 2px 0 6px; }
+
+/* v1.190: the four seats in the online lobby */
+.lobbyseats { list-style: none; padding: 0; margin: 12px 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.lobbyseats li { border-left: 4px solid var(--seat); background: rgb(var(--tint) / 5%); border-radius: 10px; padding: 8px 10px; min-width: 0; }
+.lobbyseats b, .lobbyseats small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lobbyseats small { color: var(--muted); min-height: 1.2em; }
+.lobbyseats .open { border-left-style: dashed; opacity: .6; }

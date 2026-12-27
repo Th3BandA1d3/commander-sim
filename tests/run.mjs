@@ -596,6 +596,24 @@ console.log('Saved duels (v1.120)');
     const c = new FakeLink(); rc.setLink(c); assert.equal(rc.ai, null); assert.equal(rc.away, false);
     rc.yesNo('?'); assert.equal(c.sent.length, 1, 'after rejoining, questions go to the guest again');
   });
+  await test('v1.190: a guest is asked to pick a player, and the seat falls back to a sensible pick without them', async () => {
+    const ps = [{ index: 0, name: 'Ann', life: 12 }, { index: 1, name: 'Bob', life: 40 }, { index: 2, name: 'Cy', life: 30 }]; g.players = ps;
+    try {
+      const a = new FakeLink(); const rc = mk(a); const p = rc.pickPlayer('Who?', [ps[0], ps[2]]);
+      assert.equal(a.sent[0].m, 'pickPlayer'); assert.deepEqual(a.sent[0].a[1], [{ $p: 0 }, { $p: 2 }]);
+      a.emit('answer', { id: a.sent[0].id, v: { $p: 2 } }); assert.equal(await p, ps[2]);
+      const dead = mk(deadLink()); const q = dead.pickPlayer('Who?', [ps[0], ps[2]]); dead.letAI(); assert.equal(await q, ps[2], 'the healthiest one');
+    } finally { g.players = []; }
+  });
+  await test('v1.190: each guest has its own connection, questions and card list', async () => {
+    const la = new FakeLink(); const lb = new FakeLink(); const snaps = [];
+    const make = (l) => new RemoteController(l, { game: () => g, onSnap: (c) => { snaps.push(c); return {}; } });
+    const a = make(la); const b = make(lb); assert.notEqual(a.known, b.known);
+    let gb; const pa = a.yesNo('A?'); b.yesNo('B?').then((v) => { gb = v; });
+    assert.deepEqual(snaps, [a, b], 'the snapshot is made for the guest who is asked');
+    la.emit('answer', { id: 1, v: true }); assert.equal(await pa, true); await tick(); assert.equal(gb, undefined, "one guest's answer never answers for another");
+    la.close(); await tick(); assert.equal(a.away, true); assert.equal(b.away, false);
+  });
   await test('one vs-AI game and one online duel are saved separately', () => {
     const mem = {}; globalThis.localStorage = { getItem: (k) => mem[k] ?? null, setItem: (k, v) => { mem[k] = String(v); }, removeItem: (k) => { delete mem[k]; } };
     const meta = { round: 3, players: [{ name: 'Me', life: 31 }, { name: 'Sam', life: 0, lost: true }] };

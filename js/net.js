@@ -1,4 +1,5 @@
-// Online play between two phones. The host's phone runs the game; the guest's phone shows a mirror of it.
+// Online play between 2 to 4 phones (v1.190). The host's phone runs the game; each guest's phone shows a mirror of it.
+// Guests are never connected to each other: everything goes through the host, with one RemoteController per guest.
 // - Connection: WebRTC through PeerJS (its free public broker only introduces the two phones; game data goes
 //   directly between them). A room code names the host.
 // - Host → guest: compact snapshots (card data sent once, then only ids and state), plus "ask" messages whenever
@@ -228,11 +229,13 @@ export function applyBoardDiff(g, d) {
 // ---------- the guest's seat on the host: forwards every decision to the guest's phone ----------
 // v1.120: when the guest's connection drops, their seat waits for them instead of going to an AI straight away. The
 // questions it was asking stay pending and are asked again when they rejoin (setLink). letAI() hands the seat to an AI.
-const METHODS = ['keepHand', 'chooseCards', 'chooseTargets', 'chooseModes', 'choosePile', 'chooseX', 'divideUp', 'yesNo', 'chooseColor', 'chooseCreatureType', 'commanderToCommandZone', 'mainAction', 'instantAction', 'respond', 'declareAttackers', 'declareBlockers', 'assist'];
+const METHODS = ['keepHand', 'chooseCards', 'chooseTargets', 'chooseModes', 'choosePile', 'chooseX', 'divideUp', 'yesNo', 'chooseColor', 'chooseCreatureType', 'commanderToCommandZone', 'mainAction', 'instantAction', 'respond', 'declareAttackers', 'declareBlockers', 'assist', 'pickPlayer']; // v1.190: pickPlayer (it used to be random, or an error, for a guest)
 // A stand-in for "no connection yet" (a duel reopened from a save, before the guest is back).
 export function deadLink() { return { open: false, closed: true, handlers: {}, on() { return this; }, send() { return false; }, raw() {}, close() {} }; }
 export class RemoteController {
+  // onSnap(controller): a snapshot for this guest. `known` is the card data this guest's phone already has.
   constructor(link, { game, onSnap, onLeave, onChange }) {
+    this.known = new Set();
     this.onChange = onChange; this.onLeave = onLeave; this.remote = true; this.difficulty = 'online'; this.getGame = game; this.onSnap = onSnap; this.waiting = new Map(); this.n = 0; this.ai = null;
     this.link = null; this.away = true;
     for (const m of METHODS) this[m] = (...args) => this.call(m, args);
@@ -246,7 +249,7 @@ export class RemoteController {
     link.on('close', () => { if (this.link !== link) return; this.away = true; this.onLeave?.(); this.onChange?.(); });
     for (const [id, w] of this.waiting) this.send(id, w);
   }
-  send(id, w) { const g = this.getGame(); this.link.send({ t: 'ask', id, m: w.m, a: ser(w.args, g), snap: this.onSnap() }); }
+  send(id, w) { const g = this.getGame(); this.link.send({ t: 'ask', id, m: w.m, a: ser(w.args, g), snap: this.onSnap(this) }); }
   // Stop waiting: an AI plays the seat from now on (until the guest rejoins).
   letAI() {
     this.ai ||= new AIController('normal');
@@ -268,6 +271,7 @@ export class RemoteController {
     if (m === 'assist') return true;
     if (m === 'commanderToCommandZone') return true;
     if (m === 'divideUp') return 1; // v1.172
+    if (m === 'pickPlayer') return [...(args[1] || [])].sort((x, y) => y.life - x.life)[0] || null; // [title, players, card]
     return this.ai[m](...args);
   }
 }
