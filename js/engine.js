@@ -172,7 +172,7 @@ export class Game {
   opponents(p) { return this.players.filter((o) => o !== p && !o.lost); }
   activePlayer() { return this.players[this.active]; }
   log(msg, cls) {
-    msg = msg.replace(/\bYou (is|wins|goes|plays|casts|attacks|blocks|loses|gains|draws|sacrifices|discards|searches|creates|activates|uses|equips|keeps|mills|scries|surveils|returns|gets|finds|can't pay|shuffles|puts|attaches|incubates|amasses|chooses|looks|explores)\b/g, (m, v) => 'You ' + ({ is: 'are', wins: 'win', goes: 'go', scries: 'scry', searches: 'search', "can't pay": "can't pay" }[v] || v.replace(/s$/, '')));
+    msg = msg.replace(/\bYou (is|wins|goes|plays|casts|attacks|blocks|loses|gains|draws|sacrifices|discards|searches|creates|activates|uses|equips|keeps|mills|scries|surveils|returns|gets|finds|can't pay|shuffles|puts|attaches|incubates|amasses|chooses|looks|explores|ends)\b/g, (m, v) => 'You ' + ({ is: 'are', wins: 'win', goes: 'go', scries: 'scry', searches: 'search', "can't pay": "can't pay" }[v] || v.replace(/s$/, '')));
     if (this.quiet && cls !== 'big') return;
     this.logLines.push({ t: this.turn, msg, cls }); if (this.logLines.length > 600) this.logLines.shift(); this.io.log(msg, cls); }
   allPerms() { return this.players.flatMap((p) => p.battlefield); }
@@ -580,7 +580,17 @@ export class Game {
   // Walk down a library until `want` cards fit; the cards stay in the library until the caller moves them (#166).
   revealUntil166(q, test, want = 1) { const hits = []; const rest = []; for (let i = q.library.length - 1; i >= 0 && hits.length < want; i--) { const c = q.library[i]; (test(c) ? hits : rest).push(c); } this.log(`${q.name} reveals ${hits.length + rest.length} card(s) and finds ${hits.map((c) => c.def.name).join(', ') || 'nothing'}.`); return { hits, rest }; }
   bottomRandom166(q, cards) { shuffle(cards, this.rng); for (const c of cards) if (c.zone === 'library') { this.remove(c); this.put(c, q, 'library', false); } }
-  loyDone(p) { if (!p.flags.loyaltyUsed) return false; if (p.flags.loyTurn != null && p.flags.loyTurn !== this.turn) return false; return (p.flags.loyN || 1) >= (this.hasStatic(p.controller, 'loyaltyTwice') ? 2 : 1); } // 606.3: once each turn
+  // #167: Carth the Lion adds [+1] to every loyalty cost you pay; an X cost stays 'X'.
+  loyPlus(pl) { return pl.battlefield.reduce((k, q) => k + q.def.statics.reduce((s, st) => s + (st.kind === 'loyaltyPlus' ? st.n : 0), 0), 0); }
+  loyCost(pl, ab) { return typeof ab.cost === 'number' ? ab.cost + this.loyPlus(pl) : ab.cost; }
+  // The X an AI picks for a [-X] ability: the best sweep, or the best card it can bring back.
+  aiLoyX(pl, perm, ab, cap) {
+    if (ab.effects.some((e) => e.type === 'raiseExiled')) return Math.max(0, ...this.exiledWith(perm).filter((c) => c.def.isCreature).map((c) => c.def.cmc || 0).filter((k) => k <= cap));
+    const sweep = ab.effects.find((e) => ['exileAll', 'destroyAll'].includes(e.type) && e.filter?.lim?.some((l) => l.k === 'capX')); if (!sweep) return null;
+    const worth = (k) => { this.limX = k; return this.allPerms().filter((p) => this.matchesFilter(p, sweep.filter, pl, perm)).reduce((s, p) => s + (p.controller === pl ? -1.2 : 1) * ((p.isToken ? 1 : p.def.cmc || 0) + 1), 0) - k * 0.8; };
+    let best = 0; let top = -Infinity; for (let k = 0; k <= cap; k++) { const v = worth(k); if (v > top) { top = v; best = k; } } this.limX = null; return best;
+  }
+  loyDone(p) { if (!p.flags.loyaltyUsed) return false; if (p.flags.loyTurn != null && p.flags.loyTurn !== this.turn) return false; return (p.flags.loyN || 1) >= (this.hasStatic(p.controller, 'loyaltyTwice') ? 2 : 1) + (p.flags.veil?.turn === this.turn ? p.flags.veil.n : 0); } // 606.3: once each turn
   actTax(pl) { let k = 0; for (const q of this.allPerms()) for (const st of q.def.statics) if (st.kind === 'actTaxAll' && (!st.foes || (q.controller !== pl && this.activePlayer() === q.controller))) k += st.n; return k; } // Suppression Field, Tithe Taker
   abilityMana(p, ab, chosen = null) {
     let m = this.abilityManaT(p, ab, chosen); const pl = p.controller || p.owner;
@@ -1237,6 +1247,7 @@ export class Game {
       case 'oppLife': return this.opponents(pl).some((o) => o.life <= c.max); // v1.112 (Bloodghast)
       case 'highestArtifact': { const arts = this.allPerms().filter((q) => this.isType(q, 'artifact')); if (!arts.length) return false; const top = Math.max(...arts.map((q) => q.def.cmc || 0)); return arts.some((q) => q.controller === pl && (q.def.cmc || 0) === top); }
       case 'anyLostLife': return (c.opp ? this.opponents(pl) : this.players).some((q) => (q.lifeLostTurn || 0) >= c.min);
+      case 'loyActed': return !!this.th.loys?.includes(pl.index); // #167
       case 'lostLife': return (pl.lifeLostTurn || 0) >= c.min;
       case 'subjectHadCounters': { const sj = ctx?.subject; return !!sj && Object.values((sj.zone === 'battlefield' ? sj.counters : sj.lastCounters) || {}).some((v) => v > 0); }
       case 'selfHasCounters': return !!source && Object.values(source.counters || {}).some((v) => v > 0);
@@ -1595,6 +1606,7 @@ export class Game {
     for (const c of comps) { this.log(`${c.def.name} (merged) goes along.`); await this.moveCard0(c, to, to === 'library' ? { top: opts.top } : {}); }
   }
   async moveCard0(card, zone, opts = {}) {
+    if (zone === 'battlefield' && (card.zone === 'graveyard' || card.zone === 'library') && card.def.isCreature && this.allPerms().some((q) => q.def.statics.some((st) => st.kind === 'cageEnter'))) { this.log(`${card.def.name} can't enter the battlefield from a ${card.zone} (Grafdigger's Cage).`); return; } // #167
     const from = card.zone; if (zone === 'battlefield' && card.def.bfDef) card.def = card.def.bfDef; // v1.172: Grist
     const onBf = from === 'battlefield';
     const wasCreature = onBf && this.isCreature(card);
@@ -2034,6 +2046,9 @@ export class Game {
       }
       if (this.turn > 0 && await this.dredgeInstead(pl)) continue; // v1.159
       if (this.turn > 0 && await this.abundanceInstead(pl)) continue; // v1.164
+      const uba = this.turn > 0 && this.allPerms().find((q) => q.def.statics.some((st) => st.kind === 'ubaDraw')); // #167: Uba Mask
+      if (uba) { const c = pl.library[pl.library.length - 1]; if (!c) continue; await this.moveCard(c, 'exile'); this.log(`${pl.name} exiles ${c.def.name} face up instead of drawing (${uba.def.name}).`);
+        if (c.zone === 'exile') { c.flags.exiledWith = uba.id; if (uba.def.statics.some((st) => st.kind === 'ubaPlay')) Object.assign(c.flags, { playBy: pl, playUntil: 1e9, playOnlyTurn: this.turn, playWhile: uba.id }); } continue; }
       if (!pl.library.length && this.turn > 0) { // v1.174 (fixer A): Laboratory Maniac, Out of the Tombs
         const lm = pl.battlefield.find((q) => q.def.statics.some((st) => st.kind === 'labManiac')); if (lm) { await this.runEffect({ type: 'winGame' }, { controller: pl, source: lm, targets: [], t: [], memo: {} }); return; }
         const tb = pl.battlefield.find((q) => q.def.statics.some((st) => st.kind === 'tombDraw')); if (tb) { const cs = pl.graveyard.filter((c) => c.def.isCreature); if (cs.length) { const pick = pl.isAI ? [...cs].sort((a2, b2) => (b2.def.cmc || 0) - (a2.def.cmc || 0))[0] : (await pl.ctrl.chooseCards(this, pl, { title: 'Return a creature card to the battlefield instead of drawing', cards: cs, min: 1, max: 1, purpose: 'reanimate', source: tb }))?.[0] || cs[0]; await this.moveCard(pick, 'battlefield', { controller: pl }); this.log(`${pl.name} returns ${pick.def.name} instead of drawing.`); } else await this.eliminate(pl, `${pl.name} couldn't return a creature card (${tb.def.name})`); if (this.over || pl.lost) return; continue; }
@@ -2368,6 +2383,7 @@ export class Game {
     // v1.128: Welcome to . . . — the 0/4 Wall lasts only while its controller still controls the Saga.
     for (const p of this.allPerms()) if (p.flags.wallWhile && !p.flags.wallWhile.ctl.battlefield.some((q) => q.id === p.flags.wallWhile.src)) { delete p.flags.wallWhile; p.flags.animated = false; delete p.flags.basePTFixed; if (p.flags.addSubtypes) p.flags.addSubtypes = p.flags.addSubtypes.filter((t) => t !== 'wall'); this.log(`${p.def.name} is no longer a Wall.`); }
     // v1.123: Pirate Ship / Sea Serpent — "When you control no Islands, sacrifice ~."
+    for (const p of this.allPerms()) { const st = p.def.statics.find((x) => x.kind === 'flipAtLoyalty'); const k = p.counters.loyalty || 0; if (st && k > 0 && k <= st.n && !p.frontDef) await this.runEffect({ type: 'transformSelf' }, { source: p, controller: p.controller, targets: [], t: [], memo: {} }); } // #167: Garruk Relentless
     for (const p of this.allPerms()) { const st = p.def.statics.find((x) => x.kind === 'flipAtLife'); if (st && p.controller.life >= st.n) await this.runEffect({ type: 'flipSelf' }, { source: p, controller: p.controller, targets: [], t: [], memo: {} }); } // v1.180 (fixer B): Rune-Tail
     for (const p of this.allPerms()) { const st = p.def.statics.find((x) => x.kind === 'sacWhen'); if (st && (st.cond ? this.condMet(p.controller, st.cond, p) : !p.controller.battlefield.some((q) => (q.counters?.[st.noCounter] || 0) > 0))) { this.log(`${p.def.name} is sacrificed.`); await this.sacrifice(p); } } // v1.175: Endrek Sahr, Phylactery Lich
     for (const p of this.allPerms()) { const st = p.def.statics.find((x) => x.kind === 'sacIfNoLand'); if (st && !p.controller.battlefield.some((q) => this.hasSubtype(q, st.sub))) { this.log(`${p.def.name} is sacrificed (no ${st.sub}s).`); await this.sacrifice(p); } }
@@ -2553,10 +2569,32 @@ export class Game {
   }
 
   // ---------- game flow ----------
-  async start() {
+  // ---- #167: Karn Liberated, "Restart the game" (rule 727) ----
+  // Every card goes home, every counter, emblem and effect ends, and a new game starts with new hands. The player who
+  // restarted it goes first, and the cards kept in exile enter under that player's control before the first turn.
+  async restartGame() {
+    const { by, ids } = this.restartReq; const base = Object.keys(this.makeCard(null, null)); const keep = []; const cards = new Set(); this.oaPick = null;
+    for (const c of this.allPerms()) { if (c.flags.mstack) c.isCommander = !!c.flags.baseCmd; this.leaveBattlefield(c); }
+    for (const q of this.players) for (const z of ['library', 'hand', 'graveyard', 'exile', 'command', 'battlefield', 'merged']) for (const c of q[z] || []) cards.add(c);
+    for (const it of this.stack) if (it.card) cards.add(it.card);
+    for (const q of this.players) for (const z of ['library', 'hand', 'graveyard', 'exile', 'command', 'battlefield', 'merged']) q[z] = [];
+    for (const c of cards) { if (c.isToken || c.isCopy || !c.owner) continue; c.zoneOwner = null; const kept = ids.includes(c.id) && c.zone === 'exile'; if (kept) keep.push(c); this.put(c, c.owner, kept ? 'exile' : c.isCommander ? 'command' : 'library');
+      const fresh = this.makeCard(c.def, c.owner); for (const k of base) if (!['id', 'def', 'zone', 'zoneOwner', 'isCommander'].includes(k)) c[k] = fresh[k]; for (const k of Object.keys(c)) if (!base.includes(k)) delete c[k]; }
+    const played = (this.turnsBefore || 0) + this.turn; const same = ['id', 'index', 'name', 'isAI', 'ctrl', 'deckName', 'color', 'goldfish', 'sparring', 'spar', 'sleeve', 'mat', 'lost', 'lostReason', 'library', 'command', 'exile'];
+    for (const q of this.players) { for (const k of Object.keys(q)) if (!same.includes(k)) delete q[k];
+      Object.assign(q, { life: q.lost ? 0 : this.settings.startingLife, poison: 0, hand: [], graveyard: [], battlefield: [], merged: [], pool: [], commanderDamage: {}, commanderCasts: {}, landsPlayed: 0, landLimit: 1, drewEmpty: false, mulligans: 0 }); }
+    // Everything a brand new Game doesn't start with (delayed effects, the monarch, day and night …) is gone.
+    const plain = ['rng', 'io', 'settings', 'stats', 'players', 'logLines', 'over', 'winner', 'ts', 'defCache', 'quiet']; for (const k of Object.keys(this)) if (!plain.includes(k) && typeof this[k] !== 'function') delete this[k];
+    Object.assign(this, { stack: [], turn: 0, active: by, phase: 'untap', combat: null, triggerDepth: 0, turnsBefore: played }); this.hist = this.newHist(); this.ghist = { combatDmg: [] };
+    this.log('The game restarts!', 'big'); await this.start(by);
+    const me = this.players[by]; await this.holdTriggers(async () => { for (const c of keep) if (c.zone === 'exile') { await this.moveCard(c, 'battlefield', { controller: me }); this.heldTrigs?.fresh.add(c); } });
+    if (keep.length) this.log(`${me.name} puts ${keep.map((c) => c.def.name).join(', ')} onto the battlefield.`, 'big'); this.io.update();
+  }
+
+  async start(again = null) {
     // Tutorials: settings.stacked = { first, players: [{ top: [names, top card first] }, …] } puts those cards on top
     // of the library in that order (the first 7 become the opening hand with mulligan 'none') and fixes who goes first.
-    const stacked = this.settings.stacked;
+    const stacked = again == null ? this.settings.stacked : null;
     for (const pl of this.players) {
       this.shuffleLibrary(pl);
       const top = stacked?.players?.[pl.index]?.top;
@@ -2568,9 +2606,10 @@ export class Game {
       pl.startDeckSize = pl.library.length + pl.command.length; pl.startLife = pl.life;
     }
     if (stacked) { this.active = (stacked.first || 0) % this.players.length; this.log(`${this.players[this.active].name} goes first.`); }
+    else if (again != null) { this.active = again; this.log(`${this.players[again].name} goes first.`); }
     else this.active = (await this.rollForFirst()).index;
     this.stats.firstPlayer = this.active; // v1.158
-    for (const pl of this.players) await this.mulligan(pl);
+    for (const pl of this.alive) await this.mulligan(pl);
     for (const pl of this.players) this.stats.seen[pl.index] = pl.hand.map((c) => c.def.name); // the kept opening hand (Deck Report Card)
     // Opposition Agent (v1.122): library searches go through one hook, so the Agent's controller can make the choice and the found cards are exiled for them.
     for (const p of this.players) { const ctl = p.ctrl; if (!ctl || ctl.__oaGame === this) continue; const orig = ctl.__oaOrig || ctl.chooseCards.bind(ctl); ctl.__oaOrig = orig; ctl.__oaGame = this;
@@ -2655,11 +2694,12 @@ export class Game {
       await this.takeTurn(this.activePlayer(), resumeAt);
       resumeAt = null;
       if (this.over) break;
+      if (this.restartReq) { await this.restartGame(); continue; } // #167
       // Extra turns (Rise of the Eldrazi, Time Warp): the same player goes again.
       { const cur = this.activePlayer(); if (cur && cur.extraTurns > 0 && this.opponents(cur).some((o) => o.battlefield.some((q) => q.def.statics.some((st) => st.kind === 'oppsNoExtraTurns')))) { this.log(`${cur.name} skips the extra turn.`); cur.extraTurns = 0; cur.extraTurnTags = []; } } // v1.170: Stranglehold
       { const cur = this.activePlayer(); if (cur && !cur.lost && cur.extraTurns > 0) { cur.extraTurns--; cur.extraNo = this.turn + 1; /* v1.175: Medomai */ if (cur.extraTurnTags?.pop() === 'lose') cur.loseThisTurnEnd = true; /* v1.135: Final Fortune (the last extra turn added is taken first) */ this.log(`${cur.name} takes an extra turn.`, 'big'); if (this.turn >= this.settings.maxTurns * this.players.length) { this.log('Turn limit reached.'); this.finish(maxBy(this.alive, (p) => p.life)); } continue; } }
       do { this.active = (this.active + 1) % this.players.length; } while (this.players[this.active].lost || (this.alive.length > 1 && this.players[this.active].skipTurns > 0 && (this.players[this.active].skipTurns--, this.log(`${this.players[this.active].name} skips their turn.`, 'big'), true))); // v1.129: Meditate
-      if (this.turn >= this.settings.maxTurns * this.players.length) { this.log('Turn limit reached.'); this.finish(maxBy(this.alive, (p) => p.life)); }
+      if (this.turn + (this.turnsBefore || 0) >= this.settings.maxTurns * this.players.length) { this.log('Turn limit reached.'); this.finish(maxBy(this.alive, (p) => p.life)); }
     }
     return this.winner;
   }
@@ -2693,7 +2733,7 @@ export class Game {
       if (!began) this.checkpoint(false);
       await this.runPhase(pl, ph, began);
       if (ph === 'upkeep' && !this.over && !pl.lost && !this.endTurnNow) { const hz = this.allPerms().filter((q) => q.flags.enchantedPlayer === pl.id && q.def.statics.some((st) => st.kind === 'extraUpkeep')).length; for (let k = 0; k < hz && !this.over && !pl.lost && !this.endTurnNow; k++) { this.log(`${pl.name} gets an additional upkeep step (Paradox Haze).`); await this.setPhase(ph); await this.runPhase(pl, ph, false); } } // v1.179 (fixer B)
-      if (this.over || pl.lost) return;
+      if (this.over || pl.lost || this.restartReq) return;
       if (this.endTurnNow) { this.endTurnNow = false; this.combat = null; i = PHASES.indexOf('cleanup') - 1; }
     }
   }
@@ -3560,8 +3600,8 @@ export class Game {
       if ((sorc || (pl.loyWindow?.turn === this.turn && pl.loyWindow.subs.some((z) => this.hasSubtype(p, z))) /* #166: Jace's Machinations */ || (pl.emblems || []).some((em) => em.kind === 'loyaltyAny') /* v1.178: Teferi, Temporal Archmage */ || (p.flags.enteredTurn === this.turn && p.def.statics.some((st) => st.kind === 'loyaltyFlash')) /* v1.177: The Wandering Emperor */) && this.loyaltyOf(p).length && !this.loyDone(p) /* v1.178: Oath of Teferi */ && !this.hasKw(p, 'noloyalty') && (!this.actTax(pl) || this.canAfford(pl, parseCost(`{${this.actTax(pl)}}`))) && !this.hasKw(p, 'noactivate') && !this.hasKw(p, 'nonmanalock')) {
         this.loyaltyOf(p).forEach((ab, idx) => {
           if (!this.loyOk(p, ab)) return; // #166
-          if (typeof ab.cost === 'number' && ab.cost < 0 && (p.counters.loyalty || 0) < -ab.cost) return;
-          acts.push({ type: 'loyalty', perm: p, index: idx, label: `${p.def.name} [${ab.cost > 0 ? '+' : ''}${ab.cost}]${ab.given ? ` (${ab.given})` : ''}` });
+          const lc = this.loyCost(pl, ab); if (typeof lc === 'number' && lc < 0 && (p.counters.loyalty || 0) < -lc) return;
+          acts.push({ type: 'loyalty', perm: p, index: idx, label: `${p.def.name} [${lc > 0 ? '+' : ''}${lc}]${ab.given ? ` (${ab.given})` : ''}` });
         });
       }
     }
@@ -4796,6 +4836,7 @@ export class Game {
       if (st.linked && d.name && this.exiledWith(q).some((z) => this.sameName(d, z.def.name))) return true;
       if (st.color && q.flags.chosenColor && (d.colors || []).includes(q.flags.chosenColor)) return true;
       if (st.chosenType && q.flags.chosenCardType && d.types.includes(q.flags.chosenCardType)) return true;
+      if (st.gyLib && (c.zone === 'graveyard' || c.zone === 'library')) return true; // #167: Grafdigger's Cage
       if (st.notHand && c.zone !== 'hand' && !c.isCopy) return true;
       if (st.overLands && !d.types.includes('creature') && (d.cmc || 0) > pl.battlefield.filter((z) => this.isLand(z)).length) return true;
       if (st.cap) { const w = st.cap; const hit = (t) => (w.startsWith('non') ? !t.includes(w.slice(3)) : t.includes(w)); if (hit(d.types) && this.th.casts.some((r) => r.p === pl.index && hit(r.c?.types || []))) return true; }
@@ -5052,18 +5093,19 @@ export class Game {
 
   async loyalty(pl, perm, index) {
     const ab = this.loyaltyOf(perm)[index]; if (!ab) return false;
-    let x = 0; if (ab.cost === 'X') { const cap = Math.max(0, perm.counters.loyalty || 0); // v1.176 (fixer B): [-X] asks for X and removes that much loyalty (606.4)
+    const plus = this.loyPlus(pl); let x = 0; if (ab.cost === 'X') { const cap = Math.max(0, (perm.counters.loyalty || 0) + plus); // v1.176 (fixer B): [-X] asks for X and removes that much loyalty (606.4)
       const foes = this.opponents(pl).flatMap((q) => q.battlefield).filter((c) => this.isCreature(c)).map((c) => this.toughness(c) - (c.damage || 0)).filter((k) => k > 0 && k <= cap);
-      x = pl.isAI ? (ab.effects.some((e) => e.type === 'damage' && e.target) && foes.length ? Math.max(...foes) : Math.max(cap ? 1 : 0, cap - 1)) : await pl.ctrl.chooseX(this, pl, perm, cap); x = Math.max(0, Math.min(cap, x || 0)); }
+      x = pl.isAI ? this.aiLoyX(pl, perm, ab, cap) ?? (ab.effects.some((e) => e.type === 'damage' && e.target) && foes.length ? Math.max(...foes) : Math.max(cap ? 1 : 0, cap - 1)) : await pl.ctrl.chooseX(this, pl, perm, cap); x = Math.max(0, Math.min(cap, x || 0)); }
     const chosen = await this.chooseForEffects(pl, ab.effects, perm, x);
     if (!chosen) { this.log(`${perm.def.name}: ability not used (no target chosen).`); return false; }
     { const tx = this.actTax(pl); if (tx) { const pn = planPayment(this, pl, parseCost(`{${tx}}`)); if (!pn) return false; await executePayment(this, pl, pn); } } // v1.178 (fixer B): Suppression Field
+    (this.th.loys ||= []).push(pl.index); const net = (typeof ab.cost === 'number' ? ab.cost : -x) + plus; // #167
     const was178 = perm.counters.loyalty || 0; perm.flags.loyN = perm.flags.loyTurn === this.turn ? (perm.flags.loyN || 1) + 1 : 1; // v1.178 (fixer B)
     perm.flags.loyaltyUsed = true; perm.flags.loyTurn = this.turn;
-    perm.counters.loyalty = (perm.counters.loyalty || 0) + (typeof ab.cost === 'number' ? (ab.cost > 0 ? this.putN(pl, ab.cost + this.pirPlus(perm.controller), 'loyalty') /* v1.177: Innkeeper's Talent; v1.180: Vorinclex */ : ab.cost) : -x);
+    perm.counters.loyalty = (perm.counters.loyalty || 0) + (net > 0 ? this.putN(pl, net + this.pirPlus(perm.controller), 'loyalty') /* v1.177: Innkeeper's Talent; v1.180: Vorinclex */ : net);
     if ((perm.counters.loyalty || 0) < was178) this.queueEvent('loyaltyOff', { subject: perm, player: pl, amount: was178 - Math.max(0, perm.counters.loyalty || 0) }); // v1.178 (fixer B): Chandra, Fire Artisan
     this.queueEvent('loyaltyAct', { subject: perm, player: pl }); // v1.180 (fixer B): Sarkhan's Whelp
-    this.log(`${pl.name} uses ${perm.def.name} [${ab.cost > 0 ? '+' : ''}${ab.cost === 'X' ? `-${x}` : ab.cost}]${this.describeTargets(chosen.targets)}.`);
+    this.log(`${pl.name} uses ${perm.def.name} [${net > 0 ? '+' : ''}${ab.cost === 'X' && !plus ? `-${x}` : net}]${this.describeTargets(chosen.targets)}.`);
     for (const k of [await this.copyMine(pl, perm)].filter(Boolean)) for (let i = 0; i < k; i++) { const ch = await this.chooseForEffects(pl, ab.effects, perm, x); if (ch && (await this.payTargetTax(pl, ch, perm))) await this.runEffects(ch.effects, { source: perm, controller: pl, targets: ch.targets, x }); } // v1.178 (fixer B): Rings of Brighthearth
     if (!(await this.payTargetTax(pl, chosen, perm))) { await this.checkSBA(); return true; } // v1.179: ward stops a loyalty ability too
     if ((await this.abilityWindow(pl, perm, Object.assign(chosen, { loyalty: true }))).countered) { await this.checkSBA(); this.io.update(); return true; } // v1.181: a loyalty ability can be answered too
@@ -6631,7 +6673,7 @@ export class Game {
         for (const o of this.opponents(pl)) await this.eliminate(o, `${pl.name} won the game with ${source?.def?.name || 'an effect'}`);
         await this.checkSBA(); return;
       }
-      case 'subjectBitesSelf': { const sj = ctx.subject; if (sj?.zone === 'battlefield' && source?.zone === 'battlefield' && this.isCreature(sj)) { this.log(`${sj.def.name} deals ${this.power(sj)} damage to ${source.def.name}.`); this.dealDamage(sj, { kind: 'perm', perm: source }, this.power(sj)); } return; }
+      case 'subjectBitesSelf': { const sj = (ctx.targets || []).flat().find((z) => z?.kind === 'perm')?.perm || ctx.subject; /* #167: "that creature" is the target */ if (sj?.zone === 'battlefield' && source?.zone === 'battlefield' && this.isCreature(sj)) { this.log(`${sj.def.name} deals ${this.power(sj)} damage to ${source.def.name}.`); this.dealDamage(sj, { kind: 'perm', perm: source }, this.power(sj)); } return; }
       case 'gainControl': {
         const list = e.itself ? [source].filter((p) => p?.zone === 'battlefield') : e.attached ? [source?.attachedTo].filter((p) => p?.zone === 'battlefield') : perms;
         const to = e.toThat ? ctx.that : pl; if (!to || to.lost) return;
@@ -10090,6 +10132,27 @@ export class Game {
         }
         return;
       }
+      // ---- issue #167: the Super Friends deck ----
+      case 'peelCast': { const q = players[0]; if (!q || q.lost) return; let hit = null; const names = [];
+        while (q.library.length && !hit) { const c = q.library[q.library.length - 1]; await this.moveCard(c, 'exile'); if (c.zone !== 'exile') break; names.push(c.def.name); if (!c.def.isLand) hit = c; }
+        this.log(`${q.name} exiles ${names.join(', ') || 'nothing'}.`); if (hit) { this.lastAffected = hit; Object.assign(hit.flags, { playBy: pl, playUntil: 1e9, playOnlyTurn: this.turn, playFree: true }); this.log(`${pl.name} may cast ${hit.def.name} for free this turn.`); } return; }
+      case 'raiseExiled': { const cs = this.exiledWith(source).filter((c) => c.def.isCreature && (c.def.cmc || 0) === x); if (!cs.length) { this.log(`${source?.def?.name || 'It'} has exiled no creature card with mana value ${x}.`); return; }
+        const [c] = pl.isAI ? [[...cs].sort((a2, b2) => (parseInt(b2.def.power, 10) || 0) - (parseInt(a2.def.power, 10) || 0))[0]] : await pl.ctrl.chooseCards(this, pl, { title: 'Put a creature card onto the battlefield', cards: cs, min: 1, max: 1, purpose: 'reanimate', source });
+        if (c) { await this.moveCard(c, 'battlefield', { controller: pl }); if (c.zone === 'battlefield') { (c.flags.addSubtypes ||= []).push(e.sub); this.log(`${pl.name} puts ${c.def.name} onto the battlefield.`); } } return; }
+      case 'exileHandGy': for (const q of this.opponents(pl)) { const cs = [...q.hand, ...q.graveyard]; for (const c of cs) await this.moveCard(c, 'exile'); this.log(`${q.name}'s hand and graveyard are exiled (${cs.length} card${cs.length === 1 ? '' : 's'}).`); } return;
+      case 'dreadhorde': { const cs = this.alive.flatMap((q) => q.graveyard).filter((c) => c !== source && (c.def.isCreature || c.def.types.includes('planeswalker'))); if (!cs.length) return; let pick;
+        if (pl.isAI) { pick = []; let left = pl.life - 6; for (const c of [...cs].sort((a2, b2) => (b2.def.cmc || 0) - (a2.def.cmc || 0))) if ((c.def.cmc || 0) <= left && !(c.def.isLegendary && [...pick, ...pl.battlefield].some((z) => z.def.name === c.def.name))) { pick.push(c); left -= c.def.cmc || 0; } }
+        else pick = await pl.ctrl.chooseCards(this, pl, { title: `Return any number of creatures and planeswalkers. You take damage equal to their total mana value (you have ${pl.life} life)`, cards: cs, min: 0, max: cs.length, purpose: 'regrowMany', source });
+        if (!pick?.length) return; const hurt = pick.reduce((k, c) => k + (c.def.cmc || 0), 0); if (hurt) { this.log(`${source?.def?.name || 'It'} deals ${hurt} damage to ${pl.name}.`); this.dealDamage(source, { kind: 'player', player: pl }, hurt); }
+        await this.holdTriggers(async () => { for (const c of pick) if (c.zone === 'graveyard') { await this.moveCard(c, 'battlefield', { controller: pl }); this.heldTrigs?.fresh.add(c); } }); this.log(`${pl.name} puts ${pick.map((c) => c.def.name).join(', ')} onto the battlefield.`); return; }
+      case 'handDrop': { const cs = pl.hand.filter((c) => c.def.isPermanentCard || c.def.isLand); if (!cs.length) return; const pick = pl.isAI ? [...cs].sort((a2, b2) => (b2.def.cmc || 0) - (a2.def.cmc || 0)).filter((c, i, l) => !(c.def.isLegendary && (l.findIndex((z) => z.def.name === c.def.name) < i || pl.battlefield.some((z) => z.def.name === c.def.name)))).slice(0, e.n) : await pl.ctrl.chooseCards(this, pl, { title: `Put up to ${e.n} permanent cards from your hand onto the battlefield`, cards: cs, min: 0, max: Math.min(e.n, cs.length), purpose: 'regrowMany', source });
+        if (!pick?.length) return; await this.holdTriggers(async () => { for (const c of pick) { await this.moveCard(c, 'battlefield', { controller: pl }); this.heldTrigs?.fresh.add(c); } }); this.log(`${pl.name} puts ${pick.map((c) => c.def.name).join(', ')} onto the battlefield.`); return; }
+      case 'chainVeil': { const ps = pl.battlefield.filter((c) => this.isType(c, 'planeswalker')); for (const c of ps) c.flags.veil = { turn: this.turn, n: (c.flags.veil?.turn === this.turn ? c.flags.veil.n : 0) + 1 }; this.log(`${ps.map((c) => c.def.name).join(', ') || 'No planeswalker'} may use one more loyalty ability this turn.`); return; }
+      case 'hushPerm': for (const p of perms) { p.temp.push({ p: 0, t: 0, keywords: ['nodmgto', 'nodmgfrom'], until: pl.id }); this.log(`Damage to and from ${p.def.name} is prevented until ${pl.name}'s next turn.`); } return;
+      case 'loyaltyPerDied': { const k = e.n * (ctx.memo?.died || []).length; const ps = pl.battlefield.filter((c) => this.isType(c, 'planeswalker')); if (!k || !ps.length) return;
+        const [c] = pl.isAI || ps.length === 1 ? [[...ps].sort((a2, b2) => (b2.def.cmc || 0) - (a2.def.cmc || 0))[0]] : await pl.ctrl.chooseCards(this, pl, { title: `Put ${k} loyalty counters on a planeswalker you control`, cards: ps, min: 1, max: 1, purpose: 'counter', source }); if (c) { this.addCounters(c, 'loyalty', k); this.log(`${c.def.name} gets ${k} loyalty counters.`); } return; }
+      case 'restartGame': { this.restartReq = { by: pl.index, ids: this.exiledWith(source).filter((c) => !c.isToken && (c.def.isPermanentCard || c.def.isLand) && !c.def.subtypes.includes("aura")).map((c) => c.id) };
+        return this.runEffect({ type: 'endTurn' }, ctx); }
       case 'massPolymorph': {
         const cs = pl.battlefield.filter((c) => this.isCreature(c)); this.log(`${pl.name} exiles ${cs.length} creature(s).`); if (!cs.length) { this.shuffleLibrary(pl); return; }
         await this.holdTriggers(async () => { let k = 0; for (const c of cs) { await this.moveCard(c, 'exile'); if (c.zone !== 'battlefield') k++; } await this.releaseEntered(); const { hits } = this.revealUntil166(pl, (c) => c.def.isCreature, k); for (const c of hits) { await this.moveCard(c, 'battlefield', { controller: pl }); this.heldTrigs?.fresh.add(c); } this.shuffleLibrary(pl); });
@@ -10337,7 +10400,7 @@ export class Game {
       // v1.126: "Defending player exiles the top twenty cards of their library" (Ulamog), "That player exiles the top two …" (Sire of Stagnation).
       case 'exileTopOf': {
         const k = this.num(e.n, x);
-        for (const q of this.whoList(e, ctx, pl, players, source)) { let c2 = 0; for (let i = 0; i < k && q.library.length; i++) { const ec = q.library[q.library.length - 1]; await this.moveCard(ec, 'exile'); if (ctx.memo && ec.zone === 'exile') (ctx.memo.exiled ||= []).push(ec); this.lastAffected = ec; if (source?.id && ec.zone === 'exile' && source.def?.statics?.some((st) => st.kind === 'specterPlay')) ec.flags.exiledWith = source.id; /* v1.177 */ if (source?.def?.statics?.some((st) => st.kind === 'castExiledTurn')) { ec.flags.exiledWith = source.id; ec.flags.exiledTurn = this.turn; } c2++; } this.log(`${q.name} exiles the top ${c2} card(s) of their library.`); }
+        for (const q of this.whoList(e, ctx, pl, players, source)) { let c2 = 0; for (let i = 0; i < k && q.library.length; i++) { const ec = q.library[q.library.length - 1]; await this.moveCard(ec, 'exile'); if (ctx.memo && ec.zone === 'exile') (ctx.memo.exiled ||= []).push(ec); this.lastAffected = ec; if (source?.id && ec.zone === 'exile' && (source.def?.statics?.some((st) => st.kind === 'specterPlay') /* v1.177 */ || source.def?.loyaltyAbilities?.some((ab) => ab.effects.some((z) => z.type === 'raiseExiled')) /* #167: Ashiok */)) ec.flags.exiledWith = source.id; if (source?.def?.statics?.some((st) => st.kind === 'castExiledTurn')) { ec.flags.exiledWith = source.id; ec.flags.exiledTurn = this.turn; } c2++; } this.log(`${q.name} exiles the top ${c2} card(s) of their library.`); }
         return;
       }
       case 'impulse': {
