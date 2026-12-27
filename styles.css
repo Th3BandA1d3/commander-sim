@@ -1264,3 +1264,17 @@ a.btn { text-decoration: none; color: inherit; }
 .lobbyseats b, .lobbyseats small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lobbyseats small { color: var(--muted); min-height: 1.2em; }
 .lobbyseats .open { border-left-style: dashed; opacity: .6; }
+
+/* v1.191: the Dictionary */
+.sheet.dictsheet { height: 94dvh; }
+.dict h3 { margin: 0 0 8px; }
+.dict .gsearch { width: 100%; font-size: 16px; margin: 0 0 10px; } /* 16px: iPhones zoom in on smaller boxes */
+.dict .gchips { margin-bottom: 6px; }
+.dict .chip.on { background: var(--gold); color: var(--accent-ink); font-weight: 700; }
+.dict .hint { margin: 4px 0; }
+.dictrow { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.dictrow dt { margin: 0 !important; }
+.dictrow dt small { font-weight: 400; color: var(--muted); margin-left: 6px; }
+.dictrow dd { line-height: 1.45; }
+.dict [data-more] { width: 100%; margin: 12px 0; }
+.dict [data-more][hidden] { display: none; }

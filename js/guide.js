@@ -86,7 +86,7 @@ export const GUIDE = [
   },
   {
     id: 'words', icon: '📖', title: "Words you'll see", tags: 'glossary terms definitions',
-    html: `<h4>The basics</h4><dl class="gloss">
+    html: `<p>Looking for one word? The <b>📖 Dictionary</b> has every turn step, keyword, counter and creature type. In a game, tap <b>☰</b>, then <b>Dictionary</b>.</p><h4>The basics</h4><dl class="gloss">
       <dt>Mana</dt><dd>The energy you spend to cast cards. It mostly comes from lands. Each turn you can play one land.</dd>
       <dt>Colours</dt><dd>White, blue, black, red and green. Each colour has its own style, and its own mana symbol in card costs: ${['W', 'U', 'B', 'R', 'G'].map(sym).join(' ')} (W is white, U is blue, B is black, R is red, G is green). A number, like ${sym('2')}, means that much mana of any colour. ${sym('T')} means "tap this card".</dd>
       <dt>Spell</dt><dd>Any card you cast. Lands aren't spells: you just play them.</dd>

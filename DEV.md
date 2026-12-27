@@ -1055,3 +1055,8 @@ Code block `v1.189 (fixer A)` in js/cards.js, js/engine.js, js/ai.js and js/ui/e
 - Lobby: `o.guests`; the host picks how many AIs fill the open seats (`st.ais`), and a person who joins takes a seat before an AI (`lobbyAis`). Names are made unique, because a rejoin finds its seat by seat number + name.
 - Saves: `writePvp` keeps `seats` and `guestNames` (old one-guest saves still open). Any guest can drop and rejoin; the host can hand one seat to an AI.
 - Still to do: test on real phones; two friends leaving at once; guests can't choose which lands to tap; a guest who is knocked out can't rejoin to watch; Rematch goes back to a new lobby.
+
+## v1.191: the Dictionary
+- `js/dictionary.js` (data + search, no DOM) and `js/ui/dictionary.js` (the sheet). Opened from ☰ in a game and in Watch, from "What do the symbols mean?", and from the Guide.
+- One list from several places: turn steps, words, counters and tokens written there; the Guide's glossary (read from its HTML, so edit it in guide.js); `js/data/keywords.js` (friendlier wording in `BETTER`); `js/data/creaturetypes.js` (run `node tools/build-creaturetypes.mjs` after a new set).
+- "In this game" (`wordsOn`) uses only cards the player can see. New keywords go in `tools/build-keywords.mjs`; new creature types can get a line in `ABOUT`.

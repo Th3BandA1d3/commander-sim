@@ -1,5 +1,6 @@
 // Game screen: renders the table and implements the human player's controller.
 // The engine awaits promises from HumanController; the UI resolves them from taps and buttons.
+import { openDictionary } from './dictionary.js';
 import { quickActions } from '../quick.js';
 import { Game, PHASES, PHASE_LABEL, INF_LIFE, LOOP_CAP, ABILITY_TOKENS, kwLabel, kwName } from '../engine.js';
 const lifeTxt = (n) => (n >= INF_LIFE ? '∞' : n);
@@ -1377,6 +1378,12 @@ export class GameView {
     return `cast ${d.name} — it's the best use of your ${me.battlefield.filter((c) => g.isLand(c)).length} lands this turn.`;
   }
 
+  // v1.191: the Dictionary. "In this game" only uses cards this player can see: face-down cards and other hands are left out.
+  dictSheet() {
+    const open = this.game.players.flatMap((p) => [...p.battlefield, ...p.command, ...p.graveyard]).filter((c) => !c.flags?.faceDown && !c.faceDown);
+    const cards = [...open, ...(this.watch && !this.watch.showHands ? [] : this.me.hand)].filter((c) => c.def).map((c) => ({ text: `${c.def.oracle || ''} \n ${[...(c.def.keywords || [])].join(', ')}`, subtypes: c.def.types?.includes('creature') ? c.def.subtypes : [] }));
+    return openDictionary({ cards });
+  }
   legendSheet() {
     const rows = [
       ['Gold glow', 'You can play or use this now. Tap it, or drag it up from your hand.'],
@@ -1394,7 +1401,8 @@ export class GameView {
       ['⛓', 'Attached to another card (Equipment or Aura).'],
       ['Phase bar', 'Upkeep → Draw → Main 1 (play cards) → Combat (attack) → Main 2 → End. The gold one is now.'],
     ];
-    sheet(`<h3>What the symbols mean</h3><table class="keys legend">${rows.map(([a, b]) => `<tr><td><b>${a}</b></td><td>${b}</td></tr>`).join('')}</table><p class="hint">More in the 📖 <b>Guide</b> tab.</p>`, { tall: true });
+    const s = sheet(`<h3>What the symbols mean</h3><table class="keys legend">${rows.map(([a, b]) => `<tr><td><b>${a}</b></td><td>${b}</td></tr>`).join('')}</table><p class="hint">More in the 📖 <b>Guide</b> tab.</p><div class="acts"><button class="btn ghost" data-k="dict">📖 Look up a word</button></div>`, { tall: true });
+    s.el.querySelector('[data-k=dict]').onclick = () => { s.close(); this.dictSheet(); };
   }
 
   guideSheet() {
@@ -1672,6 +1680,7 @@ export class GameView {
   menuSheet() {
     if (this.watch) {
       const s = sheet(`<h3>Watching</h3><div class="acts col">
+        <button class="btn ghost" data-k="dict">📖 Dictionary</button>
         <button class="btn ghost" data-k="sum">Match summary</button>
         <button class="btn ghost" data-k="hands">${this.watch.showHands ? 'Hide' : 'Show'} ${this.game.players.length > 2 ? "the other players' hands" : `${h(this.game.players[1].name)}'s hand`}</button>
         <button class="btn ghost" data-k="log">Game log</button>
@@ -1681,6 +1690,7 @@ export class GameView {
       s.el.addEventListener('click', (e) => {
         const b = e.target.closest('[data-k]'); if (!b) return; s.close();
         const k = b.dataset.k;
+        if (k === 'dict') this.dictSheet();
         if (k === 'sum') this.watchSummary(this.game.over);
         if (k === 'hands') { this.watch.showHands = !this.watch.showHands; this.render(); }
         if (k === 'log') { this.logOpen = true; this.render(); }
@@ -1691,6 +1701,7 @@ export class GameView {
       return;
     }
     const s = sheet(`<h3>Game</h3><div class="acts col">
+      <button class="btn ghost" data-k="dict">📖 Dictionary</button>
       <button class="btn ghost" data-k="tools">Tools</button>
       <button class="btn ghost" data-k="log">Game log</button>
       ${this.canUndo() ? '<button class="btn ghost" data-k="undo">Undo last action</button>' : ''}
@@ -1708,6 +1719,7 @@ export class GameView {
       const b = e.target.closest('[data-k]'); if (!b) return;
       s.close();
       const k = b.dataset.k;
+      if (k === 'dict') this.dictSheet();
       if (k === 'tools') this.toolsSheet();
       if (k === 'undo') this.doUndo();
       if (k === 'keys') this.keysSheet();

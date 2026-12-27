@@ -33,6 +33,7 @@ import { holidaySky, holidayCard, runCountdown } from './ui/holifx.js';
 import { LADDER, currentRun, startRun, abandonRun, recordResult, bestScores, pastRuns } from './gauntlet.js';
 import { TUTORIALS, hasTutorial, learnProgress } from './tutorials.js';
 import { GUIDE } from './guide.js';
+import { openDictionary } from './ui/dictionary.js';
 import { startStats, track } from './stats.js';
 import { Tutorial, TutorialPartner, partnerDeck, stackedSettings } from './tutorial.js';
 import { TUTORIAL_CARDS } from './data/tutorial-cards.js';
@@ -1860,11 +1861,13 @@ function guideView(from) {
   const back = from === 'learn' ? 'learn' : 'home'; const open = 'start';
   screen('Guide', `<div class="guide">
     <p class="hint">Everything Commander Realms can do, updated for ${APP_VERSION}. Tap a topic to open it.</p>
+    <button class="btn ghost guidebtn" id="gdict">📖 Dictionary <small>look up steps, keywords and creature types</small></button>
     <input type="search" id="gsearch" class="gsearch" placeholder="Search the guide (e.g. binder, undo, backup)" aria-label="Search the guide">
     <div class="gchips">${GUIDE.map((g) => `<button class="chip" data-jump="${g.id}">${g.icon} ${h(g.title)}</button>`).join('')}</div>
     <div class="gsecs">${GUIDE.map((g) => `<details class="gsec" id="g-${g.id}"${g.id === (open || 'start') ? ' open' : ''}><summary><span>${g.icon}</span>${h(g.title)}</summary><div class="gbody help">${g.html}</div></details>`).join('')}</div>
     <p class="empty" id="gnone" hidden>Nothing matches that. Try another word, or report it with 🚩 on the home screen.</p>
   </div>`, { back });
+  $('#gdict').onclick = () => openDictionary();
   const secs = [...app.querySelectorAll('.gsec')];
   const text = new Map(GUIDE.map((g, i) => [secs[i], `${g.title} ${g.tags} ${secs[i].textContent}`.toLowerCase()]));
   app.querySelectorAll('[data-jump]').forEach((b) => (b.onclick = () => { const d = $('#g-' + b.dataset.jump); d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' }); }));
