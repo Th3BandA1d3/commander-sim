@@ -17,7 +17,7 @@ import { winEffect } from './holifx.js';
 import { roles } from '../analysis.js';
 import { devOn, devUnlocked, recordFound, checkDevCode, cardOverride, APP_VERSION } from '../devfixes.js';
 import { fixEditor, devUnlock, cardLab } from './devui.js';
-import { reportIssue, communityLink } from './report.js';
+import { reportIssue } from './report.js';
 import { ser, deser, netSnapshot, applyNetSnapshot, boardRows, boardDiff, applyBoardDiff } from '../net.js';
 import { parseAbilities, protoColor } from '../cards.js';
 import { tokenById, rulings } from '../scryfall.js';
@@ -40,6 +40,9 @@ const sheetShown = (w) => { const el = w.querySelector('.sheet'); if (!el) retur
 const SCROLL_CLASSES = ['hand', 'opps', 'seat', 'mid', 'row', 'nonland', 'lands', 'cz'];
 const scrollKey = (el) => [...el.classList].filter((c) => SCROLL_CLASSES.includes(c)).join('.');
 
+// v1.194: one button of the grouped ☰ menu, and whether this device has a mouse (keyboard shortcuts are only offered there).
+const menuBtn = (k, icon, label) => `<button class="gmb" data-k="${k}"><span aria-hidden="true">${icon}</span>${label}</button>`;
+const hasKeyboard = () => typeof matchMedia !== 'function' || matchMedia('(hover: hover) and (pointer: fine)').matches;
 export class GameView {
   constructor(root, { players, snapshot: snap, settings, deckId, onExit, onRematch, guide, watch, onWatchAgain, online, gauntlet, tutorial }) {
     this.tutorial = tutorial || null; this.tutWhy = false; // guided Learn tutorial (js/tutorial.js)
@@ -1497,16 +1500,9 @@ export class GameView {
 
   toolsSheet() {
     const g = this.game; const me = this.me;
-    const s = sheet(`<h3>Tools</h3>
-      <div class="acts">
-        <button class="btn ghost" data-k="tokens">Make tokens…</button>
-        <button class="btn ghost" data-k="draw">Draw a card</button>
-        <button class="btn ghost" data-k="untap">Untap all mine</button>
-        <button class="btn ghost" data-k="search">Search my library</button>
-        <button class="btn ghost" data-k="shuffle">Shuffle my library</button>
-        <button class="btn ghost" data-k="gy">My graveyard</button>
-        <button class="btn ghost" data-k="mana">Add mana to pool</button>
-      </div>
+    const s = sheet(`<h3>Tools</h3><p class="hint">For doing something by hand, when a card needs it.</p><div class="gmenu">
+      <h4>Cards</h4><div class="gm">${menuBtn('draw', '🃏', 'Draw a card')}${menuBtn('search', '🔍', 'Search my library')}${menuBtn('shuffle', '🔀', 'Shuffle my library')}${menuBtn('gy', '🪦', 'My graveyard')}</div>
+      <h4>Table</h4><div class="gm">${menuBtn('tokens', '🪙', 'Make tokens…')}${menuBtn('mana', '💧', 'Add mana')}${menuBtn('untap', '⤴️', 'Untap all mine')}</div></div>
       <p class="hint">For anything else, tap a card or a player to move it, add counters, or change life totals.</p>`);
     s.el.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-k]'); if (!b) return;
@@ -1680,14 +1676,11 @@ export class GameView {
 
   menuSheet() {
     if (this.watch) {
-      const s = sheet(`<h3>Watching</h3><div class="acts col">
-        <button class="btn ghost" data-k="dict">📖 Dictionary</button>
-        <button class="btn ghost" data-k="sum">Match summary</button>
-        <button class="btn ghost" data-k="hands">${this.watch.showHands ? 'Hide' : 'Show'} ${this.game.players.length > 2 ? "the other players' hands" : `${h(this.game.players[1].name)}'s hand`}</button>
-        <button class="btn ghost" data-k="log">Game log</button>
-        <button class="btn ghost" data-k="legend">What do the symbols mean?</button>
-        <button class="btn ghost" data-k="anim">Animations: ${this.settings.animations !== false ? 'On' : 'Off'}</button>
-        <button class="btn ghost" data-k="exit">Stop watching</button></div>`);
+      const s = sheet(`<h3>Watching</h3><div class="gmenu">
+        <h4>Look something up</h4><div class="gm">${menuBtn('dict', '📖', 'Dictionary')}${menuBtn('legend', '🔣', 'Symbols')}</div>
+        <h4>This match</h4><div class="gm">${menuBtn('sum', '📊', 'Summary so far')}${menuBtn('log', '📜', 'Game log')}
+          ${menuBtn('hands', '🖐️', `${this.watch.showHands ? 'Hide' : 'Show'} ${this.game.players.length > 2 ? 'other hands' : `${h(this.game.players[1].name)}'s hand`}`)}${menuBtn('anim', '✨', `Animations: ${this.settings.animations !== false ? 'on' : 'off'}`)}</div>
+        <button class="btn ghost danger" data-k="exit">Stop watching</button></div>`);
       s.el.addEventListener('click', (e) => {
         const b = e.target.closest('[data-k]'); if (!b) return; s.close();
         const k = b.dataset.k;
@@ -1701,21 +1694,16 @@ export class GameView {
       });
       return;
     }
-    const s = sheet(`<h3>Game</h3><div class="acts col">
-      <button class="btn ghost" data-k="dict">📖 Dictionary</button>
-      <button class="btn ghost" data-k="tools">Tools</button>
-      <button class="btn ghost" data-k="log">Game log</button>
-      ${this.canUndo() ? '<button class="btn ghost" data-k="undo">Undo last action</button>' : ''}
-      ${this.guide ? `<button class="btn ghost" data-k="guide">Strategy guide: ${h(this.guide.deckName)}</button>` : ''}
-      <button class="btn ghost" data-k="legend">What do the symbols mean?</button>
-      <button class="btn ghost" data-k="keys">Keyboard shortcuts</button>
-      <button class="btn ghost" data-k="anim">Animations: ${this.settings.animations !== false ? 'On' : 'Off'}</button>
-      <button class="btn ghost" data-k="speed">AI speed: ${this.settings.aiSpeed < 300 ? 'Fast' : this.settings.aiSpeed < 900 ? 'Normal' : 'Slow'}</button>
-      <button class="btn ghost" data-k="report">Report an issue</button>
-      ${communityLink('btn ghost', '💬 Community (Reddit)')}
-      ${this.tutorial ? '' : '<button class="btn ghost" data-k="unstick">Unstick game</button>'}
-      <button class="btn ghost" data-k="concede">Concede</button>
-      <button class="btn ghost" data-k="exit">Save &amp; leave</button></div><p class="hint">Games save automatically. Resume from the home screen.</p>`);
+    const spd = this.settings.aiSpeed < 300 ? 150 : this.settings.aiSpeed < 900 ? 650 : 1200;
+    const s = sheet(`<h3>Menu</h3><div class="gmenu">
+      <h4>Look something up</h4><div class="gm">${menuBtn('dict', '📖', 'Dictionary')}${menuBtn('legend', '🔣', 'Symbols')}
+        ${this.guide ? menuBtn('guide', '🎓', `${h(this.guide.deckName)} guide`) : ''}${hasKeyboard() ? menuBtn('keys', '⌨️', 'Shortcuts') : ''}</div>
+      <h4>This game</h4><div class="gm">${this.canUndo() ? menuBtn('undo', '↶', 'Undo') : ''}${menuBtn('log', '📜', 'Game log')}${menuBtn('tools', '🧰', 'Tools')}${menuBtn('anim', '✨', `Animations: ${this.settings.animations !== false ? 'on' : 'off'}`)}</div>
+      <div class="gmrow"><span>AI speed</span><div class="seg">${[[150, 'Fast'], [650, 'Normal'], [1200, 'Slow']].map(([v, l]) => `<button class="${spd === v ? 'on' : ''}" data-speed="${v}">${l}</button>`).join('')}</div></div>
+      <h4>Something wrong?</h4><div class="gm">${menuBtn('report', '🚩', 'Report an issue')}${this.tutorial ? '' : menuBtn('unstick', '🔧', 'Unstick game')}</div>
+      <div class="gmleave"><button class="btn ghost danger" data-k="concede">Concede</button><button class="btn go" data-k="exit">Save &amp; leave</button></div>
+      <p class="hint">Games save automatically. Resume from the home screen.</p></div>`);
+    s.el.querySelectorAll('[data-speed]').forEach((b) => (b.onclick = () => { this.settings.aiSpeed = +b.dataset.speed; s.el.querySelectorAll('[data-speed]').forEach((x) => x.classList.toggle('on', x === b)); }));
     s.el.addEventListener('click', (e) => {
       const b = e.target.closest('[data-k]'); if (!b) return;
       s.close();
@@ -1728,7 +1716,6 @@ export class GameView {
       if (k === 'guide') this.guideSheet();
       if (k === 'log') { this.logOpen = true; this.render(); }
       if (k === 'anim') { this.settings.animations = this.settings.animations === false; fx.setFx(this.settings.animations); toast(`Animations ${this.settings.animations ? 'on' : 'off'}`); }
-      if (k === 'speed') { this.settings.aiSpeed = this.settings.aiSpeed < 300 ? 650 : this.settings.aiSpeed < 900 ? 1200 : 150; toast('AI speed changed'); }
       if (k === 'report') reportIssue({ game: this.game });
       if (k === 'unstick') this.unstickSheet();
       if (k === 'concede') this.human.yesNo(this.game, this.me, 'Concede this game? The AIs will finish it without you.').then((y) => { if (y) this.concede(); });

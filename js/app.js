@@ -32,7 +32,7 @@ import { activeHoliday, tableKey, myLook } from './holidays.js';
 import { holidaySky, holidayCard, runCountdown } from './ui/holifx.js';
 import { LADDER, currentRun, startRun, abandonRun, recordResult, bestScores, pastRuns } from './gauntlet.js';
 import { TUTORIALS, hasTutorial, learnProgress } from './tutorials.js';
-import { GUIDE } from './guide.js';
+import { GUIDE, GUIDE_GROUPS } from './guide.js';
 import { openDictionary } from './ui/dictionary.js';
 import { startStats, track } from './stats.js';
 import { Tutorial, TutorialPartner, partnerDeck, stackedSettings } from './tutorial.js';
@@ -153,7 +153,6 @@ function home() {
     <div class="menu">
       ${resume}${duel}
       <button class="btn ${resume || duel ? 'ghost' : 'go'} big" data-go="setup">${resume || duel ? 'New game' : '▶ Play'}</button>
-      <button class="btn ghost guidebtn" data-go="guide">📖 Guide <small>how to use every part of the app</small></button>
       ${needsBackupNudge(ds.length) ? '<button class="btn ghost warnbtn" data-k="backup">⚠ Back up your decks <small>deleting the app deletes them</small></button>' : ''}
     </div>
     <h3 class="sub">Game modes</h3>
@@ -163,14 +162,14 @@ function home() {
       ${tile('online', '🌐', 'Play friends', '2 to 4 players · beta')}
       ${tile('watch', '👀', 'Watch', '2 to 4 AIs play each other')}
     </div>
-    <h3 class="sub">Your stuff</h3>
+    <h3 class="sub">More</h3>
     <div class="tiles">
-      ${tile('decks', '🃏', 'My decks', `${ds.length} deck${ds.length === 1 ? '' : 's'}`)}
       ${tile('scan', '🔍', 'Search cards', 'by name or camera')}
+      <button class="tile" data-k="dict"><span class="ti">📖</span><b>Dictionary</b><small>keywords, steps &amp; more</small></button>
       ${tile('friends', '👥', 'Friends', friendsCache.active ? `<b class="ondot">${friendsCache.active} active</b>` : 'find &amp; invite players')}
       ${tile('achievements', '🏅', 'Achievements', `${achN} / ${ACHIEVEMENTS.length}`)}
     </div>
-    ${ds.length ? `<h3 class="sub">Recent decks</h3><div class="decklist">${ds.slice(0, 3).map(deckRow).join('')}</div>` : `<p class="hint center">Start by building a deck from scratch, importing a list from ManaBox, Moxfield or Archidekt, or scanning your cards. New to Commander? Try <b>Learn</b>.</p>`}
+    ${ds.length ? `<h3 class="sub">Recent decks</h3><div class="decklist">${ds.slice(0, 3).map(deckRow).join('')}</div>${ds.length > 3 ? `<button class="linkbtn alldecks" data-go="decks">All ${ds.length} decks ›</button>` : ''}` : `<p class="hint center">Start by building a deck from scratch, importing a list from ManaBox, Moxfield or Archidekt, or scanning your cards. New to Commander? Try <b>Learn</b>.</p>`}
     <div class="homefoot">
       <a class="linkbtn" href="${COMMUNITY_URL}" target="_blank" rel="noopener">💬 r/CommanderRealms</a>
       <button class="linkbtn" data-k="report">🚩 Report an issue${unsent ? ` (${unsent} not sent)` : ''}</button>
@@ -178,6 +177,7 @@ function home() {
     </div>
   </div>${tabBar()}`;
   bindNav();
+  app.querySelector('[data-k=dict]').addEventListener('click', () => openDictionary());
   app.querySelector('[data-k=holitable]')?.addEventListener('click', () => { const on = settings.holidayTable === tableKey(hol); settings = { ...settings, holidayTable: on ? '' : tableKey(hol) }; saveSettings(settings); toast(on ? 'Your own playmat and sleeves are back' : `${hol.matName} is on until the holiday ends`); const y = app.scrollTop; home(); app.scrollTop = y; });
   if (hol) runCountdown(app, hol, () => go('home'));
   app.querySelector('[data-k=resume]')?.addEventListener('click', () => resumeGame(sv));
@@ -1862,18 +1862,19 @@ function guideView(from) {
   screen('Guide', `<div class="guide">
     <p class="hint">Everything Commander Realms can do, updated for ${APP_VERSION}. Tap a topic to open it.</p>
     <button class="btn ghost guidebtn" id="gdict">📖 Dictionary <small>look up steps, keywords and creature types</small></button>
-    <input type="search" id="gsearch" class="gsearch" placeholder="Search the guide (e.g. binder, undo, backup)" aria-label="Search the guide">
-    <div class="gchips">${GUIDE.map((g) => `<button class="chip" data-jump="${g.id}">${g.icon} ${h(g.title)}</button>`).join('')}</div>
-    <div class="gsecs">${GUIDE.map((g) => `<details class="gsec" id="g-${g.id}"${g.id === (open || 'start') ? ' open' : ''}><summary><span>${g.icon}</span>${h(g.title)}</summary><div class="gbody help">${g.html}</div></details>`).join('')}</div>
+    <input type="search" id="gsearch" class="gsearch" placeholder="Search the guide: binder, undo, backup…" aria-label="Search the guide">
+    <div class="gchips">${GUIDE_GROUPS.map((g) => `<button class="chip" data-jump="${g.id}">${g.icon} ${h(g.title)}</button>`).join('')}</div>
+    ${GUIDE_GROUPS.map((gr) => `<section class="ggroup" id="gg-${gr.id}"><h3 class="sub">${gr.icon} ${h(gr.title)}</h3><div class="gsecs">${gr.ids.map((id) => GUIDE.find((x) => x.id === id)).map((g) => `<details class="gsec" id="g-${g.id}"${g.id === open ? ' open' : ''}><summary><span>${g.icon}</span>${h(g.title)}</summary><div class="gbody help">${g.html}</div></details>`).join('')}</div></section>`).join('')}
     <p class="empty" id="gnone" hidden>Nothing matches that. Try another word, or report it with 🚩 on the home screen.</p>
   </div>`, { back });
   $('#gdict').onclick = () => openDictionary();
   const secs = [...app.querySelectorAll('.gsec')];
-  const text = new Map(GUIDE.map((g, i) => [secs[i], `${g.title} ${g.tags} ${secs[i].textContent}`.toLowerCase()]));
-  app.querySelectorAll('[data-jump]').forEach((b) => (b.onclick = () => { const d = $('#g-' + b.dataset.jump); d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' }); }));
+  const text = new Map(GUIDE.map((g) => { const d = $('#g-' + g.id); return [d, `${g.title} ${g.tags} ${d.textContent}`.toLowerCase()]; }));
+  app.querySelectorAll('[data-jump]').forEach((b) => (b.onclick = () => { $('#gg-' + b.dataset.jump).scrollIntoView({ behavior: 'smooth', block: 'start' }); }));
   $('#gsearch').oninput = (e) => {
     const q = e.target.value.trim().toLowerCase(); let n = 0;
     for (const d of secs) { const hit = !q || q.split(/\s+/).every((w) => text.get(d).includes(w)); d.hidden = !hit; if (hit) n++; if (q) d.open = hit; }
+    app.querySelectorAll('.ggroup').forEach((g) => { g.hidden = !g.querySelector('.gsec:not([hidden])'); });
     $('.gchips').hidden = !!q; $('#gnone').hidden = n > 0;
   };
 }
@@ -1882,33 +1883,45 @@ function guideView(from) {
 function settingsView(arg) {
   const s = settings;
   screen('Settings', `
-    <form class="settings">
+    <form class="settings" id="setform">
+      <details class="gsec setgrp" id="set-look"><summary><span>🎨</span>You &amp; how it looks</summary><div class="gbody">
       <label class="field">Your name<input name="name" value="${h(s.name)}"></label>
       ${themePickerHtml(s)}
+      <div class="field">Playmat<div class="swatches mats">${Object.entries(MATS).map(([k, l]) => `<label class="sw mat-${k}"><input type="radio" name="playmat" value="${k}" ${s.playmat === k ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></div>
+      <div class="field">Card sleeves<div class="swatches">${Object.entries(SLEEVES).map(([k, c]) => `<label class="sw sleeve" style="--sl:${c}"><input type="radio" name="sleeve" value="${k}" ${s.sleeve === k ? 'checked' : ''}><i></i><span>${k[0].toUpperCase() + k.slice(1)}</span></label>`).join('')}</div></div>
+      <label class="check"><input type="checkbox" name="showArt" ${s.showArt !== false ? 'checked' : ''}> Show card art (turn off to save mobile data)</label>
+      <label class="check"><input type="checkbox" name="flipbook" ${s.flipbook !== false ? 'checked' : ''}> Flip-book view (📖 open binders and decks like a real binder)</label>
+      <label class="check"><input type="checkbox" name="holidays" ${s.holidays !== false ? 'checked' : ''}> Holiday looks (small decorations around big US holidays)</label>
+      </div></details>
+      <details class="gsec setgrp" id="set-play"><summary><span>🎮</span>How games play</summary><div class="gbody">
       <label class="field">AI speed<select name="aiSpeed">${[[150, 'Fast'], [650, 'Normal'], [1200, 'Slow']].map(([v, l]) => `<option value="${v}" ${+s.aiSpeed === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="check"><input type="checkbox" name="animations" ${s.animations !== false ? 'checked' : ''}> Animations (attacks, tokens, counters, spells)</label>
       <label class="check"><input type="checkbox" name="shuffleAnim" ${s.shuffleAnim !== false ? 'checked' : ''}> Shuffle animation (when a library is shuffled; off when Animations are off)</label>
-      <label class="check"><input type="checkbox" name="holidays" ${s.holidays !== false ? 'checked' : ''}> Holiday looks (small decorations around big US holidays)</label>
       <label class="check"><input type="checkbox" name="coach" ${s.coach !== false ? 'checked' : ''}> Coach: show the 💡 Hint button</label>
       <label class="check"><input type="checkbox" name="chatter" ${s.chatter !== false ? 'checked' : ''}> AI table talk (short reactions from opponents)</label>
-      <label class="check"><input type="checkbox" name="flipbook" ${s.flipbook !== false ? 'checked' : ''}> Flip-book view (📖 open binders and decks like a real binder)</label>
-      <label class="check"><input type="checkbox" name="showArt" ${s.showArt !== false ? 'checked' : ''}> Show card art (turn off to save mobile data)</label>
+      </div></details>
+      <details class="gsec setgrp" id="set-rules"><summary><span>🃏</span>Turns, mana &amp; card effects</summary><div class="gbody">
       <label class="check"><input type="checkbox" name="stopForInstants" ${s.stopForInstants ? 'checked' : ''}> Stop so I can respond when I hold an instant</label>
       <label class="check"><input type="checkbox" name="autoCommandZone" ${s.autoCommandZone ? 'checked' : ''}> Send my commander to the command zone automatically</label>
       <label class="field">Choose what taps for mana<select name="payChoice"><option value="always" ${!s.payChoice || s.payChoice === 'always' ? 'selected' : ''}>Every time I pay (lands too)</option><option value="creatures" ${s.payChoice === 'creatures' ? 'selected' : ''}>Only when a creature would tap (or sacrifice / life)</option><option value="auto" ${s.payChoice === 'auto' ? 'selected' : ''}>Never — pay automatically</option></select></label>
       <label class="field">Manual steps on my cards<select name="myAssist"><option value="ask" ${s.myAssist !== 'notice' ? 'selected' : ''}>Pause and show me the text</option><option value="notice" ${s.myAssist === 'notice' ? 'selected' : ''}>Just show a notice (simpler)</option></select></label>
       <label class="field">Manual steps on AI cards<select name="aiAssist"><option value="notice" ${s.aiAssist === 'notice' || !s.aiAssist ? 'selected' : ''}>Show a notice, keep playing</option><option value="ask" ${s.aiAssist === 'ask' ? 'selected' : ''}>Pause so I can apply them</option><option value="skip" ${s.aiAssist === 'skip' ? 'selected' : ''}>Ignore them</option></select></label>
-      <div class="field">Playmat<div class="swatches mats">${Object.entries(MATS).map(([k, l]) => `<label class="sw mat-${k}"><input type="radio" name="playmat" value="${k}" ${s.playmat === k ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></div>
-      <div class="field">Card sleeves<div class="swatches">${Object.entries(SLEEVES).map(([k, c]) => `<label class="sw sleeve" style="--sl:${c}"><input type="radio" name="sleeve" value="${k}" ${s.sleeve === k ? 'checked' : ''}><i></i><span>${k[0].toUpperCase() + k.slice(1)}</span></label>`).join('')}</div></div>
-      <label class="field">EDHREC proxy (only if EDHREC won't load)<input name="edhrecProxy" placeholder="https://your-worker.workers.dev/?url=" value="${h(s.edhrecProxy)}"></label>
-      <button class="btn go">Save</button>
+      </div></details>
+      <div class="acts pinned"><button class="btn go">Save</button></div>
     </form>
-    <section class="backupsec" id="backup">${backupHtml()}</section>
-    <div class="reportsec">${reportSettingsHtml()}</div>
-    <section class="sharesec"><h4>Share Commander Realms</h4><p class="hint">Send friends a link to the app. It's free and works in any phone or computer browser.</p>
-      <div class="acts"><button class="btn go" id="shareapp">📤 Share the app</button></div></section>
-    <div class="acts"><button class="btn ghost" id="clearcache">Clear card cache</button></div>
-    <p class="hint">Keyboard: press <kbd>?</kbd> during a game for shortcuts.</p>
+      <details class="gsec setgrp" id="set-backup"><summary><span>💾</span>Back up your decks</summary><div class="gbody">
+      <section class="backupsec" id="backup">${backupHtml()}</section>
+      </div></details>
+      <details class="gsec setgrp" id="set-reports"><summary><span>💬</span>Community &amp; reports</summary><div class="gbody">
+      <div class="reportsec">${reportSettingsHtml()}</div>
+      </div></details>
+      <details class="gsec setgrp" id="set-share"><summary><span>📤</span>Share the app</summary><div class="gbody">
+      <p class="hint">Send friends a link to the app. It's free and works in any phone or computer browser.</p><div class="acts"><button class="btn go" id="shareapp">📤 Share the app</button></div>
+      </div></details>
+      <details class="gsec setgrp" id="set-more"><summary><span>🔧</span>Fix loading problems</summary><div class="gbody">
+      <p class="hint">Card pictures or text look wrong? Clear the saved copies and the app loads them again. Your decks are kept.</p><div class="acts"><button class="btn ghost" id="clearcache">Clear card cache</button></div>
+      <label class="field">EDHREC proxy (only if EDHREC won't load)<input form="setform" name="edhrecProxy" placeholder="https://your-worker.workers.dev/?url=" value="${h(s.edhrecProxy)}"></label><div class="acts"><button class="btn ghost" form="setform">Save proxy</button></div>
+      </div></details>
     <p class="hint">Card data and images come from Scryfall. Precons, average decks and suggestions come from EDHREC. Commander Realms is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.</p>
     <p class="hint">Privacy: the app counts visits and games started with GoatCounter, which uses no cookies and collects no personal details. Your decks and name stay on your device.</p>
     <p class="hint center"><span id="appver">Commander Realms ${APP_VERSION}</span></p>`)
@@ -1931,9 +1944,10 @@ function settingsView(arg) {
   };
   $('#clearcache').onclick = () => { indexedDB.deleteDatabase('edh-sim-cards'); toast('Card cache cleared'); };
   const rs = $('.reportsec'); bindReportSettings(rs, () => { rs.innerHTML = reportSettingsHtml(); });
-  if (arg === 'reports') rs.scrollIntoView({ block: 'start' });
+  const jump = (k) => { const d = $('#set-' + k); d.open = true; d.scrollIntoView({ block: 'start' }); };
+  if (arg === 'reports') jump('reports');
   const bs = $('.backupsec'); bindBackup(bs, () => { bs.innerHTML = backupHtml(); });
-  if (arg === 'backup') bs.scrollIntoView({ block: 'start' });
+  if (arg === 'backup') jump('backup');
 }
 
 // ---------- backup (js/backup.js) ----------
@@ -2020,7 +2034,7 @@ function themePickerHtml(s) {
     <div class="themecards">${card('dark', 'Dark')}${card('light', 'Light')}${card('custom', 'Custom', `style="--cbg:${c.bg};--cpanel:${c.panel};--caccent:${c.accent}"`)}</div>
     ${mode === 'custom' ? `<div class="presets">${CUSTOM_PRESETS.map((p, i) => `<button type="button" data-preset="${i}"><i style="background:${p.accent}"></i>${h(p.name)}</button>`).join('')}</div>
     <div class="customcolors">${[['accent', 'Accent'], ['bg', 'Background'], ['panel', 'Panels'], ['ink', 'Text']].map(([k, l]) => `<label>${l}<input type="color" data-cc="${k}" value="${h(c[k])}"></label>`).join('')}</div>
-    <p class="hint">Buttons, highlights and the current phase use the accent. Text is kept readable automatically: if your text colour doesn't stand out against the panels, it switches to black or white.</p>` : ''}
+    <p class="hint">Buttons, highlights and the current phase use the accent. Text is kept readable automatically: if your text color doesn't stand out against the panels, it switches to black or white.</p>` : ''}
   </div>`;
 }
 function bindThemePicker(el) {

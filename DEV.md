@@ -1068,3 +1068,9 @@ Code block `v1.189 (fixer A)` in js/cards.js, js/engine.js, js/ai.js and js/ui/e
 
 ## v1.193: tap a word on the tapped-card screen
 - `linkText` and `linkType` moved to `js/ui/dictionary.js`; `cardSheet` in `js/ui/board.js` uses them for the type line, current abilities, rules text, the Adventure half and abilities from other cards. Escape now closes the sheet on top.
+
+## v1.194: grouped menus, honest Dev numbers, Guide in groups
+- ☰ in a game (`menuSheet`, `menuBtn`): Look something up · This game · Something wrong? · leave. Tools and Watch use the same layout.
+- Home: no buttons that repeat the bottom tabs (Guide, My decks); the Dictionary has a tile. Settings: `details.setgrp` groups; `settingsView('backup' | 'reports')` opens that group.
+- Dev: `DEV_GROUPS` (Home, Fix cards, Send, Reference) with a second row of tabs. Home shows `js/data/progress.js`; `kwStatus` reads keywords from it. **Run `node tools/build-progress.mjs` before a release that adds cards** (after bumping the version).
+- Guide: `GUIDE_GROUPS` sets the order; every section must be in one group. "What's automated" takes its numbers from progress.js.

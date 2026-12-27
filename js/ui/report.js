@@ -84,7 +84,7 @@ export function reportIssue({ game, card = '', texts = [], oracle = '', onDone }
     if (r.from) try { localStorage.setItem(WHO, r.from); } catch { /* ignore */ }
     saveFlags([r, ...flags()].slice(0, 60));
     s.close();
-    if (k === 'later') { toast('Saved. Send your flagged issues from Settings → Report issues.', 3500); onDone?.(); return; }
+    if (k === 'later') { toast('Saved. Send your flagged issues from Settings → Community & reports.', 3500); onDone?.(); return; }
     await sendFlags(); onDone?.();
   });
 }

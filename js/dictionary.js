@@ -108,7 +108,7 @@ function typeText(name, n, cols) {
   const mostly = cols ? `, mostly ${[...cols].map((c) => COLOR[c]).join(' and ')}` : ', in all kinds of colors';
   return `${ABOUT[name] ? ABOUT[name] + ' ' : ''}${n === 1 ? 'Only 1 card has this type.' : n < 10 ? `Only ${n} cards have this type.` : `About ${about(n).toLocaleString('en-US')} cards${mostly}.`}`;
 }
-const GUIDE_EXTRA = { Enters: 'etb enters the battlefield', Colours: 'colors white blue black red green', Graveyard: 'gy discard pile', 'Board wipe': 'wrath sweeper', 'The stack': 'respond', 'Colour identity': 'color identity', Library: 'deck', Battlefield: 'board table', Permanent: 'nonland' };
+const GUIDE_EXTRA = { Enters: 'etb enters the battlefield', Colors: 'colours white blue black red green', Graveyard: 'gy discard pile', 'Board wipe': 'wrath sweeper', 'The stack': 'respond', 'Color identity': 'colour identity', Library: 'deck', Battlefield: 'board table', Permanent: 'nonland' };
 // The Guide's "Words you'll see" is already a glossary: read it, so there's only one copy to keep up to date.
 function guideWords() {
   const html = GUIDE.find((g) => g.id === 'words')?.html || '';

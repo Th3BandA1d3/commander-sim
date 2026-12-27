@@ -1292,3 +1292,29 @@ a.btn { text-decoration: none; color: inherit; }
 
 /* v1.193: tappable words on the tapped-card screen: a bit more room between the lines, so a thumb hits the right one */
 .cardsheet .oracle, .cardsheet .type, .cardsheet .kw { line-height: 1.75; }
+
+/* v1.194: grouped menus */
+.gmenu h4 { margin: 14px 0 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.gmenu h4:first-child { margin-top: 4px; }
+.gm { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.gmb { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 12px; text-align: left; font-size: 14px; line-height: 1.2; border-radius: 12px; border: 1px solid var(--line); background: var(--panel2); color: var(--ink); cursor: pointer; }
+.gmb span { font-size: 18px; flex: none; width: 22px; text-align: center; }
+.gmb:only-child { grid-column: 1 / -1; }
+.gmrow { display: flex; align-items: center; gap: 12px; margin-top: 8px; } .gmrow .seg { flex: 1; }
+.gmleave { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; margin-top: 18px; }
+.gmenu > .btn { width: 100%; margin-top: 18px; }
+.linkbtn.alldecks { display: block; margin: 10px auto 0; }
+.setgrp { margin: 0 0 8px; } .setgrp .gbody { padding: 0 14px 12px; }
+.setgrp .backupsec > h3:first-child, .setgrp .reportsec > h4:first-child { display: none; }
+.settings .acts.pinned { background: linear-gradient(#0000, var(--bg) 35%); } .settings .acts.pinned .btn { flex: 1; }
+.ggroup[hidden] { display: none; }
+.ggroup { scroll-margin-top: 12px; }
+.tabs.devtabs { margin-bottom: 8px; }
+.devsub .chip.on { background: var(--gold); color: var(--accent-ink); font-weight: 700; }
+.devbars { display: grid; gap: 10px; margin: 6px 0; }
+.devbar > div { display: flex; justify-content: space-between; font-size: 14px; }
+.devbar i { display: block; height: 8px; border-radius: 4px; background: rgb(var(--tint) / 12%); overflow: hidden; margin: 4px 0 2px; } .devbar u { display: block; height: 100%; background: var(--gold); border-radius: 4px; }
+.devbar small { color: var(--muted); font-size: 12px; }
+.tabs.devtabs button { flex: 1 0 auto; }
+.guide > .guidebtn { width: 100%; margin-bottom: 10px; }
+.home .warnbtn { flex-direction: column; gap: 2px; }

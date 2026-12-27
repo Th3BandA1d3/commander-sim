@@ -3,6 +3,16 @@
 // Keep this in step with README.md when features change.
 
 import { sym } from './ui/dom.js';
+import { PROGRESS } from './data/progress.js';
+
+// v1.194: the order the Guide shows its sections in. Every section must be in exactly one group (a test checks).
+export const GUIDE_GROUPS = [
+  { id: 'new', icon: '🚀', title: 'New here?', ids: ['start', 'learn', 'card', 'words'] },
+  { id: 'play', icon: '🎮', title: 'Playing', ids: ['modes', 'table', 'menu', 'auto', 'watch', 'online', 'gauntlet', 'styles', 'after'] },
+  { id: 'decks', icon: '🃏', title: 'Your decks', ids: ['decks', 'edit', 'lab', 'reportcard'] },
+  { id: 'app', icon: '⚙️', title: 'The app', ids: ['install', 'backup', 'look', 'report', 'keys', 'more'] },
+];
+const pct = Math.floor((100 * PROGRESS.legal[0]) / PROGRESS.legal[1]);
 
 export const GUIDE = [
   {
@@ -14,8 +24,8 @@ export const GUIDE = [
       <li><b>Play a card:</b> cards that glow in your hand can be played now. Drag one onto the table, or tap it to see your options.</li>
       <li><b>Pay for it:</b> the app shows which lands it will use. Tap <b>Pay</b> to accept, or tap different lands first. (To skip this step, go to Settings → <b>Choose what taps for mana</b>.)</li>
       <li><b>Stop any time.</b> Games save themselves. Tap <b>Resume game</b> on the home screen to carry on.</li>
-      <li><b>Back up your decks:</b> Settings → Backup. Deleting the app deletes your decks.</li>
-      <li><b>Want it on your phone like an app?</b> See <b>Add the app to your phone</b> just below.</li>
+      <li><b>Back up your decks:</b> Settings → Back up your decks. Deleting the app deletes your decks.</li>
+      <li><b>Want it on your phone like an app?</b> See <b>Add the app to your phone</b> under <b>The app</b> in this Guide.</li>
     </ol>`,
   },
   {
@@ -28,7 +38,7 @@ export const GUIDE = [
       <li>Scroll down and tap <b>Add to Home Screen</b>. If you don't see it, tap <b>Edit Actions</b> at the bottom of the list to add it.</li>
       <li>Leave <b>Open as Web App</b> on if you see it, then tap <b>Add</b>. The icon appears on your home screen.</li>
       </ol>
-      <p class="hint"><b>Important on iPhone and iPad:</b> the home-screen app keeps its own decks, separate from Safari. If you already made decks in Safari, first go to Settings → Backup and save a backup file there. Then open the new icon and restore it in Settings → Backup.</p>
+      <p class="hint"><b>Important on iPhone and iPad:</b> the home-screen app keeps its own decks, separate from Safari. If you already made decks in Safari, first go to Settings → Back up your decks and save a backup file there. Then open the new icon and restore it in Settings → Back up your decks.</p>
       <h4>Android</h4><ol>
       <li>Open the app's web address in <b>Chrome</b>.</li>
       <li>Tap <b>⋮</b> (top right), then <b>Add to Home screen</b> or <b>Install app</b>. Chrome may also offer it by itself in a banner at the bottom.</li>
@@ -41,12 +51,12 @@ export const GUIDE = [
       </ul>
       <h4>Good to know</h4><ul>
       <li><b>Updates are automatic.</b> If a change doesn't show up, close the app completely and open it again.</li>
-      <li><b>Removing the icon deletes the decks inside it.</b> Back them up first: Settings → Backup.</li>
+      <li><b>Removing the icon deletes the decks inside it.</b> Back them up first: Settings → Back up your decks.</li>
       <li><b>Each phone has its own decks.</b> To move decks to another phone or browser, save a backup on one and restore it on the other.</li>
       </ul>`,
   },
   {
-    id: 'card', icon: '🔎', title: 'How to read a card', tags: 'card parts name cost type text power toughness legendary colour identity example',
+    id: 'card', icon: '🔎', title: 'How to read a card', tags: 'card parts name cost type text power toughness legendary color identity example',
     html: `<div class="cardex">
       <svg viewBox="0 0 250 350" class="cardsvg" role="img" aria-label="An example card, Thessa, Realm Warden, with its six parts numbered">
         <defs><linearGradient id="cf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4ecd2"/><stop offset="1" stop-color="#d9cba3"/></linearGradient>
@@ -86,13 +96,13 @@ export const GUIDE = [
   },
   {
     id: 'words', icon: '📖', title: "Words you'll see", tags: 'glossary terms definitions',
-    html: `<p>Looking for one word? The <b>📖 Dictionary</b> has every turn step, keyword, counter and creature type. In a game, tap <b>☰</b>, then <b>Dictionary</b>. Or press and hold any card and tap one of the words under it. When you tap a card in a game, the underlined words work too.</p><h4>The basics</h4><dl class="gloss">
+    html: `<p>Looking for one word? The <b>📖 Dictionary</b> has every turn step, keyword, counter and creature type. It's on the home screen and in the <b>☰</b> menu of a game. Or press and hold any card and tap one of the words under it. When you tap a card in a game, the underlined words work too.</p><h4>The basics</h4><dl class="gloss">
       <dt>Mana</dt><dd>The energy you spend to cast cards. It mostly comes from lands. Each turn you can play one land.</dd>
-      <dt>Colours</dt><dd>White, blue, black, red and green. Each colour has its own style, and its own mana symbol in card costs: ${['W', 'U', 'B', 'R', 'G'].map(sym).join(' ')} (W is white, U is blue, B is black, R is red, G is green). A number, like ${sym('2')}, means that much mana of any colour. ${sym('T')} means "tap this card".</dd>
+      <dt>Colors</dt><dd>White, blue, black, red and green. Each color has its own style, and its own mana symbol in card costs: ${['W', 'U', 'B', 'R', 'G'].map(sym).join(' ')} (W is white, U is blue, B is black, R is red, G is green). A number, like ${sym('2')}, means that much mana of any color. ${sym('T')} means "tap this card".</dd>
       <dt>Spell</dt><dd>Any card you cast. Lands aren't spells: you just play them.</dd>
       <dt>Permanent</dt><dd>A card that stays on the table after it's played: creatures, lands, artifacts, enchantments and planeswalkers.</dd>
       <dt>Creature</dt><dd>A card that can attack and block. Its power / toughness is in the bottom corner, like 3/4.</dd>
-      <dt>Artifact</dt><dd>A magical object, such as a weapon or a mana-making rock. Usually colourless.</dd>
+      <dt>Artifact</dt><dd>A magical object, such as a weapon or a mana-making rock. Usually colorless.</dd>
       <dt>Enchantment</dt><dd>A lasting magic effect that stays on the table.</dd>
       <dt>Enters</dt><dd>Arrives on the table. "When this enters…" happens once, right as it's played.</dd>
       <dt>Draw</dt><dd>Take the top card of your library into your hand. You draw one at the start of each turn.</dd>
@@ -129,7 +139,7 @@ export const GUIDE = [
     <h4>Commander rules</h4><dl class="gloss">
       <dt>Commander</dt><dd>The legendary creature your deck is built around. You can cast it from the command zone whenever you can afford it.</dd>
       <dt>Commander tax</dt><dd>Each time your commander goes back to the command zone, it costs 2 more to cast again.</dd>
-      <dt>Colour identity</dt><dd>Every mana symbol on your commander. Your other 99 cards can only use those colours.</dd>
+      <dt>Color identity</dt><dd>Every mana symbol on your commander. Your other 99 cards can only use those colors.</dd>
       <dt>Commander damage</dt><dd>A player who takes 21 combat damage from one commander loses, even with life left.</dd>
       <dt>Singleton</dt><dd>Only one copy of each card in your deck, apart from basic lands.</dd>
       <dt>Life</dt><dd>Everyone starts at 40. Drop to 0 and you're out.</dd>
@@ -157,7 +167,7 @@ export const GUIDE = [
       <li><b>100 cards exactly</b>, commander included (unless a card like Yorion changes it). A deck that's off shows its count in red and tells you how many to add or cut.</li>
       <li><b>Binders:</b> Decks tab → <b>＋ New binder</b>. Open a deck and tap 📁 <b>Binder</b> to file it. <b>⋯</b> renames, moves or deletes a binder.</li>
       <li><b>Arrange:</b> drag the ⠿ handle to move decks and binders, or tap <b>Sort decks</b>. Swipe a deck to the left to delete it.</li>
-      <li><b>Flip-book:</b> tap 📖 to page through a binder or deck like a real card binder. Change its cover and page colours from its ⋯ menu.</li>
+      <li><b>Flip-book:</b> tap 📖 to page through a binder or deck like a real card binder. Change its cover and page colors from its ⋯ menu.</li>
       <li><b>Other art:</b> many cards were printed more than once with different pictures. Press and hold a card, tap 🎨 <b>Other art</b>, pick one, then tap <b>Use this art in my deck</b>. Only the picture changes; the card plays the same.</li>
       <li><b>Deck art (precons):</b> precon decks start with the art from the precon box. On the deck's page (or in its flip book) tap 🖼 <b>Deck art</b> to switch every card to the <b>collector's edition</b> art, back to the <b>original precon art</b>, or to the <b>default art</b>. You can still change single cards with Other art.</li>
       <li><b>Duplicate</b> a deck from its page to try changes safely.</li>
@@ -172,7 +182,7 @@ export const GUIDE = [
       <li><b>Goldfish — Sparring partner:</b> a practice opponent that fights back a little: it destroys some of your cards, sometimes cancels a spell, may clear the whole board once, and deals more damage each turn.</li>
       <li>🏆 <b>Gauntlet:</b> take one deck through five games that get harder each time. See the <b>Gauntlet</b> section.</li>
       <li>👀 <b>Watch:</b> two to four computer players play each other while you watch and learn.</li>
-      <li>🌐 <b>Play with a friend:</b> play online with a friend, with or without computer players joining.</li>
+      <li>🌐 <b>Play friends:</b> play online with one to three friends. The host decides whether computer players fill the open seats.</li>
     </ul>`,
   },
   {
@@ -205,12 +215,23 @@ export const GUIDE = [
     </ul>`,
   },
   {
+    id: 'menu', icon: '☰', title: 'The ☰ menu in a game', tags: 'menu tools dictionary symbols undo log speed unstick concede leave',
+    html: `<p>Tap <b>☰</b> at the top left of any game.</p><ul>
+      <li><b>📖 Dictionary:</b> look up any word: turn steps, keywords, counters, tokens and creature types. <b>In this game</b> explains the words on the cards you can see. Spelling doesn't have to be perfect.</li>
+      <li><b>🔣 Symbols:</b> what the glow, the letters and the small icons on the table mean.</li>
+      <li><b>↶ Undo</b> and <b>📜 Game log:</b> take back a move, or read everything that has happened.</li>
+      <li><b>🧰 Tools:</b> do something by hand, such as draw a card, make a token or search your library.</li>
+      <li><b>AI speed</b> and <b>✨ Animations:</b> make the game faster or slower.</li>
+      <li><b>🔧 Unstick game:</b> gets the game moving again if nothing happens for a while. <b>🚩 Report an issue</b> tells us what went wrong.</li>
+      <li><b>Save &amp; leave</b> keeps your game for later. <b>Concede</b> gives up.</li></ul>`,
+  },
+  {
     id: 'auto', icon: '⚙️', title: "What's automated", tags: 'rules engine keywords not modelled',
     html: `<p><b>The app follows the rules for you,</b> so you don't need to know them all to play. It handles:</p><ul>
       <li>The order of each turn, paying mana, life totals and who wins.</li>
       <li>Combat, including keywords like flying and trample.</li>
       <li>Commander rules: commander damage and commander tax (see <b>Words you'll see</b>).</li>
-      <li>Hundreds of common card effects. About 70% of the cards in store-bought decks work completely on their own.</li>
+      <li>Card effects: about ${pct}% of all the cards allowed in Commander play completely by themselves (${PROGRESS.legal[0].toLocaleString('en-US')} cards), and so does every card in ${PROGRESS.precons[0]} of the ${PROGRESS.precons[1]} store-bought Commander decks. More are added every week.</li>
     </ul>
       <p><b>When a card isn't handled yet</b>, the game pauses and shows you its text so you can do it by hand (see <b>Playing a game</b>). This mostly happens with rare, complicated cards.</p>
       <p><b>Mulligans</b> (redrawing a starting hand you don't like): pick the rule in the New game screen. <b>Commander</b> rules give you one free redraw.</p>`,
@@ -220,7 +241,7 @@ export const GUIDE = [
     html: `<ul>
       <li><b>Start here if you've never played.</b> Tap 🎓 <b>Learn</b> on the home screen.</li>
       <li><b>Guided tutorials:</b> a practice game where a box tells you what to do and why, and the card to tap glows. Do these first. Finished ones get a ✓.</li>
-      <li><b>Starter decks:</b> five simple beginner decks, one per colour, each with a short guide to how it wins.</li>
+      <li><b>Starter decks:</b> five simple beginner decks, one per color, each with a short guide to how it wins.</li>
       <li><b>Learning game:</b> play a starter deck against an Easy opponent or a practice opponent, with 💡 hints and tips turned on.</li>
     </ul>`,
   },
@@ -247,6 +268,7 @@ export const GUIDE = [
       <li><b>Get online:</b> pick a player name and tap <b>Go online</b>.</li>
       <li><b>Add friends:</b> search for their name and tap ☆. A green dot means they're online now; tap <b>Invite</b> to ask them to play.</li>
       <li><b>Or use a code:</b> everyone picks a deck. One player taps <b>Host a game</b> and sends the 5-letter code or invite link. Up to three others tap <b>Join a game</b> and enter it.</li>
+      <li><b>Dropped out, or stopping for today?</b> Open the app again and tap <b>Resume duel</b> (host) or <b>Rejoin duel</b> (guests) on the home screen. You get your own seat back.</li>
       <li><b>Computer players:</b> if fewer than four people join, the host decides whether computer players fill the open seats. Games with 3 or 4 people are in beta.</li>
       <li><b>Host, keep the app open.</b> The game runs on the host's phone. If someone loses connection, their seat waits for them, or the host can let a computer player take over until they're back.</li>
       <li><b>Can't connect?</b> All phones need the same app version. Close the app fully and open it again to update.</li>
@@ -280,12 +302,12 @@ export const GUIDE = [
     </ul>`,
   },
   {
-    id: 'look', icon: '🎨', title: 'Settings: look & feel', tags: 'make it yours customise customize theme dark light custom playmat sleeves animations settings art data speed coach hint table talk flip-book instants mana manual pay',
-    html: `<p>Everything here is in the ⚙️ <b>Settings</b> tab. Tap <b>Save</b> at the bottom when you're done.</p>
-      <h4>How it looks</h4><ul>
-      <li><b>Theme:</b> Dark, Light, or Custom. Custom lets you pick your own colours, or start from a ready-made preset.</li>
+    id: 'look', icon: '🎨', title: 'Settings', tags: 'make it yours customise customize theme dark light custom playmat sleeves animations settings art data speed coach hint table talk flip-book instants mana manual pay',
+    html: `<p>Everything here is in the ⚙️ <b>Settings</b> tab. Tap a heading to open it, and tap <b>Save</b> when you've changed something.</p>
+      <h4>You &amp; how it looks</h4><ul>
+      <li><b>Theme:</b> Dark, Light, or Custom. Custom lets you pick your own colors, or start from a ready-made preset.</li>
       <li><b>Playmat:</b> the table your cards sit on. When you play a friend online, each of you keeps your own playmat and sleeves, and you see each other's.</li>
-      <li><b>Card sleeves:</b> the colour on the back of your cards. Each opponent gets a different colour, so you can tell whose cards are whose.</li>
+      <li><b>Card sleeves:</b> the color on the back of your cards. Each opponent gets a different color, so you can tell whose cards are whose.</li>
       <li><b>Holiday looks:</b> around big US holidays the home screen gets decorations, a holiday playmat you can choose to use, and a challenge. It all goes away by itself afterwards. Turn it off here if you don't want it.</li>
       <li><b>Animations:</b> turn off to make games faster. <b>Shuffle animation</b> is the card-shuffling effect; it's also off when Animations are off.</li>
       <li><b>Show card art:</b> turn off to show cards without pictures and use less mobile data.</li>
@@ -305,11 +327,10 @@ export const GUIDE = [
     </ul>`,
   },
   {
-    id: 'backup', icon: '💾', title: 'Backup & installing', tags: 'save restore gist github file install home screen phone',
+    id: 'backup', icon: '💾', title: 'Back up your decks', tags: 'save restore gist github file repair',
     html: `<ul>
-      <li><b>Put it on your home screen:</b> see <b>Add the app to your phone</b> near the top of this Guide for step-by-step help for iPhone, Android and computers.</li>
       <li><b>Your decks live only on this phone.</b> Deleting the app deletes them, so back them up.</li>
-      <li><b>Back up:</b> go to Settings → Backup. Save a backup file to keep somewhere safe, or, if you have a GitHub account, connect it so <b>Back up now</b> saves a private copy you can restore later.</li>
+      <li><b>Back up:</b> go to <b>Settings</b> and open <b>💾 Back up your decks</b>. Save a backup file to keep somewhere safe, or, if you have a GitHub account, connect it so <b>Back up now</b> saves a private copy you can restore later.</li>
       <li><b>App won't start?</b> Tap <b>Repair and reload</b> on the loading screen. Your decks are kept.</li>
     </ul>`,
   },
