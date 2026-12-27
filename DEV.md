@@ -750,6 +750,11 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - New activation costs: "Discard a <type> card", "Reveal a <colour> card in your hand", "Return two <type>s you control".
 - Tests: tests/tokens.mjs "v1.156".
 
+## v1.182: Warp World (from #163), Glimpse of Tomorrow
+- `fireTriggers` collects triggers and `resolveTriggers` resolves them. `holdTriggers(fn)` keeps triggers, queued events and state-based actions waiting until `fn` is done (603.3); use it for any effect where many things leave or enter at once. `heldTrigs.fresh` is the group entering right now: check lands, Clones and Auras ignore it. Call `releaseEntered()` after each group.
+- Effect `warpWorld` (`mine: true` for Glimpse of Tomorrow). Permanents are counted by owner, with tokens and with a commander that goes to the command zone.
+- Known gaps: the order of the cards put on the bottom isn't asked; not tried in an online game. The other 14 cards of #163 are still to do.
+
 ## v1.181: five deck checks (Vorinclex, Iron Spider, Genghis Frog, Chatterfang, Reaper King) and Sneak
 - All five decks have 0 unread cards; their lists are in tools/decks. The Iron Spider fixes came from #159.
 - Sneak: `kw.sneak`, cast with `flashback: 'sneak'` from `ninjutsuStep` (after blocks), so cost changes and the commander tax count; the returned attacker is part of the cost (`opts.sneakFor`), and a creature enters tapped and attacking (`card.sneakAt`). `altPaid === 'sneak'` answers "if its sneak cost was paid".
