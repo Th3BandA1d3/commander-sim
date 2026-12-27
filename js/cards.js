@@ -41,10 +41,11 @@ export function selfRefText(text, name) {
   let short = /^([A-ZÀ-Ý][A-Za-zÀ-ÿ'-]{3,}(?: [A-ZÀ-Ý][A-Za-zÀ-ÿ'-]{3,}(?= of ))?) (?:of|the|and) /.exec(name || '')?.[1]; if (short && CREATURE_TYPES.includes(short.toLowerCase())) short = null; /* v1.173: "Detective of the Month" — Detectives are creatures, not this card */ // "Ureni of the Unwritten" → "Ureni", "Shang-Chi and the Ten Rings" → "Shang-Chi"
   const w3 = (name || '').split(',')[0].split(' '); // "Captain Kathryn Janeway" → "Captain Janeway"; "Gríma" → "Grima"
   const names = [name, name.split(',')[0], name.replace(/^A-/, ''), name.split(',')[0].normalize('NFD').replace(/[\u0300-\u036f]/g, ''), w3.length === 3 && /^[A-Z][a-z]+$/.test(w3[2]) && !/^(?:Of|The|And)$/i.test(w3[1]) ? `${w3[0]} ${w3[2]}` : null, name.split(' // ')[0], short].filter((n) => n && n.length > 2);
-  for (const n of [...new Set(names)].sort((a, b) => b.length - a.length)) t = t.split(n).join('~');
+  for (const n of [...new Set(names)].sort((a, b) => b.length - a.length)) t = /[a-zà-ÿ]$/.test(n) ? t.replace(new RegExp(`${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-zà-ÿ])`, 'g'), '~') : t.split(n).join('~'); // #166: "Gingerbrute" isn't Ginger
   { const f1 = /^([A-Z][a-z]{2,}) /.exec(name || '')?.[1]; if (f1 && !isSubtype(f1.toLowerCase())) t = t.replace(new RegExp(`\\bother than ${f1}\\b`, 'g'), 'other than ~'); } // v1.173: "other than Rosie"
   // #163: a first name on its own ("When Dáin enters", "…, Óin gets +1/+0"), only where the text clearly uses it as this card.
   { const f1 = /^([A-ZÀ-Ý][A-Za-zÀ-ÿ'-]+) /.exec(name || '')?.[1]; if (f1 && f1.length > 2 && !isSubtype(f1.toLowerCase()) && new RegExp(`(?:\\b[Ww]hen(?:ever)?|,) ${f1} (?:enters|attacks|dies|gets|has|deals|leaves|becomes|blocks)(?![a-z])`).test(t)) t = t.replace(new RegExp(`(?<![A-Za-zÀ-ÿ])${f1}(?![A-Za-zÀ-ÿ])`, 'g'), '~'); }
+  { const f1 = /^([A-ZÀ-Ý][A-Za-zÀ-ÿ'-]{2,}) /.exec(name || '')?.[1]; if (f1) t = t.replace(new RegExp(`(^|\\n|\\]: |\\. )${f1} (?=deals (?:\\d|X))`, 'g'), '$1~ '); } // #166: "[-3]: Ajani deals 4 damage"
   // Two-letter short names ("Ao, the Dawn Sky" → "When Ao dies"): whole words only.
   const tiny = (name || '').split(',')[0];
   if (/,/.test(name || '') && /^[A-Z][a-z]$/.test(tiny)) t = t.replace(new RegExp(`\\b${tiny}\\b`, 'g'), '~');
@@ -1542,7 +1543,7 @@ rule(/^put that many ([a-z]+) counters on ~$/, (m) => ({ type: 'addCounter', kin
 rule(/^counter target (.*?)spell(?: with mana value (\d+) or less)?$/, (m) => ({ type: 'counter', filter: m[1].trim(), maxCmc: m[2] ? +m[2] : undefined }));
 rule(/^counter target (?:activated or triggered )?ability.*$|^counter target (?:activated|triggered) ability$/, () => ({ type: 'noop' })); // abilities resolve at once here, so there is never one to counter (v1.132: also "activated ability")
 // v1.126: Reprieve / Remand-style "Return target spell to its owner's hand." (uses the counter targeting, but isn't a counter)
-rule(/^return target (.*?)spell to its owner's hand$/, (m) => ({ type: 'counter', filter: m[1].trim(), toHand: true }));
+rule(/^return target (.*?)spell(?: you don't control)? to its owner's hand$/, (m) => ({ type: 'counter', filter: m[1].trim(), toHand: true }));
 rule(new RegExp(`^(?:you )?gain ${NUM} life$`), (m) => ({ type: 'gainLife', n: m[1] }));
 rule(new RegExp(`^each opponent loses ${NUM} life(?: and you gain ${NUM} life| and you gain life equal to the life lost this way)?$`), (m) => [{ type: 'loseLife', n: m[1], who: 'eachOpponent' }, ...(m[2] ? [{ type: 'gainLife', n: m[2] }] : /life lost/.test(m[0]) ? [{ type: 'gainLife', n: m[1], perOpponent: true }] : [])]);
 rule(new RegExp(`^target (player|opponent) loses ${NUM} life(?: and you gain ${NUM} life)?$`), (m) => [{ type: 'loseLife', n: m[2], who: 'target', target: { playersOnly: true, opponentOnly: m[1] === 'opponent', count: 1 } }, ...(m[3] ? [{ type: 'gainLife', n: m[3] }] : [])]);
@@ -1894,7 +1895,15 @@ rule(/^untap (?:those creatures|them|those permanents|those lands)$/, () => ({ t
 rule(/^(destroy|exile) (enchanted|equipped) (creature|permanent|land|artifact)$/, (m) => ({ type: m[1], onAttached: true }));
 rule(/^~ becomes prepared$/, () => ({ type: 'prepare' })); // v1.125
 // v1.125: Empower Jace N — loyalty counters on your Jace token, creating "[-1]: Surveil 1" / "[-3]: Draw a card." first if needed.
-rule(/^empower jace (\d+|x)$/, (m) => ({ type: 'empowerJace', n: m[1] === 'x' ? 'x' : +m[1] }));
+rule(/^exile all but the bottom card of each opponent's library$/, () => ({ type: 'leaveBottom', who: 'eachOpponent' })); // Jace, Reality Sculptor (#166)
+rule(/^until your next turn, whenever a creature (attacks you or a planeswalker you control|an opponent controls attacks), it gets -(\d+)\/-0 until end of turn$/, (m) => ({ type: 'weakAttacks', n: +m[2], any: /opponent/.test(m[1]) })); // Jace, Reality Sculptor; Jace, Architect of Thought (#166)
+rule(/^until end of turn, you may activate loyalty abilities of (?:~|([a-z]+)) planeswalkers you control on any player's turn any time you could cast an instant$/, (m) => ({ type: 'loyaltyWindow', sub: m[1] || 'jace' })); // Jace's Machinations (#166)
+rule(/^each opponent exiles a card from their hand or a permanent they control$/, () => ({ type: 'bolasExile' })); // Nicol Bolas, Dragon-God (#166)
+rule(/^each opponent who doesn't control a legendary creature or planeswalker loses the game$/, () => ({ type: 'bolasDoom' }));
+rule(/^tap those creatures and put a stun counter on each of them$/, () => ({ type: 'stunDealers' })); // Tamiyo, Upriser Crowned (#166)
+rule(/^create a gingerbrute token$/, () => ({ type: 'gingerbrute' })); // Ginger, Queen of Sweets (#166)
+rule(/^the owner of (?:up to one other target nonland permanent) puts it on (?:their choice of )?the top or bottom of their library$/, () => ({ type: 'tuck', top: true, ownerChoice: true, target: { ...parseTarget('target nonland permanent'), upTo: true, other: true } })); // Plan for All Outcomes (#166)
+rule(/^empower (?:jace|~) (\d+|x)$/, (m) => ({ type: 'empowerJace', n: m[1] === 'x' ? 'x' : +m[1] }));
 // v1.125: Earthbend N (Avatar): "Target land you control becomes a 0/0 creature with haste that's still a land. Put N +1/+1
 // counters on it. When it dies or is exiled, return it to the battlefield tapped."
 rule(/^earthbend (\d+|x)$/, (m) => ({ type: 'earthbend', n: m[1] === 'x' ? 'x' : +m[1], target: { types: ['land'], controller: 'you', count: 1, upTo: false } }));
@@ -2009,6 +2018,19 @@ rule(/^(?:you may )?remove a counter from (?:~|it|him|her)$/, () => ({ type: 'rm
 rule(/^counter target loyalty ability of a planeswalker$/, () => ({ type: 'counter', filter: '', orAbility: true, loyaltyOnly: true })); // Verdant Command
 rule(/^you get an emblem with "lands you control have indestructible\.?"$/, () => ({ type: 'emblem', emblem: 'permKw', keywords: ['indestructible'], types: ['land'], text: 'Lands you control have indestructible.' })); // Nissa, Who Shakes the World
 const WHOLE = [
+  // ---- issue #166: Jace, Multiverse Architect's deck ----
+  // Polymorph, Proteus Staff, Divergent Transformations: the creature goes, and its controller gets the first creature card of their library.
+  [/^(destroy target creature\. it can't be regenerated|exile target creature|exile two target creatures|put target creature on the bottom of its owner's library)\. (?:its controller|that creature's controller|for each of those creatures, its controller) reveals cards from the top of their library until they reveal a creature card(?:\. the player|\. that player|,) puts that card onto the battlefield(?:,? (?:and|then)) (?:puts )?(shuffles )?(?:the rest|all other cards revealed this way)(?: into their library| on the bottom of their library in (?:any|a random) order)\.?$/i, (m) => [{ type: 'polymorph', how: /^destroy/i.test(m[1]) ? 'destroy' : /^exile/i.test(m[1]) ? 'exile' : 'tuck', shuffle: !!m[2], target: { types: ['creature'], controller: null, count: /two/i.test(m[1]) ? 2 : 1 } }]],
+  [/^exile all creatures you control, then reveal cards from the top of your library until you reveal that many creature cards\. put all creature cards revealed this way onto the battlefield, then shuffle the rest of the revealed cards into your library\.?$/i, () => [{ type: 'massPolymorph' }]], // Mass Polymorph
+  [/^target opponent reveals cards from the top of their library until they reveal a historic permanent card\. you put that card onto the battlefield under your control and lose life equal to that permanent's mana value\. that player puts the rest of the revealed cards on the bottom of their library in a random order\.?$/i, () => [{ type: 'pirateReveal', target: { playersOnly: true, opponentOnly: true, count: 1, types: [] } }]], // Jhoira, Weatherlight Corsair
+  // Another instruction first, then "Reveal cards … until you reveal a … card": Jace's -3, Nissa ("then if this is the first time …").
+  [/^([^•]+?)\. (then if [^,]+, )?(reveal cards from the top of your library until you reveal an? [a-z ]+? card\. put that card (?:onto the battlefield|into your hand) and the rest on the bottom of your library in (?:a random|any) order)\.?$/i, (m) => { if (/reveal|if you do|when you do|^(?:choose|you may)/i.test(m[1])) return null; const a = parseEffectText(`${m[1]}.`); const b = parseEffectText(`${m[3]}.`); if (a.unhandled.length || b.unhandled.length || !a.effects.length || b.effects.length !== 1) return null; const c = m[2] ? parseCond(m[2].toLowerCase().replace(/^then if |, $/g, '')) : null; return m[2] && !c ? null : [...a.effects, { ...b.effects[0], ...(c ? { cond: c } : {}) }]; }],
+  [/^they may pay \{(\d+)\}\. if they don't, creatures they control can't attack (?:~|jace)s you control this turn\.?$/i, (m) => [{ type: 'shieldSub', n: +m[1], sub: 'jace' }]], // Jace, Multiverse Architect
+  [/^target opponent sacrifices a (creature|creature or planeswalker)(?: of their choice)?, discards a card, and loses (\d+) life\.(?: you draw a card and gain (\d+) life\.?)?$/i, (m) => [{ type: 'edict', who: 'target', filter: { types: m[1].toLowerCase().split(' or ') }, target: { playersOnly: true, opponentOnly: true, count: 1 } }, { type: 'discard', n: 1, who: 'prevPlayer' }, { type: 'loseLife', n: m[2], who: 'prevPlayer' }, ...(m[3] ? [{ type: 'draw', n: 1, who: 'you' }, { type: 'gainLife', n: m[3] }] : [])]], // Archon of Cruelty (newer wording), Scarring Memories
+  [/^~ deals (\d+) damage to each creature except for tokens you control\.?$/i, (m) => [{ type: 'damage', n: m[1], who: 'all', filter: { types: ['creature'], notMyTokens: true }, players: false }]], // Ajani Unrelenting
+  [/^choose left or right\. each player gains control of all nonland permanents other than ~ controlled by the next player in the chosen direction\.?$/i, () => [{ type: 'rotateBoards' }]], // Aminatou, the Fateshifter
+  [/^look at the top card of target player's library\. you may put that card on the bottom of that player's library\.?$/i, () => [{ type: 'fateseal', target: { playersOnly: true, count: 1, types: [] } }]], // Jace, the Mind Sculptor
+  [/^exile all cards from target player's library, then that player shuffles their hand into their library\.?$/i, () => [{ type: 'mindUlt', target: { playersOnly: true, count: 1, types: [] } }]],
   [/^reveal the top card of your library and put it into your hand\. you lose life equal to that card's mana value if ~ isn't saddled\. otherwise, each opponent loses that much life\.?$/i, () => { const r = parseEffectText('Reveal the top card of your library and put it into your hand.'); return r.unhandled.length ? null : [...r.effects, { type: 'loseLife', n: 'x', who: 'you', xCount: '@prevCmc', cond: { k: 'not', c: { k: 'saddled' } } }, { type: 'loseLife', n: 'x', who: 'eachOpponent', xCount: '@prevCmc', cond: { k: 'saddled' } }]; }], // Caustic Bronco
   [/^put a \+1\/\+1 counter on each of up to two target mounts and\/or vehicles\.?$/i, () => [{ type: 'counters', n: 'a', target: { types: ['permanent'], controller: null, count: 2, upTo: true, subtype: 'mount|vehicle' } }]], // Lagorin (a Vehicle needn't be a creature)
   // ---- issues #162 and #163: Kolodin (Mounts, Vehicles) and Thorin (Dwarves, Equipment) ----
@@ -2725,12 +2747,13 @@ function parseEffectText0(text, depth = 0) {
       return { effects: [{ type: 'modal', modes, pick: -1, spree: true }], unhandled: [] };
     } }
   if (/^choose one\. [^•]+?, then —/i.test(t.trim())) return { effects: [], unhandled: [t.trim()] }; // v1.174: Common Black Removal: modes after another effect aren't supported
-  if (/choose (one|two|three|one or more|one or both|any number)\b[^•]*•/i.test(t)) {
+  if (/choose (one|two|three|one or more|one or both|any number|up to one(?= —))\b[^•]*•/i.test(t)) {
     const [head, ...rest] = t.split('•').map((s) => s.trim());
     { const tail = /^([^\n]+)\n(Then [^\n]+)$/.exec(rest[rest.length - 1] || ''); if (tail && /choose one —/i.test(head)) rest.forEach((r0, i) => { rest[i] = `${i === rest.length - 1 ? tail[1] : r0} ${tail[2]}`; }); } // v1.178: Blood on the Snow — a last line that follows every mode
     // Named modes ("• Jump Kick — Destroy target artifact."): the name is flavour, the rules text follows the dash.
     const modes = rest.map((r) => ({ text: r, ...parseEffectText(r.replace(/^[A-Z][A-Za-z' ,!-]{0,32} — /, '')) }));
     const pick = /choose three/i.test(head) ? 3 : /choose two/i.test(head) ? 2 : /one or both|one or more|any number|choose both/i.test(head) ? -1 : 1;
+    if (modes.length && /^choose up to one —/i.test(head)) return { effects: [{ type: 'modal', modes: [...modes, { text: 'None of these', effects: [{ type: 'noop' }], unhandled: [] }], pick: 1 }], unhandled: [] }; // #166: Hullbreaker Horror
     if (modes.length) return { effects: [{ type: 'modal', modes, pick, ...(/each mode must target a different player/i.test(head) ? { diffPlayer: true } : {}), ...(/hasn't been chosen/i.test(head) ? { unique: true, ...(/hasn't been chosen this turn/i.test(head) ? { thisTurn: true } : {}) } : {}) }], unhandled: [] };
   }
   // v1.115: Samwise the Stouthearted — "Choose up to one target permanent card in your graveyard that was put there from the battlefield
@@ -4458,6 +4481,7 @@ export function makeDef(sf, opts = {}) {
     sf = sf.card_faces?.length ? { ...sf, ...(pick.type_line ? { type_line: pick.type_line } : {}), card_faces: [{ ...sf.card_faces[0], ...pick }, ...sf.card_faces.slice(1)] } : { ...sf, ...pick };
     sf._edited = true;
   }
+  if (sf && /’/.test(sf.oracle_text || '')) sf = { ...sf, oracle_text: sf.oracle_text.replace(/’/g, "'") }; // #166: curly apostrophes in newer card data
   if (sf && /(^|\n)\d\{[WUBRG]\}/.test(sf.oracle_text || '')) sf = { ...sf, oracle_text: sf.oracle_text.replace(/(^|\n)(\d)(\{[WUBRG]\})/g, '$1{$2}$3') }; // v1.171: a typo in the card data ("1{W}{U}{B}", Tawnos)
   if (sf && /\(It's a \{1\}\{G\} Lhurgoyf creature with "/.test(sf.oracle_text || '')) sf = { ...sf, oracle_text: sf.oracle_text.replace(/ ?\(It's a \{1\}\{G\} Lhurgoyf creature with "[^"]*"\)/g, '') }; // v1.173: reminder text with quotes in it (Tarmogoyf Nest, Disa)
   if (sf && /if your control your commander/i.test(sf.oracle_text || '')) sf = { ...sf, oracle_text: sf.oracle_text.replace(/if your control your commander/i, 'if you control your commander') }; // v1.171: a typo in the card data (Ironwill Forger)
@@ -5058,6 +5082,7 @@ export function parseAbilities(def) {
     if ((m = /^as ~ enters, choose a creature type\. ~ enters with an? ([a-z]+) counter on it for each creature you control of the chosen type\.?$/.exec(lower))) { def.flags.choosesType = true; def.statics.push({ kind: 'etbCounters', n: '@chosenMates', counter: m[1], text: raw }); continue; } // v1.178: Banner of Kinship
     if (/^as ~ enters(?: the battlefield)?, choose a creature type\.?$/.test(lower)) { def.flags.choosesType = true; continue; }
     // Cloud Key (v1.71): "As ~ enters, choose artifact, creature, enchantment, instant, or sorcery."
+    if (/^as ~ enters(?: the battlefield)?, choose a card type\.?$/.test(lower)) { def.flags.choosesCardType = ['creature', 'instant', 'sorcery', 'artifact', 'enchantment', 'planeswalker', 'land', 'battle']; continue; } // Serra's Emissary (#166)
     if ((m = /^as ~ enters(?: the battlefield)?, choose ((?:(?:artifact|creature|enchantment|instant|sorcery|land|planeswalker|battle),? )+or (?:artifact|creature|enchantment|instant|sorcery|land|planeswalker|battle))\.?$/.exec(lower))) { def.flags.choosesCardType = m[1].split(/,? (?:or )?|, /).map((x) => x.trim()).filter(Boolean); continue; }
     // v1.122: Force of Despair — "If it's not your turn, you may exile a black card from your hand rather than pay ~'s mana cost."
     if ((m = /^you may pay (\d+) life and exile an? (white|blue|black|red|green) card from your hand rather than pay (?:~|this spell)'s mana cost\.?$/.exec(lower))) { def.altPitch = { color: COLOR_WORDS[m[2]], life: +m[1] }; continue; } // v1.174: Force of Will
@@ -5261,7 +5286,8 @@ export function parseAbilities(def) {
     // Planeswalker loyalty abilities: "[+1]: ...", "[−2]: ...", "[0]: ..."
     if ((m = /^\[([+−\-]?\d+|[+−\-]?X)\]:\s*(.+)$/.exec(para)) || (def.types.includes('planeswalker') && (m = /^([+−\-]\d+|0|[+−\-]X):\s*(.+)$/.exec(para)))) {
       const n = m[1].replace('−', '-');
-      def.loyaltyAbilities.push({ cost: n === 'X' || n === '-X' ? 'X' : parseInt(n, 10), text: m[2], ...parseEffectText(m[2]) });
+      const only = /^(.+?\.) activate only if there are ([a-z-]+|\d+) or more loyalty counters among (?:~|jace)s you control\.?$/i.exec(m[2]); const need = only && ({ 'twenty-five': 25 }[only[2].toLowerCase()] || +only[2] || wordToNum(only[2].toLowerCase(), 0)); // Jace, Reality Sculptor (#166)
+      def.loyaltyAbilities.push({ cost: n === 'X' || n === '-X' ? 'X' : parseInt(n, 10), text: m[2], ...parseEffectText(need ? only[1] : m[2]), ...(need ? { onlyIf: { sub: 'jace', n: need } } : {}) });
       continue;
     }
     // Equip
@@ -5316,7 +5342,7 @@ export function parseAbilities(def) {
       [/^you may have ~ enter as a copy of any creature on the battlefield, except it's a ninja in addition to its other creature types$/, { kinds: ['creature'], except: { subs: ['Ninja'] } }], // Sakashima's Student
       [/^you may have ~ enter as a copy of any creature on the battlefield, except it enters with x additional \+1\/\+1 counters on it$/, { kinds: ['creature'], plusX: true }], // Altered Ego
       [/^you may have ~ enter as a copy of any creature on the battlefield, except it has "at the beginning of your upkeep, if ~ isn't a token, create a token that's a copy of ~\.?"$/, { kinds: ['creature'], except: { text: "At the beginning of your upkeep, if ~ isn't a token, create a token that's a copy of ~." } }], // Progenitor Mimic
-      [/^you may have ~ enter as a copy of a creature or planeswalker you control, except it enters with an additional \+1\/\+1 counter on it if it's a creature, it enters with an additional loyalty counter on it if it's a planeswalker, and it isn't legendary if that permanent is legendary$/, { kinds: ['creature', 'planeswalker'], own: true, except: { nonLegendary: true }, plus: 1, plusLoy: 1 }], // Spark Double
+      [/^you may have ~ enter as a copy of a creature or planeswalker you control, except it enters with an additional \+1\/\+1 counter on it if it's a creature, it enters with an additional loyalty counter on it if it's a planeswalker, and it isn't legendary(?: if that permanent is legendary)?$/, { kinds: ['creature', 'planeswalker'], own: true, except: { nonLegendary: true }, plus: 1, plusLoy: 1 }], // Spark Double
       [/^you may have ~ enter as a copy of a permanent you control, except it's legendary and snow in addition to its other types and, if it's a creature, it enters with two additional \+1\/\+1 counters on it and has changeling$/, { kinds: ['permanent'], own: true, except: { legendary: true, types: ['Snow'] }, plus: 2, ling: true }], // Moritte of the Frost
     ]; const hit = CLONES.find(([re]) => re.test(lower.replace(/\.$/, '').replace(/\."$/, '"'))); if (hit) { def.statics.push({ kind: 'cloneEnter', what: 'copy', ...hit[1], text: raw }); continue; } }
     // ---- v1.172 (fixer B, part 1) ----
@@ -5612,6 +5638,8 @@ function parseTriggerWhole(p) {
   let m;
   // Saddle (702.171, #162): "attacks while saddled" is an attack trigger that looks at the Mount as it attacks.
   if ((m = /^whenever ~ (attacks|enters and whenever it attacks) while saddled, (.+)$/.exec(l))) return trig([...(m[1] === 'attacks' ? [] : [{ event: 'etb', self: true }]), { event: 'attacks', self: true, saddled: true }], m[2]);
+  if ((m = /^whenever you activate a loyalty ability(?: of an? ([a-z]+) planeswalker)?, (.+)$/.exec(l)) && (!m[1] || isSubtype(m[1]))) return trig({ event: 'loyaltyAct', scope: 'you', ...(m[1] ? { subtype: m[1] } : {}) }, m[2]); // Ajani Unrelenting, Keral Keep Disciples (#166)
+  if ((m = /^whenever one or more creatures deal combat damage to you while you're the monarch, (tap those creatures .+)$/.exec(l))) return trig({ event: 'combatDamageOnce', scope: 'any', toMe: true, wasMon: true }, m[1]); // Tamiyo, Upriser Crowned (#166)
   if ((m = /^whenever ~ saddles a mount or crews a vehicle( during your main phase)?, (.+)$/.exec(l))) return { ...trig([{ event: 'crews', self: true, ...(m[1] ? { mainPhase: true } : {}) }, { event: 'saddles', self: true }], m[2].replace(/\bthat mount or vehicle\b/, 'that permanent')), useThat: true }; // Canyon Vaulter, Reckless Velocitaur
   if ((m = /^whenever ~ evolves, (.+)$/.exec(l))) return trig({ event: 'evolves', self: true }, m[1]); // v1.181: Watchful Radstag
   if ((m = /^whenever ~ attacks, blocks, or becomes the target of a spell, (.+)$/.exec(l))) return trig([{ event: 'attacks', self: true }, { event: 'blocks', self: true }, { event: 'becameTargetSpell', self: true }], m[1]); // Giggling Skitterspike (#158)
@@ -6659,6 +6687,12 @@ function parseStatic(l) {
   // v1.144 (nightly): Cloudspire Captain — "~ saddles Mounts and crews Vehicles as though its power were 2 greater."
   if ((m = /^~ (saddles mounts and )?crews vehicles as though its power were (\w+) greater$/.exec(l))) return { kind: 'crewBonus', n: wordToNum(m[2], 1), ...(m[1] ? { saddle: true } : {}) };
   if ((m = /^~ (saddles mounts and )?crews vehicles using its toughness rather than its power$/.exec(l))) return { kind: 'crewTough', ...(m[1] ? { saddle: true } : {}) }; // Giant Ox, Interface Ace (#162)
+  if ((m = /^planeswalkers you control have ((?:"\[[+−-]?\d+\]: [^"]+"(?: and )?)+)\.?$/.exec(l))) { // Sanctum Lurker, Ichormoon Gauntlet, the Ways (#166)
+    const abs = [...m[1].matchAll(/"\[([+−-]?\d+)\]: ([^"]+)"/g)].map((z) => ({ cost: parseInt(z[1].replace('−', '-'), 10), text: z[2], ...parseEffectText(z[2]) })); if (abs.every((z) => z.effects.length && !z.unhandled.length)) return { kind: 'pwGrant', abs }; }
+  if (/^~ has all loyalty abilities of all other planeswalkers on the battlefield$/.test(l)) return { kind: 'allLoyalty' }; // Nicol Bolas, Dragon-God (#166)
+  if (/^planeswalkers you control aren't put into their owners' graveyards for having 0 loyalty$/.test(l)) return { kind: 'pwZeroOk' }; // Sanctum Lurker (#166)
+  if (/^you and creatures you control have protection from the chosen card type$/.test(l)) return { kind: 'protCardType' }; // Serra's Emissary (#166)
+  if ((m = /^creatures (you control|your opponents control) can't have ([+-]1\/[+-]1) counters put on them$/.exec(l))) return { kind: 'noCounterKind', counter: m[2] === '+1/+1' ? 'p1p1' : 'm1m1', opp: m[1] !== 'you control' }; // Darksteel Angel, Melira, Blightbeetle (#166)
   if ((m = /^vehicles you control have crew (\d+)$/.exec(l))) return { kind: 'grantCrew', n: +m[1] }; // Astor (#162)
   if (/^as long as enchanted permanent is a vehicle, it's a creature in addition to its other types$/.test(l)) return { kind: 'vehicleAura' }; // Siege Modification (#162)
   if ((m = /^each vehicle you control gets ([+-]\d+)\/([+-]\d+) as long as it's a creature$/.exec(l))) return { kind: 'anthem', filter: { types: ['creature'], controller: 'you', subtype: "vehicle" }, p: +m[1], t: +m[2], keywords: [] }; // Depala (#162)
