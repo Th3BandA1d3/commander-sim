@@ -11144,6 +11144,47 @@ if (haveRD) {
     for (const [n, ty, txt] of built) { assert.ok(txt, n); assert.deepEqual(unhandledOf(card(n, ty, txt.replace(/~/g, n), { power: '2', toughness: '2' })), [], `${n}: ${txt}`); }
     for (const n of decks181.filter((q) => !q.includes(' // '))) { const c = real(n).sf; setPreviewCard({ name: n, oracle_text: c.oracle_text, type_line: c.type_line }); assert.deepEqual(unhandledOf(makeDef(c)), [], `${n} (card editor)`); setPreviewCard(null); }
   });
+  // ---- issue #163: Warp World ----
+  // Both boards and libraries are emptied, then each library holds exactly the cards given (nothing else can be revealed).
+  const warp163 = async (libA = [], libB = []) => { const [g, a, b] = await clean158(); for (const q of [a, b]) { q.library.splice(0); q.exile.splice(0); q.command.splice(0); } for (const d of libA) inZone(g, a, d, 'library'); for (const d of libB) inZone(g, b, d, 'library'); return [g, a, b]; };
+  const doWarp163 = async (g, a, n = 'Warp World') => { await g.runEffects(R(n).spell.effects, { source: null, controller: a, targets: [] }); await run2(g); assert.ok(!g.heldTrigs); };
+  const bf163 = (q) => q.battlefield.map((c) => c.def.name).sort();
+  await test('#163 Warp World: counts what you own, tokens and a commander included, not what you control', async () => {
+    const lib = (x) => Array.from({ length: 9 }, (_, i) => card(x + i, 'Artifact', '')); const [g, a, b] = await warp163(lib('A'), lib('B'));
+    await onField(g, a, card('Tok', 'Artifact', '')); a.battlefield[0].isToken = true; const cmd = await onField(g, a, bear('Cmd', '2', '2', 'Legendary Creature — Bear')); cmd.isCommander = true; const stolen = await onField(g, b, card('Mine', 'Artifact', '')); g.remove(stolen); g.put(stolen, a, 'battlefield'); stolen.controller = a; assert.equal(stolen.owner, b); await onField(g, b, card('B-own', 'Artifact', ''));
+    await doWarp163(g, a); assert.equal(a.battlefield.length, 2, 'a token and the commander, not the borrowed one'); assert.equal(b.battlefield.length, 2, 'the borrowed one and its own'); assert.equal(cmd.zone, 'command'); assert.ok(![...a.library, ...a.battlefield].some((c) => c.def.name === 'Tok')); assert.equal(a.library.length, 7); assert.equal(b.library.length, 9); assert.ok(a.battlefield.every((c) => c.owner === a && c.controller === a));
+  });
+  await test('#163 Warp World: artifacts, creatures, lands, then enchantments; instants, sorceries and planeswalkers go to the bottom', async () => {
+    const pw = card('Pw', 'Legendary Planeswalker — Jace', '', { loyalty: '3' }); const [g, a] = await warp163([card('In', 'Instant', 'You gain 1 life.'), pw, card('En', 'Enchantment', ''), bear('Cr'), card('La', 'Land', '{T}: Add {R}.')]); for (let i = 0; i < 3; i++) (await onField(g, a, card('T' + i, 'Artifact', ''))).isToken = true; const real2 = g.shuffleLibrary; g.shuffleLibrary = () => {};
+    for (let i = 0; i < 2; i++) (await onField(g, a, card('U' + i, 'Artifact', ''))).isToken = true; await doWarp163(g, a); g.shuffleLibrary = real2; assert.deepEqual(bf163(a), ['Cr', 'En', 'La']); assert.deepEqual(a.library.map((c) => c.def.name).sort(), ['In', 'Pw']);
+    const under = card('Under', 'Artifact', ''); const [h, q] = await warp163([under, card('In', 'Instant', 'You gain 1 life.')]); (await onField(h, q, card('T', 'Artifact', ''))).isToken = true; h.shuffleLibrary = () => {}; await doWarp163(h, q); assert.deepEqual(q.library.map((c) => c.def.name), ['In', 'Under'], 'under the rest of the library'); assert.equal(q.battlefield.length, 0);
+  });
+  await test('#163 Warp World: triggers wait until everything has entered, and all that entered together see each other', async () => {
+    const wd = (n) => bear(n, '1', '1', 'Creature — Human', 'Whenever another creature enters, you gain 1 life.'); const [g, a, b] = await warp163([wd('W1'), bear('X1'), bear('X2')], [wd('V1'), card('Boom', 'Enchantment', 'When ~ enters, you gain 10 life.')]);
+    for (let i = 0; i < 3; i++) (await onField(g, a, card('T' + i, 'Artifact', ''))).isToken = true; for (let i = 0; i < 2; i++) (await onField(g, b, card('T' + i, 'Artifact', ''))).isToken = true;
+    const seen = []; const res = g.resolveTriggers; g.resolveTriggers = async function (ev, ctx, ...z) { seen.push([z[1][0][2] === a ? 'a' : 'b', a.battlefield.length + b.battlefield.length, !!g.heldTrigs]); return res.call(this, ev, ctx, ...z); }; const [la, lb] = [a.life, b.life]; await doWarp163(g, a); g.resolveTriggers = res;
+    assert.equal(a.life - la, 3, 'W1 sees X1, X2 and V1'); assert.equal(b.life - lb, 13, 'V1 sees three others; Boom gives 10'); assert.ok(seen.length && seen.every((z) => z[1] === 5 && !z[2]), 'all five permanents were there'); assert.equal(seen[0][0], 'b'); assert.equal(seen[seen.length - 1][0], 'a', "the active player's abilities resolve last");
+  });
+  await test('#163 Warp World: a watcher that enters does not see what left, and one that left does', async () => {
+    const lv = (n) => card(n, 'Artifact', 'Whenever a creature you control leaves the battlefield, you gain 1 life.'); const [g, a] = await warp163([lv('New'), card('Fil', 'Artifact', ''), card('Fi2', 'Artifact', '')]); const old = await onField(g, a, lv('Old')); old.isToken = true; for (const n of ['C1', 'C2']) (await onField(g, a, bear(n))).isToken = true; const l = a.life; await doWarp163(g, a); assert.equal(a.life - l, 2, 'Old saw both creatures leave, New saw none'); assert.deepEqual(bf163(a), ['Fi2', 'Fil', 'New']);
+  });
+  await test('#163 Warp World: Auras can enchant what entered before them; one with nothing to enchant goes to the bottom', async () => {
+    const au = () => card('Au', 'Enchantment — Aura', 'Enchant creature\nEnchanted creature gets +2/+2.'); for (const withC of [true, false]) { const [g, a] = await warp163([withC ? bear('Host') : card('Rk', 'Artifact', ''), au()]); for (let i = 0; i < 2; i++) (await onField(g, a, card('T' + i, 'Artifact', ''))).isToken = true; await doWarp163(g, a);
+      if (withC) { const h = a.battlefield.find((c) => c.def.name === 'Host'); assert.deepEqual([g.power(h), g.toughness(h)], [4, 4]); } else { assert.deepEqual(bf163(a), ['Rk']); assert.deepEqual(a.library.map((c) => c.def.name), ['Au']); } }
+  });
+  await test('#163 Warp World: a check land and a Clone ignore what enters at the same time', async () => {
+    const [g, a] = await warp163([R('Mountain'), R('Clifftop Retreat'), bear('Big', '5', '5'), R('Clone')]); for (let i = 0; i < 4; i++) (await onField(g, a, card('T' + i, 'Artifact', ''))).isToken = true; await doWarp163(g, a); assert.ok(a.battlefield.find((c) => c.def.name === 'Clifftop Retreat').tapped); assert.equal(a.battlefield.filter((c) => c.def.name === 'Big').length, 1); assert.equal([...a.graveyard, ...a.battlefield].find((c) => c.def.name === 'Clone').zone, 'graveyard', 'a 0/0 dies afterwards');
+    const m = await onField(g, a, R('Mountain')); assert.ok(m); const cr = inZone(g, a, R('Clifftop Retreat'), 'hand'); await g.moveCard(cr, 'battlefield', { controller: a }); assert.ok(!cr.tapped, 'normal entering still counts your Mountain');
+  });
+  await test('#163 Warp World: a card shuffled away and revealed again is a new object; a small library is fine; nobody has anything', async () => {
+    const [g, a, b] = await warp163(); const o = await onField(g, a, bear('Old')); o.counters.p1p1 = 3; o.tapped = true; await doWarp163(g, a); assert.ok(o.zone === 'battlefield' && !o.counters.p1p1 && !o.tapped); (await onField(g, a, card('T', 'Artifact', ''))).isToken = true; await doWarp163(g, a); assert.deepEqual(bf163(a), ['Old']); await g.moveCard(o, 'exile'); await doWarp163(g, a); assert.equal(a.battlefield.length + b.battlefield.length, 0);
+  });
+  await test('#163 Glimpse of Tomorrow: only your permanents; planeswalkers enter too', async () => {
+    const [g, a, b] = await warp163([card('Pw', 'Legendary Planeswalker — Jace', '', { loyalty: '3' }), card('So', 'Sorcery', 'You gain 1 life.')]); for (let i = 0; i < 2; i++) (await onField(g, a, card('T' + i, 'Artifact', ''))).isToken = true; const z = await onField(g, b, bear('Stay')); await doWarp163(g, a, 'Glimpse of Tomorrow'); assert.deepEqual(bf163(a), ['Pw']); assert.equal(z.zone, 'battlefield'); assert.deepEqual(a.library.map((c) => c.def.name), ['So']);
+  });
+  await test('#163 the computer likes Warp World with many tokens, not with the best board; cast for real it ends in the graveyard', async () => {
+    const [g, a, b] = await warp163(Array.from({ length: 9 }, (_, i) => bear('L' + i))); const ai = new AIController(); const v = () => ai.effectsValue(g, a, R('Warp World').spell.effects, null); for (let i = 0; i < 6; i++) (await onField(g, a, bear('T' + i, '1', '1'))).isToken = true; const good = v(); for (const c of [...a.battlefield]) await g.moveCard(c, 'exile'); const bomb = await onField(g, a, bear('Bomb', '9', '9', 'Creature — Bear', '', { cmc: 9 })); await onField(g, b, bear('Sm', '1', '1')); assert.ok(good > 3 && v() < 0, `${good} ${v()}`); const ww = inZone(g, a, R('Warp World'), 'hand'); await g.castSpell(a, ww, { free: true }); await run2(g); assert.equal(ww.zone, 'graveyard'); assert.equal(a.battlefield.length, 1); assert.ok(bomb.zone !== 'hand');
+  });
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -1996,6 +1996,9 @@ rule(/^(?:you may )?remove a counter from (?:~|it|him|her)$/, () => ({ type: 'rm
 rule(/^counter target loyalty ability of a planeswalker$/, () => ({ type: 'counter', filter: '', orAbility: true, loyaltyOnly: true })); // Verdant Command
 rule(/^you get an emblem with "lands you control have indestructible\.?"$/, () => ({ type: 'emblem', emblem: 'permKw', keywords: ['indestructible'], types: ['land'], text: 'Lands you control have indestructible.' })); // Nissa, Who Shakes the World
 const WHOLE = [
+  // ---- issue #163: Warp World; Glimpse of Tomorrow is the same for one player, with Auras last ----
+  [/^each player shuffles all permanents they own into their library, then reveals that many cards from the top of their library\. each player puts all artifact, creature, and land cards revealed this way onto the battlefield, then does the same for enchantment cards, then puts all cards revealed this way that weren't put onto the battlefield on the bottom of their library(?: in any order)?\.?$/i, () => [{ type: 'warpWorld' }]],
+  [/^shuffle all permanents you own into your library, then reveal that many cards from the top of your library\. put all non-aura permanent cards revealed this way onto the battlefield, then do the same for aura cards, then put the rest on the bottom of your library in a random order\.?$/i, () => [{ type: 'warpWorld', mine: true }]],
   [/^draw a card if its power is (\d+) or greater\. otherwise, put two \+1\/\+1 counters on it\.?$/i, (m) => [{ type: 'drawOrGrow', pow: +m[1], n: 2 }]], // Tribute to the World Tree
   [/^draw a card if that creature has a \+1\/\+1 counter on it\. if it doesn't, put a \+1\/\+1 counter on it\.?$/i, () => [{ type: 'drawOrGrow', n: 1 }]], // Marcus, Mutant Mayor
   [/^draw cards equal to the greatest toughness among creatures you control, then put any number of creature cards from your hand onto the battlefield\.?$/i, () => [{ type: 'entMarch' }]], // Last March of the Ents

@@ -1386,7 +1386,7 @@ export class Game {
     if (ev === 'tapped' && ctx?.subject) { const f = ctx.subject.flags; if (f.tapTurn !== this.turn) { f.tapTurn = this.turn; f.tapN = 0; } ctx.tapN = ++f.tapN; }
     if (ctx && ctx.batch === undefined) ctx.batch = this.curBatch ||= (this.batchSeq = (this.batchSeq || 0) + 1); // v1.158: events that happen together
     if (ctx && ctx.cause === undefined) ctx.cause = this.curCause || null; (this.pendingEv ||= []).push([ev, ctx]); }
-  async flushEvents() { for (const z of this.dieQ?.splice(0) || []) { const me = this.players[z.by];
+  async flushEvents() { if (this.heldTrigs) return; for (const z of this.dieQ?.splice(0) || []) { const me = this.players[z.by];
     if (z.act === 'skel') { if (!me.lost) for (const e of parseEffectText('Create a 1/1 black Skeleton creature token with "{B}: Regenerate this token."').effects) await this.runEffect(e, { source: null, controller: me, targets: [], t: [], memo: {} }); continue; } // v1.180 (fixer B): Skeletonize
     if (z.act === 'dread') { if (!me.lost) for (const e of parseEffectText('Manifest dread.').effects) await this.runEffect(e, { source: z.src || null, controller: me, targets: [], t: [], memo: {} }); continue; } // v1.178 (fixer B): Turn Inside Out
     if (z.act === 'hit') { this.log(`${z.src?.def?.name || 'The spell'} triggers.`); if (z.ctl && !z.ctl.lost) this.dealDamage(z.src, { kind: 'player', player: z.ctl }, z.n); continue; } /* v1.177 (fixer B): Searing Blood */ if (z.act === 'ink') { if (!me.lost) await this.runEffect({ type: 'token', n: z.n, p: '2', t: '1', colors: ['W', 'B'], name: 'Inkling', subtypes: ['inkling'], keywords: ['flying'] }, { source: null, controller: me, targets: [], t: [], memo: {} }); continue; } /* v1.177 */ if (z.act === 'return') { if (!me.lost && !z.card.isToken && z.card.zone === 'graveyard') { this.log(`${z.card.def.name} returns to the battlefield under ${me.name}'s control.`); await this.moveCard(z.card, 'battlefield', { controller: me }); } continue; } /* v1.172 (fixer A) */ if (!me.lost) await this.runEffect(z.act === 'xp' ? { type: 'experience', n: 1 } : { type: 'populate' }, { source: null, controller: me, targets: [], t: [], memo: {} }); } // v1.171
@@ -1603,7 +1603,8 @@ export class Game {
     // Clone / Copy Artifact (v1.123): "You may have ~ enter as a copy of any creature (artifact) on the battlefield."
     if (zone === 'battlefield' && !onBf && card.def.statics?.some((st) => st.kind === 'cloneEnter')) {
       const st = card.def.statics.find((x) => x.kind === 'cloneEnter'); const ctl = opts.controller || card.controller || card.owner;
-      const pool = st.gyAny ? this.players.flatMap((q) => q.graveyard).filter((q) => q !== card && (st.gyLand ? q.def.isLand : q.def.isCreature) && q.def.sf) : st.kinds ? this.allPerms().filter((q) => q !== card && q.def.sf && (!st.own || q.controller === ctl) && (!st.opp || q.controller !== ctl) && (!st.maxSpent || (q.def.cmc || 0) <= (opts.flags?.spent || card.flags.spent || []).length) && (!st.sub || this.hasSubtype(q, st.sub)) && st.kinds.some((k) => (k === 'nonland' ? !this.isLand(q) : k === 'permanent' ? true : k === 'creature' ? this.isCreature(q) : this.isType(q, k))) && !(ctl.isAI && q.controller === ctl && q.def.isLegendary && !st.except?.nonLegendary)) /* v1.174 */ : st.what === 'gyDied' ? ctl.graveyard.filter((q) => q.def.isCreature && q.def.sf && this.th.left.some((r) => r.c.id === q.id && r.to === 'graveyard')) : st.what === 'mimeoplasm' ? this.players.flatMap((q) => q.graveyard).filter((q) => q !== card && q.def.isCreature && q.def.sf) : this.allPerms().filter((q) => q !== card && q.def.sf && (st.what === 'equipment' ? q.def.subtypes.includes('equipment') : st.what === 'artifact' ? q.def.types.includes('artifact') : st.what === 'artifact or creature' ? q.def.types.includes('artifact') || this.isCreature(q) : this.isCreature(q)) && (!st.own || q.controller === ctl) && (!st.opp || q.controller !== ctl) && (!st.maxSpent || (q.def.cmc || 0) <= (opts.flags?.spent || card.flags.spent || []).length) && (st.minPower == null || this.power(q) >= st.minPower) && !(st.own && ctl.isAI && q.def.isLegendary));
+      const pool0 = st.gyAny ? this.players.flatMap((q) => q.graveyard).filter((q) => q !== card && (st.gyLand ? q.def.isLand : q.def.isCreature) && q.def.sf) : st.kinds ? this.allPerms().filter((q) => q !== card && q.def.sf && (!st.own || q.controller === ctl) && (!st.opp || q.controller !== ctl) && (!st.maxSpent || (q.def.cmc || 0) <= (opts.flags?.spent || card.flags.spent || []).length) && (!st.sub || this.hasSubtype(q, st.sub)) && st.kinds.some((k) => (k === 'nonland' ? !this.isLand(q) : k === 'permanent' ? true : k === 'creature' ? this.isCreature(q) : this.isType(q, k))) && !(ctl.isAI && q.controller === ctl && q.def.isLegendary && !st.except?.nonLegendary)) /* v1.174 */ : st.what === 'gyDied' ? ctl.graveyard.filter((q) => q.def.isCreature && q.def.sf && this.th.left.some((r) => r.c.id === q.id && r.to === 'graveyard')) : st.what === 'mimeoplasm' ? this.players.flatMap((q) => q.graveyard).filter((q) => q !== card && q.def.isCreature && q.def.sf) : this.allPerms().filter((q) => q !== card && q.def.sf && (st.what === 'equipment' ? q.def.subtypes.includes('equipment') : st.what === 'artifact' ? q.def.types.includes('artifact') : st.what === 'artifact or creature' ? q.def.types.includes('artifact') || this.isCreature(q) : this.isCreature(q)) && (!st.own || q.controller === ctl) && (!st.opp || q.controller !== ctl) && (!st.maxSpent || (q.def.cmc || 0) <= (opts.flags?.spent || card.flags.spent || []).length) && (st.minPower == null || this.power(q) >= st.minPower) && !(st.own && ctl.isAI && q.def.isLegendary));
+      const pool = pool0.filter((q) => !this.heldTrigs?.fresh.has(q)); // #163: nothing that enters at the same time can be copied
       const pick = !pool.length ? null : ctl.isAI ? [...pool].sort((x1, x2) => (x2.def.cmc || 0) - (x1.def.cmc || 0))[0] : (await ctl.ctrl.chooseCards(this, ctl, { title: `${card.def.name}: enter as a copy of…`, cards: pool, min: 0, max: 1, purpose: 'target', source: card }))[0];
       if (st.what === 'mimeoplasm') { // v1.168: a copy of one, with counters equal to the power of the other
         const rest = pool.filter((q) => q !== pick); const other = !pick || !rest.length ? null : ctl.isAI ? [...rest].sort((x1, x2) => (parseInt(x2.def.power, 10) || 0) - (parseInt(x1.def.power, 10) || 0))[0] : (await ctl.ctrl.chooseCards(this, ctl, { title: `${card.def.name}: exile which other card? You get +1/+1 counters equal to its power.`, cards: rest, min: 0, max: 1, purpose: 'target', source: card }))[0];
@@ -1815,7 +1816,7 @@ export class Game {
   }
   // v1.168: does this land (or other permanent) enter untapped? Checked as it enters, so it doesn't count itself.
   async entersUntapped(card) {
-    const r = card.def.tapRule; const pl = card.controller; const mine = pl.battlefield.filter((q) => q !== card);
+    const r = card.def.tapRule; const pl = card.controller; const mine = pl.battlefield.filter((q) => q !== card && !this.heldTrigs?.fresh.has(q)); // #163: lands entering at the same time don't count
     const has = (q, w) => (w === 'land' ? this.isLand(q) : this.hasSubtype(q, w) || this.cardMatchesText(q.def, w)); const own = (z) => { const n = mine.filter((q) => z.own.some((w) => has(q, w)) && (!z.basic || q.def.supertypes?.includes('basic'))).length; return n >= (z.min ?? 0) && n <= (z.max ?? Infinity); };
     const ok = (z) => (z.opps ? this.opponents(pl).length >= z.opps : z.foes ? sum(this.opponents(pl), (o) => o.battlefield.filter((q) => this.isLand(q)).length) >= z.foes : own(z));
     if (r.ifTrue) return !ok(r.ifTrue); if (r.unless && ok(r.unless)) return true;
@@ -2331,6 +2332,7 @@ export class Game {
     return plus.length ? [...new Set([...(p.def.colors || []), ...plus])] : p.def.colors || [];
   }
   async checkSBA() {
+    if (this.heldTrigs) return; // #163: only once the spell has finished resolving
     // v1.123: Control Magic / Steal Artifact — you control the enchanted permanent while the Aura stays on it.
     this.syncChanged(); // v1.162
     for (const p of this.allPerms()) if (p.attachedTo && p.def.statics.some((st) => st.kind === 'grafted') && !(this.grafts ||= []).some((z) => z.src === p)) this.grafts.push({ src: p, host: p.attachedTo, ctl: p.controller }); // v1.178 (fixer B): Grafted Wargear
@@ -3102,7 +3104,7 @@ export class Game {
   async auraHost(card, pl) {
     const def = card.def; const bad = this.auraBad(def); const spec = this.auraSpec(def);
     if (spec.playersOnly) { const os = /opponent/.test(def.enchant) ? this.opponents(pl) : [...this.opponents(pl), pl].filter((q) => !q.lost); if (!os.length) return false; return { player: (pl.isAI || os.length === 1 ? os[0] : await pl.ctrl.pickPlayer?.(`${def.name}: enchant which player?`, os, card)) || os[0] }; }
-    const cs = this.legalTargets({ ...spec, host: true }, pl, card).map((z) => z.perm).filter((q) => q && q !== card && !this.protFrom(q, card));
+    const cs = this.legalTargets({ ...spec, host: true }, pl, card).map((z) => z.perm).filter((q) => q && q !== card && !this.protFrom(q, card) && !this.heldTrigs?.fresh.has(q));
     if (!cs.length) return false;
     const v = (q) => (q.controller === pl) === !bad ? 10 + (this.isCreature(q) ? this.power(q) : 0) : 0;
     const pick = pl.isAI || cs.length === 1 ? [...cs].sort((q1, q2) => v(q2) - v(q1))[0] : (await pl.ctrl.chooseCards(this, pl, { title: `${def.name}: enchant what?`, cards: cs, min: 1, max: 1, purpose: 'attach', source: card }))?.[0] || cs[0];
@@ -5442,8 +5444,26 @@ export class Game {
     });
     return out;
   }
+  // #163: "Anything that triggers during the resolution of this will wait … until resolution is complete" (Warp World, 603.3). While
+  // heldTrigs is set, triggers are collected but not resolved, queued events and state-based actions wait too. `etb` holds the entering
+  // events until the whole group has entered (releaseEntered), so everything that enters together sees each other; `fresh` is that group.
+  async holdTriggers(fn) {
+    if (this.heldTrigs) return fn();
+    const h = this.heldTrigs = { etb: [], ready: [], fresh: new Set() };
+    try { await fn(); await this.releaseEntered(); } finally { this.heldTrigs = null; }
+    await this.checkSBA();
+    // The active player's abilities go on the stack first, so they resolve last (603.3b).
+    for (const q of this.turnOrderFrom(this.activePlayer()).reverse()) for (const r of h.ready) { const list = r.list.filter((z) => z[2] === q); if (list.length && !this.over) await this.resolveTriggers(r.event, r.ctx, r.cause, list); }
+    await this.flushEvents();
+  }
+  async releaseEntered() {
+    const h = this.heldTrigs; const evs = h.etb; h.etb = null;
+    for (const [ev, ctx] of evs) await this.fireTriggers(ev, ctx);
+    h.etb = []; h.fresh.clear();
+  }
   async fireTriggers(event, ctx) {
     if (this.over) return;
+    if (event === 'etb' && this.heldTrigs?.etb) { this.heldTrigs.etb.push([event, ctx]); return; } // #163
     // v1.144 (nightly): Torpor Orb, Hushwing Gryff — "Creatures entering don't cause abilities to trigger."
     if (ctx?.subject && (event === 'dies' || event === 'toGy' || (event === 'leaves' && ctx.toZone === 'graveyard')) && this.hushed(ctx.subject)) { if (event === 'dies') this.log(`${ctx.subject.def.name} dying doesn't trigger abilities.`); return; } // v1.177 (fixer B): Hushbringer
     if (event === 'etb' && ctx?.subject && this.allPerms().some((q) => q.def.statics.some((st) => st.kind === 'noCreatureEtbTriggers' && (this.isCreature(ctx.subject) || (st.arts && this.isType(ctx.subject, 'artifact')))))) { this.log(`${ctx.subject.def.name} entering doesn't trigger abilities.`); return; }
@@ -5513,6 +5533,10 @@ export class Game {
     // Monarch: draw at the beginning of the monarch's end step.
     if (event === 'endstep' && this.monarch === ctx.player && !ctx.player.lost) { await this.draw(ctx.player, 1); this.log(`${ctx.player.name} draws a card (monarch).`); }
     if (!list.length) return;
+    if (this.heldTrigs) { this.heldTrigs.ready.push({ event, ctx, cause, list }); return; } // #163
+    return this.resolveTriggers(event, ctx, cause, list);
+  }
+  async resolveTriggers(event, ctx, cause, list) {
     // v1.161: Ulalek copies the other abilities you control that are waiting: it goes first, and the rest of the list can grow.
     const isUl = ([, t]) => (t.effects || []).some((e) => e.type === 'copyAllMine'); if (list.some(isUl)) list.sort((a, b) => isUl(b) - isUl(a));
     this.triggerDepth++; const outerWait = this.trigWait; const ctx0 = ctx;
@@ -9995,6 +10019,31 @@ export class Game {
       case 'tokenPerDied': for (const w of ctx.memo?.died || []) if (!w.controller.lost) await this.runEffect({ ...e.token, n: 1 }, { ...ctx, controller: w.controller, targets: [] }); return;
       case 'tokenOthers': for (const q of this.alive) if (!players.includes(q)) await this.runEffect({ ...e.token, n: 1 }, { ...ctx, controller: q, targets: [] }); return;
       case 'rampWho': for (const q of this.whoList(e, ctx, pl, players, source)) if (!q.lost) await this.runEffect({ type: 'ramp', n: 1, filter: 'basic land', dest: 'battlefield', tapped: !!e.tapped, splitHand: false }, { ...ctx, controller: q, targets: [] }); return;
+      case 'warpWorld': { // Warp World, Glimpse of Tomorrow (#163)
+        const who = e.mine ? [pl] : this.turnOrderFrom(this.activePlayer());
+        await this.holdTriggers(async () => {
+          // Counted by owner, tokens included; a commander that goes to the command zone instead still counts.
+          const owned = new Map(who.map((q) => [q, this.allPerms().filter((p) => p.owner === q)]));
+          for (const q of who) for (const p of owned.get(q)) if (p.zone === 'battlefield') await this.moveCard(p, 'library');
+          await this.releaseEntered();
+          for (const q of who) this.shuffleLibrary(q);
+          const shown = new Map(who.map((q) => { const k = Math.min(owned.get(q).length, q.library.length); return [q, k ? q.library.slice(-k).reverse() : []]; }));
+          for (const q of who) this.log(`${q.name} shuffles ${owned.get(q).length} permanent${owned.get(q).length === 1 ? '' : 's'} into their library and reveals ${shown.get(q).map((c) => c.def.name).join(', ') || 'nothing'}.`, 'big');
+          const isAura = (c) => c.def.subtypes.includes('aura'); const first = (c) => (e.mine ? (c.def.isPermanentCard || c.def.isLand) && !isAura(c) : c.def.isCreature || c.def.isLand || c.def.types.includes('artifact'));
+          for (const wave of [first, (c) => (e.mine ? isAura(c) : c.def.types.includes('enchantment'))]) {
+            for (const q of who) for (const c of shown.get(q)) {
+              if (c.zone !== 'library' || !wave(c)) continue;
+              await this.moveCard(c, 'battlefield', { controller: q }); if (c.zone === 'battlefield') this.heldTrigs.fresh.add(c);
+            }
+            await this.releaseEntered();
+          }
+          for (const q of who) {
+            const rest = shown.get(q).filter((c) => c.zone === 'library'); if (e.mine) shuffle(rest, this.rng); for (const c of rest) { this.remove(c); this.put(c, q, 'library', false); }
+            this.log(`${q.name} puts ${shown.get(q).length - rest.length} of them onto the battlefield${rest.length ? ` and ${rest.length} on the bottom of their library` : ''}.`);
+          }
+        });
+        return;
+      }
       case 'livingDeath': {
         const what = e.what || 'creature'; const isW = (c) => (what === 'creature' ? this.isCreature(c) : this.isType(c, what)); // v1.171: Scrap Mastery
         const back = this.alive.map((q) => [q, q.graveyard.filter((c) => (what === 'creature' ? c.def.isCreature : c.def.types.includes(what)))]);
