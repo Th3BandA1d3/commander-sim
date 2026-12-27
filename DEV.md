@@ -750,6 +750,14 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - New activation costs: "Discard a <type> card", "Reveal a <colour> card in your hand", "Return two <type>s you control".
 - Tests: tests/tokens.mjs "v1.156".
 
+## v1.183: Saddle, and two deck checks (Kolodin #162, Thorin #163)
+- Saddle (702.171) is an action: `crew(pl, mount, n, false, true)`, sorcery speed, `flags.saddled` holds the turn, `isSaddled(p)` asks. Triggers: `{ event: 'attacks', saddled: true }`, event 'saddles'. "Becomes saddled" is the effect `mountUp`, which also wakes a Vehicle. `th.crews` entries from saddling have `saddle: true`.
+- `crewNeed(p)` is a Vehicle's crew number (Astor and Kotori give one); `crewPower(c, vehicle, saddle)` counts toughness for Giant Ox and Interface Ace.
+- Hone counters on Equipment give +1/+0 each. `attachGear` attaches several Equipment at once. `namedGear` puts its token in `memo.created`, so "attach it to …" finds it.
+- `selfRefText`: a first name on its own ("When Dáin enters", accents included) is the card itself.
+- Both lists have 0 unread cards and are in tools/decks (kolodin, thorin).
+- Known gaps: no badge on a saddled Mount; the chooser shows power, not what a creature counts for; "creature that saddled it this turn" (Giant Beaver, Fortune, Calamity, The Gitrog, Rambling Possum) and Stubborn Burrowfiend aren't read; not tried in an online game.
+
 ## v1.182: Warp World (from #163), Glimpse of Tomorrow
 - `fireTriggers` collects triggers and `resolveTriggers` resolves them. `holdTriggers(fn)` keeps triggers, queued events and state-based actions waiting until `fn` is done (603.3); use it for any effect where many things leave or enter at once. `heldTrigs.fresh` is the group entering right now: check lands, Clones and Auras ignore it. Call `releaseEntered()` after each group.
 - Effect `warpWorld` (`mine: true` for Glimpse of Tomorrow). Permanents are counted by owner, with tokens and with a commander that goes to the command zone.

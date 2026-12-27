@@ -1359,6 +1359,7 @@ export class GameView {
     if (a.type === 'equip') return `equip ${a.perm.def.name} to make a creature stronger.`;
     if (a.type === 'activate' || a.type === 'loyalty') return `use ${a.perm.def.name}'s ability: "${String((a.type === 'loyalty' ? a.perm.def.loyaltyAbilities[a.index] : (a.perm.zone === 'battlefield' ? g.activatedOf(a.perm) : a.perm.def.activated)[a.index])?.text || '').slice(0, 90)}".`;
     if (a.type === 'crew') return `crew ${a.perm.def.name} so it can attack.`;
+    if (a.type === 'saddle') return `saddle ${a.perm.def.name}, then attack with it for its bonus.`;
     if (a.type !== 'cast') return 'this is the strongest play right now.';
     const d = a.card.def; const r = roles(d);
     if (a.card.zone === 'command') return `cast your commander, ${d.name} — it's the heart of your deck, and you can recast it if it dies.`;
@@ -1813,6 +1814,7 @@ function watchProxy(ai, view) {
       if (a.type === 'equip' && a.unattach) return [`unattaches <b>${h(name(a.perm))}</b>`, a.perm];
       if (a.type === 'equip') return [`equips <b>${h(name(a.perm))}</b>`, a.perm];
       if (a.type === 'cycle') return [`cycles <b>${h(name(a.card))}</b>`, a.card];
+      if (a.type === 'saddle') return [`saddles <b>${h(name(a.perm))}</b>`, a.perm];
       if (a.type === 'crew') return [`crews <b>${h(name(a.perm))}</b>`, a.perm];
       return [`takes an action (${h(a.type)})`, null];
     },
