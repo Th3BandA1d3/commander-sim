@@ -127,6 +127,7 @@ export class AIController {
         case 'tap': v += combat ? 1.5 : 0.2; break;
         case 'fight': case 'bite': v += this.bestTargetScore(g, me, { ...e, type: 'destroy' }, source).score * 0.7; break;
         case 'proliferate': v += 1; break;
+        case 'pilotSquad': v += g.th.entered.filter((r) => r.ctl === me.index && r.c.subtypes?.some((s) => s === 'mount' || s === 'vehicle')).length * 1.5; break; case 'gearToken': v += e.size ? 3 : 1.5; break; // #162
         case 'warpWorld': { const own = (q) => g.allPerms().filter((p) => p.owner === q); const worth = (q) => sum(own(q).filter((p) => !g.isLand(p)), (p) => this.permValue(g, p)); const avg = (f) => sum(opps, f) / Math.max(1, opps.length); v += e.mine ? own(me).length * 1.2 - worth(me) * 0.6 : (own(me).length - avg((q) => own(q).length)) * 1.2 + (avg(worth) - worth(me)) * 0.4; break; } // #163: good with more permanents (tokens count) and a weaker board than the others
         case 'anotherCounter': v += Math.max(0, ...g.legalTargets(e.target, me, source).map((c) => this.moreCounters(g, me, c, e.all))); break; // #158
         case 'playOneExiled': { const cs = g.exiledWith(source).filter((c) => !c.def.isLand && c.flags.exiledObj === source?.flags?.objId); v += cs.length && g.activePlayer() === me && !combat ? Math.max(...cs.map((c) => c.def.cmc || 0)) * 0.9 : -5; break; } // v1.173
@@ -278,6 +279,7 @@ export class AIController {
     if (effect?.type === 'cloneLegion') { const v = (q) => q.battlefield.filter((c) => g.isCreature(c)).reduce((z, c) => z + this.defValue(g, c.def), 0); return cands.filter((c) => c.kind === 'player').sort((x, y) => v(y.player) - v(x.player)).slice(0, 1); }
     if (effect?.type === 'stageCopy') { const cs = cands.filter((c) => c.perm && c.perm !== source && c.perm.def.name !== source?.def.name && !(c.perm.controller === pl && g.isLegend(c.perm))); return (cs.filter((c) => !(c.perm.def.supertypes || []).includes('basic')).length ? cs.filter((c) => !(c.perm.def.supertypes || []).includes('basic')) : cs).slice(0, 1); }
     if (effect?.type === 'becomeSub') { const n = effect.p + effect.t; const size = (c) => g.power(c.perm) + g.toughness(c.perm); const gain = (c) => (c.perm === source && !effect.self ? -9 : c.perm.controller === pl ? n - (g.isCreature(c.perm) ? size(c) : 0) : size(c) - n); return [...cands].filter((c) => c.perm && gain(c) > -9).sort((x, y) => gain(y) - gain(x)).slice(0, 1); }
+    if (effect?.type === 'gearBite') return cands.filter((c) => c.perm?.controller !== pl).sort((x, y) => this.permValue(g, y.perm) - this.permValue(g, x.perm)).slice(0, 1); // #163
     const count = spec.count || 1;
     const neg = this.isNegative(effect || {});
     const score = (c) => {
@@ -320,7 +322,7 @@ export class AIController {
     const ward = new Map(); if (g.wardStops) for (const c of cands) { const o = c.perm ? c.perm.controller : c.player; if (o && o !== pl && (c.player || c.perm.def.wardAlt || g.wardDue(pl, c))) { const due = g.wardDue(pl, c); if (due || c.perm?.def.wardAlt) ward.set(c, g.wardStops(pl, [c], source) ? 'no' : due); } }
     const sw = (c) => { const w = ward.get(c); return w === 'no' ? -45 + Math.min(4, Math.max(0, sc(c)) * 0.1) : sc(c) - (w || 0) * 0.5; };
     const sorted = [...cands].sort((a, b) => sw(b) - sw(a));
-    let out = sorted.filter((c) => sw(c) > -40).slice(0, count);
+    let out = sorted.filter((c) => sw(c) > (spec.upTo && spec.playersOnly && count > 1 ? 0 : -40)).slice(0, count); // #163: "any number of target players": only those it helps
     if (ward.size && out.length > 1 && g.wardStops(pl, out, source)) { const fit = []; for (const c of out) if (!ward.has(c) || !g.wardStops(pl, [...fit, c], source)) fit.push(c); if (fit.length && (spec.upTo || fit.length >= (spec.min || count))) out = fit; }
     if (!out.length && !spec.upTo) return sorted.slice(0, count);
     return out;
@@ -421,6 +423,11 @@ export class AIController {
       if (a.kind === 'transmute') return lands >= (d.cmc || 0) + 4 ? 0.8 + rnd : -1; // v1.122: late game, trade it for the best card of that mana value
       if (/land/.test(a.kind)) return lands < 6 && !pl.hand.some((c) => c.def.isLand) ? 3 + rnd : -1;
       return d.cmc > lands + 2 || (d.isLand && lands >= 7) ? 1.5 + rnd : -1;
+    }
+    if (a.type === 'saddle') { // #162: before attacking, with creatures that can't attack anyway or with small ones
+      const v = a.perm; if (g.phase !== 'main1' || g.activePlayer() !== pl || v.tapped || (v.sick && !g.hasKw(v, 'haste')) || !g.activatedOf(v) || !(v.def.triggers.some((t) => t.on?.some((o) => o.saddled)) || /saddled/i.test(String(v.def.oracle || '').replace(/\([^)]*\)/g, '')))) return -1;
+      const cs = pl.battlefield.filter((c) => c !== v && g.isCreature(c) && !c.tapped); const pow = (l) => l.reduce((s2, c) => s2 + g.crewPower(c, v, true), 0);
+      return pow(cs.filter((c) => c.sick && !g.hasKw(c, 'haste'))) >= a.n ? 3 + rnd : cs.some((c) => g.crewPower(c, v, true) >= a.n && g.power(c) <= Math.max(2, g.power(v))) ? 2 + rnd : -1;
     }
     if (a.type === 'crew') {
       if (g.phase !== 'main1' || g.activePlayer() !== pl) return -1;
