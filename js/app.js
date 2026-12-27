@@ -160,7 +160,7 @@ function home() {
       ${tile('learn', '🎓', 'Learn', 'starter decks &amp; guides', 'learnbtn')}
       ${tile('gauntlet', '🏆', 'Gauntlet', run && !run.over ? `round ${run.round + 1} of ${LADDER.length}` : 'climb a ladder of precons')}
       ${tile('online', '🌐', 'Play a friend', 'online · with or without AI')}
-      ${tile('watch', '👀', 'Watch', 'two AIs play each other')}
+      ${tile('watch', '👀', 'Watch', '2 to 4 AIs play each other')}
     </div>
     <h3 class="sub">Your stuff</h3>
     <div class="tiles">
@@ -1343,13 +1343,16 @@ async function scanDecks() {
   return n;
 }
 
-// ---------- watch: two AIs ----------
+// ---------- watch: 2 to 4 AIs (v1.189) ----------
+const WATCH_MAX = 4;
+// AI 1–3 keep the colours they have in a normal game; AI 4 takes the gold that is yours there.
+const watchColor = (i) => SEAT_COLORS[(i + 1) % SEAT_COLORS.length];
 let watchState = null;
 function watchSetup() {
   const ds = listDecks();
-  watchState ||= { mode: 'paced', speed: 900, showHands: true, seats: [{ src: 'random', diff: 'normal' }, { src: 'random', diff: 'normal' }] };
+  watchState ||= { mode: 'paced', speed: 900, showHands: true, n: 2, seats: Array.from({ length: WATCH_MAX }, () => ({ src: 'random', diff: 'normal' })) };
   const ws = watchState;
-  const seatRow = (o, i) => `<div class="opprow" style="--seat:${SEAT_COLORS[i + 1]}"><b>AI ${i + 1}</b>
+  const seatRow = (o, i) => `<div class="opprow" style="--seat:${watchColor(i)}"><b>AI ${i + 1}</b>
     <select data-o="${i}" data-f="src">
       <option value="random" ${o.src === 'random' ? 'selected' : ''}>Random precon</option>
       <option value="precon" ${o.src === 'precon' ? 'selected' : ''}>${o.src === 'precon' && o.precon ? h(o.precon.deckName) : 'Choose a precon…'}</option>
@@ -1360,15 +1363,18 @@ function watchSetup() {
     <div class="seg">${DIFF.map((d) => `<button class="${o.diff === d ? 'on' : ''}" data-o="${i}" data-diff="${d}">${d}</button>`).join('')}</div>
     ${styleSelect(o, i)}</div>`;
   screen('Watch', `
-    <p class="lead">Pick two decks and watch the AIs play them out — a good way to learn how decks work, or to see how your deck does against a precon.</p>
-    ${ws.seats.map(seatRow).join('')}
+    <p class="lead">Pick two to four decks and watch the AIs play them out — a good way to learn how decks work, or to see how your deck does against a precon.</p>
+    <div class="field">AI players<div class="seg">${[2, 3, 4].map((n) => `<button class="${ws.n === n ? 'on' : ''}" data-wn="${n}">${n}</button>`).join('')}</div></div>
+    ${ws.n > 2 ? '<p class="hint">Bigger tables take longer. Tap a player during the game to zoom in on their board.</p>' : ''}
+    ${ws.seats.slice(0, ws.n).map(seatRow).join('')}
     ${styleHint()}
     <div class="field">How to watch<div class="seg"><button class="${ws.mode === 'paced' ? 'on' : ''}" data-wm="paced">Auto-play</button><button class="${ws.mode === 'step' ? 'on' : ''}" data-wm="step">Step by step</button></div></div>
     <p class="hint">${ws.mode === 'paced' ? 'Auto-play: the game runs at the speed you pick, showing each decision as it happens. Pause any time and open the match summary.' : 'Step by step: the game stops before every decision (each land, spell, attack, block and response) and shows what the AI chose. Tap Next to carry it out.'}</p>
     ${ws.mode === 'paced' ? `<div class="field">Speed<div class="seg">${[[1600, 'Slow'], [900, 'Normal'], [450, 'Fast'], [150, 'Very fast']].map(([v, l]) => `<button class="${ws.speed === v ? 'on' : ''}" data-ws="${v}">${l}</button>`).join('')}</div></div>` : ''}
-    <label class="check"><input type="checkbox" id="whands" ${ws.showHands ? 'checked' : ''}> Show both players' hands</label>
+    <label class="check"><input type="checkbox" id="whands" ${ws.showHands ? 'checked' : ''}> Show ${ws.n === 2 ? "both players' hands" : "every player's hand"}</label>
     <button class="btn go big" id="wstart">Start watching</button>
     <p class="hint">You can switch between auto-play and step by step during the game. Spectator games don't affect your deck history or achievements.</p>`);
+  app.querySelectorAll('[data-wn]').forEach((b) => (b.onclick = () => { ws.n = +b.dataset.wn; watchSetup(); }));
   app.querySelectorAll('[data-wm]').forEach((b) => (b.onclick = () => { ws.mode = b.dataset.wm; watchSetup(); }));
   app.querySelectorAll('[data-ws]').forEach((b) => (b.onclick = () => { ws.speed = +b.dataset.ws; watchSetup(); }));
   app.querySelectorAll('[data-diff]').forEach((b) => (b.onclick = () => { ws.seats[+b.dataset.o].diff = b.dataset.diff; watchSetup(); }));
@@ -1389,15 +1395,17 @@ async function startWatch(again = false) {
   const b = busy('Loading decks…');
   try {
     if (!again || !lastWatch) {
-      const used = new Set(); const seats = [];
-      for (let i = 0; i < 2; i++) {
-        b.set(`Loading deck ${i + 1}…`, i / 2);
+      const picked = ws.seats.slice(0, ws.n);
+      // Precons you chose yourself are taken first, so a random seat never gets the same deck.
+      const used = new Set(picked.filter((o) => o.src === 'precon' && o.precon).map((o) => o.precon.slug)); const seats = [];
+      for (let i = 0; i < ws.n; i++) {
+        b.set(`Loading deck ${i + 1} of ${ws.n}…`, i / ws.n);
         const { deck, name } = await oppDeck(ws.seats[i], used);
-        const defs = await loadDefs(deck, (d, t) => b.set(`Loading ${name}… ${d}/${t}`, (i + d / t) / 2));
+        const defs = await loadDefs(deck, (d, t) => b.set(`Loading ${name}… ${d}/${t}`, (i + d / t) / ws.n));
         if (!defs.commanders.length) throw new Error(`${name} has no commander.`);
         seats.push({ name: `AI ${i + 1}`, deckName: name, defs, diff: ws.seats[i].diff, style: pickStyle(ws.seats[i].style) });
       }
-      lastWatch = () => seats.map((s2, i) => ({ name: s2.name, isAI: true, ctrl: new AIController(s2.diff, s2.style), deck: s2.defs, deckName: s2.deckName, color: SEAT_COLORS[i + 1] }));
+      lastWatch = () => seats.map((s2, i) => ({ name: s2.name, isAI: true, ctrl: new AIController(s2.diff, s2.style), deck: s2.defs, deckName: s2.deckName, color: watchColor(i) }));
     }
     b.close();
     app.innerHTML = '';

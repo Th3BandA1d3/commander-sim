@@ -171,7 +171,7 @@ export const GUIDE = [
       <li><b>Goldfish — Sitting duck:</b> "goldfishing" means practising alone. This opponent does nothing, so you can see how fast your deck wins.</li>
       <li><b>Goldfish — Sparring partner:</b> a practice opponent that fights back a little: it destroys some of your cards, sometimes cancels a spell, may clear the whole board once, and deals more damage each turn.</li>
       <li>🏆 <b>Gauntlet:</b> take one deck through five games that get harder each time. See the <b>Gauntlet</b> section.</li>
-      <li>👀 <b>Watch:</b> two computer players play each other while you watch and learn.</li>
+      <li>👀 <b>Watch:</b> two to four computer players play each other while you watch and learn.</li>
       <li>🌐 <b>Play with a friend:</b> play online with a friend, with or without computer players joining.</li>
     </ul>`,
   },
@@ -235,7 +235,8 @@ export const GUIDE = [
   },
   {
     id: 'watch', icon: '👀', title: 'Watch', tags: 'spectate auto play step by step summary',
-    html: `<p>Pick two decks and watch two computer players play each other. It's a good way to see how a game flows.</p><ul>
+    html: `<p>Choose two, three or four computer players, pick a deck for each, and watch them play. It's a good way to see how a game flows.</p><ul>
+      <li><b>Three or four players:</b> tap a player to zoom in on their board, then <b>⊞ Table</b> to see everyone again.</li>
       <li><b>Auto-play:</b> the game plays itself, from half speed to 4× speed. Pause to see a summary so far.</li>
       <li><b>Step by step:</b> stops before every choice, shows what the computer decided, and waits for you to tap <b>Next</b>.</li>
     </ul>`,

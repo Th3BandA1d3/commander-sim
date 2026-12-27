@@ -45,7 +45,7 @@ export class GameView {
     this.gauntlet = gauntlet || null;
     this.online = online || null; // { role: 'host' | 'guest', link, ... } for a game between two phones
     this.guide = guide || null;
-    // Watch mode: two AIs play while you spectate. mode 'paced' (auto, pausable) or 'step' (Next before every decision).
+    // Watch mode: 2 to 4 AIs play while you spectate. mode 'paced' (auto, pausable) or 'step' (Next before every decision).
     this.watch = watch ? { mode: watch.mode || 'paced', speed: watch.speed || 900, showHands: watch.showHands !== false, paused: false, pending: null, next: null } : null;
     this.onWatchAgain = onWatchAgain;
     this.root = root; this.settings = settings; this.onRematch = onRematch; this.deckId = deckId; this.skipCards = new Set();
@@ -577,7 +577,7 @@ export class GameView {
             ${me.command.length ? `<span class="czlbl">Commander${g.commanderTax(me.command[0]) ? `<b>+${g.commanderTax(me.command[0])} tax</b>` : ''}</span>${me.command.map((c) => this.cardHtml(c, { mini: true, extra: `data-tax="${g.commanderTax(c)}"` })).join('')}` : ''}
             ${pool}
           </div>
-          <div class="hand ${acts.length ? 'live' : ''}">${hand || `<span class="empty">${this.watch ? h(me.name) + '\'s hand is empty' : 'Your hand is empty'}</span>`}</div>
+          <div class="hand ${acts.length ? 'live' : ''}">${hand || `<span class="empty">${this.watch ? h(me.name) + (me.lost ? ' is out of the game' : '\'s hand is empty') : 'Your hand is empty'}</span>`}</div>
         </div>
       </div>
       ${this.logOpen ? `<div class="logpanel"><header><b>Game log</b><button class="icon" data-ui="log">✕</button></header><div class="lines">${g.logLines.slice(-250).map((l) => `<div class="${l.cls || ''}">${h(l.msg)}</div>`).join('')}</div></div>` : ''}`;
@@ -1646,7 +1646,7 @@ export class GameView {
     const roundsHtml = [...byRound].sort((a, b) => b[0] - a[0]).map(([r, list]) => `<li><b>Round ${r}</b>${g.players.map((p) => { const mine = list.filter((c) => c.p === p.index); return mine.length ? `<div><i style="background:${p.color}"></i>${h(p.name)}: ${mine.map((c) => (c.cmdr ? `<b>${h(c.name)}</b>` : h(c.name))).join(', ')}</div>` : ''; }).join('')}</li>`).join('');
     const moments = g.logLines.filter((l) => l.cls === 'big' || (l.cls === 'combat' && /deals \d+ to (AI|You)|blocks:/.test(l.msg))).slice(-18).reverse().map((l) => `<li>${h(l.msg)}</li>`).join('');
     const s = sheet(`<h3>${final ? (g.winner ? `${h(g.winner.name)} wins` : 'Game over') : 'Match so far'} <small>round ${rounds}</small></h3>
-      ${final && g.winner ? `<p class="hint">${h(g.winner.deckName)} beat ${g.players.filter((p) => p !== g.winner).map((p) => h(p.deckName)).join(' and ')} in ${rounds} rounds.</p>` : ''}
+      ${final && g.winner ? `<p class="hint">${h(g.winner.deckName)} beat ${g.players.filter((p) => p !== g.winner).map((p) => h(p.deckName)).reduce((s2, n, i, all) => s2 + (i === all.length - 1 ? ' and ' : ', ') + n)} in ${rounds} rounds.</p>` : ''}
       <div class="wcards">${g.players.map(card).join('')}</div>
       ${this.lifeChart()}
       ${moments ? `<h4>Key moments <small>latest first</small></h4><ul class="moments">${moments}</ul>` : ''}
@@ -1667,7 +1667,7 @@ export class GameView {
     if (this.watch) {
       const s = sheet(`<h3>Watching</h3><div class="acts col">
         <button class="btn ghost" data-k="sum">Match summary</button>
-        <button class="btn ghost" data-k="hands">${this.watch.showHands ? 'Hide' : 'Show'} ${h(this.game.players[1].name)}'s hand</button>
+        <button class="btn ghost" data-k="hands">${this.watch.showHands ? 'Hide' : 'Show'} ${this.game.players.length > 2 ? "the other players' hands" : `${h(this.game.players[1].name)}'s hand`}</button>
         <button class="btn ghost" data-k="log">Game log</button>
         <button class="btn ghost" data-k="legend">What do the symbols mean?</button>
         <button class="btn ghost" data-k="anim">Animations: ${this.settings.animations !== false ? 'On' : 'Off'}</button>
@@ -1810,7 +1810,7 @@ function watchProxy(ai, view) {
       if (a.type === 'land') return [`plays a land: <b>${h(name(a.card))}</b>`, a.card];
       if (a.type === 'cast') return [`casts <b>${h(name(a.card))}</b>${a.card.zone === 'command' ? ' (their commander!)' : ''}`, a.card];
       if (a.type === 'activate') return [`uses <b>${h(name(a.perm))}</b>: <small>${h(String((a.perm.zone === 'battlefield' ? view.game.activatedOf(a.perm) : a.perm.def.activated)[a.index]?.text || '').slice(0, 80))}</small>`, a.perm];
-      if (a.type === 'loyalty') return [`activates <b>${h(name(a.perm))}</b> (${this.game.loyCost(a.perm.controller, this.game.loyaltyOf(a.perm)[a.index] || {})})`, a.perm];
+      if (a.type === 'loyalty') return [`activates <b>${h(name(a.perm))}</b> (${g().loyCost(a.perm.controller, g().loyaltyOf(a.perm)[a.index] || {})})`, a.perm];
       if (a.type === 'equip' && a.unattach) return [`unattaches <b>${h(name(a.perm))}</b>`, a.perm];
       if (a.type === 'equip') return [`equips <b>${h(name(a.perm))}</b>`, a.perm];
       if (a.type === 'cycle') return [`cycles <b>${h(name(a.card))}</b>`, a.card];

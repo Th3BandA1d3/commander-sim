@@ -1029,3 +1029,8 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - Backup: effect 'backupGrant' puts `{ backup: { name, text } }` on the creature's temp; `backupDef` parses the text below the Backup line and grantsFor shares its abilities until end of turn.
 - Triggers: "enters or is turned face up", "whenever ~ or another creature/permanent you control is turned face up".
 - Tests: tests/tokens.mjs "v1.157".
+
+## v1.189: Watch with 2 to 4 AI players
+- `watchState.n` (2–4, default 2) picks how many of the four `watchState.seats` play; `startWatch` loads that many decks. AI 4's colour is `SEAT_COLORS[0]` (`watchColor`).
+- Random seats skip precons chosen for other seats. The board uses the same four-corner table as a normal game.
+- Fixed: `watchProxy` read `this.game` in a plain function, so a planeswalker ability threw an error in Watch.
