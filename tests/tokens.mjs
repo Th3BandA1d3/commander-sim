@@ -11674,6 +11674,10 @@ if (haveRD) {
   // ---- v1.189 (fixer A): precon cards ----
   const tg189 = (perm) => ({ kind: 'perm', perm }); const pl189 = (player) => ({ kind: 'player', player }); const spell189 = async (g, pl, n, o = {}) => { const c = typeof n === 'string' ? inZone(g, pl, R(n), 'hand') : n; await g.runEffects(o.effects || c.def.spell.effects, { source: c, controller: pl, targets: [], ...o }); await run2(g); return c; };
   const spl = (n, ty, text, cmc, colors = ['R'], x = {}) => card(n, ty, text, { cmc, mana_cost: `{${cmc}}`, colors, ...x });
+  await test('v1.189 a countered flashback spell, or one with "exile it instead", is exiled; any other goes to the graveyard', async () => {
+    for (const [k, to] of [['flashback', 'exile'], ['toExile', 'exile'], ['plain', 'graveyard']]) { const [g, a, b] = await clean158(); const c = g.makeCard(R('Lightning Bolt'), a); c.zone = 'stack'; const item = { id: 's1', kind: 'spell', card: c, controller: a, chosen: { targets: [], effects: [] }, [k]: true }; g.stack.push(item);
+      const cs = g.makeCard(R('Counterspell'), b); await g.runEffects(cs.def.spell.effects, { source: cs, controller: b, targets: [[{ kind: 'spell', item }]] }); assert.equal(g.stack.length, 0); assert.equal(c.zone, to, k); assert.ok(a[to].includes(c)); }
+  });
   await test('v1.189 Nightmare Unmaking: exiles by power against your hand size, both ways; the computer takes the better mode', async () => {
     for (const mode of [0, 1]) { const [g, a, b] = await clean158(); const small = await onField(g, b, bear('S', '1', '1')); const even = await onField(g, b, bear('E', '2', '2')); const big = await onField(g, b, bear('B', '5', '5')); a.hand.splice(0); inZone(g, a, R('Swamp'), 'hand'); inZone(g, a, R('Swamp'), 'hand');
       const d = R('Nightmare Unmaking'); await spell189(g, a, g.makeCard(d, a), { effects: d.spell.effects[0].modes[mode].effects }); assert.deepEqual([small.zone, even.zone, big.zone], mode ? ['exile', 'battlefield', 'battlefield'] : ['battlefield', 'battlefield', 'exile']); }

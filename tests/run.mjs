@@ -596,6 +596,27 @@ console.log('Saved duels (v1.120)');
     const c = new FakeLink(); rc.setLink(c); assert.equal(rc.ai, null); assert.equal(rc.away, false);
     rc.yesNo('?'); assert.equal(c.sent.length, 1, 'after rejoining, questions go to the guest again');
   });
+  await test('v1.189: a guest is asked to pick a player, and the seat falls back to a sensible pick without them', async () => {
+    const ps = [{ index: 0, name: 'Ann', life: 12 }, { index: 1, name: 'Bob', life: 40 }, { index: 2, name: 'Cy', life: 30 }]; g.players = ps;
+    try {
+      const a = new FakeLink(); const rc = mk(a); const p = rc.pickPlayer('Who?', [ps[0], ps[2]]);
+      assert.equal(a.sent[0].m, 'pickPlayer'); assert.deepEqual(a.sent[0].a[1], [{ $p: 0 }, { $p: 2 }]);
+      a.emit('answer', { id: a.sent[0].id, v: { $p: 2 } }); assert.equal(await p, ps[2]);
+      const dead = mk(deadLink()); const q = dead.pickPlayer('Who?', [ps[0], ps[2]]); dead.letAI(); assert.equal(await q, ps[2], 'the healthiest one');
+    } finally { g.players = []; }
+  });
+  await test('v1.189: a guest\'s changes can be sent while a card has "may play it" (its flag holds a player)', async () => {
+    const { boardRows, boardDiff, applyBoardDiff } = await import('../js/net.js');
+    const mk2 = () => {
+      const g2 = new Game({ players: ['Ann', 'Bob'].map((name) => ({ name, isAI: true, ctrl: new AIController('normal'), deck: { commanders: [], cards: [] } })), io: {}, settings: {} });
+      const card = g2.makeCard(makeDef({ name: 'Test Bolt', type_line: 'Instant', oracle_text: 'Draw a card.', mana_cost: '{R}', cmc: 1, colors: ['R'], keywords: [], legalities: {} }), g2.players[0]);
+      card.id = 'c77'; card.zone = 'exile'; g2.players[0].exile.push(card); card.flags.playBy = g2.players[1]; return { g: g2, card };
+    };
+    const host = mk2(); const guest = mk2();
+    const base = boardRows(guest.g); guest.card.flags.playUntil = 10; guest.card.tapped = true;
+    const { diff } = boardDiff(guest.g, base); applyBoardDiff(host.g, JSON.parse(JSON.stringify(diff)));
+    assert.equal(host.card.flags.playBy, host.g.players[1], 'still the real player'); assert.equal(host.card.flags.playUntil, 10); assert.equal(host.card.tapped, true);
+  });
   await test('one vs-AI game and one online duel are saved separately', () => {
     const mem = {}; globalThis.localStorage = { getItem: (k) => mem[k] ?? null, setItem: (k, v) => { mem[k] = String(v); }, removeItem: (k) => { delete mem[k]; } };
     const meta = { round: 3, players: [{ name: 'Me', life: 31 }, { name: 'Sam', life: 0, lost: true }] };

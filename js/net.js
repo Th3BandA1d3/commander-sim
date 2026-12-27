@@ -4,7 +4,7 @@
 // - Host → guest: compact snapshots (card data sent once, then only ids and state), plus "ask" messages whenever
 //   the engine needs a decision from the guest (RemoteController).
 // - Guest → host: answers, and "diffs" when the guest changes the board by hand (tap, move, counters, tokens…).
-import { snapshot, restoreInto, defKey } from './save.js';
+import { snapshot, restoreInto, defKey, encodeRefs, decodeRefs } from './save.js';
 import { makeDef } from './cards.js';
 import { bumpIds } from './util.js';
 import { AIController } from './ai.js';
@@ -182,7 +182,7 @@ export function boardRows(g) {
   for (const p of g.players) {
     for (const z of ZONES) {
       zones[p.index + ':' + z] = p[z].map((c) => c.id).join(',');
-      for (const c of p[z]) cards[c.id] = JSON.stringify([c.owner?.index, c.controller?.index, c.tapped, c.sick, c.counters, c.damage, c.attachedTo?.id || null, c.isToken, c.temp, c.flags, defKey(c.def)]);
+      for (const c of p[z]) cards[c.id] = JSON.stringify([c.owner?.index, c.controller?.index, c.tapped, c.sick, c.counters, c.damage, c.attachedTo?.id || null, c.isToken, encodeRefs(c.temp), encodeRefs(c.flags), defKey(c.def)]); // v1.189: "may play it" flags hold a player, which can't be sent as it is
     }
     players[p.index] = JSON.stringify(PFIELDS.map((k) => p[k] ?? null));
   }
@@ -221,6 +221,7 @@ export function applyBoardDiff(g, d) {
     p[z] = ids ? ids.split(',').map((id) => byId.get(id)).filter(Boolean) : [];
     for (const c of p[z]) { c.zone = z; c.zoneOwner = p; }
   }
+  for (const id of Object.keys(d.cards)) { const c = byId.get(id); if (c) { c.flags = decodeRefs(c.flags, g.players, byId); c.temp = decodeRefs(c.temp, g.players, byId); } }
   for (const c of byId.values()) if ('_att' in c) { c.attachedTo = c._att ? byId.get(c._att) || null : null; delete c._att; }
   for (const [i, r] of Object.entries(d.players)) { const p = g.players[+i]; PFIELDS.forEach((k, j) => { p[k] = r[j]; }); }
 }
@@ -228,7 +229,7 @@ export function applyBoardDiff(g, d) {
 // ---------- the guest's seat on the host: forwards every decision to the guest's phone ----------
 // v1.120: when the guest's connection drops, their seat waits for them instead of going to an AI straight away. The
 // questions it was asking stay pending and are asked again when they rejoin (setLink). letAI() hands the seat to an AI.
-const METHODS = ['keepHand', 'chooseCards', 'chooseTargets', 'chooseModes', 'choosePile', 'chooseX', 'divideUp', 'yesNo', 'chooseColor', 'chooseCreatureType', 'commanderToCommandZone', 'mainAction', 'instantAction', 'respond', 'declareAttackers', 'declareBlockers', 'assist'];
+const METHODS = ['keepHand', 'chooseCards', 'chooseTargets', 'chooseModes', 'choosePile', 'chooseX', 'divideUp', 'yesNo', 'chooseColor', 'chooseCreatureType', 'commanderToCommandZone', 'mainAction', 'instantAction', 'respond', 'declareAttackers', 'declareBlockers', 'assist', 'pickPlayer']; // v1.189: pickPlayer (it used to be random, or an error, for a guest)
 // A stand-in for "no connection yet" (a duel reopened from a save, before the guest is back).
 export function deadLink() { return { open: false, closed: true, handlers: {}, on() { return this; }, send() { return false; }, raw() {}, close() {} }; }
 export class RemoteController {
@@ -268,6 +269,7 @@ export class RemoteController {
     if (m === 'assist') return true;
     if (m === 'commanderToCommandZone') return true;
     if (m === 'divideUp') return 1; // v1.172
+    if (m === 'pickPlayer') return [...(args[1] || [])].sort((x, y) => y.life - x.life)[0] || null; // [title, players, card]
     return this.ai[m](...args);
   }
 }

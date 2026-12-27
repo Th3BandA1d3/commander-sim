@@ -4639,7 +4639,7 @@ export class Game {
     // Diffusion Sliver: targeting a protected creature costs extra or the spell is countered.
     if (!(await this.payTargetTax(pl, chosen, card, { deferKira: true }))) {
       this.stack.splice(this.stack.indexOf(item), 1); item.countered = true;
-      card.zone = null; this.put(card, card.owner, 'graveyard');
+      card.zone = null; this.put(card, card.owner, item.flashback || item.toExile ? 'exile' : 'graveyard');
       if (card.isCommander) await this.moveCard(card, 'command');
       this.io.update();
       return true;
@@ -4680,7 +4680,7 @@ export class Game {
       else {
         this.stack.splice(this.stack.indexOf(item), 1); item.countered = true;
         this.log(`Kira, Great Glass-Spinner's ability triggers and counters ${def.name}.`, 'big');
-        card.zone = null; this.put(card, card.owner, 'graveyard');
+        card.zone = null; this.put(card, card.owner, item.flashback || item.toExile ? 'exile' : 'graveyard');
         if (card.isCommander) await this.moveCard(card, 'command');
         await this.resolveStack(); this.io.update();
         return true;
@@ -4689,7 +4689,7 @@ export class Game {
     if (!this.uncounterable(item) && this.sparringCounters(pl, card) && this.stack.includes(item)) {
       this.stack.splice(this.stack.indexOf(item), 1); item.countered = true;
       this.log(`Sparring partner counters ${def.name}!`, 'big');
-      card.zone = null; this.put(card, card.owner, 'graveyard');
+      card.zone = null; this.put(card, card.owner, item.flashback || item.toExile ? 'exile' : 'graveyard');
       if (card.isCommander) await this.moveCard(card, 'command');
       this.io.update();
       return true;
@@ -9167,7 +9167,7 @@ export class Game {
         for (const z of t) if (z?.kind === 'spell' && this.stack.includes(z.item)) {
           const it = z.item;
           // v1.126: Reprieve — "Return target spell to its owner's hand." Not a counter: works on spells that can't be countered.
-          if (e.toHand) { this.stack.splice(this.stack.indexOf(it), 1); it.card.zone = null; if (it.isCopy || it.card.isCopy) { this.log(`The copy of ${it.card.def.name} ceases to exist.`); continue; } this.put(it.card, it.card.owner, 'hand'); this.log(`${it.card.def.name} returns to ${it.card.owner.name}'s hand.`, 'big'); continue; }
+          if (e.toHand) { this.stack.splice(this.stack.indexOf(it), 1); it.card.zone = null; if (it.isCopy || it.card.isCopy) { this.log(`The copy of ${it.card.def.name} ceases to exist.`); continue; } this.put(it.card, it.card.owner, it.flashback ? 'exile' : 'hand'); this.log(it.flashback ? `${it.card.def.name} is exiled.` : `${it.card.def.name} returns to ${it.card.owner.name}'s hand.`, 'big'); continue; }
           if (this.uncounterable(it)) { this.log(`${it.card.def.name} can't be countered.`); continue; }
           // v1.121: the amount can be X, twice X, or the greatest power among the caster's creatures (Repulsive Mutation).
           const due = e.unlessPay?.per ? e.unlessPay.base + this.countFor(pl, e.unlessPay.per, source) : e.unlessPay === 'x' ? x : e.unlessPay === '2x' ? 2 * x : e.unlessPay === '@greatestPower' ? Math.max(0, ...pl.battlefield.filter((q) => this.isCreature(q)).map((q) => this.power(q))) : e.unlessPay;
@@ -9178,7 +9178,7 @@ export class Game {
           // Syncopate (v1.121): "If that spell is countered this way, exile it instead".
           const exileIt = ctx.memo?.all?.some((f) => f.type === 'counterExileMark');
           if (e.unlessPay && ctx.memo?.all?.some((f) => f.type === 'powerSinkMark')) { const q = it.controller; for (const l of q.battlefield) if (this.isLand(l) && l.def.mana?.length) l.tapped = true; q.pool = []; q.poolSnow = []; q.poolR = []; this.log(`${q.name} taps all their mana lands and loses all unspent mana.`); } // Power Sink (v1.122)
-          it.card.zone = null; if (e.toBottom && !it.isCopy && !it.card.isCopy) { this.put(it.card, it.card.owner, 'library', false); this.log(`${it.card.def.name} goes to the bottom of ${it.card.owner.name}'s library.`); } else this.put(it.card, it.card.owner, exileIt ? 'exile' : 'graveyard'); // v1.166: Spell Crumple
+          it.card.zone = null; const fbExile = it.flashback || (it.toExile && !e.toBottom); /* v1.189: a countered flashback spell is exiled (702.34a), and so is "exile it instead" (Wrexial) */ if (e.toBottom && !fbExile && !it.isCopy && !it.card.isCopy) { this.put(it.card, it.card.owner, 'library', false); this.log(`${it.card.def.name} goes to the bottom of ${it.card.owner.name}'s library.`); } else this.put(it.card, it.card.owner, exileIt || fbExile ? 'exile' : 'graveyard'); // v1.166: Spell Crumple
           if (exileIt) { this.log(`${it.card.def.name} is exiled.`); if (ctx.memo) ctx.memo.counteredCard = it.card; }
           { const to = ctx.memo?.all?.find((f) => f.type === 'counterTo'); // v1.174 (fixer C): Remand, Memory Lapse, Hinder, Desertion
             if (to && !it.isCopy && !it.card.isCopy && it.card.zone === 'graveyard' && (!to.ifTypes || to.ifTypes.some((q) => it.card.def.types.includes(q)))) { const c = it.card; this.remove(c);

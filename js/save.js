@@ -22,7 +22,7 @@ export function encodeRefs(v, seen = new Set()) {
   seen.delete(v);
   return out;
 }
-function decodeRefs(v, players, byId) {
+export function decodeRefs(v, players, byId) {
   if (v == null || typeof v !== 'object') return v;
   if (Array.isArray(v)) return v.map((x) => decodeRefs(x, players, byId));
   const ks = Object.keys(v);
