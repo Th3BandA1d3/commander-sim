@@ -109,6 +109,7 @@ export function parseTarget(phrase) {
   if (/^(?:other )?targets? (?:[^,]*? )?cards?\b(?! named)/.test(p) || / and (?:put|create|draw|scry|investigate|discard|mill|sacrifice|you|~|it|its|that|each|target|proliferate|tap|untap|exile|destroy|return|gain control|gain \d|gain x|lose|loses|goad|attach|transform|copy|regenerate|remove|prevent|surveil|amass|search|shuffle|add|this|then) /.test(p) || / (?:for as long as|until (?:the end of )?your next turn)\b|, (?:untap|tap|put|then|and it) /.test(p)) return null;
   p = p.replace(/^(other )?targets? /, '');
   if (/^(?:player|opponent)s? (?:who|previously|chosen|if|unless)\b/.test(p)) return null; // v1.164
+  if (/^opponent, creature an opponent controls, or planeswalker an opponent controls$/.test(p)) return { ...spec, types: ['creature', 'planeswalker'], controller: 'opponent', players: true, opponentOnly: true }; // #167: Nicol Bolas, God-Pharaoh
   if (/^opponent, battle, or planeswalker$/.test(p)) return { ...spec, types: ['battle', 'planeswalker'], players: true, opponentOnly: true }; // Jeska and Kamahl
   if ((m = /^(?:battle or (player|opponent)|(player|opponent) or battle)$/.exec(p))) return { ...spec, types: ['battle'], players: true, ...((m[1] || m[2]) === 'opponent' ? { opponentOnly: true } : {}) }; // v1.177 (fixer A): Invasion of Regatha, Onakke Javelineer
   if (/^player or planeswalker$/.test(p)) return { ...spec, types: ['planeswalker'], players: true }; // v1.174: Skullcrack
@@ -985,7 +986,7 @@ rule(/^~ deals damage to target creature equal to the discarded card's mana valu
 rule(/^put x \+1\/\+1 counters on target creature you control, where x is the power of the creature that died$/, () => ({ type: 'counters', n: 'x', xCount: '@diedPower', target: parseTarget('target creature you control') })); // Death's Presence
 rule(/^choose a land of each basic land type, then destroy those lands$/, () => ({ type: 'titan' })); // Sundering Titan
 rule(/^that player or that planeswalker's controller discards (\w+) cards?$/, (m) => ({ type: 'discard', n: m[1].toLowerCase(), who: 'plOrPw' })); // Blightning, Rakdos's Return
-rule(/^that player or that planeswalker's controller discards (\w+) cards?, then sacrifices (\w+) permanents$/, (m) => [{ type: 'discard', n: m[1], who: 'plOrPw' }, { type: 'edict', n: m[2], who: 'plOrPw', filter: { types: ['permanent'] } }]); // Nicol Bolas, Planeswalker
+rule(/^that player or that planeswalker's controller discards (\w+) cards?, then sacrifices (\w+) permanents(?: of their choice)?$/, (m) => [{ type: 'discard', n: m[1], who: 'plOrPw' }, { type: 'edict', n: m[2], who: 'plOrPw', filter: { types: ['permanent'] } }]); // Nicol Bolas, Planeswalker
 rule(/^put an? ([+-]1\/[+-]1) counter on target creature, two \1 counters on another target creature, and three \1 counters on a third target creature$/, (m) => ['a', 'two', 'three'].map((n, i) => ({ type: 'counters', n, ...(m[1] === '-1/-1' ? { kind: 'm1m1' } : {}), target: { ...parseTarget('target creature'), ...(i ? { notChosen: true } : {}) } }))); // Incremental Growth / Blight
 rule(/^return target spell or (nonland )?permanent( an opponent controls)? to its owner's hand$/, (m) => ({ type: 'bounceAny', target: { types: ['permanent'], controller: m[2] ? 'opponent' : null, count: 1, ...(m[1] ? { nonland: true } : {}), orSpell: m[2] ? 'opp' : true } })); // Venser, Sink into Stupor
 rule(/^put (target noncreature permanent) on top of its owner's library$/, (m) => ({ type: 'tuck', top: true, target: parseTarget(m[1]) })); // Primal Command
@@ -2018,6 +2019,12 @@ rule(/^(?:you may )?remove a counter from (?:~|it|him|her)$/, () => ({ type: 'rm
 rule(/^counter target loyalty ability of a planeswalker$/, () => ({ type: 'counter', filter: '', orAbility: true, loyaltyOnly: true })); // Verdant Command
 rule(/^you get an emblem with "lands you control have indestructible\.?"$/, () => ({ type: 'emblem', emblem: 'permKw', keywords: ['indestructible'], types: ['land'], text: 'Lands you control have indestructible.' })); // Nissa, Who Shakes the World
 const WHOLE = [
+  // ---- issue #167: the Super Friends deck ----
+  [/^target opponent exiles cards from the top of their library until they exile a nonland card\. until end of turn, you may cast that card without paying its mana cost\.?$/i, () => [{ type: 'peelCast', target: { playersOnly: true, opponentOnly: true, count: 1 } }]], // Nicol Bolas, God-Pharaoh
+  [/^put a creature card with mana value x exiled with ~ onto the battlefield under your control\. that creature is an? ([a-z]+) in addition to its other types\.?$/i, (m) => (isSubtype(m[1].toLowerCase()) ? [{ type: 'raiseExiled', sub: m[1].toLowerCase() }] : null)], // Ashiok, Nightmare Weaver
+  [/^choose any number of target creature and\/or planeswalker cards in graveyards\. ~ deals damage to you equal to the total mana value of those cards\. put them onto the battlefield under your control\.?$/i, () => [{ type: 'dreadhorde' }]], // Command the Dreadhorde
+  [/^restart the game, leaving in exile all non-aura permanent cards exiled with ~\. then put those cards onto the battlefield under your control\.?$/i, () => [{ type: 'restartGame' }]], // Karn Liberated
+  [/^destroy any number of target planeswalkers\. choose a planeswalker you control\. put two loyalty counters on it for each planeswalker destroyed this way\.?$/i, () => [parseOne('destroy any number of target planeswalkers'), { type: 'loyaltyPerDied', n: 2 }].flat()], // The Elderspell
   // ---- issue #166: Jace, Multiverse Architect's deck ----
   // Polymorph, Proteus Staff, Divergent Transformations: the creature goes, and its controller gets the first creature card of their library.
   [/^(destroy target creature\. it can't be regenerated|exile target creature|exile two target creatures|put target creature on the bottom of its owner's library)\. (?:its controller|that creature's controller|for each of those creatures, its controller) reveals cards from the top of their library until they reveal a creature card(?:\. the player|\. that player|,) puts that card onto the battlefield(?:,? (?:and|then)) (?:puts )?(shuffles )?(?:the rest|all other cards revealed this way)(?: into their library| on the bottom of their library in (?:any|a random) order)\.?$/i, (m) => [{ type: 'polymorph', how: /^destroy/i.test(m[1]) ? 'destroy' : /^exile/i.test(m[1]) ? 'exile' : 'tuck', shuffle: !!m[2], target: { types: ['creature'], controller: null, count: /two/i.test(m[1]) ? 2 : 1 } }]],
@@ -3699,7 +3706,13 @@ rule(/^(?:you )?gain (\d+) life for each card in target (opponent|player)'s hand
 // Biovisionary, Hellkite Tyrant: "If you control four or more creatures named ~, you win the game."
 rule(/^(?:you )?win the game$/, () => ({ type: 'winGame' }));
 // Tahngarth: "That creature deals damage equal to its power to ~."
-rule(/^that creature deals damage equal to its power to ~$/, () => ({ type: 'subjectBitesSelf' }));
+rule(/^exile each nonland permanent your opponents control$/, () => parseOne('exile all nonland permanents your opponents control')); // Nicol Bolas, God-Pharaoh
+rule(/^exile each permanent with mana value x or less that's one or more colors$/, () => { const e = [parseOne('exile all permanents with mana value x or less')].flat(); return e.length === 1 && e[0]?.filter ? { ...e[0], filter: { ...e[0].filter, colored: true } } : null; }); // Ugin, the Spirit Dragon
+rule(/^exile all cards from all opponents' hands and graveyards$/, () => ({ type: 'exileHandGy' })); // Ashiok, Nightmare Weaver
+rule(/^you gain (\d+) life, draw (\w+) cards, then put up to (\w+) permanent cards from your hand onto the battlefield$/, (m) => [{ type: 'gainLife', n: m[1] }, { type: 'draw', n: m[2] }, { type: 'handDrop', n: wordToNum(m[3], 1) }]); // Ugin, the Spirit Dragon
+rule(/^for each planeswalker you control, you may activate one of its loyalty abilities once this turn as though none of its loyalty abilities have been activated this turn$/, () => ({ type: 'chainVeil' })); // The Chain Veil
+rule(/^until your next turn, prevent all damage that would be dealt to and dealt by (target permanent an opponent controls)$/, (m) => ({ type: 'hushPerm', target: parseTarget(m[1]) })); // Kiora, the Crashing Wave
+rule(/^that creature deals damage equal to its power to (?:~|him|her)$/, () => ({ type: 'subjectBitesSelf' }));
 // Syrix: "target Phoenix you control deals damage equal to its power to any target"
 rule(/^(target [a-z ]+? you control) deals damage equal to its power to (any target|target creature|target player|target creature or planeswalker)$/, (m) => { const a = parseTarget(m[1]); const b = parseTarget(m[2]); return a && b ? { type: 'bite', mine: a, target: b } : null; });
 // Bane of Bala Ged: "Defending player exiles two permanents they control."
@@ -4075,6 +4088,7 @@ export function parseCond(c) {
   { const h = /^an opponent has (no|one or fewer|two or fewer|three or fewer) cards? in hand$/.exec(c); if (h) return { k: 'foeHandMax', n: h[1] === 'no' ? 0 : wordToNum(h[1].split(' ')[0], 1) }; } // v1.178 (fixer B): Guul Draz Specter
   { const h = /^(any player|an opponent) controls an? (white|blue|black|red|green) permanent$/.exec(c); if (h) return { k: 'colorPerm', color: COLOR_WORDS[h[2]], opp: h[1] === 'an opponent' }; } // v1.178 (fixer B): Knight of Grace
   if (/^your life total is greater than or equal to your starting life total$/.test(c)) return { k: 'lifeAboveStart', n: 0 }; // v1.178 (fixer B): Path of Bravery
+  if (/^you didn't activate a loyalty ability of a planeswalker this turn$/.test(c)) return { k: 'not', c: { k: 'loyActed' } }; // #167: The Chain Veil
   if (/^you haven't been dealt combat damage since your last turn$/.test(c)) return { k: 'unhitSince' }; // v1.177 (fixer A): Marchesa, Resolute Monarch
   if (/^~ attacked this turn$/.test(c)) return { k: 'selfAttacked' };
   if (/^you have a full party$/.test(c)) return { k: 'fullParty' };
@@ -6443,6 +6457,13 @@ function parseStatic(l) {
   if ((m = /^~ can't attack if defending player controls an untapped creature with power (\d+) or greater$/.exec(l))) return { kind: 'attackShy', n: +m[1] }; // Orgg, Goblin Mutant
   if ((m = /^creatures of the chosen color(?: without (flying))? can't attack you( or planeswalkers you control)?$/.exec(l))) return { kind: 'groupNoAttackYou', filter: { types: ['creature'], chosenColor: true, ...(m[1] ? { noKw: m[1] } : {}) }, ...(m[2] ? {} : { youOnly: true }) }; // Teferi's Moat
   if (/^each nontoken creature you control gets \+1\/\+1 for each other creature you control with the same name as that creature$/.test(l)) return { kind: 'anthem', filter: { types: ['creature'], controller: 'you', nontoken: true }, p: 1, t: 1, keywords: [], perCount: '@sameNamedMine' }; // Mirror Box
+  // ---- issue #167 ----
+  if (/^creature cards in graveyards and libraries can't enter the battlefield$/.test(l)) return { kind: 'cageEnter' }; // Grafdigger's Cage
+  if (/^players can't cast spells from graveyards or libraries$/.test(l)) return { kind: 'castBan', who: 'all', gyLib: true };
+  if (/^planeswalkers' loyalty abilities you activate cost an additional \[\+(\d+)\] to activate$/.test(l)) return { kind: 'loyaltyPlus', n: +/\+(\d+)/.exec(l)[1] }; // Carth the Lion
+  if (/^if a player would draw a card, that player exiles that card face up instead$/.test(l)) return { kind: 'ubaDraw' }; // Uba Mask
+  if (/^each player may play lands and cast spells from among cards they exiled with ~ this turn$/.test(l)) return { kind: 'ubaPlay' };
+  if ((m = /^when ~ has (two|three|four|five) or fewer loyalty counters on (?:him|her|it|~|them), transform (?:him|her|it|~|them)$/.exec(l))) return { kind: 'flipAtLoyalty', n: wordToNum(m[1], 2) }; // Garruk Relentless
   if (/^you can't cast noncreature spells$/.test(l)) return { kind: 'castBan', who: 'self', noncreature: true }; // Nullhide Ferox
   if (/^(as long as you control five or more enchantments, )?each other non-aura enchantment (?:you control )?is a creature in addition to its other types and has base power and (?:base )?toughness each equal to its mana value$/.test(l)) return { kind: 'enchWake', min: /^as/.test(l) ? 5 : 0, all: !/ you control is /.test(l) }; // Starfield of Nyx, Opalescence
   // ---- v1.177 (fixer B, part 5) ----

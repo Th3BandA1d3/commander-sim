@@ -130,6 +130,16 @@ export class AIController {
         case 'pilotSquad': v += g.th.entered.filter((r) => r.ctl === me.index && r.c.subtypes?.some((s) => s === 'mount' || s === 'vehicle')).length * 1.5; break; case 'gearToken': v += e.size ? 3 : 1.5; break; // #162
         // #166
         case 'polymorph': v += Math.max(-3, ...g.legalTargets(e.target, me, source).filter((c) => c.perm).map((c) => Math.min(8, c.perm.controller === me ? this.polyGain(g, me, c.perm) : this.permValue(g, c.perm) - 6))); break;
+        // #167: the Super Friends deck
+        case 'peelCast': v += 5; break;
+        case 'raiseExiled': { const cs = g.exiledWith(source).filter((c) => c.def.isCreature && (c.def.cmc || 0) === g.limX); v += cs.length ? Math.max(...cs.map((c) => this.defValue(g, c.def))) : -9; break; }
+        case 'exileHandGy': v += sum(opps, (o) => o.hand.length * 1.5 + o.graveyard.length * 0.2); break;
+        case 'dreadhorde': { let left = me.life - 6; for (const c of g.alive.flatMap((q) => q.graveyard).filter((c) => c.def.isCreature || c.def.types.includes('planeswalker')).sort((x, y) => (y.def.cmc || 0) - (x.def.cmc || 0))) if ((c.def.cmc || 0) <= left) { left -= c.def.cmc || 0; v += this.defValue(g, c.def) * 0.6; } v -= 4; break; }
+        case 'handDrop': v += 8; break;
+        case 'chainVeil': { const k = me.battlefield.filter((c) => g.isType(c, 'planeswalker') && g.loyDone(c)).length; v += k ? k * 2.5 : -5; break; }
+        case 'hushPerm': v += Math.max(0, ...g.legalTargets(e.target, me, source).map((t) => (t.perm && g.isCreature(t.perm) ? Math.min(5, g.power(t.perm)) : 0.5))); break;
+        case 'loyaltyPerDied': break;
+        case 'restartGame': { const mine = sum(me.battlefield, (p) => this.permValue(g, p)); const best = Math.max(0, ...opps.map((o) => sum(o.battlefield, (p) => this.permValue(g, p)))); v += (best - mine) * 0.4 + sum(g.exiledWith(source).filter((c) => c.def.isPermanentCard || c.def.isLand), (c) => this.defValue(g, c.def)) + 4; break; }
         case 'massPolymorph': { const cs = me.battlefield.filter((c) => g.isCreature(c)); v += cs.length ? Math.min(12, sum(cs, (c) => this.polyGain(g, me, c)) * 0.6) : -5; break; }
         case 'pirateReveal': case 'bolasExile': v += 2.5; break; case 'fateseal': v += 0.8; break; case 'mindUlt': v += 14; break;
         case 'leaveBottom': if (e.who === 'eachOpponent') v += 14; break; case 'weakAttacks': v += sum(opps, (o) => o.battlefield.filter((c) => g.isCreature(c) && g.power(c) > 0).length) * 0.6; break;
@@ -426,8 +436,8 @@ export class AIController {
     if (a.type === 'loyalty') {
       const ab = g.loyaltyOf(a.perm)[a.index];
       const loy = a.perm.counters.loyalty || 0;
-      const c = typeof ab.cost === 'number' ? ab.cost : 0;
-      let v = this.effectsValue(g, pl, ab.effects, a.perm) + c * 0.6;
+      const lc = g.loyCost(pl, ab); const px = ab.cost === 'X' ? g.aiLoyX(pl, a.perm, ab, loy + g.loyPlus(pl)) : null; const c = typeof lc === 'number' ? lc : -(px || 0); if (px != null) g.limX = px; // #167
+      let v = this.effectsValue(g, pl, ab.effects, a.perm) + c * 0.6; if (px != null) g.limX = null;
       if (loy + c <= 0 && !pl.battlefield.some((q) => q.def.statics.some((s) => s.kind === 'pwZeroOk'))) v -= 3;
       return v + 1 + rnd;
     }

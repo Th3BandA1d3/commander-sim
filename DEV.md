@@ -750,6 +750,15 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - New activation costs: "Discard a <type> card", "Reveal a <colour> card in your hand", "Return two <type>s you control".
 - Tests: tests/tokens.mjs "v1.156".
 
+## v1.185: the Super Friends deck (#167)
+- Karn Liberated's restart: the effect sets `game.restartReq` and ends the turn; `run()` then calls `restartGame()` between turns. It sends every card home, wipes each player and the Game back to a fresh state (a list of what to KEEP, so new fields are wiped by default), deals new hands with `start(by)`, then puts the kept cards onto the battlefield. `turnsBefore` keeps counting for the turn limit.
+- Loyalty costs: use `loyCost(pl, ab)`, never `ab.cost`, for what is really paid (Carth the Lion). `flags.veil` is The Chain Veil's extra use, read by `loyDone`. `th.loys` lists who used a loyalty ability this turn (condition `loyActed`).
+- The computer's X for [-X] abilities is `aiLoyX`.
+- Grafdigger's Cage: `cageEnter` is checked at the top of `moveCard0`; its casting half is `castBan` with `gyLib`. Uba Mask replaces draws inside `draw()`.
+- Garruk Relentless turns over in `checkSBA` (`flipAtLoyalty`), so nobody can respond to it.
+- The deck has 0 unread cards; the list is in tools/decks/superfriends.txt.
+- Known gaps: Karn's restart hasn't been tried in an online game; Command the Dreadhorde picks its cards as it resolves, not when cast.
+
 ## v1.184: Jace, Multiverse Architect's deck (#166)
 - Loyalty abilities: always ask `loyaltyOf(p)`, never `p.def.loyaltyAbilities`. It adds the ones other cards give (`pwGrant`: Sanctum Lurker, Ichormoon Gauntlet, the Ways) and Nicol Bolas's borrowed ones (`allLoyalty`). `ab.onlyIf` is a condition on using it. `pl.loyWindow` is Jace's Machinations.
 - "Reveal cards until …": `revealUntil166(q, test, want)` finds the cards and leaves them in the library; effects `polymorph`, `massPolymorph`, `pirateReveal`. A sentence before "Reveal cards from the top of your library until …" is now read as two effects.

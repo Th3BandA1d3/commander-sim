@@ -1810,7 +1810,7 @@ function watchProxy(ai, view) {
       if (a.type === 'land') return [`plays a land: <b>${h(name(a.card))}</b>`, a.card];
       if (a.type === 'cast') return [`casts <b>${h(name(a.card))}</b>${a.card.zone === 'command' ? ' (their commander!)' : ''}`, a.card];
       if (a.type === 'activate') return [`uses <b>${h(name(a.perm))}</b>: <small>${h(String((a.perm.zone === 'battlefield' ? view.game.activatedOf(a.perm) : a.perm.def.activated)[a.index]?.text || '').slice(0, 80))}</small>`, a.perm];
-      if (a.type === 'loyalty') return [`activates <b>${h(name(a.perm))}</b> (${this.game.loyaltyOf(a.perm)[a.index]?.cost})`, a.perm];
+      if (a.type === 'loyalty') return [`activates <b>${h(name(a.perm))}</b> (${this.game.loyCost(a.perm.controller, this.game.loyaltyOf(a.perm)[a.index] || {})})`, a.perm];
       if (a.type === 'equip' && a.unattach) return [`unattaches <b>${h(name(a.perm))}</b>`, a.perm];
       if (a.type === 'equip') return [`equips <b>${h(name(a.perm))}</b>`, a.perm];
       if (a.type === 'cycle') return [`cycles <b>${h(name(a.card))}</b>`, a.card];
