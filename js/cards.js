@@ -1250,7 +1250,6 @@ rule(/^untap it and all ([a-z]+) you control$/, (m) => ({ type: 'untapSelfAnd', 
 rule(/^return all creatures blocking or blocked by target creature to their owner's hand$/, () => ({ type: 'trialBounce', target: { types: ['creature'], controller: null, count: 1 } })); // Trial
 rule(/^(?:you may )?attach any number of target equipment to it$/, () => ({ type: 'armory' })); // Armory Automaton
 rule(/^(?:then )?exile all other tokens created with ~$/, () => ({ type: 'exileOtherMade' })); // Faerie Artisans
-rule(/^you gain x life and draw x cards, where x is the number of spite counters on ~$/, () => [{ type: 'gainLife', n: 'x', xCount: '@spite' }, { type: 'draw', n: 'x', who: 'you', xCount: '@spite' }]); // Curse of Vengeance
 rule(/^gain control of that artifact until the end of your next turn$/, () => ({ type: 'nab' })); // Treasure Nabber
 // ---- v1.171 (second part) ----
 rule(/^gain control of all creatures with power (\d+) or (greater|less) until end of turn$/, (m) => ({ type: 'mobRule', n: +m[1], less: m[2] === 'less' })); // Mob Rule
@@ -4023,7 +4022,8 @@ function itIs(c, of) {
 // an enchantment", "a Desert or there is a Desert card in your graveyard", "another Merfolk or an Island".
 function countCond(c) {
   let m; let base = null;
-  if ((m = /^you control no (.+)$/.exec(c))) base = { k: 'count', what: m[1], max: 0 };
+  if ((m = /^you control no other (.+)$/.exec(c)) && countable(`other ${m[1]} you control`)) base = { k: 'count', what: m[1], max: 0, other: true }; // v1.189 (fixer A): it counted the card itself (Jeskai Infiltrator)
+  else if ((m = /^you control no (.+)$/.exec(c))) base = { k: 'count', what: m[1], max: 0 };
   else if ((m = /^you control (one|two|three|four|five|six|seven|eight|nine|ten|\d+) or fewer (.+)$/.exec(c))) base = { k: 'count', what: m[2], max: wordToNum(m[1], 1) };
   else if ((m = /^you control (a|an|another|one|two|three|four|five|six|seven|eight|nine|ten|\d+)(?: or more)? (.+)$/.exec(c))) base = { k: 'count', what: m[2], min: m[1] === 'another' ? 2 : wordToNum(m[1], 1), other: m[1] === 'another' };
   if (!base) return null;
@@ -6435,6 +6435,9 @@ function singularSub(w) { for (const s of [w, w.replace(/s$/, ''), w.replace(/ie
 function parseStatic(l) {
   l = l.replace(/\.$/, '');
   let m;
+  // ---- v1.189 (fixer A) ----
+  if ((m = /^(creature|artifact|enchantment|planeswalker|instant|sorcery) and (creature|artifact|enchantment|planeswalker|instant|sorcery) spells you control can't be countered$/.exec(l))) return { kind: 'uncounterable', filter: [m[1], m[2]] }; // Destiny Spinner
+  if (/^~ can't be blocked as long as you control no other creatures$/.test(l)) return { kind: 'selfIf', p: 0, t: 0, keywords: ['unblockable'], cond: parseCond('you control no other creatures') }; // Jeskai Infiltrator
   if ((m = /^(equipped|enchanted) creature (gets [+-]\d+\/[+-]\d+) as long as it's legendary$/.exec(l))) return parseStatic(`as long as ${m[1]} creature is legendary, it ${m[2]}`); // v1.188: Toralf's Hammer
   // ---- v1.176 (fixer B, part 1) ----
   if ((m = /^each (other )?([a-z]+) you control gets ([+-]\d+\/[+-]\d+) and has (.+)$/.exec(l)) && isSubtype(m[2])) return parseStatic(`${m[1] || ''}${m[2]}s you control get ${m[3]} and have ${m[4]}`); // Coppercoat Vanguard
@@ -7906,3 +7909,24 @@ export function emblemDef(text, name = 'Emblem') {
   emblemCache.set(key, d); return d;
 }
 rule(/^you get an emblem with "(.+)"$/, (m) => { const text = m[1].split(/\.?" and "/).map((z) => z[0].toUpperCase() + z.slice(1).replace(/\.?$/, '.')).join('\n'); return emblemDef(text) ? { type: 'emblem', emblem: 'trig', text } : null; });
+
+// ---- v1.189 (fixer A) ---- precon cards
+rule(/^(destroy|exile) (?:each creature|all creatures) with power (greater|less) than (the number of cards in your hand)$/, (m) => ({ type: m[1] + 'All', filter: { types: ['creature'], lim: [{ k: 'vsCount', stat: 'power', op: `${m[2]} than`, text: m[3] }] } })); // Nightmare Unmaking
+R.unshift([/^(?:you may )?cast target (instant or sorcery|instant|sorcery) card from that player's graveyard without paying its mana cost$/, (m) => ({ type: 'castGyNow', filter: m[1], maxMv: null, free: true, thatGy: true })]); // Wrexial, the Risen Deep
+rule(/^cast any number of cards exiled with ~ without paying their mana costs$/, () => ({ type: 'castExiledFree' })); // Izzet Chemister
+rule(/^target land you control becomes an x\/x ([a-z]+) creature with ([a-z ,]+?) until end of turn$/, (m) => { const k = kwList(m[2]); return isSubtype(m[1]) && k.length === m[2].split(/,? and |, /).length ? { type: 'animateTarget', p: 'x', t: 'x', n: 'x', sub: m[1], keywords: k, target: parseTarget('target land you control') } : null; }); // Destiny Spinner
+rule(/^target opponent gains control of target permanent you control$/, () => [{ type: 'donateTo', target: { playersOnly: true, opponentOnly: true, count: 1, types: [] } }, { type: 'donate', target: parseTarget('target permanent you control') }]); // Zedruu
+rule(/^~'s owner draws a card, then that player may put a land card from their hand onto the battlefield$/, () => ({ type: 'ownerDoes', effects: [{ type: 'draw', n: 1, who: 'you' }, { type: 'putLand' }] })); // Pendant of Prosperity
+WHOLE.push(
+  [/^(?:join forces — )?starting with you, each player may pay any amount of mana\. each player (draws|mills) x cards, where x is the total amount of mana paid this way\.?$/i, (m) => [{ type: 'joinForces' }, { type: /draws/i.test(m[1]) ? 'draw' : 'mill', n: 'x', xCount: '@joined', who: 'each' }]], // Minds Aglow, Shared Trauma
+  [/^look at the top (\w+) cards of that player's library, exile one of them face down, then put the rest into their graveyard\. you may look at and (cast|play) that card for as long as it remains exiled, and you may spend mana as though it were mana of any (type|colou?r) to cast that spell\.?$/i, (m) => [{ type: 'sanityDig', n: wordToNum(m[1].toLowerCase(), 3), castOnly: /cast/i.test(m[2]), anyMana: /type/i.test(m[3]) ? 'type' : true }]], // Thief of Sanity
+  [/^exile the top x cards of your library\. you may cast (?:any number of )?instant and sorcery spells with mana value x or less from among them without paying their mana costs\. then put all cards exiled this way that weren't cast into your graveyard\.?$/i, () => [{ type: 'epicExperiment' }]],
+  [/^choose an opponent who controls more lands than you\. search your library for a number of plains cards equal to the difference, reveal those cards, put one of them onto the battlefield tapped and the rest into your hand, then shuffle\.?$/i, () => [{ type: 'plainsCatchUp' }]], // Boreas Charger
+  [/^choose a colou?r\. target opponent exiles the top x cards of their library\. for each card of the chosen colou?r exiled this way, (create an? .+? creature token(?: with [a-z ,]+)?)\.?$/i, (m) => { const f = [parseOne(m[1].toLowerCase())].flat(); return f.length === 1 && f[0]?.type === 'token' ? [{ type: 'colorExileTokens', token: f[0], target: { playersOnly: true, opponentOnly: true, count: 1, types: [] } }] : null; }], // Oona, Queen of the Fae
+  [/^reveal the top card of your library\. you may cast it without paying its mana cost if (its mana value is odd|it's a spell with lesser mana value)\. if you don't cast it, (draw a card|put it into your hand)\.?$/i, (m) => [{ type: 'topCastFree', test: /odd/i.test(m[1]) ? 'odd' : 'lesser', els: /draw/i.test(m[2]) ? 'draw' : 'hand' }]], // Yennett, Cryptic Sovereign; Rashmi, Eternities Crafter
+  [/^reveal cards from the top of your library until you reveal an? ([a-z]+) card\. you may put that card onto the battlefield\. if you don't, put it into your hand\. put the rest on the bottom of your library in a random order\.?$/i, (m) => (filterOk(m[1].toLowerCase()) ? [{ type: 'revealUntil', filter: m[1].toLowerCase(), dest: 'mayBf', rest: 'random' }] : null)], // Songbirds' Blessing
+  [/^you may put a \+1\/\+1 counter on a creature\. then choose odd or even\. return each creature with power of the chosen quality to its owner's hand\.?$/i, () => [{ type: 'parityBounce' }]], // Zimone's Hypothesis
+  [/^each player chooses a creature they control\. destroy the rest\.?$/i, () => [{ type: 'keepOneDestroy' }]], // Divine Reckoning
+  [/^each player chooses a number of lands they control equal to the number of lands controlled by the player who controls the fewest, then sacrifices the rest\. players (?:discard cards and sacrifice creatures|sacrifice creatures and discard cards) the same way\.?$/i, (m) => [{ type: 'balance', order: /players discard/i.test(m[0]) ? ['land', 'hand', 'creature'] : ['land', 'creature', 'hand'] }]], // Magus of the Balance, Balance
+  [/^return to your hand the creature card in your graveyard with the greatest power\.(?: if two or more cards are tied for greatest power, you choose one of them\.?)?$/i, () => [{ type: 'greatestGyToHand' }]], // Desecrator Hag
+);
