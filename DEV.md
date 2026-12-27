@@ -1065,3 +1065,6 @@ Code block `v1.189 (fixer A)` in js/cards.js, js/engine.js, js/ai.js and js/ui/e
 - `findWords(text, name)` in `js/dictionary.js` finds dictionary words with their positions (one regex, longest word first; `ALSO` holds other spellings; the card's own name and other proper names are skipped). `wordsOnCard` lists a card's entries; `wordsOn` (In this game) uses the same finder.
 - `js/ui/hold.js`: `wordsHtml` draws the buttons under the picture (up to 10), `linkText` links words inside the text card. `openDictionary({ query, over: true })` opens above the preview (z-index 96).
 - Fixed: the pointerup that ends a mouse hold reaches the board again, so the next click isn't swallowed.
+
+## v1.193: tap a word on the tapped-card screen
+- `linkText` and `linkType` moved to `js/ui/dictionary.js`; `cardSheet` in `js/ui/board.js` uses them for the type line, current abilities, rules text, the Adventure half and abilities from other cards. Escape now closes the sheet on top.

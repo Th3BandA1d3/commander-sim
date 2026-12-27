@@ -24,8 +24,8 @@
 import { h, manaCost, manaSymbols } from './dom.js';
 import { getCached, fuzzy, printsFor } from '../scryfall.js';
 import { facesOf } from '../faces.js';
-import { findWords, wordsOnCard } from '../dictionary.js';
-import { openDictionary } from './dictionary.js';
+import { wordsOnCard } from '../dictionary.js';
+import { openDictionary, linkText, linkType } from './dictionary.js';
 
 export const HOLD_MS = 1000;
 const MOVE_PX = 10;
@@ -101,14 +101,8 @@ function wordsHtml(st) {
   const t = shownText(st); const list = t ? wordsOnCard(t).slice(0, MAX_WORDS) : [];
   return `<div class="peek-words"${list.length ? ' role="group" aria-label="Words on this card"' : ' hidden'}>${list.map((e) => `<button type="button" class="chip" data-word="${h(e.n)}">${h(e.n)}</button>`).join('')}</div>`;
 }
-// Rules text with its dictionary words as buttons.
-function linkText(text, name) {
-  let out = ''; let at = 0; const show = (x) => manaSymbols(h(x)).replace(/\n/g, '<br>');
-  for (const w of findWords(text, name)) { out += show(text.slice(at, w.at)) + `<button type="button" class="wordlink" data-word="${h(w.e.n)}">${show(text.slice(w.at, w.at + w.len))}</button>`; at = w.at + w.len; }
-  return out + show(text.slice(at));
-}
 function textCard({ name, cost, type, text, power, toughness, loyalty }) {
-  return `<div class="peektxt"><h3>${h(name)} ${manaCost(cost || '')}</h3><p class="type">${h(type || '')}</p><p>${linkText(String(text || ''), name)}</p>${power != null ? `<b>${h(power)}/${h(toughness)}</b>` : loyalty != null ? `<b>Loyalty ${h(loyalty)}</b>` : ''}</div>`;
+  return `<div class="peektxt"><h3>${h(name)} ${manaCost(cost || '')}</h3><p class="type">${linkType(type)}</p><p>${linkText(String(text || ''), name)}</p>${power != null ? `<b>${h(power)}/${h(toughness)}</b>` : loyalty != null ? `<b>Loyalty ${h(loyalty)}</b>` : ''}</div>`;
 }
 const cardHtml = (st) => faceHtml(st) + wordsHtml(st);
 function faceHtml(st) {

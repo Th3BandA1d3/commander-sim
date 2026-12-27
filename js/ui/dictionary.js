@@ -1,6 +1,6 @@
 // v1.191: the Dictionary screen (words and search are in js/dictionary.js). Opens over a game without touching it.
 import { sheet, h, manaSymbols } from './dom.js';
-import { dictionary, searchDictionary, wordsOn, KINDS } from '../dictionary.js';
+import { dictionary, searchDictionary, wordsOn, wordsOnCard, findWords, KINDS } from '../dictionary.js';
 
 const PAGE = 40; // entries drawn at a time, so a phone doesn't build 800 rows at once
 const LABEL = Object.fromEntries(KINDS.map(([k, , one]) => [k, one]));
@@ -35,4 +35,18 @@ export function openDictionary({ cards = null, query = '', over = false } = {}) 
   $('[data-more]').onclick = () => { shown += PAGE * 2; draw(); };
   draw();
   return s;
+}
+
+// Rules text with its dictionary words as buttons.
+export function linkText(text, name) {
+  text = String(text || ''); let out = ''; let at = 0; const show = (x) => manaSymbols(h(x)).replace(/\n/g, '<br>');
+  for (const w of findWords(text, name)) { out += show(text.slice(at, w.at)) + `<button type="button" class="wordlink" data-word="${h(w.e.n)}">${show(text.slice(w.at, w.at + w.len))}</button>`; at = w.at + w.len; }
+  return out + show(text.slice(at));
+}
+// A type line with its creature types (and Aura, Equipment, Vehicle, Saga) as buttons: only the words after the dash.
+export function linkType(line) {
+  return String(line || '').split(' // ').map((half) => {
+    const [left, right] = half.split(/ — /); if (!right) return h(half);
+    return `${h(left)} — ${right.split(/(Time Lord|\s+)/).map((w) => { const e = w.trim() && wordsOnCard({ text: '', subtypes: [w] })[0]; return e ? `<button type="button" class="wordlink" data-word="${h(e.n)}">${h(w)}</button>` : h(w); }).join('')}`;
+  }).join(' // ');
 }

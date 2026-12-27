@@ -1,6 +1,6 @@
 // Game screen: renders the table and implements the human player's controller.
 // The engine awaits promises from HumanController; the UI resolves them from taps and buttons.
-import { openDictionary } from './dictionary.js';
+import { openDictionary, linkText, linkType } from './dictionary.js';
 import { quickActions } from '../quick.js';
 import { Game, PHASES, PHASE_LABEL, INF_LIFE, LOOP_CAP, ABILITY_TOKENS, kwLabel, kwName } from '../engine.js';
 const lifeTxt = (n) => (n >= INF_LIFE ? '∞' : n);
@@ -905,11 +905,11 @@ export class GameView {
         ${big ? `<img class="big" src="${h(big)}" alt="${h(d.name)}">` : ''}
         <div class="info">
           <h3>${h(d.name)} ${manaCost(d.manaCostStr)}</h3>
-          <p class="type">${h(d.typeLine)}${onBf && g.isCreature(c) ? ` · <b>${g.power(c)}/${g.toughness(c)}</b>${c.damage ? ` (${c.damage} damage)` : ''}` : ''}</p>
+          <p class="type">${linkType(d.typeLine)}${onBf && g.isCreature(c) ? ` · <b>${g.power(c)}/${g.toughness(c)}</b>${c.damage ? ` (${c.damage} damage)` : ''}` : ''}</p>
           ${onBf && d.types.includes('battle') ? `<p class="kw">Defense ${c.counters.defense || 0}${g.guardOf(c) ? ` · protected by ${h(g.guardOf(c) === me ? 'you' : g.guardOf(c).name)}` : ''}</p>` : ''}
-          ${kw.length ? `<p class="kw">${kw.map(h).join(' · ')}</p>` : ''}
-          <p class="oracle">${manaSymbols(h(d.oracle)).replace(/\n/g, '<br>')}</p>${secondHalf(d)}${protoLine(d)}
-          ${fromOthers.length ? `<p class="kw from-others"><b>From other cards:</b><br>${fromOthers.map((x) => `${h(x.src.def.name)}${x.src.controller !== c.controller ? ` <small>(${h(x.src.controller === me ? 'you' : x.src.controller.name)})</small>` : ''}: ${manaSymbols(h(x.text))}`).join('<br>')}</p>` : ''}
+          ${kw.length ? `<p class="kw">${linkText(kw.join(' · '))}</p>` : ''}
+          <p class="oracle">${linkText(d.oracle, d.name)}</p>${secondHalf(d)}${protoLine(d)}
+          ${fromOthers.length ? `<p class="kw from-others"><b>From other cards:</b><br>${fromOthers.map((x) => `${h(x.src.def.name)}${x.src.controller !== c.controller ? ` <small>(${h(x.src.controller === me ? 'you' : x.src.controller.name)})</small>` : ''}: ${linkText(x.text, x.src.def.name)}`).join('<br>')}</p>` : ''}
           ${c.zone === 'command' ? `<p class="kw">Commander tax: +${g.commanderTax(c)}</p>` : ''}
           ${d.artist ? `<p class="artist">Illustrated by ${h(d.artist)}</p>` : ''}
           ${onBf && g.pairOf?.(c) ? `<p class="kw">Paired with ${h(g.pairOf(c).def.name)} (soulbond)</p>` : ''}
@@ -958,6 +958,7 @@ export class GameView {
     });
     s.el.addEventListener('click', async (e) => {
       const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.word) { openDictionary({ query: b.dataset.word }); return; } // v1.193: on top of this screen; closing it comes back here
       if (b.dataset.flagcard != null) { s.close(); reportIssue({ game: this.game, card: c.isToken ? '' : c.def.name, oracle: c.def.oracle }); return; }
       if (b.dataset.devcard != null) { s.close(); cardLab(c.def.name, { onSaved: () => this.applyCardEdit(c.def.name) }); return; }
       if (b.dataset.a != null) { const a = acts[+b.dataset.a]; s.close(); const m = this.mode; if (m && (m.kind === 'main' || m.kind === 'instant')) { this.mode = null; this.render(); m.resolve(a); } return; }
@@ -1126,7 +1127,7 @@ export class GameView {
     if (this.dead || e.target.closest?.('input, textarea, select')) return;
     const k = e.key;
     const click = (sel) => { const b = document.querySelector(sel); if (b && !b.disabled) { b.click(); return true; } return false; };
-    const openSheet = document.querySelector('.sheet-wrap.open');
+    const openSheet = [...document.querySelectorAll('.sheet-wrap.open')].at(-1); // the one on top
     if (k === 'Escape') { if (openSheet) { openSheet.click(); return; } if (this.logOpen) { this.logOpen = false; this.render(); return; } click('[data-ui=cancel]'); return; }
     if (openSheet) {
       if (k === 'Enter' || k === ' ') { if (click('.sheet-wrap.open .btn.go')) e.preventDefault(); }
@@ -1866,7 +1867,7 @@ function watchProxy(ai, view) {
 // v1.162: the card a question is about, big enough to read (picture and rules text; tap it for the full-size preview). Shown with
 // "choose target", yes/no questions, modes and X, because the card may be somewhere you can't see (a cascade, a trigger).
 // v1.173: the Adventure or Omen half of a card: its name, cost, type and text, so it can be read before it is cast.
-function secondHalf(d) { const o = d?.omen; return o ? `<div class="half2"><b>${h(o.name)}</b> ${manaCost(o.manaCostStr)}<small>${h(o.typeLine)}</small><p class="oracle">${manaSymbols(h(o.oracle)).replace(/\n/g, '<br>')}</p></div>` : ''; }
+function secondHalf(d) { const o = d?.omen; return o ? `<div class="half2"><b>${h(o.name)}</b> ${manaCost(o.manaCostStr)}<small>${linkType(o.typeLine)}</small><p class="oracle">${linkText(o.oracle, o.name)}</p></div>` : ''; }
 // ---- v1.178 (fixer A, part 1) ---- Prototype: which of the two sizes this card is now.
 function protoLine(d) { const n = d?.sf?.prototyped; return n ? `<p class="kw">Cast as a prototype: ${h(`${d.power}/${d.toughness} ${protoColor(d)}, mana value ${d.cmc}`)}. Anywhere but on the stack or the battlefield it is ${h(`${n.power}/${n.toughness}`)} again.</p>` : d?.proto ? `<p class="kw">Can also be cast as a prototype for ${manaCost(d.proto.cost)} as ${h(`${d.proto.p}/${d.proto.t}`)}.</p>` : ''; }
 export function askCardHtml(card, showArt = true) {
