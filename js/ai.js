@@ -128,6 +128,14 @@ export class AIController {
         case 'fight': case 'bite': v += this.bestTargetScore(g, me, { ...e, type: 'destroy' }, source).score * 0.7; break;
         case 'proliferate': v += 1; break;
         case 'pilotSquad': v += g.th.entered.filter((r) => r.ctl === me.index && r.c.subtypes?.some((s) => s === 'mount' || s === 'vehicle')).length * 1.5; break; case 'gearToken': v += e.size ? 3 : 1.5; break; // #162
+        // #166
+        case 'polymorph': v += Math.max(-3, ...g.legalTargets(e.target, me, source).filter((c) => c.perm).map((c) => Math.min(8, c.perm.controller === me ? this.polyGain(g, me, c.perm) : this.permValue(g, c.perm) - 6))); break;
+        case 'massPolymorph': { const cs = me.battlefield.filter((c) => g.isCreature(c)); v += cs.length ? Math.min(12, sum(cs, (c) => this.polyGain(g, me, c)) * 0.6) : -5; break; }
+        case 'pirateReveal': case 'bolasExile': v += 2.5; break; case 'fateseal': v += 0.8; break; case 'mindUlt': v += 14; break;
+        case 'leaveBottom': if (e.who === 'eachOpponent') v += 14; break; case 'weakAttacks': v += sum(opps, (o) => o.battlefield.filter((c) => g.isCreature(c) && g.power(c) > 0).length) * 0.6; break;
+        case 'empowerJace': v += Math.min(4, 1 + (Number(e.n) || (e.xCount ? g.countFor(me, e.xCount, source) : 1)) * 0.4); break;
+        case 'bolasDoom': v += opps.filter((o) => !g.cantLose(o) && !o.battlefield.some((c) => g.isType(c, 'planeswalker') || (g.isCreature(c) && g.isLegend(c)))).length * 15; break;
+        case 'rotateBoards': { const w = (q) => sum(q.battlefield.filter((c) => c !== source && !g.isLand(c)), (c) => this.permValue(g, c)); v += (Math.max(0, ...opps.map(w)) - w(me)) * 0.5; break; }
         case 'warpWorld': { const own = (q) => g.allPerms().filter((p) => p.owner === q); const worth = (q) => sum(own(q).filter((p) => !g.isLand(p)), (p) => this.permValue(g, p)); const avg = (f) => sum(opps, f) / Math.max(1, opps.length); v += e.mine ? own(me).length * 1.2 - worth(me) * 0.6 : (own(me).length - avg((q) => own(q).length)) * 1.2 + (avg(worth) - worth(me)) * 0.4; break; } // #163: good with more permanents (tokens count) and a weaker board than the others
         case 'anotherCounter': v += Math.max(0, ...g.legalTargets(e.target, me, source).map((c) => this.moreCounters(g, me, c, e.all))); break; // #158
         case 'playOneExiled': { const cs = g.exiledWith(source).filter((c) => !c.def.isLand && c.flags.exiledObj === source?.flags?.objId); v += cs.length && g.activePlayer() === me && !combat ? Math.max(...cs.map((c) => c.def.cmc || 0)) * 0.9 : -5; break; } // v1.173
@@ -270,6 +278,9 @@ export class AIController {
     return (all ? sum(worth, (z) => z) : Math.max(...worth)) + (c.perm && worth.some((z) => z > 0) ? Math.min(0.4, this.permValue(g, c.perm) * 0.02) : 0);
   }
 
+  // Polymorph on your own creature: what an average creature card of the library is worth more than it (#166).
+  polyGain(g, pl, p) { const cs = pl.library.filter((c) => c.def.isCreature); return cs.length ? sum(cs, (c) => (c.def.cmc || 0) + (parseInt(c.def.power, 10) || 0)) / cs.length * 0.8 - (p.isToken ? 1 : (p.def.cmc || 0) + g.power(p) + (p.isCommander ? 6 : 0)) : -9; }
+
   async chooseTargets(g, pl, spec, cands, effect, source) {
     if (effect?.type === 'anotherCounter') return [...cands].sort((x, y) => this.moreCounters(g, pl, y, effect.all) - this.moreCounters(g, pl, x, effect.all)).slice(0, 1);
     if (effect?.type === 'blightLand') { const v = (c) => (c.perm.controller === pl ? -20 : 0) + (c.perm.counters.blight > 0 ? -10 : 0) + (c.perm.def.supertypes?.includes('basic') ? 0 : 4) + c.perm.def.activated.length + (c.perm.def.mana?.length || 0) * 0.5; return cands.filter((c) => c.perm).sort((x, y) => v(y) - v(x)).slice(0, 1); } // Ultima
@@ -279,6 +290,8 @@ export class AIController {
     if (effect?.type === 'cloneLegion') { const v = (q) => q.battlefield.filter((c) => g.isCreature(c)).reduce((z, c) => z + this.defValue(g, c.def), 0); return cands.filter((c) => c.kind === 'player').sort((x, y) => v(y.player) - v(x.player)).slice(0, 1); }
     if (effect?.type === 'stageCopy') { const cs = cands.filter((c) => c.perm && c.perm !== source && c.perm.def.name !== source?.def.name && !(c.perm.controller === pl && g.isLegend(c.perm))); return (cs.filter((c) => !(c.perm.def.supertypes || []).includes('basic')).length ? cs.filter((c) => !(c.perm.def.supertypes || []).includes('basic')) : cs).slice(0, 1); }
     if (effect?.type === 'becomeSub') { const n = effect.p + effect.t; const size = (c) => g.power(c.perm) + g.toughness(c.perm); const gain = (c) => (c.perm === source && !effect.self ? -9 : c.perm.controller === pl ? n - (g.isCreature(c.perm) ? size(c) : 0) : size(c) - n); return [...cands].filter((c) => c.perm && gain(c) > -9).sort((x, y) => gain(y) - gain(x)).slice(0, 1); }
+    if (effect?.type === 'fateseal' || effect?.type === 'mindUlt') return [...cands].filter((c) => c.player !== pl).sort((x, y) => x.player.life - y.player.life).slice(0, 1); // #166
+    if (effect?.type === 'polymorph') { const v = (c) => (c.perm.controller === pl ? this.polyGain(g, pl, c.perm) : this.permValue(g, c.perm) - 6); return [...cands].filter((c) => c.perm).sort((x, y) => v(y) - v(x)).slice(0, spec.count || 1); } // #166
     if (effect?.type === 'gearBite') return cands.filter((c) => c.perm?.controller !== pl).sort((x, y) => this.permValue(g, y.perm) - this.permValue(g, x.perm)).slice(0, 1); // #163
     const count = spec.count || 1;
     const neg = this.isNegative(effect || {});
@@ -411,11 +424,11 @@ export class AIController {
       return v + rnd;
     }
     if (a.type === 'loyalty') {
-      const ab = a.perm.def.loyaltyAbilities[a.index];
+      const ab = g.loyaltyOf(a.perm)[a.index];
       const loy = a.perm.counters.loyalty || 0;
       const c = typeof ab.cost === 'number' ? ab.cost : 0;
       let v = this.effectsValue(g, pl, ab.effects, a.perm) + c * 0.6;
-      if (loy + c <= 0) v -= 3;
+      if (loy + c <= 0 && !pl.battlefield.some((q) => q.def.statics.some((s) => s.kind === 'pwZeroOk'))) v -= 3;
       return v + 1 + rnd;
     }
     if (a.type === 'cycle') {

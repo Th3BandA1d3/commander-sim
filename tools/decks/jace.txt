@@ -1,0 +1,97 @@
+Commander
+1 Jace, Multiverse Architect
+
+Deck
+1 Arcane Signet
+1 Azorius Signet
+1 Chromatic Lantern
+1 Dimir Signet
+1 Fellwar Stone
+1 Izzet Signet
+1 Proteus Staff
+1 Rakdos Signet
+1 Sol Ring
+1 Talisman of Creativity
+1 Talisman of Dominance
+1 Talisman of Indulgence
+1 Talisman of Progress
+1 Battlefield Forge
+1 Caves of Koilos
+1 Clifftop Retreat
+1 Command Tower
+1 Contaminated Landscape
+1 Drowned Catacomb
+1 Exotic Orchard
+1 Fabled Passage
+1 Fetid Heath
+1 Glacial Fortress
+4 Island
+1 Isolated Chapel
+1 Kher Keep
+1 Mountain
+1 Mystic Gate
+1 Path of Ancestry
+1 Perilous Landscape
+3 Plains
+1 Prairie Stream
+1 Radiant Summit
+1 Reflecting Pool
+1 Restless Anchorage
+1 Shivan Reef
+1 Sulfur Falls
+1 Sulfurous Springs
+1 Sunken Ruins
+2 Swamp
+1 Turbulent Crater
+1 Turbulent Shore
+1 Turbulent Wetlands
+1 Underground River
+1 Archfiend of Despair
+1 Archon of Cruelty
+1 Avacyn, Angel of Horror
+1 Darksteel Angel
+1 Ginger, Queen of Sweets
+1 Hullbreaker Horror
+1 Jhoira, Weatherlight Corsair
+1 Memnarch, the Warden
+1 Nissa, Leyline Tamer
+1 Ob Nixilis, the Ascended
+1 Overlord of the Mistmoors
+1 Sanctum Lurker
+1 Serra's Emissary
+1 Spark Double
+1 Tamiyo, Upriser Crowned
+1 Dreadhorde Invasion
+1 Oath of Teferi
+1 Plan for All Outcomes
+1 Shark Typhoon
+1 Skrelv's Hive
+1 Whirlwind of Thought
+1 Windcrag Siege
+1 Brainstorm
+1 Brainsurge
+1 Despark
+1 Fatehold Charm
+1 Flawless Maneuver
+1 Grand Crescendo
+1 Jace's Machinations
+1 Occult Epiphany
+1 Path to Exile
+1 Secure the Wastes
+1 Stroke of Midnight
+1 Swords to Plowshares
+1 Synthetic Destiny
+1 Ajani Unrelenting
+1 Aminatou, the Fateshifter
+1 Elspeth, Sun's Champion
+1 Jace, Reality Sculptor
+1 Jace, the Mind Sculptor
+1 Nicol Bolas, Dragon-God
+1 The Theorist, Jace Beleren
+1 Lingering Souls
+1 Martial Coup
+1 Mass Polymorph
+1 Overwrite the Multiverse
+1 Polymorph
+1 Sunfall
+1 White Sun's Twilight

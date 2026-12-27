@@ -750,6 +750,15 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - New activation costs: "Discard a <type> card", "Reveal a <colour> card in your hand", "Return two <type>s you control".
 - Tests: tests/tokens.mjs "v1.156".
 
+## v1.184: Jace, Multiverse Architect's deck (#166)
+- Loyalty abilities: always ask `loyaltyOf(p)`, never `p.def.loyaltyAbilities`. It adds the ones other cards give (`pwGrant`: Sanctum Lurker, Ichormoon Gauntlet, the Ways) and Nicol Bolas's borrowed ones (`allLoyalty`). `ab.onlyIf` is a condition on using it. `pl.loyWindow` is Jace's Machinations.
+- "Reveal cards until …": `revealUntil166(q, test, want)` finds the cards and leaves them in the library; effects `polymorph`, `massPolymorph`, `pirateReveal`. A sentence before "Reveal cards from the top of your library until …" is now read as two effects.
+- "Choose up to one —" is a normal choice with an extra "None of these".
+- `makeDef` turns curly apostrophes into straight ones. A name is only replaced as a whole word ("Gingerbrute" isn't Ginger).
+- Protection from a card type (`protCardType`), `noCounterKind`, `combatDamageOnce` with `toMe`/`wasMon` (the monarch when the damage was dealt).
+- The deck has 0 unread cards; the list is in tools/decks/jace.txt.
+- Known gaps: many other "reveal until" cards (about 80) use wordings that aren't read yet; not tried in an online game.
+
 ## v1.183: Saddle, and two deck checks (Kolodin #162, Thorin #163)
 - Saddle (702.171) is an action: `crew(pl, mount, n, false, true)`, sorcery speed, `flags.saddled` holds the turn, `isSaddled(p)` asks. Triggers: `{ event: 'attacks', saddled: true }`, event 'saddles'. "Becomes saddled" is the effect `mountUp`, which also wakes a Vehicle. `th.crews` entries from saddling have `saddle: true`.
 - `crewNeed(p)` is a Vehicle's crew number (Astor and Kotori give one); `crewPower(c, vehicle, saddle)` counts toughness for Giant Ox and Interface Ace.
