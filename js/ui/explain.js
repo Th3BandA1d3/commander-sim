@@ -374,6 +374,7 @@ const E = {
   tokenPerDied: (e) => `for each permanent destroyed this way, its controller creates a ${e.token?.p}/${e.token?.t} ${e.token?.name || ''} token`,
   tokenOthers: (e) => `each player except the target creates a ${e.token?.p}/${e.token?.t} ${e.token?.name || ''} token`,
   rampWho: (e) => `${{ each: 'each player', eachOpponent: 'each opponent', prevController: "that land's controller" }[e.who] || 'the target player'} searches for a basic land and puts it onto the battlefield${e.tapped ? ' tapped' : ''}`,
+  warpWorld: (e) => (e.mine ? 'shuffle all permanents you own into your library and reveal that many cards: the permanents among them enter the battlefield (Auras last), the rest go to the bottom' : 'each player shuffles all permanents they own into their library and reveals that many cards: artifacts, creatures and lands enter the battlefield, then enchantments, and the rest go to the bottom'),
   livingDeath: () => 'each player exiles the creature cards in their graveyard, sacrifices their creatures, then puts the exiled cards onto the battlefield',
   gyAllToHand: (e) => `return all creature cards with power ${e.maxPower} or less from your graveyard to your hand`,
   exileTopHalf: () => 'the target opponent exiles the top half of their library',

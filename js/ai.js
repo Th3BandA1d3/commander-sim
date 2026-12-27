@@ -127,6 +127,7 @@ export class AIController {
         case 'tap': v += combat ? 1.5 : 0.2; break;
         case 'fight': case 'bite': v += this.bestTargetScore(g, me, { ...e, type: 'destroy' }, source).score * 0.7; break;
         case 'proliferate': v += 1; break;
+        case 'warpWorld': { const own = (q) => g.allPerms().filter((p) => p.owner === q); const worth = (q) => sum(own(q).filter((p) => !g.isLand(p)), (p) => this.permValue(g, p)); const avg = (f) => sum(opps, f) / Math.max(1, opps.length); v += e.mine ? own(me).length * 1.2 - worth(me) * 0.6 : (own(me).length - avg((q) => own(q).length)) * 1.2 + (avg(worth) - worth(me)) * 0.4; break; } // #163: good with more permanents (tokens count) and a weaker board than the others
         case 'anotherCounter': v += Math.max(0, ...g.legalTargets(e.target, me, source).map((c) => this.moreCounters(g, me, c, e.all))); break; // #158
         case 'playOneExiled': { const cs = g.exiledWith(source).filter((c) => !c.def.isLand && c.flags.exiledObj === source?.flags?.objId); v += cs.length && g.activePlayer() === me && !combat ? Math.max(...cs.map((c) => c.def.cmc || 0)) * 0.9 : -5; break; } // v1.173
         case 'gambit': { const at = (g.combat?.attackers || []); const mine = at.filter((a) => a.defender === me && !a.pw && !(a.blockers || []).length).reduce((s, a) => s + Math.max(0, g.power(a.attacker)), 0); v += combat && opps.length ? (mine >= me.life ? 30 : mine >= 6 ? mine * 0.7 : 0) : 0; break; } // v1.173
