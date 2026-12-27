@@ -4,7 +4,7 @@
 // blockers back when the crack-back would be dangerous, and goes for lethal when it sees it.
 import { protoDef } from './cards.js'; // v1.178
 import { parseCost } from './cards.js'; // v1.180
-import { totalAvailable, colorsAvailable } from './mana.js';
+import { totalAvailable, colorsAvailable, planPayment } from './mana.js';
 import { sum, maxBy, minBy, badCounter } from './util.js';
 
 const PROFILES = {
@@ -101,6 +101,17 @@ export class AIController {
           v += (theirs / Math.max(1, opps.length)) * 1.2 - mine * 1.3 - 2;
           break;
         }
+        // ---- v1.189 (fixer A) ----
+        case 'joinForces': { const k = totalAvailable(g, me) - (source?.def?.cmc || 0); if (source?.zone !== 'battlefield' && k < 4) v -= 8; break; } // wait until there is mana to put in
+        case 'epicExperiment': { const k = totalAvailable(g, me) - 2; v += k >= 4 ? k * 0.9 : -8; break; }
+        case 'colorExileTokens': { const k = totalAvailable(g, me) - 1; v += k >= 3 ? k * 0.5 : -5; break; }
+        case 'castExiledFree': { const obj = g.objOf(source); const cs = g.exiledWith(source).filter((c) => c.flags.exiledObj === obj && g.castHasTargets(me, c) && g.canCastFree179(me, c)); v += cs.length ? sum(cs, (c) => c.def.cmc || 0) * 0.7 : -9; break; }
+        case 'exileGy': { if (!source?.def?.activated?.some((ab) => ab.effects.some((z) => z.type === 'castExiledFree'))) break; const cs = me.graveyard.filter((c) => g.cardMatchesText(c.def, e.filter)); v += cs.length ? 0.8 + Math.max(...cs.map((c) => c.def.cmc || 0)) * 0.4 : -5; break; } // Izzet Chemister
+        case 'parityBounce': v += g.parityPlan(me).v * 0.6 - 2; break;
+        case 'balance': { const n0 = (q, w) => (w === 'hand' ? q.hand.length - (q === me && source?.zone === 'hand' ? 1 : 0) : q.battlefield.filter((c) => (w === 'land' ? g.isLand(c) : g.isCreature(c) && c !== source)).length); for (const w of e.order) { const low = Math.min(...g.alive.map((q) => n0(q, w))); const k = { land: 1.6, hand: 1, creature: 2.4 }[w]; v += k * (sum(opps, (o) => n0(o, w) - low) / Math.max(1, opps.length) * 1.2 - (n0(me, w) - low) * 1.3); } break; }
+        case 'donate': { const cs = this.spareGifts(g, me, source); v += source?.zone === 'battlefield' && cs.length ? 1.6 : -20; break; } // Zedruu; never a card that only gives something away
+        case 'animateTarget': { if (!e.sub) break; const k = g.countFor(me, e.xCount, source); const cost = parseCost('{3}{G}'); v += k >= 3 && g.phase === 'main1' && g.activePlayer() === me && me.battlefield.some((c) => g.isLand(c) && !c.tapped && !g.isCreature(c) && planPayment(g, me, cost, 0, 0, { not: c })) ? k * 0.5 : -5; break; } // Destiny Spinner
+        case 'keepOneDestroy':
         case 'vowKeep': { // v1.163: everyone keeps their best creature
           const rest = (q) => { const c = q.battlefield.filter((p) => g.isCreature(p)); return sum(c, (p) => this.permValue(g, p)) - (c.length ? Math.max(...c.map((p) => this.permValue(g, p))) : 0); };
           v += (sum(opps, rest) / Math.max(1, opps.length)) * 1.2 - rest(me) * 1.3 + 1; break;
@@ -178,6 +189,12 @@ export class AIController {
     if (def.isCreature) v = (parseInt(def.power, 10) || 0) + (parseInt(def.toughness, 10) || 0) * 0.5 + def.keywords.size * 0.6 + def.triggers.length;
     if (def.edhrecRank) v += Math.max(0, 2 - def.edhrecRank / 3000);
     return v;
+  }
+
+  // v1.189 (fixer A): what it can give away without missing it (Zedruu): a small token, or a land once it has plenty.
+  spareGifts(g, me, source) {
+    const lands = me.battlefield.filter((c) => g.isLand(c)).length;
+    return me.battlefield.filter((c) => c !== source && !c.isCommander && c.owner === me && !g.isType(c, 'planeswalker') && (g.isLand(c) ? lands >= 7 : c.isToken ? this.permValue(g, c) <= 2.5 : this.permValue(g, c) <= 1)).sort((a, b) => (a.tapped ? 0 : 1) - (b.tapped ? 0 : 1) || this.permValue(g, a) - this.permValue(g, b));
   }
 
   isNegative(e) { return ['tapLandsOf', 'tapAllOf', 'exileWithAuras', 'tuck', 'attachedFights', 'attachedBite', 'eitherPump', 'commit', 'grind', 'spiral', 'slaughter', 'bounceAny', 'bounceOf', 'settle', 'markTarget', 'oppDragon', 'damage', 'destroy', 'exile', 'bounce', 'tap', 'loseLife', 'discard', 'mill', 'edict', 'fight', 'bite', 'counter', 'exileWholeGy', 'subjectDealsAmount', 'subjectDealsPower', 'setColor', 'lookHand', 'manaShort', 'loseKw', 'skipNextUntap', 'lookTopOf', 'forceAttack', 'millHalf', 'buryFromLib', 'drawOrMillDamage'].includes(e.type) || (e.type === 'aura' && e.negative) || (e.type === 'pump' && (String(e.p).startsWith('-'))) || (e.type === 'counters' && e.kind === 'm1m1'); }
@@ -304,6 +321,8 @@ export class AIController {
     if (effect?.type === 'anotherCounter') return [...cands].sort((x, y) => this.moreCounters(g, pl, y, effect.all) - this.moreCounters(g, pl, x, effect.all)).slice(0, 1);
     if (effect?.type === 'blightLand') { const v = (c) => (c.perm.controller === pl ? -20 : 0) + (c.perm.counters.blight > 0 ? -10 : 0) + (c.perm.def.supertypes?.includes('basic') ? 0 : 4) + c.perm.def.activated.length + (c.perm.def.mana?.length || 0) * 0.5; return cands.filter((c) => c.perm).sort((x, y) => v(y) - v(x)).slice(0, 1); } // Ultima
     if (effect?.type === 'doppel') return [...cands].sort((a, b) => this.permValue(g, b.perm) - this.permValue(g, a.perm)).slice(0, spec.count); // v1.177 (fixer A): copy the best permanents, whoever controls them
+    if (effect?.type === 'donate') { const cs = this.spareGifts(g, pl, source); if (!cs.length && source?.zone === 'battlefield') return []; return [...cands].filter((c) => c.perm).sort((x, y) => { const i = (c) => (cs.includes(c.perm) ? cs.indexOf(c.perm) : 99 + this.permValue(g, c.perm)); return i(x) - i(y); }).slice(0, 1); } // v1.189
+    if (effect?.type === 'animateTarget' && effect.sub) return cands.filter((c) => c.perm?.controller === pl).sort((x, y) => (x.perm.tapped ? 1 : 0) + (g.isCreature(x.perm) ? 1 : 0) - (y.perm.tapped ? 1 : 0) - (g.isCreature(y.perm) ? 1 : 0) || (planPayment(g, pl, parseCost('{3}{G}'), 0, 0, { not: x.perm }) ? 0 : 1) - (planPayment(g, pl, parseCost('{3}{G}'), 0, 0, { not: y.perm }) ? 0 : 1)).slice(0, 1); // v1.189
     // v1.174 (fixer A): choices where "mine or theirs" isn't the question
     if (effect?.type === 'blockSubject') { const at = (g.combat?.attackers || []).map((z) => z.attacker).filter((c) => c.controller === pl); return cands.filter((c) => c.perm && c.perm.controller !== pl && at.some((z) => g.power(z) >= g.toughness(c.perm))).sort((x, y) => this.permValue(g, y.perm) - this.permValue(g, x.perm)).slice(0, 1); } // v1.177 (fixer B): Fighter Class
     if (effect?.type === 'cloneLegion') { const v = (q) => q.battlefield.filter((c) => g.isCreature(c)).reduce((z, c) => z + this.defValue(g, c.def), 0); return cands.filter((c) => c.kind === 'player').sort((x, y) => v(y.player) - v(x.player)).slice(0, 1); }

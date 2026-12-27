@@ -1034,3 +1034,16 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - `watchState.n` (2–4, default 2) picks how many of the four `watchState.seats` play; `startWatch` loads that many decks. AI 4's colour is `SEAT_COLORS[0]` (`watchColor`).
 - Random seats skip precons chosen for other seats. The board uses the same four-corner table as a normal game.
 - Fixed: `watchProxy` read `this.game` in a plain function, so a planeswalker ability threw an error in Watch.
+
+### Precon cards
+Code block `v1.189 (fixer A)` in js/cards.js, js/engine.js, js/ai.js and js/ui/explain.js. Tests: tests/tokens.mjs "v1.189 …".
+- Join forces: "each player draws / mills X cards" (Minds Aglow, Shared Trauma). The computer waits for 4 spare mana and never draws its last cards.
+- Free casting: `castGyNow` with `thatGy` (Wrexial); `castManyFree(pl, cards, …)` = cast any number, one at a time, any order (`epicExperiment`, `castExiledFree` for Izzet Chemister); `topCastFree` = reveal the top card and cast it if odd / cheaper, else draw it / take it (Yennett, Rashmi).
+- `objOf(card)` = which object a card is (400.7). `exileGy` now also writes `flags.exiledObj`, so a Chemister that comes back has no cards.
+- `sanityDig` (Thief of Sanity): the card is castable by the player who controlled the trigger, even after the Thief is gone.
+- `balance` with `order` (Magus of the Balance, Balance, Restore Balance): for each step everyone chooses first, then it happens. `keepOneDestroy` (Divine Reckoning).
+- `parityBounce` (Zimone's Hypothesis); `parityPlan` picks for the computer. `revealUntil` with `dest: 'mayBf'` (Songbirds' Blessing); `mayEnter189` checks that an Aura has something to enchant.
+- `donateTo` + `donate` = "target opponent gains control of target permanent you control" (Zedruu, Harmless Offering, Iroh). `spareGifts` is what the computer will give away. Count `lentOut` = permanents you own that your opponents control.
+- `animateTarget` with p/t 'x' and `sub` (Destiny Spinner). Also `plainsCatchUp` (Boreas Charger), `colorExileTokens` (Oona), `greatestGyToHand` (Desecrator Hag), `ownerDoes` (Pendant of Prosperity), "exile/destroy each creature with power greater/less than the number of cards in your hand" (Nightmare Unmaking).
+- Condition fix: "you control no other <things>" no longer counts the card itself (Jeskai Infiltrator; Dust Stalker was read wrongly).
+- Known gaps: Wrexial and Izzet Chemister choose their graveyard card as the ability resolves, not when it goes on the stack; Desecrator Hag uses the printed power, so a * power counts as 0; the computer never casts Harmless Offering; no Dev-menu builder templates were added for these wordings; not tried in an online game.

@@ -254,6 +254,9 @@ export const COUNT_RULES = [
   // v1.165: Crackling Drake "the total number of instant and sorcery cards you own in exile and in your graveyard"
   { id: 'exileAndGy', label: 'cards (of a type) you own in exile and in your graveyard', example: 'instant and sorcery cards you own in exile and in your graveyard',
     re: /^(?:the )?(?:total number of )?(.*?)cards? you own in exile and in your graveyard$/, ok: (m) => filterOk(m[1].replace(/ and /g, ' or ')), count: (g, pl, m) => [...pl.exile.filter((c) => !c.isToken && (!c.owner || c.owner === pl)), ...pl.graveyard].filter((c) => g.cardMatchesText(c.def, m[1].trim().replace(/ and /g, ' or '))).length },
+  // v1.189 (fixer A): Zedruu the Greathearted
+  { id: 'lentOut', label: 'permanents you own that your opponents control', example: 'permanents you own that your opponents control',
+    re: /^permanents? you own that your opponents control$/, count: (g, pl) => g.opponents(pl).flatMap((o) => o.battlefield).filter((c) => c.owner === pl).length },
   // v1.143: Ultrazord "for each Zord card you own in exile" (tokens don't count: they cease to exist there).
   { id: 'exile', label: 'cards (of a type) you own in exile', example: 'creature card you own in exile',
     re: /^(.*?)cards? (?:you own in exile|in exile you own|in your exile)$/, ok: (m) => filterOk(m[1]), count: (g, pl, m) => pl.exile.filter((c) => !c.isToken && (!c.owner || c.owner === pl) && g.cardMatchesText(c.def, m[1].trim())).length },
