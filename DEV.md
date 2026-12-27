@@ -1049,3 +1049,9 @@ Code block `v1.189 (fixer A)` in js/cards.js, js/engine.js, js/ai.js and js/ui/e
 - Known gaps: Wrexial and Izzet Chemister choose their graveyard card as the ability resolves, not when it goes on the stack; Desecrator Hag uses the printed power, so a * power counts as 0; the computer never casts Harmless Offering; no Dev-menu builder templates were added for these wordings; not tried in an online game.
 - Countered spells: `item.flashback` / `item.toExile` spells are exiled when they are countered too (flashback, jump-start, aftermath, Wrexial, Snapcaster).
 - Online: `boardRows` sends card flags through `encodeRefs` (a "may play it" flag holds a player; it used to break the guest's phone); `pickPlayer` is forwarded to guests.
+
+## v1.190 (not released yet): online games for 2 to 4 people
+- One host, up to 3 guests; guests only talk to the host. Each guest's seat has its own `RemoteController` with its own `link` and `known` (card data that phone has). `netSnap(ctrl)` makes that guest's snapshot; `toGuests(make)` sends to all of them.
+- Lobby: `o.guests`; the host picks how many AIs fill the open seats (`st.ais`), and a person who joins takes a seat before an AI (`lobbyAis`). Names are made unique, because a rejoin finds its seat by seat number + name.
+- Saves: `writePvp` keeps `seats` and `guestNames` (old one-guest saves still open). Any guest can drop and rejoin; the host can hand one seat to an AI.
+- Still to do: test on real phones; two friends leaving at once; guests can't choose which lands to tap; a guest who is knocked out can't rejoin to watch; Rematch goes back to a new lobby.
