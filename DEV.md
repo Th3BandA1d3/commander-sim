@@ -1050,7 +1050,7 @@ Code block `v1.189 (fixer A)` in js/cards.js, js/engine.js, js/ai.js and js/ui/e
 - Countered spells: `item.flashback` / `item.toExile` spells are exiled when they are countered too (flashback, jump-start, aftermath, Wrexial, Snapcaster).
 - Online: `boardRows` sends card flags through `encodeRefs` (a "may play it" flag holds a player; it used to break the guest's phone); `pickPlayer` is forwarded to guests.
 
-## v1.190 (not released yet): online games for 2 to 4 people
+## v1.190: online games for 2 to 4 people (labelled beta: remove the label in js/app.js and js/guide.js once it's proven on real phones)
 - One host, up to 3 guests; guests only talk to the host. Each guest's seat has its own `RemoteController` with its own `link` and `known` (card data that phone has). `netSnap(ctrl)` makes that guest's snapshot; `toGuests(make)` sends to all of them.
 - Lobby: `o.guests`; the host picks how many AIs fill the open seats (`st.ais`), and a person who joins takes a seat before an AI (`lobbyAis`). Names are made unique, because a rejoin finds its seat by seat number + name.
 - Saves: `writePvp` keeps `seats` and `guestNames` (old one-guest saves still open). Any guest can drop and rejoin; the host can hand one seat to an AI.

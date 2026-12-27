@@ -159,7 +159,7 @@ function home() {
     <div class="tiles">
       ${tile('learn', '🎓', 'Learn', 'starter decks &amp; guides', 'learnbtn')}
       ${tile('gauntlet', '🏆', 'Gauntlet', run && !run.over ? `round ${run.round + 1} of ${LADDER.length}` : 'climb a ladder of precons')}
-      ${tile('online', '🌐', 'Play friends', 'online · 2 to 4 players')}
+      ${tile('online', '🌐', 'Play friends', '2 to 4 players · beta')}
       ${tile('watch', '👀', 'Watch', '2 to 4 AIs play each other')}
     </div>
     <h3 class="sub">Your stuff</h3>
@@ -1652,6 +1652,7 @@ function onlineView(arg) {
   if (code0) history.replaceState(null, '', location.pathname + location.search);
   screen('Play with friends', `
     <p class="hint">Play with 2 to 4 people over the internet, each on their own phone with their own deck. One phone hosts and runs the game; the others join with a code. If seats are left over, the host decides whether AI players fill them.</p>
+    <p class="hint"><b>Beta:</b> games with 3 or 4 people are new. If something goes wrong, tell us what happened and how many of you were playing.</p>
     <label class="field">Your name<input name="name" value="${h(settings.name === 'You' ? '' : settings.name || '')}" placeholder="Your name"></label>
     <label class="field">Your deck${deckPick(st.deck)}</label>
     <div class="seg two"><button class="btn ${code0 ? 'ghost' : 'go'}" data-k="host">Host a game</button><button class="btn ${code0 ? 'go' : 'ghost'}" data-k="join">Join a game</button></div>

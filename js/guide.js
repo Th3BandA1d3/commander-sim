@@ -247,7 +247,7 @@ export const GUIDE = [
       <li><b>Get online:</b> pick a player name and tap <b>Go online</b>.</li>
       <li><b>Add friends:</b> search for their name and tap ☆. A green dot means they're online now; tap <b>Invite</b> to ask them to play.</li>
       <li><b>Or use a code:</b> everyone picks a deck. One player taps <b>Host a game</b> and sends the 5-letter code or invite link. Up to three others tap <b>Join a game</b> and enter it.</li>
-      <li><b>Computer players:</b> if fewer than four people join, the host decides whether computer players fill the open seats.</li>
+      <li><b>Computer players:</b> if fewer than four people join, the host decides whether computer players fill the open seats. Games with 3 or 4 people are in beta.</li>
       <li><b>Host, keep the app open.</b> The game runs on the host's phone. If someone loses connection, their seat waits for them, or the host can let a computer player take over until they're back.</li>
       <li><b>Can't connect?</b> All phones need the same app version. Close the app fully and open it again to update.</li>
     </ul>`,
