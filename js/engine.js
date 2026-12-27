@@ -172,7 +172,7 @@ export class Game {
   opponents(p) { return this.players.filter((o) => o !== p && !o.lost); }
   activePlayer() { return this.players[this.active]; }
   log(msg, cls) {
-    msg = msg.replace(/\bYou (is|wins|goes|plays|casts|attacks|blocks|loses|gains|draws|sacrifices|discards|searches|creates|activates|uses|equips|keeps|mills|scries|surveils|returns|gets|finds|can't pay|shuffles|puts|attaches|incubates|amasses|chooses|looks|explores|ends|reveals|makes|guesses|names|takes|exiles|cloaks|manifests)\b/g, (m, v) => 'You ' + ({ is: 'are', wins: 'win', goes: 'go', scries: 'scry', searches: 'search', guesses: 'guess', "can't pay": "can't pay" }[v] || v.replace(/s$/, '')));
+    msg = msg.replace(/\bYou (is|wins|goes|plays|casts|attacks|blocks|loses|gains|draws|sacrifices|discards|searches|creates|activates|uses|equips|keeps|mills|scries|surveils|returns|gets|finds|can't pay|shuffles|puts|attaches|incubates|amasses|chooses|looks|explores|ends|reveals|makes|guesses|names|takes|turns|exiles|cloaks|manifests)\b/g, (m, v) => 'You ' + ({ is: 'are', wins: 'win', goes: 'go', scries: 'scry', searches: 'search', guesses: 'guess', "can't pay": "can't pay" }[v] || v.replace(/s$/, '')));
     if (this.quiet && cls !== 'big') return;
     this.logLines.push({ t: this.turn, msg, cls }); if (this.logLines.length > 600) this.logLines.shift(); this.io.log(msg, cls); }
   allPerms() { return this.players.flatMap((p) => p.battlefield); }
