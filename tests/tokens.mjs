@@ -11438,6 +11438,130 @@ if (haveRD) {
   await test('#170 the computer splits evenly, picks sensibly and targets the right player', async () => {
     const [g, a, b] = await clean158(); const c = (n, k) => bear(n, '1', '1', 'Creature — Bear', '', { cmc: k }); const cs = [9, 5, 4, 1].map((k) => g.makeCard(c('C' + k, k), a)); const ps = await g.splitPiles({}, a, cs); assert.ok(Math.abs(g.pileWorth(ps[0]) - g.pileWorth(ps[1])) < 2.6); const two = [[cs[0], cs[1]], [cs[3]]]; assert.equal(await g.choosePile({}, a, two, '', { want: 1 }), 0); assert.equal(await g.choosePile({}, b, two, '', { want: -1 }), 1); const ai = new AIController(); await onField(g, a, bear('Mine')); await onField(g, b, bear('Yours')); const pick = async (n, pool) => (await ai.chooseTargets(g, a, R(n).spell.effects[0].target, pool, R(n).spell.effects[0], null))[0]; assert.equal((await pick('Do or Die', [PL(a), PL(b)])).player, b); inZone(g, a, bear('Gy'), 'graveyard'); assert.equal((await pick('Ghastly Conscription', [PL(a), PL(b)])).player, a);
   });
+  // ---- v1.187 weekly: old deck checks (#43 Thorin, #44 Nicol Bolas, #27 Kratos) ----
+  await test("v1.187 Thorin, Company's Leader: a Dwarf hitting a player or a battle makes two Treasures; another creature doesn't", async () => {
+    const [g, a, b] = await clean158(); await onField(g, a, R("Thorin, Company's Leader")); const dw = await onField(g, a, bear('Dw', '2', '2', 'Creature — Dwarf')); const el = await onField(g, a, bear('El', '2', '2', 'Creature — Elf'));
+    const tr = () => a.battlefield.filter((c) => c.isToken && g.hasSubtype(c, 'treasure')).length;
+    await g.fireTriggers('combatDamage', { subject: dw, player: a, that: b, amount: 2 }); await run2(g); assert.equal(tr(), 2);
+    await g.fireTriggers('combatDamage', { subject: dw, player: a, that: b, amount: 2, toPw: true, toBattle: true }); await run2(g); assert.equal(tr(), 4, 'a battle counts');
+    await g.fireTriggers('combatDamage', { subject: el, player: a, that: b, amount: 2 }); await run2(g); assert.equal(tr(), 4, 'not a Dwarf');
+  });
+  await test('v1.187 Chance for Glory: your creatures stay indestructible after this turn; later creatures are not', async () => {
+    const [g, a, b] = await clean158(); const m = await onField(g, a, bear('Mine')); const f = await onField(g, b, bear('Foe')); await cast170(g, a, 'Chance for Glory');
+    assert.ok(g.hasKw(m, 'indestructible') && !g.hasKw(f, 'indestructible'));
+    for (const p of g.allPerms()) p.temp = p.temp.filter((t) => t.until); assert.ok(g.hasKw(m, 'indestructible'), 'still there after the cleanup step'); const late = await onField(g, a, bear('Late')); assert.ok(!g.hasKw(late, 'indestructible'));
+  });
+  await test('v1.187 Hour of Devastation: indestructible is lost, 5 damage to creatures and non-Bolas planeswalkers only', async () => {
+    const [g, a, b] = await clean158(); const ind = await onField(g, b, bear('Ind', '4', '4', 'Creature — Bear', 'Indestructible')); const bolas = await onField(g, b, R('Nicol Bolas, the Deceiver')); const ch = await onField(g, b, R('Chandra, Torch of Defiance')); const l0 = bolas.counters.loyalty;
+    assert.ok(g.hasKw(ind, 'indestructible')); await cast170(g, a, 'Hour of Devastation'); assert.equal(ind.zone, 'graveyard'); assert.equal(ch.zone, 'graveyard'); assert.equal(bolas.zone, 'battlefield'); assert.equal(bolas.counters.loyalty, l0);
+  });
+  await test('v1.187 Nicol Bolas, the Deceiver +3: each opponent loses 3 life, or sacrifices a nonland permanent, or discards', async () => {
+    const [g, a, b] = await clean158(); const nb = await onField(g, a, R('Nicol Bolas, the Deceiver')); b.hand.splice(0); const l = b.life; b.isAI = true; b.life = 40;
+    await g.runEffects(nb.def.loyaltyAbilities[0].effects, { source: nb, controller: a, targets: [] }); await run2(g); assert.equal(b.life, 37, 'nothing to give up: loses 3');
+    b.life = 5; inZone(g, b, bear('Held'), 'hand'); await g.runEffects(nb.def.loyaltyAbilities[0].effects, { source: nb, controller: a, targets: [] }); await run2(g); assert.equal(b.life, 5); assert.equal(b.hand.length, 0, 'low on life: discards instead');
+  });
+  await test("v1.187 Kratos, God of War: at each player's end step, damage equal to their creatures that didn't attack", async () => {
+    const [g, a, b] = await clean158(); await onField(g, a, R('Kratos, God of War')); const at = await onField(g, b, bear('At')); await onField(g, b, bear('Idle1')); await onField(g, b, bear('Idle2')); at.flags.attackedTurn = g.turn;
+    g.active = b.index; const l = b.life; await g.fireTriggers('endstep', { player: b }); await run2(g); assert.equal(l - b.life, 2, 'two idle creatures');
+  });
+  await test('v1.187 Purphoros, Bronze-Blooded: puts a red or an artifact creature from hand, not a green one; sacrificed at the end step', async () => {
+    const [g, a, b] = await clean158(); a.hand.splice(0); const pu = await onField(g, a, R('Purphoros, Bronze-Blooded')); const gr = inZone(g, a, bear('Gr', '2', '2', 'Creature — Bear', '', { colors: ['G'] }), 'hand'); const ar = inZone(g, a, bear('Ar', '2', '2', 'Artifact Creature — Golem', '', { colors: [] }), 'hand');
+    let offered; over(a, { chooseCards: async (g2, q, o) => { offered = o.cards.map((c) => c.def.name); return o.cards.slice(0, 1); }, yesNo: async () => true }); a.isAI = false;
+    const ab = pu.def.activated.find((x) => /hand onto the battlefield/i.test(x.text || '')); await g.runEffects(ab.effects, { source: pu, controller: a, targets: [] }); await run2(g);
+    assert.deepEqual(offered, ['Ar']); assert.equal(ar.zone, 'battlefield'); assert.equal(gr.zone, 'hand'); assert.equal(ar.flags.atEnd, 'sacrifice', 'marked to be sacrificed at the next end step');
+  });
+  await test('v1.187 Brought Back: only permanents that went from the battlefield to your graveyard this turn come back, tapped', async () => {
+    const [g, a, b] = await clean158(); const d1 = await onField(g, a, bear('D1')); const d2 = await onField(g, a, R('Plains')); await g.destroy(d1); await g.destroy(d2); const old = inZone(g, a, bear('Old'), 'graveyard');
+    let offered; a.isAI = false; over(a, { chooseCards: async (g2, q, o) => { offered = o.cards.map((c) => c.def.name).sort(); return o.cards; } }); await cast170(g, a, 'Brought Back');
+    assert.deepEqual(offered, ['D1', 'Plains']); assert.ok(d1.zone === 'battlefield' && d1.tapped && d2.zone === 'battlefield' && d2.tapped); assert.equal(old.zone, 'graveyard');
+  });
+  await test('v1.187 Angelic Renewal: sacrifice it to return the creature that just died', async () => {
+    const [g, a, b] = await clean158(); const ar = await onField(g, a, R('Angelic Renewal')); const bb = await onField(g, a, bear('Back')); a.isAI = false; over(a, { yesNo: async () => true, confirmOptional: async () => true }); await g.destroy(bb); await run2(g);
+    assert.equal(bb.zone, 'battlefield'); assert.equal(ar.zone, 'graveyard');
+  });
+  await test('v1.187 The Night of the Doctor II: the returned legend gets the counter you pick', async () => {
+    const [g, a, b] = await clean158(); const nd = await onField(g, a, R('The Night of the Doctor')); const lg = inZone(g, a, bear('Lg', '3', '3', 'Legendary Creature — Time Lord'), 'graveyard'); a.isAI = false;
+    let asked; over(a, { chooseCards: async (g2, q, o) => o.cards, chooseModes: async (g2, q, ms) => { asked = ms.map((m) => m.text); return [ms[1]]; } }); await trig162(g, nd, 1);
+    assert.equal(lg.zone, 'battlefield'); assert.deepEqual(asked, ['First strike counter', 'Vigilance counter', 'Lifelink counter']); assert.ok(g.hasKw(lg, 'vigilance') && !g.hasKw(lg, 'lifelink'));
+  });
+  await test('v1.187 Three Tree City: mana of the chosen color, one for each creature of the chosen type', async () => {
+    const [g, a, b] = await clean158(); const tc = await onField(g, a, R('Three Tree City')); tc.flags.chosenType = 'elf'; for (const n of ['E1', 'E2', 'E3']) await onField(g, a, bear(n, '1', '1', 'Creature — Elf')); await onField(g, a, bear('Bb'));
+    a.isAI = false; over(a, { chooseColor: async () => 'G' }); a.pool.splice(0); const ab = tc.def.activated.find((x) => /chosen type/.test(x.text)); await g.runEffects(ab.effects, { source: tc, controller: a, targets: [] }); assert.deepEqual(a.pool, ['G', 'G', 'G']);
+  });
+  await test('v1.187 Kratos, Stoic Father: Partner—Father & son pairs with Atreus only', async () => {
+    const { pairProblem } = await import('../js/cards.js'); const k = R('Kratos, Stoic Father'); assert.equal(pairProblem(k, R('Atreus, Impulsive Son')), ''); assert.ok(pairProblem(k, R('Thrasios, Triton Hero')));
+  });
+  await test('v1.187 Sivitri, Dragon Master +1: attackers cost 2 life each until her controller\'s next turn', async () => {
+    const [g, a, b] = await clean158(); const sv = await onField(g, b, R('Sivitri, Dragon Master')); await g.runEffects(sv.def.loyaltyAbilities[0].effects, { source: sv, controller: b, targets: [] });
+    const xs = []; for (let i = 0; i < 2; i++) { const x = await onField(g, a, bear('X' + i)); x.sick = false; xs.push(x); } over(a, { declareAttackers: async () => xs.map((x) => ({ attacker: x, defender: b })) }); a.life = 40; const lb = b.life; await g.combatPhase(a); await run2(g); assert.equal(a.life, 36); assert.equal(lb - b.life, 4);
+    a.life = 3; for (const x of xs) x.tapped = false; const lb2 = b.life; await g.combatPhase(a); await run2(g); assert.equal(a.life, 1, 'pays for one only'); assert.equal(lb2 - b.life, 2);
+    b.turnsTaken = (b.turnsTaken || 0) + 1; a.life = 40; for (const x of xs) x.tapped = false; await g.combatPhase(a); await run2(g); assert.equal(a.life, 40, 'over at her next turn');
+  });
+  await test('v1.187 Majestic Genesis: reveal as many cards as your commander\'s mana value, put permanents onto the battlefield', async () => {
+    const [g, a, b] = await clean158(); a.command.splice(0); const cmd = inZone(g, a, bear('Cmd', '4', '4', 'Legendary Creature — Bear', '', { cmc: 4, mana_cost: '{4}' }), 'command'); cmd.isCommander = true;
+    lib166(g, a, bear('P1'), card('Ins', 'Instant', ''), R('Plains'), bear('P2'), bear('Deep')); a.isAI = false; over(a, { chooseCards: async (g2, q, o) => o.cards }); await cast170(g, a, 'Majestic Genesis');
+    for (const n of ['P1', 'Plains', 'P2']) assert.ok(a.battlefield.some((c) => c.def.name === n), n); assert.deepEqual(a.library.map((c) => c.def.name), ['Ins', 'Deep'], 'only four revealed; the instant goes to the bottom');
+  });
+  await test('v1.187 Dark Intimations: edict + discard for each opponent, you regrow a creature or planeswalker and draw; from the graveyard it adds a loyalty counter to a Bolas', async () => {
+    const [g, a, b] = await clean158(); const fc = await onField(g, b, bear('Fc')); b.hand.splice(0); inZone(g, b, bear('Bh'), 'hand'); a.hand.splice(0); lib166(g, a, bear('Top')); const pw = inZone(g, a, R('Chandra, Torch of Defiance'), 'graveyard'); a.isAI = false; over(a, { chooseCards: async (g2, q, o) => o.cards.slice(0, 1) });
+    const di = await cast170(g, a, 'Dark Intimations'); assert.equal(fc.zone, 'graveyard'); assert.equal(b.hand.length, 0); assert.equal(pw.zone, 'hand'); assert.ok(a.hand.some((c) => c.def.name === 'Top'));
+    const me = a.graveyard.find((c) => c.def.name === 'Dark Intimations'); assert.ok(me); await g.castSpell(a, inZone(g, a, R('Nicol Bolas, the Deceiver'), 'hand'), { free: true }); await run2(g);
+    const nb = a.battlefield.find((c) => c.def.name === 'Nicol Bolas, the Deceiver'); assert.equal(me.zone, 'exile'); assert.equal(nb.counters.loyalty, 6);
+    await g.castSpell(a, pw, { free: true }); await run2(g); assert.equal(pw.counters.loyalty, 4, 'not a Bolas: no extra counter');
+  });
+  await test('v1.187 Djeru and Hazoret: exile a legendary creature from the top six and cast it free this turn; the rest go to the bottom', async () => {
+    const [g, a, b] = await clean158(); const dj = await onField(g, a, R('Djeru and Hazoret')); lib166(g, a, bear('N1'), bear('Lg', '5', '5', 'Legendary Creature — Bear', '', { cmc: 7, mana_cost: '{7}' }), bear('N2'), bear('N3'), bear('N4'), bear('N5'), bear('Deep'));
+    a.isAI = false; let offered; over(a, { chooseCards: async (g2, q, o) => { offered = o.cards.map((c) => c.def.name); return o.cards; } }); await trig162(g, dj, 0); g.phase = 'main1'; g.active = a.index; g.stack.splice(0);
+    const lg = a.exile.find((c) => c.def.name === 'Lg'); assert.deepEqual(offered, ['Lg']); assert.ok(lg); assert.equal(a.library.at(-1).def.name, 'Deep', 'the other five went to the bottom');
+    for (const c of [...a.battlefield]) if (g.isLand(c)) await g.moveCard(c, 'exile'); const act = g.legalActions(a).find((q) => q.type === 'cast' && q.card === lg); assert.ok(act, 'castable with no mana'); await g.perform(a, act); await run2(g); assert.equal(lg.zone, 'battlefield');
+  });
+  await test('v1.187 Springheart Nantuko: a creature on its own makes an Insect; bestowed, pay {1}{G} to copy the creature (or decline: Insect)', async () => {
+    const [g, a, b] = await clean158(); for (const c of [...a.battlefield]) await g.moveCard(c, 'exile'); await onField(g, a, R('Forest')); await onField(g, a, R('Forest')); const sn = await onField(g, a, R('Springheart Nantuko')); const ins = () => a.battlefield.filter((c) => c.isToken && c.def.name.startsWith('Insect')).length;
+    await trig162(g, sn, 0); assert.equal(ins(), 1, 'not attached: an Insect');
+    const host = await onField(g, a, bear('Host')); sn.attachedTo = host; a.isAI = false; let ok = true; over(a, { yesNo: async () => ok });
+    await trig162(g, sn, 0); assert.equal(a.battlefield.filter((c) => c.isToken && c.def.name.startsWith('Host')).length, 1, 'a copy of the enchanted creature'); assert.equal(ins(), 1);
+    ok = false; for (const c of a.battlefield) c.tapped = false; await trig162(g, sn, 0); assert.equal(ins(), 2, 'declined: an Insect');
+  });
+  await test('v1.187 Omnath, Locus of Creation: first land 4 life, second {R}{G}{W}{U}, third 4 damage to each opponent', async () => {
+    const [g, a, b] = await clean158(); lib166(g, a, bear('Dr')); await onField(g, a, R('Omnath, Locus of Creation')); await run2(g); const la = a.life, lb = b.life; a.pool.splice(0);
+    await onField(g, a, R('Forest')); await run2(g); assert.equal(a.life - la, 4); assert.equal(a.pool.length, 0);
+    await onField(g, a, R('Forest')); await run2(g); assert.deepEqual([...a.pool].sort(), ['G', 'R', 'U', 'W']); assert.equal(b.life, lb);
+    await onField(g, a, R('Forest')); await run2(g); assert.equal(lb - b.life, 4); assert.equal(a.life - la, 4, 'life only the first time');
+  });
+  await test('v1.187 Breath of Fury: sacrifice the enchanted creature, move to another, untap yours and fight again; nothing to move to, nothing more', async () => {
+    const [g, a, b] = await clean158(); const bf = await onField(g, a, R('Breath of Fury')); const h = await onField(g, a, bear('H')); const o2 = await onField(g, a, bear('O2')); const fo = await onField(g, b, bear('Fo')); bf.attachedTo = h; o2.tapped = fo.tapped = true;
+    a.isAI = false; over(a, { chooseCards: async (g2, q, o) => o.cards.slice(0, 1) }); const ec = g.extraCombats || 0; await trig162(g, bf, 0); assert.equal(g.extraCombats, ec + 1); assert.equal(h.zone, 'graveyard'); assert.equal(bf.attachedTo, o2); assert.ok(!o2.tapped && fo.tapped, 'only your creatures untap');
+    const [g2, c, d] = await clean158(); const bf2 = await onField(g2, c, R('Breath of Fury')); const h2 = await onField(g2, c, bear('H2')); bf2.attachedTo = h2; const t2 = await onField(g2, c, card('Rock', 'Artifact', '')); t2.tapped = true; await trig162(g2, bf2, 0); assert.equal(h2.zone, 'graveyard'); assert.ok(!g2.extraCombats, 'no extra combat');
+  });
+  await test('v1.187 The Warring Triad: a creature only with eight or more cards in your graveyard; target player adds one mana of any color', async () => {
+    const [g, a, b] = await clean158(); const wt = await onField(g, a, R('The Warring Triad')); a.graveyard.splice(0); for (let i = 0; i < 7; i++) inZone(g, a, bear('G' + i), 'graveyard'); assert.ok(!g.isCreature(wt)); inZone(g, a, bear('G7'), 'graveyard'); assert.ok(g.isCreature(wt));
+    a.isAI = false; b.isAI = false; over(b, { chooseColor: async () => 'R' }); b.pool.splice(0); const ab = wt.def.activated.find((q) => /target player/i.test(q.text)); await g.runEffects(ab.effects, { source: wt, controller: a, targets: [[{ kind: 'player', player: b }]] }); assert.deepEqual(b.pool, ['R']);
+  });
+  await test('v1.187 Deliver Unto Evil: an opponent keeps two of the four in your graveyard; with a Bolas planeswalker all four come back; the spell is exiled', async () => {
+    const mk = async (bolas) => { const [g, a, b] = await clean158(); a.graveyard.splice(0); a.hand.splice(0); const gs = ['A1', 'A2', 'A3', 'A4', 'A5'].map((n, i) => inZone(g, a, bear(n, '2', '2', 'Creature — Bear', '', { cmc: i + 1 }), 'graveyard')); if (bolas) await onField(g, a, R('Nicol Bolas, the Deceiver'));
+      a.isAI = false; over(a, { chooseCards: async (g2, q, o) => o.cards.filter((c) => c.def.name !== 'A5') }); b.isAI = true; await cast170(g, a, 'Deliver Unto Evil'); return [g, a, b]; };
+    let [g, a] = await mk(false); assert.deepEqual(a.hand.map((c) => c.def.name).sort(), ['A1', 'A2'], 'the opponent left the two biggest'); assert.ok(a.exile.some((c) => c.def.name === 'Deliver Unto Evil'));
+    [g, a] = await mk(true); assert.deepEqual(a.hand.map((c) => c.def.name).sort(), ['A1', 'A2', 'A3', 'A4']);
+  });
+  await test('v1.187 Dev tools can fix every card fixed this week from the builder menus, and the card editor reads the real text', async () => {
+    const SB = await import('../js/stepbuild.js'); const DF = await import('../js/devfixes.js'); const T = (l) => { const i = DF.TEMPLATES.findIndex((t) => t.label === l); assert.ok(i >= 0, l); return i; }; const S = (l) => { const i = DF.STATICS.findIndex((t) => t.label === l); assert.ok(i >= 0, l); return i; };
+    const C = (l) => { const i = DF.CONDITIONS.findIndex((c) => c[0] === l); assert.ok(i >= 0, l); return i; };
+    const tr = (trigger, ...steps) => SB.abilityText({ kind: 'trigger', trigger, steps: steps.map(([l, v, x]) => ({ t: T(l), ...(v ? { v } : {}), ...(x || {}) })) }); const sp = (...steps) => SB.abilityText({ kind: 'spell', steps: steps.map(([l, v, x]) => ({ t: T(l), ...(v ? { v } : {}), ...(x || {}) })) }); const Cr = 'Creature — Dwarf';
+    const built = [['Thorin', Cr, tr('Whenever a creature you control deals combat damage to a player or battle,', ['Create predefined tokens', { n: 2, k: 'Treasure' }])], ['Chance', 'Sorcery', sp(['Your creatures gain indestructible for good'])],
+      ['Hour', 'Sorcery', sp(['All creatures lose a keyword this turn', { k: 'indestructible' }], ['Damage to each creature and each planeswalker except one kind', { n: 5, ty: 'Bolas' }])], ['Deceiver', 'Sorcery', sp(['Each opponent loses 3 life unless they sacrifice or discard'])],
+      ['Kratos', Cr, tr('At the beginning of each end step,', ["Damage to that player for each of their creatures that didn't attack"])], ['Purph', 'Sorcery', sp(['Put one of two kinds of creature from your hand onto the battlefield', { a: 'red', b: 'artifact' }])],
+      ['Brought', 'Instant', sp(['Return permanents that died this turn to the battlefield', { n: 2, tap: 'tapped' }])], ['Renewal', 'Enchantment', tr('Whenever a creature you control dies,', ['Sacrifice this to return the card that just went to your graveyard'])],
+      ['Night', 'Sorcery', sp(['Ignore this text (do nothing)'], ['Your choice of one of three keyword counters on it', { a: 'first strike', b: 'vigilance', c: 'lifelink' }])], ['City', 'Land', SB.abilityText({ kind: 'activated', cost: [{ k: 'mana', v: { m: '2' } }, { k: 'tap' }], steps: [{ t: T('Mana of one colour for each creature of the chosen type') }] })],
+      ['Sivitri', 'Sorcery', sp(['Attacking you costs life until your next turn', { n: 2 }])], ['Genesis', 'Sorcery', sp(["Reveal as many cards as your commander's mana value, put permanents onto the battlefield"])],
+      ['Intim', 'Sorcery', sp(['Each opponent sacrifices a creature or planeswalker, then discards'], ['Return a creature or planeswalker card from your graveyard, then draw'])], ['Intim2', 'Sorcery', tr('Whenever you cast a Bolas planeswalker spell,', ['From the graveyard: exile this, that planeswalker gets a loyalty counter'])],
+      ['Djeru', Cr, tr('Whenever ~ attacks,', ['Look at the top N, exile one to cast free this turn', { n: 6, ty: 'legendary creature' }])], ['Spring', 'Enchantment — Aura', tr('Whenever a land you control enters,', ['Bestowed: pay to copy the creature, otherwise an Insect'])],
+      ['Omnath', Cr, tr('Whenever a land you control enters,', ['Gain life', { n: 4 }, { cond: C("it's the second time this ability resolved this turn") }])], ['Breath', 'Enchantment — Aura', tr('Whenever enchanted creature deals combat damage to a player,', ['Sacrifice the enchanted creature and move this Aura'])],
+      ['Triad', 'Artifact', SB.abilityText({ kind: 'activated', cost: [{ k: 'tap' }, { k: 'mill', v: { n: 1 } }], steps: [{ t: T('Target player adds one mana of any colour') }] })], ['Triad2', Cr, SB.abilityText({ kind: 'static', st: { t: S('Not a creature until your graveyard has N cards'), v: { n: 8 } } })],
+      ['Kratos2', Cr, SB.abilityText({ kind: 'static', st: { t: S('Partner with a named group (Partner—…)'), v: { n: 'Father & son' } } })], ['Deliver', 'Sorcery', sp(['An opponent picks which of four graveyard cards you get back (all with a Bolas)'])]];
+    for (const [n, ty, txt] of built) { assert.ok(txt, n); assert.deepEqual(unhandledOf(card(n, ty, txt.replace(/~/g, n), { power: '2', toughness: '2' })), [], `${n}: ${txt}`); }
+    const fixed = ["Thorin, Company's Leader", 'Chance for Glory', 'Hour of Devastation', 'Nicol Bolas, the Deceiver', 'Kratos, God of War', 'Purphoros, Bronze-Blooded', 'Brought Back', 'Angelic Renewal', 'The Night of the Doctor', 'Kratos, Stoic Father', 'Three Tree City', 'Sivitri, Dragon Master', 'Majestic Genesis', 'Dark Intimations', 'Djeru and Hazoret', 'Springheart Nantuko', 'Omnath, Locus of Creation', 'Breath of Fury', 'The Warring Triad', 'Deliver Unto Evil'];
+    for (const n of fixed) { const c = real(n).sf; assert.deepEqual(unhandledOf(real(n)), [], n); setPreviewCard({ name: n, oracle_text: c.oracle_text, type_line: c.type_line }); assert.deepEqual(unhandledOf(makeDef(c)), [], `${n} (card editor)`); setPreviewCard(null); }
+  });
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

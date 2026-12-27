@@ -3,7 +3,7 @@
 import { SHIPPED_FIXES, SHIPPED_CARDS } from './rulefixes.js';
 import { COUNT_RULES } from './counts.js';
 
-export const APP_VERSION = 'v1.186'; // keep in step with VERSION in sw.js
+export const APP_VERSION = 'v1.187'; // keep in step with VERSION in sw.js
 const FIXES = 'edhsim.dev.fixes.v1';
 const FOUND = 'edhsim.dev.found.v1';
 const DEV = 'edhsim.dev.on';
@@ -247,6 +247,27 @@ export const TEMPLATES = [
   T('Return this card transformed', [{ name: 'tap', label: 'Tapped?', type: 'select', options: ['tapped', 'untapped'] }], (v) => `Return it to the battlefield ${v.tap === 'tapped' ? 'tapped and ' : ''}transformed under its owner's control.`),
   T('Draw if its power had changed', [], () => 'If its power was different from its base power, draw a card.'),
   T('Copy this creature', [], () => "Create a token that's a copy of it."),
+  // v1.187 weekly (old deck checks)
+  T('Your creatures gain indestructible for good', [], () => 'Creatures you control gain indestructible.'),
+  T('All creatures lose a keyword this turn', [{ name: 'k', label: 'Keyword', type: 'select', options: ['indestructible', 'flying', 'vigilance', 'lifelink', 'trample', 'haste', 'hexproof', 'first strike', 'deathtouch', 'menace'] }], (v) => `All creatures lose ${v.k} until end of turn.`),
+  T('Damage to each creature and each planeswalker except one kind', [{ name: 'n', label: 'Damage', type: 'number', def: 5 }, { name: 'ty', label: 'Spare planeswalkers of type', type: 'text', def: 'Bolas' }], (v) => `~ deals ${v.n} damage to each creature and each non-${v.ty} planeswalker.`),
+  T('Each opponent loses 3 life unless they sacrifice or discard', [], () => 'Each opponent loses 3 life unless that player sacrifices a nonland permanent or discards a card.'),
+  T("Damage to that player for each of their creatures that didn't attack", [], () => "~ deals damage to that player equal to the number of creatures that player controls that didn't attack this turn."),
+  T('Put one of two kinds of creature from your hand onto the battlefield', [{ name: 'a', label: 'First kind', type: 'select', options: ['red', 'blue', 'black', 'white', 'green', 'artifact', 'legendary'] }, { name: 'b', label: 'Second kind', type: 'select', options: ['artifact', 'red', 'blue', 'black', 'white', 'green', 'legendary'] }], (v) => `You may put ${/^[aeiou]/.test(v.a) ? 'an' : 'a'} ${v.a} creature card or ${/^[aeiou]/.test(v.b) ? 'an' : 'a'} ${v.b} creature card from your hand onto the battlefield.`),
+  T('Return permanents that died this turn to the battlefield', [{ name: 'n', label: 'Up to', type: 'number', def: 2 }, { name: 'tap', label: 'Tapped?', type: 'select', options: ['tapped', 'untapped'] }], (v) => `Choose up to ${word(v.n)} target permanent cards in your graveyard that were put there from the battlefield this turn. Return them to the battlefield${v.tap === 'tapped' ? ' tapped' : ''}.`),
+  T('Sacrifice this to return the card that just went to your graveyard', [], () => 'You may sacrifice ~. If you do, return that card to the battlefield.'),
+  T('Your choice of one of three keyword counters on it', [{ name: 'a', label: 'First', type: 'select', options: ['first strike', 'vigilance', 'lifelink', 'flying', 'deathtouch', 'trample', 'haste', 'menace', 'reach', 'hexproof', 'indestructible', 'double strike'] }, { name: 'b', label: 'Second', type: 'select', options: ['vigilance', 'first strike', 'lifelink', 'flying', 'deathtouch', 'trample', 'haste', 'menace', 'reach', 'hexproof', 'indestructible', 'double strike'] }, { name: 'c', label: 'Third', type: 'select', options: ['first strike', 'vigilance', 'lifelink', 'flying', 'deathtouch', 'trample', 'haste', 'menace', 'reach', 'hexproof', 'indestructible', 'double strike'] }], (v) => `Put your choice of a ${v.a}, ${v.b}, or ${v.c} counter on it.`),
+  T('Mana of one colour for each creature of the chosen type', [], () => 'Choose a color. Add an amount of mana of that color equal to the number of creatures you control of the chosen type.'),
+  T('Attacking you costs life until your next turn', [{ name: 'n', label: 'Life per creature', type: 'number', def: 2 }], (v) => `Until your next turn, creatures can't attack you or planeswalkers you control unless their controller pays ${v.n} life for each of those creatures.`),
+  T("Reveal as many cards as your commander's mana value, put permanents onto the battlefield", [], () => 'Reveal the top X cards of your library, where X is the greatest mana value of a commander you own on the battlefield or in the command zone. You may put any number of permanent cards from among them onto the battlefield. Put the rest on the bottom of your library in a random order.'),
+  T('Each opponent sacrifices a creature or planeswalker, then discards', [], () => 'Each opponent sacrifices a creature or planeswalker, then discards a card.'),
+  T('Return a creature or planeswalker card from your graveyard, then draw', [], () => 'You return a creature or planeswalker card from your graveyard to your hand, then draw a card.'),
+  T('From the graveyard: exile this, that planeswalker gets a loyalty counter', [], () => 'Exile ~ from your graveyard. That planeswalker enters with an additional loyalty counter on it.'),
+  T('Look at the top N, exile one to cast free this turn', [{ name: 'n', label: 'Look at', type: 'number', def: 6 }, { name: 'ty', label: 'Card', type: 'select', options: ['legendary creature', 'creature', 'artifact', 'instant or sorcery'] }], (v) => `Look at the top ${word(v.n)} cards of your library. You may exile ${/^[aeiou]/.test(v.ty) ? 'an' : 'a'} ${v.ty} card from among them. Put the rest on the bottom of your library in a random order. Until end of turn, you may cast the exiled card without paying its mana cost.`),
+  T('Bestowed: pay to copy the creature, otherwise an Insect', [], () => "You may pay {1}{G} if ~ is attached to a creature you control. If you do, create a token that's a copy of that creature. If you didn't create a token this way, create a 1/1 green Insect creature token."),
+  T('Sacrifice the enchanted creature and move this Aura', [], () => 'Sacrifice it and attach ~ to a creature you control.'),
+  T('Target player adds one mana of any colour', [], () => 'Target player adds one mana of any color.'),
+  T('An opponent picks which of four graveyard cards you get back (all with a Bolas)', [], () => 'Choose up to four target cards in your graveyard. If you control a Bolas planeswalker, return those cards to your hand. Otherwise, an opponent chooses two of them. Leave the chosen cards in your graveyard and put the rest into your hand.'),
   T('Ignore this text (do nothing)', [], () => ''),
 ];
 // Openings for whole abilities ("paragraph" fixes). The effect sentence goes after the comma.
@@ -261,7 +282,9 @@ export const TRIGGERS = ['When ~ enters,', 'When ~ dies,', 'When ~ leaves the ba
   'Whenever a creature you control becomes the target of a spell or ability an opponent controls,', 'Whenever you cast an instant or sorcery spell from your hand,',
   'Whenever you draw your second card each turn,', 'Whenever you put one or more +1/+1 counters on a creature you control,',
   // v1.86
-  'Whenever an opponent draws a card,', 'Whenever ~ attacks or becomes the target of a spell,', 'Whenever you create or sacrifice a token,', 'Whenever a creature you control deals combat damage to a player,', 'Whenever a nontoken creature you control enters,', 'When ~ becomes the target of a spell,', 'Whenever ~ evolves,'];
+  'Whenever an opponent draws a card,', 'Whenever ~ attacks or becomes the target of a spell,', 'Whenever you create or sacrifice a token,', 'Whenever a creature you control deals combat damage to a player,', 'Whenever a nontoken creature you control enters,', 'When ~ becomes the target of a spell,', 'Whenever ~ evolves,',
+  // v1.187
+  'Whenever a creature you control deals combat damage to a player or battle,', 'Whenever you cast a Bolas planeswalker spell,', 'Whenever enchanted creature deals combat damage to a player,'];
 // "Only if …" conditions (the effect happens only when true).
 export const CONDITIONS = [
   ['you control your commander', 'you control your commander'],
@@ -290,6 +313,9 @@ export const CONDITIONS = [
   // v1.86
   ['a creature died this turn (morbid)', 'a creature died this turn'],
   ['it doesn\'t share a name with your creatures (Guardian Project)', "it doesn't have the same name as another creature you control or a creature card in your graveyard"],
+  // v1.187: Omnath, Locus of Creation
+  ['it\'s the second time this ability resolved this turn', "it's the second time"],
+  ['it\'s the third time this ability resolved this turn', "it's the third time"],
   ['this card has N or more counters of a kind', (v) => `~ has ${word(v.n)} or more ${v.k} counters on it`, [{ ...N, def: 7 }, { name: 'k', label: 'Counter', type: 'select', options: ['quest', 'charge', 'time', 'lore'] }]],
 ];
 // "… for each X" multipliers.
@@ -352,6 +378,9 @@ export const STATICS = [
   // v1.181 deck checks
   T('Extra mana whenever you tap a land', [{ name: 'c', label: 'Mana', type: 'select', options: ['W', 'U', 'B', 'R', 'G', 'C'] }], (v) => `Whenever you tap a land for mana, add {${v.c}}.`),
   T('Sneak', [{ name: 'm', label: 'Cost, such as {1}{U}', type: 'text', def: '{1}{U}' }], (v) => `Sneak ${v.m}`),
+  // v1.187
+  T('Not a creature until your graveyard has N cards', [{ name: 'n', label: 'Cards', type: 'number', def: 8 }], (v) => `As long as there are fewer than ${word(v.n)} cards in your graveyard, ~ isn't a creature.`),
+  T('Partner with a named group (Partner—…)', [{ name: 'n', label: 'Group', type: 'text', def: 'Father & son' }], (v) => `Partner—${v.n}`),
 ];
 // Activated abilities: cost parts.
 export const COST_PARTS = [['tap', '{T}'], ['sacself', 'Sacrifice ~'], ['saccre', 'Sacrifice a creature'], ['sacart', 'Sacrifice an artifact'], ['life', 'Pay N life'], ['discard', 'Discard a card'], ['tapcre', 'Tap an untapped creature you control']];

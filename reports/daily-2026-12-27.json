@@ -1,0 +1,167 @@
+{
+ "day": "2026-12-27",
+ "version": "v1.187",
+ "tests": [
+  {
+   "file": "tests/run.mjs",
+   "passed": 67,
+   "failed": 0,
+   "fails": []
+  },
+  {
+   "file": "tests/tokens.mjs",
+   "passed": 954,
+   "failed": 0,
+   "fails": []
+  }
+ ],
+ "sim": {
+  "games": 20,
+  "finished": 20,
+  "errors": [],
+  "turnLimit": 0,
+  "avgRounds": 14.7,
+  "manualPerGame": 1.2,
+  "wins": {
+   "easy": 5,
+   "normal": 6,
+   "hard": 9
+  },
+  "cards": [
+   {
+    "name": "Paralyze",
+    "n": 11,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "That player may pay {4}.",
+      "c": 11
+     },
+     {
+      "t": "if the player does, untap the creature.",
+      "c": 11
+     }
+    ]
+   },
+   {
+    "name": "Skyship Weatherlight",
+    "n": 3,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "Search your library for any number of artifact and/or creature cards, exile them, then shuffle.",
+      "c": 3
+     }
+    ]
+   },
+   {
+    "name": "Chain Lightning",
+    "n": 2,
+    "why": [
+     "resolve"
+    ],
+    "texts": [
+     {
+      "t": "Then that player or that permanent's controller may pay {R}{R}.",
+      "c": 2
+     },
+     {
+      "t": "If the player does, they may copy ~ and may choose a new target for that copy.",
+      "c": 2
+     }
+    ]
+   },
+   {
+    "name": "Drain Life",
+    "n": 2,
+    "why": [
+     "resolve"
+    ],
+    "texts": [
+     {
+      "t": "You gain life equal to the damage dealt, but not more life than the player's life total before the damage was dealt, the planeswalker's loyalty before the damage was dealt, or the creature's toughness.",
+      "c": 2
+     }
+    ]
+   },
+   {
+    "name": "The Bears of Littjara",
+    "n": 2,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "Any number of target Shapeshifter creatures you control have base power and toughness 4/4.",
+      "c": 1
+     },
+     {
+      "t": "Choose up to one target creature or planeswalker.",
+      "c": 1
+     },
+     {
+      "t": "Each creature with power 4 or greater you control deals damage equal to its power to that permanent.",
+      "c": 1
+     }
+    ]
+   },
+   {
+    "name": "Shields of Velis Vel",
+    "n": 1,
+    "why": [
+     "resolve"
+    ],
+    "texts": [
+     {
+      "t": "Creatures target player controls get +0/+1 and gain all creature types until end of turn.",
+      "c": 1
+     }
+    ]
+   },
+   {
+    "name": "Enchanted River's Grasp",
+    "n": 1,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "Tap enchanted creature and remove all counters from it.",
+      "c": 1
+     }
+    ]
+   },
+   {
+    "name": "Brenard, Ginger Sculptor",
+    "n": 1,
+    "why": [
+     "trigger"
+    ],
+    "texts": [
+     {
+      "t": "if you do, create a token that's a copy of that creature, except it's a 1/1 food golem artifact creature in addition to its other types and it has \"{2}, {t}, sacrifice ~: you gain 3 life.\".",
+      "c": 1
+     }
+    ]
+   },
+   {
+    "name": "Stick Together",
+    "n": 1,
+    "why": [
+     "resolve"
+    ],
+    "texts": [
+     {
+      "t": "Each player chooses a party from among creatures they control, then sacrifices the rest.",
+      "c": 1
+     }
+    ]
+   }
+  ]
+ },
+ "coverage": 98.5
+}

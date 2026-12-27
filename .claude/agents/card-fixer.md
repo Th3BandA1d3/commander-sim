@@ -37,6 +37,11 @@ Never "fix" a card by ignoring its text (`replace: ""`) unless the text truly ha
   (see the existing tests and `tests/fixtures.mjs`), and assert the real outcome (life, counters, tokens, zones),
   not just that `unhandledOf` is empty.
 - Also add a one-line plain-English explanation in `js/ui/explain.js` if the effect is new.
+- Check what else your rules changed: list the fully read cards before (`git worktree add /tmp/base HEAD`) and after your
+  change (every card in /tmp/realdata/allcards.json with `unhandledOf(makeDef(c))` empty), and read the Oracle text of every
+  card that is newly read but not on your list. A loose rule can read another card wrongly (v1.187: "return that card to the
+  battlefield" also caught Aerith's "… instead"; a split "until end of turn, … and creatures you control gain trample" lost
+  its duration). Tighten the rule until every newly read card is right. No card may go from read to unread.
 - Run `node tests/run.mjs`, `node tests/tokens.mjs` and `node tests/tutorials.mjs`. All must pass. If a change breaks
   another card, fix it or back the change out.
 - Keep tool output short (`| tail`, `| head`, `| cut -c1-200`). Don't re-read big files; grep them.

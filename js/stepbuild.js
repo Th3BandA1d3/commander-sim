@@ -28,6 +28,7 @@ export const COST_PIECES = [
   { k: 'exilegy', label: 'Exile from your graveyard', fields: [{ name: 'what', label: 'What', type: 'select', options: ['a card', 'a creature card', '~', 'two cards', 'three cards'] }], make: (v) => (v.what === '~' ? 'Exile ~ from your graveyard' : `Exile ${v.what} from your graveyard`) },
   { k: 'counters', label: 'Remove counters from this', fields: [{ name: 'n', label: 'How many', type: 'number', def: 1 }, { name: 'kind', label: 'Counter', type: 'select', options: ['+1/+1', 'charge', 'loyalty', 'time', 'quest', 'oil'] }], make: (v) => `Remove ${countWord(v.n, v.kind + ' counter')} from ~` },
   { k: 'return', label: 'Return a land you control to hand', fields: [], make: () => 'Return a land you control to its owner\'s hand' },
+  { k: 'mill', label: 'Mill cards', fields: [{ name: 'n', label: 'Cards', type: 'number', def: 1 }], make: (v) => (+v.n === 1 ? 'Mill a card' : `Mill ${['', 'one', 'two', 'three', 'four', 'five'][+v.n] || v.n} cards`) }, // v1.187: The Warring Triad
   { k: 'forage', label: 'Forage (exile three cards from your graveyard or sacrifice a Food)', fields: [], make: () => 'Forage' }, // v1.181
 ];
 export const RESTRICTIONS = ['', 'Activate only as a sorcery.', 'Activate only once each turn.', 'Activate only during your turn.'];

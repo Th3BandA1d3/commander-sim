@@ -750,6 +750,14 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - New activation costs: "Discard a <type> card", "Reveal a <colour> card in your hand", "Return two <type>s you control".
 - Tests: tests/tokens.mjs "v1.156".
 
+## v1.187: weekly check — 20 cards from the old deck checks (#14, #15, #27, #37, #43, #44)
+- Triggers: "combat damage to a player or battle" for any creature group (`orBattle`, like `orPw`); "when you cast a <type> planeswalker spell, exile ~ from your graveyard…" (`fromGy`); "if it's the second/third time" (`resolvedNth`).
+- Pump `dur: 'always'` (temp entry with `until: 'always'`) — only for the exact sentence "Creatures you control gain indestructible." (Chance for Glory). `loseKw` with `allCreatures`.
+- Damage filter `pwNotSubtype` ("each creature and each non-Bolas planeswalker"). xCount `@thatIdle` (Kratos, God of War). Count `commanderMvOut`. parseDig takes ", where X is <count>" on "look at / reveal the top X".
+- New effects: `lifeTax` (player field, saved; read by the attack-tax code in combatPhase), `typeCountMana`, `digExileFree`, `springheart`, `sacHostMove`, `deliverEvil`; `kwCounter` with `kwChoice`; `enterMore` with `n` / `loy` (loyalty goes through `flags.plusLoy`, now kept from the stack); `addMana` with `toTarget`. Static `gyNotCreature`. Partner variants may contain "&".
+- Dev tools: 20 new templates, 3 triggers, 2 conditions, 2 statics and a "Mill cards" cost piece. Tests: tests/tokens.mjs "v1.187".
+- Known gaps: Brought Back and Deliver Unto Evil choose their cards as they resolve, not when cast; "an opponent chooses" uses the first opponent.
+
 ## v1.186: piles and guesses, The Celestial Toymaker's deck (#170)
 - Piles: `splitPiles(ctx, who, cards)` makes them, `choosePile(ctx, who, piles, title, { want, hidden })` picks one, `pileTo` / `pileEnter` move a pile. Most cards are one effect, `piles`, with who splits (`by`), who picks (`pick`), `down` (one pile face down) and where the other pile goes (`rest`). The odd ones are `pileXxx` effects. Fact or Fiction, Sphinx of Uthuun and Unesh use it too (they used to be "take the best two").
 - New controller question `choosePile` (board.js, net.js METHODS). A hidden pile is sent as a number only, never as cards.

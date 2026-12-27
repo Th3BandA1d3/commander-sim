@@ -100,6 +100,8 @@ export const COUNT_RULES = [
     re: /^(?:the number of )?other creatures you control with base power (\d+)$/, count: (g, pl, m, self) => pl.battlefield.filter((c) => c !== self && g.isCreature(c) && (parseInt(c.def.power, 10) || 0) === +m[1]).length },
   { id: 'commanderMv', label: 'the greatest mana value among your commanders', example: 'the greatest mana value among your commanders',
     re: /^(?:the )?greatest mana value among your commanders$/, count: (g, pl) => Math.max(0, ...[...pl.command, ...pl.battlefield, ...pl.graveyard, ...pl.exile, ...pl.hand, ...pl.library].filter((c) => c.isCommander && c.owner === pl).map((c) => c.def.cmc || 0)) },
+  { id: 'commanderMvOut', label: 'the greatest mana value of a commander you own on the battlefield or in the command zone', example: 'the greatest mana value of a commander you own on the battlefield or in the command zone', // v1.187: Majestic Genesis
+    re: /^(?:the )?greatest mana value of a commander you own on the battlefield or in the command zone$/, count: (g, pl) => Math.max(0, ...[...pl.command, ...g.allPerms()].filter((c) => c.isCommander && c.owner === pl).map((c) => c.def.cmc || 0)) },
   { id: 'greatestPower', label: 'the greatest power among your creatures (or all creatures)', example: 'the greatest power among creatures you control',
     re: /^(?:the )?greatest power among (.+)$/, ok: (m) => !/^creature cards? in your graveyard$/.test(m[1]), count: (g, pl, m) => {
       const pool = /you control/.test(m[1]) ? pl.battlefield : g.allPerms();
