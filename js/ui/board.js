@@ -1998,6 +1998,17 @@ export class HumanController {
     return this.ask({ kind: 'target', source, cands, count, upTo: !!spec.upTo, picked: [], effect, msg: `${source.def.name}: choose ${what}${count > 1 ? `s` : ''}` });
   }
 
+  // #170: two piles side by side. A face-down pile shows only how many cards it has. Resolves to 0 or 1.
+  async choosePile(g, pl, piles, title, source) {
+    if (this.view.dead) return new Promise(() => {});
+    return new Promise((resolve) => {
+      const s = sheet(`${this.askCard(source)}<h3>${h(title)}</h3><p class="hint">Press and hold a card for 1 second to read it.</p>${piles.map((p, i) => `<div class="pile170"><p><b>Pile ${i + 1}</b> · ${p.n} card${p.n === 1 ? '' : 's'}${p.hidden ? ' face down' : ''}</p>${p.hidden || !p.cards.length ? `<p class="hint">${p.hidden && p.n ? '🂠 '.repeat(Math.min(p.n, 12)) : 'Empty'}</p>` : `<div class="cardgrid pick">${p.cards.map((c, k) => `<div class="pickwrap" data-c="${i}:${k}" data-hold>${this.view.cardHtml(c)}</div>`).join('')}</div>`}<div class="acts"><button class="btn go" data-pile="${i}">Choose pile ${i + 1}</button></div></div>`).join('')}`, { dismissable: false, tall: true });
+      s.el.querySelector('.askcard')?.addEventListener('click', () => this.view.showPeek(source));
+      s.el.addEventListener('cardhold', (e) => { const c = e.target.closest('[data-c]'); if (c) { const [i, k] = c.dataset.c.split(':'); this.view.showPeek(piles[i].cards[k]); } });
+      s.el.addEventListener('click', (e) => { const b = e.target.closest('[data-pile]'); if (b) { s.close(); resolve(+b.dataset.pile); } });
+    });
+  }
+
   async chooseModes(g, pl, modes, pick, source) {
     if (this.view.dead) return new Promise(() => {});
     return new Promise((resolve) => {

@@ -115,6 +115,7 @@ export function restoreInto(game, snap, makeCtrl, defCache) {
     pl[r.z].push(c);
     byId.set(r.id, c);
   }
+  for (const c of byId.values()) if (c.flags?.mfId) c.manifestOf = byId.get(c.flags.mfId) || null; // #170: a manifested card is still known after loading
   for (const c of byId.values()) { c.attachedTo = c._at ? byId.get(c._at) || null : null; delete c._at; c.flags = decodeRefs(c.flags, game.players, byId); c.temp = decodeRefs(c.temp, game.players, byId); }
   // Commander damage is keyed by commander card id, which is kept, so no remapping is needed.
   const g = snap.game;

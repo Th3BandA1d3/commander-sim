@@ -130,6 +130,15 @@ export class AIController {
         case 'pilotSquad': v += g.th.entered.filter((r) => r.ctl === me.index && r.c.subtypes?.some((s) => s === 'mount' || s === 'vehicle')).length * 1.5; break; case 'gearToken': v += e.size ? 3 : 1.5; break; // #162
         // #166
         case 'polymorph': v += Math.max(-3, ...g.legalTargets(e.target, me, source).filter((c) => c.perm).map((c) => Math.min(8, c.perm.controller === me ? this.polyGain(g, me, c.perm) : this.permValue(g, c.perm) - 6))); break;
+        // #170: piles and guesses
+        case 'piles': v += Math.min(6, (e.n === 'x' || e.xCount ? 3 : n) * 0.8 + (e.by === 'you' ? 0 : 0.5)); break;
+        case 'pileSpoils': v += Math.min(5, me.graveyard.filter((c) => c.def.isPermanentCard || c.def.isLand).length * 0.9); break;
+        case 'pileParley': { const k = g.alive.flatMap((q) => q.graveyard).filter((c) => c.def.isCreature).length; v += k ? Math.min(12, 2 + k * 2) : -6; break; }
+        case 'pileGlory': { const k = me.graveyard.filter((c) => c.def.isCreature).length; v += k > 1 ? Math.min(12, k * 2) : -6; break; }
+        case 'pileNegotiate': v += 5; break; case 'pilePerform': v += 8; break; case 'pilePortal': v += me.library.length > 25 ? 2.5 : -3; break; case 'pileUltimatum': v += 10; break; case 'searchAll': v += 12; break; case 'pileStash': v += 4; break;
+        case 'pileDoom': case 'pileExample': case 'pileFight': case 'shellGame': { const best = Math.max(0, ...opps.map((o) => g.pileWorth(o.battlefield.filter((c) => e.what === 'permanents' || g.isCreature(c))))); v += best ? Math.min(10, best * 0.5) : -5; break; }
+        case 'pileHide': v += e.gy ? Math.min(9, Math.max(...g.alive.map((q) => q.graveyard.filter((c) => c.def.isCreature).length)) * 1.6 - 1) : 3; break;
+        case 'guessHand': case 'guessName': case 'guessTop': case 'guessNumber': v += 1; break; case 'ambassador': v += 5; break;
         // #167: the Super Friends deck
         case 'peelCast': v += 5; break;
         case 'raiseExiled': { const cs = g.exiledWith(source).filter((c) => c.def.isCreature && (c.def.cmc || 0) === g.limX); v += cs.length ? Math.max(...cs.map((c) => this.defValue(g, c.def))) : -9; break; }
@@ -302,6 +311,8 @@ export class AIController {
     if (effect?.type === 'becomeSub') { const n = effect.p + effect.t; const size = (c) => g.power(c.perm) + g.toughness(c.perm); const gain = (c) => (c.perm === source && !effect.self ? -9 : c.perm.controller === pl ? n - (g.isCreature(c.perm) ? size(c) : 0) : size(c) - n); return [...cands].filter((c) => c.perm && gain(c) > -9).sort((x, y) => gain(y) - gain(x)).slice(0, 1); }
     if (effect?.type === 'fateseal' || effect?.type === 'mindUlt') return [...cands].filter((c) => c.player !== pl).sort((x, y) => x.player.life - y.player.life).slice(0, 1); // #166
     if (effect?.type === 'polymorph') { const v = (c) => (c.perm.controller === pl ? this.polyGain(g, pl, c.perm) : this.permValue(g, c.perm) - 6); return [...cands].filter((c) => c.perm).sort((x, y) => v(y) - v(x)).slice(0, spec.count || 1); } // #166
+    if (effect?.type === 'pileDoom') { const v = (c) => g.pileWorth(c.player.battlefield.filter((z) => effect.what === 'permanents' || g.isCreature(z))); return cands.filter((c) => c.player && c.player !== pl).sort((x, y) => v(y) - v(x)).slice(0, 1); } // #170
+    if (effect?.type === 'pileHide') { if (effect.gy) { const v = (c) => c.player.graveyard.filter((z) => z.def.isCreature).length + (c.player === pl ? 0 : 0.5); return cands.filter((c) => c.player).sort((x, y) => v(y) - v(x)).slice(0, 1); } return cands.filter((c) => c.perm && !c.perm.isCommander).sort((x, y) => this.permValue(g, x.perm) - this.permValue(g, y.perm)).slice(0, 1); } // #170
     if (effect?.type === 'gearBite') return cands.filter((c) => c.perm?.controller !== pl).sort((x, y) => this.permValue(g, y.perm) - this.permValue(g, x.perm)).slice(0, 1); // #163
     const count = spec.count || 1;
     const neg = this.isNegative(effect || {});

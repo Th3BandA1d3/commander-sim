@@ -750,6 +750,14 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - New activation costs: "Discard a <type> card", "Reveal a <colour> card in your hand", "Return two <type>s you control".
 - Tests: tests/tokens.mjs "v1.156".
 
+## v1.186: piles and guesses, The Celestial Toymaker's deck (#170)
+- Piles: `splitPiles(ctx, who, cards)` makes them, `choosePile(ctx, who, piles, title, { want, hidden })` picks one, `pileTo` / `pileEnter` move a pile. Most cards are one effect, `piles`, with who splits (`by`), who picks (`pick`), `down` (one pile face down) and where the other pile goes (`rest`). The odd ones are `pileXxx` effects. Fact or Fiction, Sphinx of Uthuun and Unesh use it too (they used to be "take the best two").
+- New controller question `choosePile` (board.js, net.js METHODS). A hidden pile is sent as a number only, never as cards.
+- Guesses: effects `guessHand`, `guessName`, `guessTop`, `guessNumber`. Every one of these and every pile effect calls `notePile(ctx)`; `th.piled` is the count The Celestial Toymaker's end step reads.
+- Manifested cards: the real card now goes where its face-down 2/2 goes (it used to stay in exile), and it is still known after loading a save (`flags.mfId`). Cloaked cards have ward {2}.
+- The deck has 0 unread cards; the list is in tools/decks/celestial-toymaker.txt.
+- Known gaps: not tried in an online game; Split the Spoils and Boneyard Parley pick their cards as they resolve; cards put on the bottom "in any order" keep their order; Jeskai Infiltrator, Mangara's Tome, Bend or Break, Whims of the Fates, Raging River and Camouflage are still unread.
+
 ## v1.185: the Super Friends deck (#167)
 - Karn Liberated's restart: the effect sets `game.restartReq` and ends the turn; `run()` then calls `restartGame()` between turns. It sends every card home, wipes each player and the Game back to a fresh state (a list of what to KEEP, so new fields are wiped by default), deals new hands with `start(by)`, then puts the kept cards onto the battlefield. `turnsBefore` keeps counting for the turn limit.
 - Loyalty costs: use `loyCost(pl, ab)`, never `ab.cost`, for what is really paid (Carth the Lion). `flags.veil` is The Chain Veil's extra use, read by `loyDone`. `th.loys` lists who used a loyalty ability this turn (condition `loyActed`).
