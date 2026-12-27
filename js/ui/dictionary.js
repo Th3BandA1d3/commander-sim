@@ -7,7 +7,8 @@ const LABEL = Object.fromEntries(KINDS.map(([k, , one]) => [k, one]));
 const entry = (e) => `<div class="dictrow"><dt>${h(e.n)} <small>${LABEL[e.k]}</small></dt><dd>${e.html ? e.t : manaSymbols(h(e.t))}</dd></div>`;
 
 // cards: what the player can see right now ({ text, subtypes }), for the "In this game" tab. Leave it out outside a game.
-export function openDictionary({ cards = null, query = '' } = {}) {
+// over: open on top of the full-size card preview (js/ui/hold.js); closing it goes back to the card.
+export function openDictionary({ cards = null, query = '', over = false } = {}) {
   const here = cards ? wordsOn(cards) : [];
   const tabs = [...(here.length ? [['here', 'In this game']] : []), ['all', 'All'], ...KINDS.map(([k, many]) => [k, many])];
   let tab = here.length ? 'here' : 'all'; let shown = PAGE;
@@ -15,7 +16,7 @@ export function openDictionary({ cards = null, query = '' } = {}) {
     <input type="search" class="gsearch" placeholder="Search: upkeep, scry, poison, Elf…" aria-label="Search the dictionary" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
     <div class="gchips" role="tablist">${tabs.map(([k, t]) => `<button class="chip" role="tab" data-tab="${k}">${t}</button>`).join('')}</div>
     <p class="hint" data-info aria-live="polite"></p><dl class="gloss dictlist"></dl><button class="btn ghost" data-more hidden>Show more</button></div>`, { tall: true });
-  s.el.classList.add('dictsheet');
+  s.el.classList.add('dictsheet'); if (over) s.el.parentElement.classList.add('over');
   const $ = (q) => s.el.querySelector(q); const input = $('input'); input.value = query;
   const draw = () => {
     const q = input.value.trim(); let kind = tab === 'all' || tab === 'here' ? null : tab;

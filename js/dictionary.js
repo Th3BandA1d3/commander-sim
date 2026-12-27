@@ -165,16 +165,57 @@ export function searchDictionary(q, { kind = null, list = dictionary() } = {}) {
   return { hits: near, near: near.length > 0 };
 }
 
-// Words so common that they'd be on every card: left out of "In this game".
-const COMMON = new Set('activate attach cast counter create destroy discard double triple exchange exile play reveal sacrifice search shuffle tap and untap transform convert enchant equip'.split(' ').concat('tap and untap'));
-// The keywords, tokens and creature types on these cards ({ text, subtypes }), for "In this game".
-export function wordsOn(cards) {
-  const text = ' ' + norm(cards.map((c) => c.text).join(' \n ')).replace(/'s\b/g, '') + ' '; const types = new Set(cards.flatMap((c) => c.subtypes || []).map(norm));
-  return dictionary().filter((e) => {
-    if (e.k === 'type') return types.has(e.key);
-    if (e.k === 'token') return text.includes(` ${e.key.replace(/ token$/, '')} token`);
-    if (e.k === 'counter') return text.includes(` ${e.key}`);
-    if (e.k !== 'keyword' || COMMON.has(e.key)) return false;
-    return new RegExp(`(^|[^a-z])${e.key.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}(s|es|ed|d)?([^a-z]|$)`).test(text);
-  });
+// ---------- finding dictionary words in a card's text (v1.191, rebuilt in v1.192) ----------
+// Words so common that they'd be on every card are left out.
+const COMMON = new Set(['activate', 'attach', 'cast', 'counter', 'create', 'destroy', 'discard', 'double', 'triple', 'exchange', 'exile', 'play', 'reveal', 'sacrifice', 'search', 'shuffle', 'tap and untap', 'transform', 'convert']);
+const SCAN_WORDS = new Set(['monarch', 'initiative', 'emblem', 'historic', "city's blessing", 'mana value', 'outlaw', 'commit a crime', 'legend rule']);
+const SCAN_STEPS = new Set(['upkeep', 'untap step', 'draw step', 'end step', 'end of combat']);
+const NO_ENDING = new Set(['enchant', 'equip']); // "enchanted creature" isn't the word Enchant
+// Other spellings on cards → the entry's name.
+const ALSO = { 'poison counter': 'Poison', '{e}': 'Energy counter', megamorph: 'Morph', multikicker: 'Kicker', 'totem armor': 'Umbra armor', daybound: 'Daybound and Nightbound', nightbound: 'Daybound and Nightbound', scries: 'Scry', scried: 'Scry', 'rad counter': 'Rad counter' };
+for (const l of ['island', 'swamp', 'forest', 'mountain', 'plains', 'desert']) ALSO[l + 'walk'] = 'Landwalk';
+for (const l of ['island', 'swamp', 'forest', 'mountain', 'plains', 'land', 'basic land', 'wizard', 'sliver', 'artifact land']) ALSO[l + 'cycling'] = 'Cycling';
+let SCAN = null;
+const rx = (x) => x.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+function scanner() {
+  if (SCAN) return SCAN;
+  const by = new Map(dictionary().map((e) => [e.n.toLowerCase(), e])); const map = new Map(); const parts = [];
+  const put = (word, e, ending = true) => { if (!e || map.has(word)) return; map.set(word, e); parts.push([word, ending]); };
+  for (const e of dictionary()) {
+    const n = e.n.toLowerCase();
+    if (e.k === 'token' || e.k === 'counter' || (e.k === 'keyword' && !COMMON.has(n)) || (e.k === 'word' && SCAN_WORDS.has(n)) || (e.k === 'step' && SCAN_STEPS.has(n))) put(n, e, !NO_ENDING.has(n));
+  }
+  for (const [w, n] of Object.entries(ALSO)) put(w, by.get(n.toLowerCase()));
+  // Longest first, so "manifest dread" wins over "manifest" and "cumulative upkeep" over "upkeep".
+  parts.sort((a, b) => b[0].length - a[0].length);
+  SCAN = { map, re: new RegExp(`(?<![a-z'-])(?:${parts.map(([w, end], i) => `(${rx(w)})${end && /[a-z]$/.test(w) ? '(?:s|es|ed|d|ing)?' : ''}`).join('|')})(?![a-z])`, 'gi') };
+  return SCAN;
 }
+// A card's own name in its text isn't a keyword (Comet Storm, Keldon Champion): blank it out, keeping every position.
+function hideNames(text, name) {
+  let out = text; const names = String(name || '').split(' // ').flatMap((n) => [n, n.split(',')[0]]).filter((n) => n.length > 2).sort((a, b) => b.length - a.length);
+  for (const n of new Set(names)) out = out.replace(new RegExp(`(?<![A-Za-z])${rx(n)}(?![A-Za-z])`, 'g'), (m, at) => (dictionary() && SAME.has(n.toLowerCase()) && /^[\s—{(,.]/.test(text.slice(at + m.length) || ' ') && (at === 0 || text[at - 1] === '\n') ? m : '\u0000'.repeat(m.length)));
+  return out;
+}
+const SAME = new Set(KEYWORDS.map((k) => k.n.toLowerCase())); // a card called "Vigilance" can still have the keyword at the start of a line
+// Every dictionary word in a text, in order: [{ at, len, e }].
+export function findWords(text, name = '') {
+  const src = String(text || ''); const s = hideNames(src, name); const { map, re } = scanner(); const out = [];
+  for (const m of s.matchAll(re)) {
+    const word = m.slice(1).find((x) => x != null); const e = map.get(word.toLowerCase()); if (!e) continue;
+    // "Storm Fleet" or "Exalted Flamer": a capital followed by another capital is part of a name ("Amass Zombies" is not).
+    const next = s.slice(m.index + m[0].length); if (e.k === 'keyword' && /^[A-Z]/.test(m[0]) && (/^ [A-Z][a-z]/.test(next) || /[A-Z][a-z]+ $/.test(s.slice(0, m.index))) && !/^(Amass|Behold|Empower)/.test(m[0])) continue;
+    out.push({ at: m.index, len: m[0].length, e });
+  }
+  return out;
+}
+// The entries for one card: words in its text first, in reading order, then what's on its type line. No repeats.
+export function wordsOnCard({ text, name = '', subtypes = [] }) {
+  const out = new Set(findWords(text, name).map((w) => w.e)); const by = typeEntries();
+  for (const t of subtypes) { const e = by.get(norm(t)); if (e) out.add(e); }
+  return [...out];
+}
+let TYPES = null;
+function typeEntries() { return (TYPES ||= new Map(dictionary().filter((e) => e.k === 'type' || ['Aura', 'Equipment', 'Vehicle', 'Saga'].includes(e.n)).map((e) => [e.key.replace(' (creature type)', ''), e]))); }
+// The words on several cards ({ text, name, subtypes }), A to Z, for "In this game".
+export function wordsOn(cards) { const all = new Set(cards.flatMap(wordsOnCard)); return dictionary().filter((e) => all.has(e)); }

@@ -1381,7 +1381,7 @@ export class GameView {
   // v1.191: the Dictionary. "In this game" only uses cards this player can see: face-down cards and other hands are left out.
   dictSheet() {
     const open = this.game.players.flatMap((p) => [...p.battlefield, ...p.command, ...p.graveyard]).filter((c) => !c.flags?.faceDown && !c.faceDown);
-    const cards = [...open, ...(this.watch && !this.watch.showHands ? [] : this.me.hand)].filter((c) => c.def).map((c) => ({ text: `${c.def.oracle || ''} \n ${[...(c.def.keywords || [])].join(', ')}`, subtypes: c.def.types?.includes('creature') ? c.def.subtypes : [] }));
+    const cards = [...open, ...(this.watch && !this.watch.showHands ? [] : this.me.hand)].filter((c) => c.def).map((c) => ({ name: c.def.name, text: `${c.def.oracle || ''}\n${[...(c.def.keywords || [])].join(', ')}`, subtypes: c.def.types?.includes('creature') ? c.def.subtypes : [] }));
     return openDictionary({ cards });
   }
   legendSheet() {

@@ -1278,3 +1278,13 @@ a.btn { text-decoration: none; color: inherit; }
 .dictrow dd { line-height: 1.45; }
 .dict [data-more] { width: 100%; margin: 12px 0; }
 .dict [data-more][hidden] { display: none; }
+
+/* v1.192: tappable words in the full-size card preview */
+.sheet-wrap.over { z-index: 96; }
+.peek-words { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: min(88vw, 420px); margin-top: 12px; }
+.peek-words[hidden] { display: none; }
+.peek .peek-words .chip { pointer-events: auto; min-height: 36px; padding: 6px 14px; font-size: 14px; background: #000c; color: #fff; border: 1px solid var(--gold); }
+.peek .wordlink { pointer-events: auto; display: inline; padding: 2px 0; margin: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-decoration-color: var(--gold); text-decoration-thickness: 2px; text-underline-offset: 3px; cursor: pointer; }
+.peek:has(.peek-words:not([hidden])) .peek-body > .peek-card img { max-height: 66dvh; }
+.peek:has(.peek-act):has(.peek-words:not([hidden])) .peek-body > .peek-card img { max-height: 56dvh; }
+.peek.arts-open .peek-words { display: none; }

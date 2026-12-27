@@ -1,6 +1,6 @@
 // The Dictionary (v1.191): node tests/dictionary.mjs
 import assert from 'node:assert/strict';
-import { dictionary, searchDictionary, wordsOn, KINDS } from '../js/dictionary.js';
+import { dictionary, searchDictionary, wordsOn, wordsOnCard, findWords, KINDS } from '../js/dictionary.js';
 import { CREATURE_TYPES } from '../js/data/creaturetypes.js';
 import { CREATURE_TYPES as OFFICIAL } from '../js/data/creature-types.js';
 import { KEYWORDS } from '../js/data/keywords.js';
@@ -16,4 +16,10 @@ test('plurals, numbers, other names and misspellings find it too', () => { for (
 test('odd input is safe; nonsense finds nothing', () => { for (const q of ['', '   ', '(', '[a', '*', '\\', '<b>', '{T}', 'zzzzzz']) assert.ok(Array.isArray(searchDictionary(q).hits)); assert.equal(searchDictionary('zzzzzz').hits.length, 0); });
 test('a tab only shows its own kind', () => { assert.ok(searchDictionary('', { kind: 'type' }).hits.every((e) => e.k === 'type')); assert.equal(first('zombie', { kind: 'keyword' }) === 'Zombie', false); });
 test('"In this game" picks the words on the cards given, and only those', () => { const w = wordsOn([{ text: 'Flying, toxic 1\nWhen this creature enters, scry 2 and create a Treasure token.', subtypes: ['phyrexian', 'bird'] }]).map((e) => e.n); for (const n of ['Flying', 'Toxic', 'Scry', 'Treasure token', 'Phyrexian', 'Bird']) assert.ok(w.includes(n), n); for (const n of ['Create', 'Goblin', 'Trample', 'Upkeep']) assert.ok(!w.includes(n), n); assert.deepEqual(wordsOn([]), []); });
+const on = (text, name = 'Test Card', subtypes = []) => wordsOnCard({ text, name, subtypes }).map((e) => e.n);
+test("v1.192: a card's words, in reading order, then its creature types", () => { assert.deepEqual(on('Flying, first strike\nWhenever this creature attacks, scry 2.', 'Bird Thing', ['Bird', 'Soldier']), ['Flying', 'First strike', 'Scry', 'Bird', 'Soldier']); });
+test('v1.192: names are not keywords', () => { assert.deepEqual(on('Comet Storm deals X damage to any target.', 'Comet Storm'), []); assert.deepEqual(on('When Keldon Champion enters, it deals 3 damage.', 'Keldon Champion'), []); assert.deepEqual(on('Search for a card named Storm Fleet Spy.'), []); assert.deepEqual(on('Conjure a card named Monastery Mentor.'), []); assert.deepEqual(on("When Abdel Adrian enters, exile a permanent.", "Abdel Adrian, Gorion's Ward"), []); });
+test('v1.192: other spellings find the right entry; the longest word wins', () => { assert.deepEqual(on('Swampwalk'), ['Landwalk']); assert.deepEqual(on('Megamorph {3}{G}'), ['Morph']); assert.deepEqual(on('That player gets two poison counters.'), ['Poison']); assert.deepEqual(on('You get {E}{E}.'), ['Energy counter']); assert.deepEqual(on('Manifest dread.'), ['Manifest dread']); assert.deepEqual(on('Cumulative upkeep {1}'), ['Cumulative upkeep']); assert.deepEqual(on('It connives. Those creatures are goaded.'), ['Connive', 'Goad']); assert.deepEqual(on('Enchanted creature has reach.'), ['Reach']); assert.deepEqual(on('Amass Zombies 2.'), ['Amass']); assert.deepEqual(on('Put a +1/+1 counter on it and create a Clue token.'), ['+1/+1 counter', 'Clue token']); });
+test('v1.192: every word found opens on its own entry, at the right place in the text', () => { const t = 'Trample\nAt the beginning of your upkeep, mill two cards.'; const w = findWords(t); assert.deepEqual(w.map((x) => t.slice(x.at, x.at + x.len)), ['Trample', 'upkeep', 'mill']); for (const e of D) if (['keyword', 'type', 'counter', 'token', 'step'].includes(e.k)) assert.equal(first(e.n), e.n, e.n); });
+test('v1.192: empty and odd text is safe', () => { for (const t of [undefined, null, '', '(', '{', '\u0000']) assert.deepEqual(on(t), []); });
 console.log(`\n${pass} passed, ${fail} failed`); if (fail) process.exit(1);

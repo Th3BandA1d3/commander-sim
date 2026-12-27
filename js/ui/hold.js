@@ -19,9 +19,13 @@
 // ({ deckId, name, art | null }) on the row (js/app.js saves it on the deck entry; js/art.js).
 // v1.94: the strip marks the art the deck uses now with ✓ (setArtLookup), and double-tapping another art uses it in
 // the deck straight away (the ✓ moves; the preview stays open). Swiping the card down closes the preview.
+// v1.192: the card's keywords, counters, tokens and creature types are buttons under the picture (and inside the text when
+// pictures are off). Tapping one opens the Dictionary on top; closing that goes back to the card.
 import { h, manaCost, manaSymbols } from './dom.js';
 import { getCached, fuzzy, printsFor } from '../scryfall.js';
 import { facesOf } from '../faces.js';
+import { findWords, wordsOnCard } from '../dictionary.js';
+import { openDictionary } from './dictionary.js';
 
 export const HOLD_MS = 1000;
 const MOVE_PX = 10;
@@ -79,16 +83,35 @@ function step(d) {
 
 async function addFaces(src, name, img, face = 0) {
   const c = await getCached(name).catch(() => null) || await fuzzy(name).catch(() => null);
-  if (!c || !facesOf(c) || curEl !== src || !document.querySelector('.peek')) return;
+  const open = document.querySelector('.peek'); if (!c || curEl !== src || !open) return;
+  if (!facesOf(c)) { const w = open.querySelector('.peek-words'); if (w) w.outerHTML = wordsHtml({ def: c }); return; } // one face: only its words were missing
   // v1.96: a deck can show a card's back face; the preview opens on the side the deck shows (img is that side).
   showPreview({ def: c, img: face ? null : img, face, _keepNav: true });
 }
 
 // The card itself: picture (or its text when pictures are off), with the ⟲ flip button for a double-faced card.
-function textCard({ name, cost, type, text, power, toughness, loyalty }) {
-  return `<div class="peektxt"><h3>${h(name)} ${manaCost(cost || '')}</h3><p class="type">${h(type || '')}</p><p>${manaSymbols(h(text || '')).replace(/\n/g, '<br>')}</p>${power != null ? `<b>${h(power)}/${h(toughness)}</b>` : loyalty != null ? `<b>Loyalty ${h(loyalty)}</b>` : ''}</div>`;
+// What the shown side says: { name, text, subtypes }.
+function shownText(st) {
+  const f = st.faces ? st.faces[st.face] : st.def; if (!f || f.lazy) return null;
+  const parts = f.card_faces && !f.oracle && !f.oracle_text ? f.card_faces.map((x) => x.oracle_text) : [f.oracle ?? f.oracle_text, f.omen?.oracle];
+  return { name: st.def?.name || f.name || '', text: parts.filter(Boolean).join('\n'), subtypes: String(f.typeLine ?? f.type_line ?? '').split('//').flatMap((t) => (t.split('—')[1] || '').replace(/Time Lord/, 'Time-Lord').trim().split(/\s+/)).filter(Boolean).map((t) => t.replace('Time-Lord', 'Time Lord')) };
 }
-function cardHtml(st) {
+const MAX_WORDS = 10;
+function wordsHtml(st) {
+  const t = shownText(st); const list = t ? wordsOnCard(t).slice(0, MAX_WORDS) : [];
+  return `<div class="peek-words"${list.length ? ' role="group" aria-label="Words on this card"' : ' hidden'}>${list.map((e) => `<button type="button" class="chip" data-word="${h(e.n)}">${h(e.n)}</button>`).join('')}</div>`;
+}
+// Rules text with its dictionary words as buttons.
+function linkText(text, name) {
+  let out = ''; let at = 0; const show = (x) => manaSymbols(h(x)).replace(/\n/g, '<br>');
+  for (const w of findWords(text, name)) { out += show(text.slice(at, w.at)) + `<button type="button" class="wordlink" data-word="${h(w.e.n)}">${show(text.slice(w.at, w.at + w.len))}</button>`; at = w.at + w.len; }
+  return out + show(text.slice(at));
+}
+function textCard({ name, cost, type, text, power, toughness, loyalty }) {
+  return `<div class="peektxt"><h3>${h(name)} ${manaCost(cost || '')}</h3><p class="type">${h(type || '')}</p><p>${linkText(String(text || ''), name)}</p>${power != null ? `<b>${h(power)}/${h(toughness)}</b>` : loyalty != null ? `<b>Loyalty ${h(loyalty)}</b>` : ''}</div>`;
+}
+const cardHtml = (st) => faceHtml(st) + wordsHtml(st);
+function faceHtml(st) {
   const { def, img, showArt, faces, face } = st;
   if (faces) {
     const f = faces[face]; const other = faces[1 - face];
@@ -158,7 +181,8 @@ export function showPreview({ img, def, showArt = true, face = 0, _keepNav = fal
     if (b && dy > 0 && dy > Math.abs(dx)) { b.style.transition = 'none'; b.style.transform = `translateY(${dy}px) scale(${Math.max(0.85, 1 - dy / 1200)})`; b.style.opacity = String(Math.max(0.4, 1 - dy / 500)); }
   });
   el.addEventListener('pointerup', (e) => {
-    e.stopPropagation(); if (!down) return;
+    if (!down) return; // the lift that ends the opening hold: the game board must see it too, or it eats the next click (v1.192)
+    e.stopPropagation();
     const dx = e.clientX - down.x; const dy = e.clientY - down.y; const strip = down.strip; down = null;
     swallowClick();
     const b = bodyEl();
@@ -170,6 +194,7 @@ export function showPreview({ img, def, showArt = true, face = 0, _keepNav = fal
     if (b && b.style.transform) { b.style.transition = 'transform .18s, opacity .18s'; b.style.transform = ''; b.style.opacity = ''; }
     if (e.target.closest?.('[data-act]')) { const src = curEl; hidePreview(); src?.dispatchEvent(new CustomEvent('holdaction', { bubbles: true })); return; }
     if (e.target.closest?.('[data-flip]')) { flip(el, st); return; }
+    const word = e.target.closest?.('[data-word]'); if (word && Math.hypot(dx, dy) < 12) { openDictionary({ query: word.dataset.word, over: true }); return; }
     if (e.target.closest?.('[data-side]')) { // v1.96: show this side of the card in the deck
       st.deckFace = st.face; paintBody(el, st);
       (curEl?.isConnected ? curEl : document).dispatchEvent(new CustomEvent('facechoice', { bubbles: true, detail: { deckId: st.deckId, name: holdName, face: st.face } }));
@@ -194,7 +219,7 @@ export function showPreview({ img, def, showArt = true, face = 0, _keepNav = fal
   el.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); });
   el.addEventListener('flipkey', () => flip(el, st));
   // Keyboard: Enter/Space on the focused ⟲ button flips too.
-  el.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('[data-flip]')) { e.preventDefault(); flip(el, st); } });
+  el.addEventListener('keydown', (e) => { const w = (e.key === 'Enter' || e.key === ' ') && e.target.closest?.('[data-word]'); if (w) { e.preventDefault(); e.stopPropagation(); openDictionary({ query: w.dataset.word, over: true }); return; } if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('[data-flip]')) { e.preventDefault(); flip(el, st); } });
   document.body.appendChild(el);
   if (navigator.vibrate) navigator.vibrate(15);
   return el;
@@ -296,6 +321,8 @@ export function installHold(getSettings = () => ({})) {
   bindHold(document, '[data-hold]', openHold);
   document.addEventListener('keydown', (e) => {
     if (!document.querySelector('.peek')) return;
+    const over = document.querySelector('.sheet-wrap.over.open'); // the Dictionary is on top: Escape closes that first, and its search box keeps its keys
+    if (over) { if (e.key === 'Escape') { e.stopPropagation(); over.querySelector('.sheet-x').click(); } return; }
     if (e.key === 'Escape') { e.stopPropagation(); hidePreview(); }
     else if ((e.key === 'f' || e.key === 'F') && document.querySelector('.peek .peek-flip')) { e.stopPropagation(); document.querySelector('.peek').dispatchEvent(new CustomEvent('flipkey')); }
     else if (nav && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { e.stopPropagation(); e.preventDefault(); step(e.key === 'ArrowRight' ? 1 : -1); }

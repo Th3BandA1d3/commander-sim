@@ -1060,3 +1060,8 @@ Code block `v1.189 (fixer A)` in js/cards.js, js/engine.js, js/ai.js and js/ui/e
 - `js/dictionary.js` (data + search, no DOM) and `js/ui/dictionary.js` (the sheet). Opened from ☰ in a game and in Watch, from "What do the symbols mean?", and from the Guide.
 - One list from several places: turn steps, words, counters and tokens written there; the Guide's glossary (read from its HTML, so edit it in guide.js); `js/data/keywords.js` (friendlier wording in `BETTER`); `js/data/creaturetypes.js` (run `node tools/build-creaturetypes.mjs` after a new set).
 - "In this game" (`wordsOn`) uses only cards the player can see. New keywords go in `tools/build-keywords.mjs`; new creature types can get a line in `ABOUT`.
+
+## v1.192: tap a word on a held card
+- `findWords(text, name)` in `js/dictionary.js` finds dictionary words with their positions (one regex, longest word first; `ALSO` holds other spellings; the card's own name and other proper names are skipped). `wordsOnCard` lists a card's entries; `wordsOn` (In this game) uses the same finder.
+- `js/ui/hold.js`: `wordsHtml` draws the buttons under the picture (up to 10), `linkText` links words inside the text card. `openDictionary({ query, over: true })` opens above the preview (z-index 96).
+- Fixed: the pointerup that ends a mouse hold reaches the board again, so the next click isn't swallowed.
