@@ -11033,7 +11033,7 @@ if (haveRD) {
   });
   await test('v1.180 joined: Escalate is charged for each mode after the first', async () => {
     for (const [lands, modes, spent] of [[8, 2, 5], [3, 1, 3]]) { const [g, a] = start(); for (const c of [...a.battlefield]) await g.moveCard(c, 'exile'); g.turn = 3; over(a, { chooseModes: async (_g, _p, ms) => ms.slice(0, 2) }); for (let i = 0; i < lands; i++) await onField(g, a, real('Plains')); const x = await onField(g, a, bear('X')); const c = inZone(g, a, R('Borrowed Grace'), 'hand'); await g.castSpell(a, c, {}); await run2(g); assert.equal(c.zone, 'graveyard'); assert.equal(a.battlefield.filter((q) => q.def.isLand && q.tapped).length, spent); assert.equal(g.power(x) + g.toughness(x), modes === 2 ? 8 : 6); }
-    for (const n of ['Collective Brutality', 'Collective Effort']) assert.equal(unhandledOf(real(n)).length, 1);
+    for (const n of ['Collective Brutality', 'Collective Effort']) assert.equal(unhandledOf(real(n)).length, 0); // v1.188: their escalate costs are paid now
   });
   await test("v1.180 joined: Urza's Bauble's waiting draw is saved", async () => {
     const [g, a] = start(); g.upkeepDraws = [{ p: a.index, turn: g.turn }]; const { snapshot, gameFromSnapshot } = await import('../js/save.js'); const h = await gameFromSnapshot(JSON.parse(JSON.stringify(snapshot(g))), { io: {}, log: () => {} }); assert.deepEqual((h.game || h).upkeepDraws, [{ p: a.index, turn: g.turn }]);
@@ -11561,6 +11561,115 @@ if (haveRD) {
     for (const [n, ty, txt] of built) { assert.ok(txt, n); assert.deepEqual(unhandledOf(card(n, ty, txt.replace(/~/g, n), { power: '2', toughness: '2' })), [], `${n}: ${txt}`); }
     const fixed = ["Thorin, Company's Leader", 'Chance for Glory', 'Hour of Devastation', 'Nicol Bolas, the Deceiver', 'Kratos, God of War', 'Purphoros, Bronze-Blooded', 'Brought Back', 'Angelic Renewal', 'The Night of the Doctor', 'Kratos, Stoic Father', 'Three Tree City', 'Sivitri, Dragon Master', 'Majestic Genesis', 'Dark Intimations', 'Djeru and Hazoret', 'Springheart Nantuko', 'Omnath, Locus of Creation', 'Breath of Fury', 'The Warring Triad', 'Deliver Unto Evil'];
     for (const n of fixed) { const c = real(n).sf; assert.deepEqual(unhandledOf(real(n)), [], n); setPreviewCard({ name: n, oracle_text: c.oracle_text, type_line: c.type_line }); assert.deepEqual(unhandledOf(makeDef(c)), [], `${n} (card editor)`); setPreviewCard(null); }
+  });
+  // ---- v1.188: the rest of the Kratos (#27) and Nicol Bolas (#44) deck checks ----
+  await test('v1.188 Reidane, God of the Worthy: opponents\' snow lands enter tapped, their big noncreature spells cost {2} more; Valkmira prevents 1', async () => {
+    const [g, a, b] = await clean158(); await onField(g, a, R('Reidane, God of the Worthy // Valkmira, Protector\'s Shield')); const sn = await onField(g, b, card('Snowy', 'Snow Land', '{T}: Add {G}.')); const pl = await onField(g, b, R('Forest')); assert.ok(sn.tapped && !pl.tapped);
+    const big = g.makeCard(card('Big', 'Sorcery', 'Draw a card.', { mana_cost: '{4}', cmc: 4 }), b); const small = g.makeCard(card('Sm', 'Sorcery', 'Draw a card.', { mana_cost: '{3}', cmc: 3 }), b); const cre = g.makeCard(bear('Cr', '4', '4', 'Creature — Bear', '', { mana_cost: '{4}', cmc: 4 }), b);
+    assert.deepEqual([g.castCost(big, {}).cost.generic, g.castCost(small, {}).cost.generic, g.castCost(cre, {}).cost.generic], [6, 3, 4]);
+    const [g2, c, d] = await clean158(); const rc = RD.find((q) => q.name.startsWith('Reidane')); const back = makeDef({ ...rc.card_faces[1], layout: 'normal', cmc: 5, colors: ['W'] }); assert.deepEqual(unhandledOf(back), []); await onField(g2, c, back); const mine = await onField(g2, c, bear('Mine', '2', '4')); const foe = await onField(g2, d, bear('Foe', '3', '3')); const own = await onField(g2, c, bear('Own', '3', '3'));
+    const l = c.life; g2.dealDamage(foe, { kind: 'player', player: c }, 3); g2.dealDamage(foe, { kind: 'perm', perm: mine }, 3); g2.dealDamage(own, { kind: 'player', player: c }, 3); assert.equal(l - c.life, 2 + 3, 'opponent: 1 less; your own source: all'); assert.equal(mine.damage, 2);
+  });
+  await test('v1.188 The Capitoline Triad: exile historic cards worth 30+ for an emblem making your creatures 9/9', async () => {
+    const [g, a, b] = await clean158(); const ct = await onField(g, a, R('The Capitoline Triad')); a.graveyard.splice(0); const ab = ct.def.activated.findIndex((q) => q.cost.more?.some((m) => m.pay === 'exileGyMv'));
+    for (const k of [7, 8, 9]) inZone(g, a, card('Art' + k, 'Artifact', '', { cmc: k, mana_cost: `{${k}}` }), 'graveyard'); inZone(g, a, bear('NotHist', '2', '2', 'Creature — Bear', '', { cmc: 20 }), 'graveyard'); assert.ok(!g.canMore(a, ct, ct.def.activated[ab]), '24 is not enough (the 20 is not historic)');
+    inZone(g, a, card('Art6', 'Artifact', '', { cmc: 6, mana_cost: '{6}' }), 'graveyard'); assert.ok(g.canMore(a, ct, ct.def.activated[ab])); a.isAI = true; const ok = await g.activate(a, ct, ab); await run2(g); assert.ok(ok);
+    assert.equal(a.graveyard.map((c) => c.def.name).join(), 'NotHist'); const bb = await onField(g, a, bear('Bb')); assert.deepEqual([g.power(bb), g.toughness(bb)], [9, 9]); const fb = await onField(g, b, bear('Fb')); assert.equal(g.power(fb), 2);
+  });
+  await test("v1.188 Toralf, God of Fury: excess noncombat damage to an opponent's creature is dealt again elsewhere; not in combat", async () => {
+    const [g, a, b] = await clean158(); const to = await onField(g, a, R('Toralf, God of Fury // Toralf\'s Hammer')); const v = await onField(g, b, bear('V', '2', '2')); const other = await onField(g, b, bear('O', '1', '9')); a.isAI = false; over(a, { chooseTargets: async () => [{ kind: 'player', player: b }] });
+    const src = await onField(g, a, card('Pinger', 'Artifact', '')); const l = b.life; g.dealDamage(src, { kind: 'perm', perm: v }, 5); await run2(g); assert.equal(l - b.life, 3, 'the 3 excess');
+    const v2 = await onField(g, b, bear('V2', '2', '2')); const l2 = b.life; g.dealDamage(src, { kind: 'perm', perm: v2 }, 5, { combat: true }); await run2(g); assert.equal(b.life, l2, 'combat damage: no trigger'); assert.ok(other);
+    const hm = R('Toralf, God of Fury // Toralf\'s Hammer'); assert.ok(hm);
+  });
+  await test('v1.188 World at War: the extra combat comes after the second main phase, and attackers untap first', async () => {
+    const [g, a, b] = await clean158(); const x = await onField(g, a, bear('X')); x.sick = false; await g.runEffects(R('World at War').spell.effects, { source: null, controller: a, targets: [] }); assert.ok(!g.extraCombats, 'nothing extra after the first combat');
+    x.tapped = true; x.flags.attackedTurn = g.turn; let combats = 0, untappedAtStart = null; const orig = g.combatPhase.bind(g); g.combatPhase = async (p) => { combats++; untappedAtStart = !x.tapped; }; const mp = g.mainPhase.bind(g); let mains = 0; g.mainPhase = async () => { mains++; };
+    g.active = a.index; await g.runPhase(a, 'main2', false); assert.equal(combats, 1); assert.equal(mains, 2, 'second main + the additional main'); assert.ok(untappedAtStart, 'the attacker untapped'); g.combatPhase = orig; g.mainPhase = mp;
+  });
+  await test("v1.188 Jaya's Phoenix: the next loyalty ability this turn is copied", async () => {
+    const [g, a, b] = await clean158(); const jp = await onField(g, a, R("Jaya's Phoenix")); const ch = await onField(g, a, R('Chandra, Torch of Defiance')); a.isAI = true; await trig162(g, jp, 0); const l = b.life;
+    const i = ch.def.loyaltyAbilities.findIndex((q) => /2 damage to each opponent/i.test(q.text)); await g.loyalty(a, ch, i); await run2(g); assert.equal(l - b.life, 4, 'copied once'); const l2 = b.life; ch.flags.loyTurn = -1; await g.loyalty(a, ch, i); await run2(g); assert.equal(l2 - b.life, 2, 'only the next one');
+  });
+  await test("v1.188 Liliana's Talent: the enchanted planeswalker gets [-8]; a creature that damages it is destroyed", async () => {
+    const [g, a, b] = await clean158(); const ch = await onField(g, a, R('Chandra, Torch of Defiance')); const lt = await onField(g, a, R("Liliana's Talent")); lt.attachedTo = ch; assert.ok(g.loyaltyOf(ch).some((q) => q.cost === -8 && /all creature cards/i.test(q.text)));
+    const f = await onField(g, b, bear('F', '2', '2')); g.dealDamage(f, { kind: 'perm', perm: ch }, 2); await run2(g); assert.equal(f.zone, 'graveyard'); const ch2 = await onField(g, a, R('Chandra, Torch of Defiance')); const f2 = await onField(g, b, bear('F2')); g.dealDamage(f2, { kind: 'perm', perm: ch2 }, 1); await run2(g); assert.equal(f2.zone, 'battlefield', 'not enchanted');
+  });
+  await test("v1.188 Vraska, Betrayal's Sting: compleated paid with life enters with 4 loyalty; -2 makes a Treasure; -9 tops poison up to nine", async () => {
+    const [g, a, b] = await clean158(); for (const c of [...a.battlefield]) await g.moveCard(c, 'exile'); for (let i = 0; i < 5; i++) await onField(g, a, R('Swamp')); a.isAI = true; const vr = inZone(g, a, R("Vraska, Betrayal's Sting"), 'hand'); const l = a.life;
+    await g.castSpell(a, vr, {}); await run2(g); assert.equal(vr.zone, 'battlefield'); assert.equal(a.life, l - 2, '{B/P} paid with 2 life'); assert.equal(vr.counters.loyalty, 4);
+    const [g2, c, d] = await clean158(); for (const q of [...c.battlefield]) await g2.moveCard(q, 'exile'); for (let i = 0; i < 6; i++) await onField(g2, c, R('Swamp')); c.isAI = true; const v2 = inZone(g2, c, R("Vraska, Betrayal's Sting"), 'hand'); await g2.castSpell(c, v2, {}); await run2(g2); assert.equal(v2.counters.loyalty, 6, 'paid with mana');
+    const t = await onField(g, b, bear('T', '4', '4')); await g.runEffects(vr.def.loyaltyAbilities[1].effects, { source: vr, controller: a, targets: [[{ kind: 'perm', perm: t }]] }); assert.ok(!g.isCreature(t) && g.hasSubtype(t, 'treasure') && t.def.types.includes('artifact'));
+    b.poison = 3; await g.runEffects(vr.def.loyaltyAbilities[2].effects, { source: vr, controller: a, targets: [[{ kind: 'player', player: b }]] }); assert.equal(b.poison, 9);
+  });
+  await test('v1.188 Dev tools can fix the rest of the Kratos and Nicol Bolas deck checks from the builder menus, and the card editor reads the real text', async () => {
+    const SB = await import('../js/stepbuild.js'); const DF = await import('../js/devfixes.js'); const T = (l) => { const i = DF.TEMPLATES.findIndex((t) => t.label === l); assert.ok(i >= 0, l); return i; }; const S = (l) => { const i = DF.STATICS.findIndex((t) => t.label === l); assert.ok(i >= 0, l); return i; };
+    const st = (l, v) => SB.abilityText({ kind: 'static', st: { t: S(l), ...(v ? { v } : {}) } }); const sp = (...ls) => SB.abilityText({ kind: 'spell', steps: ls.map((l) => ({ t: T(l) })) });
+    const built = [['Reid1', st("Opponents' snow lands enter tapped")], ['Reid2', st("Tax opponents' spells", { ty: 'Noncreature', n: 2, mv: 4 })], ['Valk1', st("Prevent 1 damage from opponents' sources to you and your permanents")], ['Valk2', st('Ward-like tax for you and your other permanents')],
+      ['Triad', SB.abilityText({ kind: 'activated', cost: [{ k: 'exilegymv', v: { what: 'historic', n: 30 } }], steps: [{ t: T('Emblem: your creatures have base power and toughness N/N'), v: { n: 9 } }] })],
+      ['Toralf', SB.abilityText({ kind: 'trigger', trigger: 'Whenever a creature or planeswalker an opponent controls is dealt excess noncombat damage,', steps: [{ t: T('Damage equal to the excess to another target') }] })], ['Hammer', st('Equipment bonus only for a legendary creature', { p: 3 })],
+      ['War', sp('Extra combat and main phase after your second main phase')], ['Jaya', SB.abilityText({ kind: 'trigger', trigger: 'Whenever ~ deals combat damage to a player,', steps: [{ t: T('Copy your next loyalty ability this turn') }] })],
+      ['Tal1', st('The enchanted planeswalker gains a loyalty ability')], ['Tal2', st('A creature that damages the enchanted planeswalker is destroyed')], ['Vr1', st('Compleated')], ['Vr2', sp('Turn a creature into a Treasure')], ['Vr3', sp('Poison a player up to nine counters')]];
+    built.push(['Ojer', st("Raise small noncombat damage from a colour's sources to this card's power", { c: 'red' })], ['Temple', SB.abilityText({ kind: 'activated', cost: [{ k: 'mana', v: { m: '2R' } }, { k: 'tap' }], steps: [{ t: 'text', text: 'Transform ~.' }], restr: 'Activate only if red sources you controlled dealt 4 or more noncombat damage this turn and only as a sorcery.' })]);
+    for (const [n, txt] of built) { assert.ok(txt, n); const spell = ['War', 'Vr2', 'Vr3'].includes(n); assert.deepEqual(unhandledOf(card(n, spell ? 'Sorcery' : n === 'Ojer' ? 'Legendary Creature — God' : 'Artifact', txt.replace(/~/g, n), { power: '4', toughness: '4' })), [], `${n}: ${txt}`); }
+    for (const n of ['Ojer Axonil, Deepest Might // Temple of Power', "Reidane, God of the Worthy // Valkmira, Protector's Shield", 'The Capitoline Triad', "Toralf, God of Fury // Toralf's Hammer", 'World at War', "Jaya's Phoenix", "Liliana's Talent", "Vraska, Betrayal's Sting"]) { const c = RD.find((q) => q.name === n); assert.deepEqual(unhandledOf(makeDef(c)), [], n); if (!c.card_faces) { setPreviewCard({ name: n, oracle_text: c.oracle_text, type_line: c.type_line }); assert.deepEqual(unhandledOf(makeDef(c)), [], `${n} (card editor)`); setPreviewCard(null); } }
+  });
+  await test('v1.188 Ojer Axonil: your red noncombat damage below its power is raised to its power; Temple of Power checks red noncombat damage', async () => {
+    const [g, a, b] = await clean158(); const oj = await onField(g, a, R('Ojer Axonil, Deepest Might // Temple of Power')); const red = await onField(g, a, card('Shock Box', 'Artifact', '', { colors: ['R'] })); const blue = await onField(g, a, card('Blue Box', 'Artifact', '', { colors: ['U'] }));
+    const p = g.power(oj); let l = b.life; g.dealDamage(red, { kind: 'player', player: b }, 1); assert.equal(l - b.life, p, 'raised to its power'); l = b.life; g.dealDamage(blue, { kind: 'player', player: b }, 1); assert.equal(l - b.life, 1, 'not red');
+    l = a.life; g.dealDamage(red, { kind: 'player', player: a }, 1); assert.equal(l - a.life, 1, 'not to you'); l = b.life; g.dealDamage(red, { kind: 'player', player: b }, 1, { combat: true }); assert.equal(l - b.life, 1, 'combat damage stays');
+    const { parseCond } = await import('../js/cards.js'); const c = parseCond('red sources you controlled dealt 4 or more noncombat damage this turn'); assert.ok(g.condMet(a, c, oj), `${p} + 1 noncombat red damage`); assert.ok(!g.condMet(b, c, oj));
+  });
+  // ---- v1.188: precon cards ----
+  await test('v1.188 Collective Effort: each mode after the first taps one of your creatures; no creature, one mode', async () => {
+    for (const [n, want] of [[2, 2], [0, 0]]) { const [g, a, b] = await clean158(); for (const c of [...a.battlefield]) await g.moveCard(c, 'exile'); const big = await onField(g, b, bear('Big', '5', '5')); const en = await onField(g, b, card('En', 'Enchantment', '')); const mine = []; for (let i = 0; i < n; i++) mine.push(await onField(g, a, bear('M' + i)));
+      a.isAI = true; over(a, { chooseModes: async (_g, _p, ms) => ms }); const c = inZone(g, a, R('Collective Effort'), 'hand'); await g.castSpell(a, c, { free: true }); await run2(g);
+      assert.equal(mine.filter((q) => q.tapped).length, want); if (n) assert.ok(big.zone === 'graveyard' && en.zone === 'graveyard'); else assert.ok([big.zone, en.zone].filter((z) => z === 'graveyard').length <= 1, 'only one mode'); }
+  });
+  await test('v1.188 Cosmos Elixir, Paralyze, Drain Life, Odric', async () => {
+    { const [g, a] = await clean158(); const ce = await onField(g, a, R('Cosmos Elixir')); a.startLife = 40; a.life = 40; lib166(g, a, bear('D1'), bear('D2')); const h = a.hand.length; const ti = ce.def.triggers.findIndex((t) => t.on.some((o) => o.event === 'endstep')); await trig162(g, ce, ti); assert.equal(a.life, 42); assert.equal(a.hand.length, h); await trig162(g, ce, ti); assert.equal(a.hand.length, h + 1, 'above 40: draw'); }
+    { const [g, a, b] = await clean158(); const x = await onField(g, b, bear('X', '3', '3')); const pz = g.makeCard(R('Paralyze'), a); pz.attachedTo = x; g.put(pz, a, 'battlefield'); x.tapped = true; for (let i = 0; i < 4; i++) await onField(g, b, R('Plains')); b.isAI = true; await trig162(g, pz, 1); assert.ok(!x.tapped, 'paid {4}');
+      x.tapped = true; await trig162(g, pz, 1); assert.ok(x.tapped, 'no mana left'); }
+    { const [g, a, b] = await clean158(); const dl = inZone(g, a, R('Drain Life'), 'hand'); const t = await onField(g, b, bear('T', '2', '2')); a.life = 30; await g.runEffects(dl.def.spell.effects, { source: dl, controller: a, targets: [[], [{ kind: 'perm', perm: t }]], x: 5 }); await run2(g); assert.equal(a.life, 32, 'capped at its toughness');
+      a.life = 30; b.life = 3; await g.runEffects(dl.def.spell.effects, { source: dl, controller: a, targets: [[], [{ kind: 'player', player: b }]], x: 5 }); assert.equal(a.life, 33, 'capped at their life'); }
+    { const [g, a] = await clean158(); const od = await onField(g, a, R('Odric, Lunarch Marshal')); const fl = await onField(g, a, bear('Fl', '1', '1', 'Creature — Bird', 'Flying')); const pl = await onField(g, a, bear('Pl')); await trig162(g, od, 0); assert.ok(g.hasKw(pl, 'flying') && g.hasKw(od, 'flying') && !g.hasKw(pl, 'lifelink')); assert.ok(fl); }
+  });
+  await test('v1.188 Sunforger: unattach it to find a red or white instant (mana value 4 or less) and cast it free', async () => {
+    const [g, a, b] = await clean158(); for (const c of [...a.battlefield]) await g.moveCard(c, 'exile'); await onField(g, a, R('Mountain')); await onField(g, a, R('Plains')); const sf = await onField(g, a, R('Sunforger')); const h = await onField(g, a, bear('H')); sf.attachedTo = h;
+    lib166(g, a, card('Big Red', 'Instant', 'Draw a card.', { colors: ['R'], cmc: 5, mana_cost: '{4}{R}' }), card('Green One', 'Instant', 'Draw a card.', { colors: ['G'], cmc: 1, mana_cost: '{G}' }), R('Lightning Bolt'), bear('Filler')); a.isAI = true; const i = sf.def.activated.findIndex((q) => q.cost.more?.some((m) => m.pay === 'unattach'));
+    assert.ok(g.canMore(a, sf, sf.def.activated[i])); const l = b.life; const ok = await g.activate(a, sf, i); await run2(g); assert.ok(ok); assert.equal(sf.attachedTo, null); assert.ok(a.graveyard.some((c) => c.def.name === 'Lightning Bolt')); assert.ok(a.library.some((c) => c.def.name === 'Big Red') && a.library.some((c) => c.def.name === 'Green One'));
+    assert.ok(!g.canMore(a, sf, sf.def.activated[i]), 'not attached: no cost to pay'); assert.ok(l >= b.life);
+  });
+  await test("v1.188 The Book of Exalted Deeds: the Angel gets an enlightened counter and you can't lose while you control it", async () => {
+    const [g, a, b] = await clean158(); const bk = await onField(g, a, R('The Book of Exalted Deeds')); const an = await onField(g, a, bear('An', '3', '3', 'Creature — Angel', 'Flying')); const i = bk.def.activated.findIndex((q) => q.effects.some((e) => e.type === 'giveCantLose'));
+    await g.runEffects(bk.def.activated[i].effects, { source: bk, controller: a, targets: [[{ kind: 'perm', perm: an }], []] }); assert.equal(an.counters.enlightened, 1); assert.ok(g.cantLoseOwn(a)); assert.ok(!g.cantLoseOwn(b)); await g.destroy(an); assert.ok(!g.cantLoseOwn(a), 'gone with the Angel');
+  });
+  await test('v1.188 Trench Gorger and Conundrum Sphinx', async () => {
+    { const [g, a] = await clean158(); lib166(g, a, R('Island'), bear('Nb'), R('Island'), R('Swamp')); a.isAI = false; over(a, { chooseCards: async (g2, q, o) => o.cards }); const tg = await onField(g, a, R('Trench Gorger')); await run2(g); assert.deepEqual([g.power(tg), g.toughness(tg)], [3, 3]); assert.equal(a.library.length, 1); }
+    { const [g, a, b] = await clean158(); lib166(g, a, bear('Same'), bear('X')); lib166(g, b, bear('Other'), bear('Y')); a.isAI = false; b.isAI = false; over(a, { chooseCreatureType: async () => 'Same' }); over(b, { chooseCreatureType: async () => 'Wrong' }); const sx = await onField(g, a, R('Conundrum Sphinx')); a.hand.splice(0); b.hand.splice(0);
+      await trig162(g, sx, 0); assert.deepEqual(a.hand.map((c) => c.def.name), ['Same']); assert.equal(b.hand.length, 0); assert.equal(b.library[0].def.name, 'Other', 'to the bottom'); }
+  });
+  await test('v1.188 Collective Voyage: everyone fetches basic lands equal to the mana paid', async () => {
+    const [g, a, b] = await clean158(); for (const c of [...a.battlefield]) await g.moveCard(c, 'exile'); for (let i = 0; i < 3; i++) await onField(g, a, R('Forest')); lib166(g, a, R('Forest'), R('Forest'), R('Forest'), R('Forest')); lib166(g, b, R('Island'), R('Island'), R('Island'), R('Island')); a.isAI = true; b.isAI = true;
+    const n0 = a.battlefield.length, m0 = b.battlefield.length; await g.runEffects(R('Collective Voyage').spell.effects, { source: null, controller: a, targets: [] }); await run2(g); assert.equal(a.battlefield.length - n0, 3, 'paid 3'); assert.equal(b.battlefield.length - m0, 3, 'everyone gets them');
+    assert.ok(a.battlefield.filter((c) => c.def.name === 'Forest' && c.tapped).length >= 3);
+  });
+  await test('v1.188 Skyship Weatherlight: exile artifacts and creatures from the library, then get a random one back', async () => {
+    const [g, a] = await clean158(); lib166(g, a, bear('C1'), card('Ar1', 'Artifact', ''), R('Island'), card('Ins', 'Instant', 'Draw a card.')); a.isAI = false; over(a, { chooseCards: async (g2, q, o) => o.cards });
+    const sw = await onField(g, a, R('Skyship Weatherlight')); await run2(g); assert.deepEqual(g.exiledWith(sw).map((c) => c.def.name).sort(), ['Ar1', 'C1']); assert.equal(a.library.length, 2);
+    a.hand.splice(0); const ab = sw.def.activated.find((q) => q.effects.some((e) => e.type === 'randomExiledToHand')); await g.runEffects(ab.effects, { source: sw, controller: a, targets: [] }); assert.equal(a.hand.length, 1); assert.equal(g.exiledWith(sw).length, 1);
+  });
+  await test('v1.188 Dev tools can fix this week\'s precon cards from the builder menus, and the card editor reads the real text', async () => {
+    const SB = await import('../js/stepbuild.js'); const DF = await import('../js/devfixes.js'); const T = (l) => { const i = DF.TEMPLATES.findIndex((t) => t.label === l); assert.ok(i >= 0, l); return i; }; const C = (l) => { const i = DF.CONDITIONS.findIndex((c) => c[0] === l); assert.ok(i >= 0, l); return i; };
+    const tr = (trigger, l, x = {}) => SB.abilityText({ kind: 'trigger', trigger, steps: [{ t: T(l), ...x }] }); const sp = (...ls) => SB.abilityText({ kind: 'spell', steps: ls.map((l) => ({ t: T(l) })) });
+    const built = [['Elixir', 'Artifact', tr('At the beginning of your end step,', 'Draw cards', { v: { n: 1 }, cond: C('your life is above your starting life total') })], ['Para', 'Enchantment — Aura', tr('At the beginning of your upkeep,', "The enchanted creature's controller may pay to untap it")],
+      ['Drain', 'Sorcery', sp('Gain life equal to the damage dealt (capped by what the target had)')], ['Odric', 'Creature — Human', tr('At the beginning of each combat,', 'Your creatures share keywords this turn')],
+      ['Sun', 'Artifact — Equipment', SB.abilityText({ kind: 'activated', cost: [{ k: 'mana', v: { m: 'RW' } }, { k: 'unattach' }], steps: [{ t: T('Search for an instant and cast it free'), v: { c: 'red or white', n: 4 } }] })],
+      ['Book', 'Artifact', SB.abilityText({ kind: 'activated', cost: [{ k: 'mana', v: { m: 'WWW' } }, { k: 'tap' }], steps: [{ t: T("Counter on an Angel, and you can't lose the game") }] })], ['Gorger', 'Creature — Beast', tr('When ~ enters,', 'Exile lands from your library; this gets that base power and toughness')],
+      ['Sphinx', 'Creature — Sphinx', tr('Whenever ~ attacks,', 'Each player names a card and reveals their top card')], ['Voyage', 'Sorcery', sp('Join forces: everyone fetches basic lands')],
+      ['Sky', 'Artifact', tr('When ~ enters,', 'Exile artifacts and creatures from your library with this')], ['Sky2', 'Artifact', SB.abilityText({ kind: 'activated', cost: [{ k: 'mana', v: { m: '4' } }, { k: 'tap' }], steps: [{ t: T('A random card exiled with this goes to your hand') }] })]];
+    for (const [n, ty, txt] of built) { assert.ok(txt, n); assert.deepEqual(unhandledOf(card(n, ty, txt.replace(/~/g, n), { power: '2', toughness: '2' })), [], `${n}: ${txt}`); }
+    for (const n of ['Cosmos Elixir', 'Paralyze', 'Drain Life', 'Odric, Lunarch Marshal', 'Sunforger', 'The Book of Exalted Deeds', 'Trench Gorger', 'Conundrum Sphinx', 'Collective Voyage', 'Skyship Weatherlight', 'Collective Effort', 'Collective Brutality']) { const c = RD.find((q) => q.name === n); setPreviewCard({ name: n, oracle_text: c.oracle_text, type_line: c.type_line }); assert.deepEqual(unhandledOf(makeDef(c)), [], `${n} (card editor)`); setPreviewCard(null); }
   });
 }
 

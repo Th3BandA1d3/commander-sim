@@ -3,7 +3,7 @@
 import { SHIPPED_FIXES, SHIPPED_CARDS } from './rulefixes.js';
 import { COUNT_RULES } from './counts.js';
 
-export const APP_VERSION = 'v1.187'; // keep in step with VERSION in sw.js
+export const APP_VERSION = 'v1.188'; // keep in step with VERSION in sw.js
 const FIXES = 'edhsim.dev.fixes.v1';
 const FOUND = 'edhsim.dev.found.v1';
 const DEV = 'edhsim.dev.on';
@@ -268,6 +268,24 @@ export const TEMPLATES = [
   T('Sacrifice the enchanted creature and move this Aura', [], () => 'Sacrifice it and attach ~ to a creature you control.'),
   T('Target player adds one mana of any colour', [], () => 'Target player adds one mana of any color.'),
   T('An opponent picks which of four graveyard cards you get back (all with a Bolas)', [], () => 'Choose up to four target cards in your graveyard. If you control a Bolas planeswalker, return those cards to your hand. Otherwise, an opponent chooses two of them. Leave the chosen cards in your graveyard and put the rest into your hand.'),
+  // v1.188
+  T('Emblem: your creatures have base power and toughness N/N', [{ name: 'n', label: 'N', type: 'number', def: 9 }], (v) => `You get an emblem with "Creatures you control have base power and toughness ${v.n}/${v.n}."`),
+  T('Damage equal to the excess to another target', [], () => '~ deals damage equal to the excess to any target other than that permanent.'),
+  T('Extra combat and main phase after your second main phase', [], () => "After the second main phase this turn, there's an additional combat phase followed by an additional main phase. At the beginning of that combat, untap all creatures that attacked this turn."),
+  T('Copy your next loyalty ability this turn', [], () => 'Copy the next loyalty ability you activate this turn when you activate it.'),
+  T('Turn a creature into a Treasure', [], () => 'Target creature becomes a Treasure artifact with "{T}, Sacrifice this artifact: Add one mana of any color" and loses all other card types and abilities.'),
+  T('Poison a player up to nine counters', [], () => 'If target player has fewer than nine poison counters, they get a number of poison counters equal to the difference.'),
+  // v1.188 precon cards
+  T('The enchanted creature\'s controller may pay to untap it', [{ name: 'n', label: 'Pay', type: 'number', def: 4 }], (v) => `That player may pay {${v.n}}. If the player does, untap the creature.`),
+  T('Gain life equal to the damage dealt (capped by what the target had)', [], () => "You gain life equal to the damage dealt, but not more life than the player's life total before the damage was dealt, the planeswalker's loyalty before the damage was dealt, or the creature's toughness."),
+  T('Your creatures share keywords this turn', [], () => 'Creatures you control gain first strike until end of turn if a creature you control has first strike. The same is true for flying, deathtouch, double strike, haste, hexproof, indestructible, lifelink, menace, reach, skulk, trample, and vigilance.'),
+  T('Search for an instant and cast it free', [{ name: 'c', label: 'Colour', type: 'select', options: ['red or white', 'blue', 'black', 'red', 'white', 'green'] }, { name: 'n', label: 'Mana value at most', type: 'number', def: 4 }], (v) => `Search your library for a ${v.c} instant card with mana value ${v.n} or less and cast that card without paying its mana cost.`),
+  T("Counter on an Angel, and you can't lose the game", [], () => 'Put an enlightened counter on target Angel. It gains "You can\'t lose the game and your opponents can\'t win the game."'),
+  T('Exile lands from your library; this gets that base power and toughness', [], () => 'You may search your library for any number of land cards, exile them, then shuffle. If you do, ~ has base power and base toughness each equal to the number of cards exiled this way.'),
+  T('Each player names a card and reveals their top card', [], () => "Each player chooses a card name. Then each player reveals the top card of their library. If the card a player revealed has the name they chose, that player puts it into their hand. If it doesn't, that player puts it on the bottom of their library."),
+  T('Join forces: everyone fetches basic lands', [], () => 'Join forces — Starting with you, each player may pay any amount of mana. Each player searches their library for up to X basic land cards, where X is the total amount of mana paid this way, puts them onto the battlefield tapped, then shuffles.'),
+  T('Exile artifacts and creatures from your library with this', [], () => 'Search your library for any number of artifact and/or creature cards, exile them, then shuffle.'),
+  T('A random card exiled with this goes to your hand', [], () => "Choose a card at random that was exiled with ~. Put that card into its owner's hand."),
   T('Ignore this text (do nothing)', [], () => ''),
 ];
 // Openings for whole abilities ("paragraph" fixes). The effect sentence goes after the comma.
@@ -284,7 +302,9 @@ export const TRIGGERS = ['When ~ enters,', 'When ~ dies,', 'When ~ leaves the ba
   // v1.86
   'Whenever an opponent draws a card,', 'Whenever ~ attacks or becomes the target of a spell,', 'Whenever you create or sacrifice a token,', 'Whenever a creature you control deals combat damage to a player,', 'Whenever a nontoken creature you control enters,', 'When ~ becomes the target of a spell,', 'Whenever ~ evolves,',
   // v1.187
-  'Whenever a creature you control deals combat damage to a player or battle,', 'Whenever you cast a Bolas planeswalker spell,', 'Whenever enchanted creature deals combat damage to a player,'];
+  'Whenever a creature you control deals combat damage to a player or battle,', 'Whenever you cast a Bolas planeswalker spell,', 'Whenever enchanted creature deals combat damage to a player,',
+  // v1.188
+  'Whenever a creature or planeswalker an opponent controls is dealt excess noncombat damage,'];
 // "Only if …" conditions (the effect happens only when true).
 export const CONDITIONS = [
   ['you control your commander', 'you control your commander'],
@@ -315,6 +335,7 @@ export const CONDITIONS = [
   ['it doesn\'t share a name with your creatures (Guardian Project)', "it doesn't have the same name as another creature you control or a creature card in your graveyard"],
   // v1.187: Omnath, Locus of Creation
   ['it\'s the second time this ability resolved this turn', "it's the second time"],
+  ['your life is above your starting life total', 'your life total is greater than your starting life total'],
   ['it\'s the third time this ability resolved this turn', "it's the third time"],
   ['this card has N or more counters of a kind', (v) => `~ has ${word(v.n)} or more ${v.k} counters on it`, [{ ...N, def: 7 }, { name: 'k', label: 'Counter', type: 'select', options: ['quest', 'charge', 'time', 'lore'] }]],
 ];
@@ -339,7 +360,7 @@ export const STATICS = [
   T('Your creatures have a keyword', [{ name: 'k', label: 'Keyword', type: 'select', options: ['flying', 'trample', 'haste', 'lifelink', 'deathtouch', 'vigilance', 'menace', 'hexproof', 'indestructible'] }], (v) => `Creatures you control have ${v.k}.`),
   T('Keyword on this card', [{ name: 'k', label: 'Keyword', type: 'select', options: ['Flying', 'Trample', 'Haste', 'Lifelink', 'Deathtouch', 'Vigilance', 'Menace', 'Hexproof', 'Indestructible', 'Reach', 'First strike', 'Double strike', 'Defender'] }], (v) => `${v.k}`),
   T('Cost reduction', [{ name: 'ty', label: 'Spells', type: 'select', options: ['Creature', 'Artifact', 'Enchantment', 'Instant and sorcery', 'Noncreature', 'Dragon', 'Elf', 'Zombie', 'Angel'] }, { name: 'n', label: 'Less', type: 'number', def: 1 }], (v) => `${v.ty} spells you cast cost {${v.n}} less to cast.`),
-  T('Tax opponents\' spells', [{ name: 'ty', label: 'Spells', type: 'select', options: ['Noncreature', 'Creature', 'Instant and sorcery'] }, { name: 'n', label: 'More', type: 'number', def: 1 }], (v) => `${v.ty} spells your opponents cast cost {${v.n}} more to cast.`),
+  T('Tax opponents\' spells', [{ name: 'ty', label: 'Spells', type: 'select', options: ['Noncreature', 'Creature', 'Instant and sorcery'] }, { name: 'n', label: 'More', type: 'number', def: 1 }, { name: 'mv', label: 'Only mana value at least (0 = all)', type: 'number', def: 0 }], (v) => `${v.ty} spells your opponents cast${+v.mv ? ` with mana value ${v.mv} or greater` : ''} cost {${v.n}} more to cast.`), // v1.188: mana value limit (Reidane)
   T('Extra land each turn', [], () => 'You may play an additional land on each of your turns.'),
   T('Can\'t be blocked', [], () => "~ can't be blocked."),
   T('Can\'t be blocked by small creatures', [{ name: 'n', label: 'Power or less', type: 'number', def: 2 }], (v) => `~ can't be blocked by creatures with power ${v.n} or less.`),
@@ -380,6 +401,15 @@ export const STATICS = [
   T('Sneak', [{ name: 'm', label: 'Cost, such as {1}{U}', type: 'text', def: '{1}{U}' }], (v) => `Sneak ${v.m}`),
   // v1.187
   T('Not a creature until your graveyard has N cards', [{ name: 'n', label: 'Cards', type: 'number', def: 8 }], (v) => `As long as there are fewer than ${word(v.n)} cards in your graveyard, ~ isn't a creature.`),
+  // v1.188
+  T("Raise small noncombat damage from a colour's sources to this card's power", [{ name: 'c', label: 'Colour', type: 'select', options: ['red', 'white', 'blue', 'black', 'green'] }], (v) => `If a ${v.c} source you control would deal an amount of noncombat damage less than ~'s power to an opponent, that source deals damage equal to ~'s power instead.`),
+  T("Opponents' snow lands enter tapped", [], () => 'Snow lands your opponents control enter tapped.'),
+  T("Prevent 1 damage from opponents' sources to you and your permanents", [{ name: 'n', label: 'Prevent', type: 'number', def: 1 }], (v) => `If a source an opponent controls would deal damage to you or a permanent you control, prevent ${v.n} of that damage.`),
+  T('Ward-like tax for you and your other permanents', [{ name: 'n', label: 'Pay', type: 'number', def: 1 }], (v) => `Whenever you or another permanent you control becomes the target of a spell or ability an opponent controls, counter that spell or ability unless its controller pays {${v.n}}.`),
+  T('Equipment bonus only for a legendary creature', [{ name: 'p', label: 'Power bonus', type: 'number', def: 3 }], (v) => `Equipped creature gets +${v.p}/+0 as long as it's legendary.`),
+  T('The enchanted planeswalker gains a loyalty ability', [{ name: 'c', label: 'Loyalty cost (e.g. -8)', type: 'text', def: '-8' }, { name: 't', label: 'Ability', type: 'text', def: 'Put all creature cards from all graveyards onto the battlefield under your control.' }], (v) => `Enchanted planeswalker has "[${v.c}]: ${v.t}"`),
+  T('A creature that damages the enchanted planeswalker is destroyed', [], () => 'Whenever a creature deals damage to enchanted planeswalker, destroy that creature.'),
+  T('Compleated', [], () => 'Compleated'),
   T('Partner with a named group (Partner—…)', [{ name: 'n', label: 'Group', type: 'text', def: 'Father & son' }], (v) => `Partner—${v.n}`),
 ];
 // Activated abilities: cost parts.

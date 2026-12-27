@@ -750,6 +750,19 @@ Art: TheBandAide made the 24 pictures in ChatBox (prompts in the Claude Doc "MMP
 - New activation costs: "Discard a <type> card", "Reveal a <colour> card in your hand", "Return two <type>s you control".
 - Tests: tests/tokens.mjs "v1.156".
 
+## v1.188: the rest of the Kratos (#27) and Nicol Bolas (#44) checks, and precon cards
+- Reidane / Valkmira: `oppEnterTapped` 'snow land'; `costTax.minMv`; dmgRule `by: 'opp'`, `to: 'youPerms'`; targetTax "you or another permanent".
+- The Capitoline Triad: cost piece `exileGyMv` (total mana value); emblem `basePT` (read in the base P/T code after `basePTFixed`).
+- Toralf: `excessDealt` now carries `combat`; target spec `notSubject`. "Equipped creature gets +N/+0 as long as it's legendary" is rewritten to the "as long as" form.
+- World at War: `afterMain2Combat` sets `game.afterMain2`; runPhase('main2') turns it into an extra combat + main; `untapAttackedNext` untaps this turn's attackers at the start of that combat.
+- Jaya's Phoenix: player field `copyLoyNext` (saved), used in `loyalty()` beside Rings of Brighthearth's copies.
+- Liliana's Talent: static `pwGrantAttached` (read by `loyaltyOf`); new event `pwDealtDamage` (victim = the source); effect `destroyVictim`.
+- Compleated (702.150): keyword; `flags.compLife` = {P} paid with life, kept from the stack; 2 fewer loyalty each. Vraska: `becomeTreasure` (`flags.treasured`, swapped in syncChanged), `poisonUpTo`.
+- Ojer Axonil: dmgRule op `raiseToPow`; condition `colorDmg` (Temple of Power).
+- Precon cards: Collective Effort/Brutality (escalate costs that aren't mana, paid when the modes are chosen), Cosmos Elixir, Paralyze (`payUntapHost`), Drain Life (`drainGain`), Odric (`shareKws`), Sunforger (cost `unattach`, `tutorCastFree`), The Book of Exalted Deeds (`giveCantLose`, `flags.cantLose`), Trench Gorger (`gorger`), Conundrum Sphinx (`sphinxGuess`), Collective Voyage (`eachPlayerRamp`), Skyship Weatherlight (`stashExile`, `randomExiledToHand`).
+- Dev tools: the builder can make every one of them (tests/tokens.mjs "v1.188 Dev tools can fix …").
+- Known gaps: Sunforger exiles the instant before casting it (if it can't be cast it stays in exile); the escalate creatures/cards are chosen as the modes are chosen.
+
 ## v1.187: weekly check — 20 cards from the old deck checks (#14, #15, #27, #37, #43, #44)
 - Triggers: "combat damage to a player or battle" for any creature group (`orBattle`, like `orPw`); "when you cast a <type> planeswalker spell, exile ~ from your graveyard…" (`fromGy`); "if it's the second/third time" (`resolvedNth`).
 - Pump `dur: 'always'` (temp entry with `until: 'always'`) — only for the exact sentence "Creatures you control gain indestructible." (Chance for Glory). `loseKw` with `allCreatures`.
