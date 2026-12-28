@@ -115,7 +115,7 @@ export function openLab({ phones = 2, ais = 0, auto = true, real = false, start 
     lab.phones.push({ i, frame, name: LAB_NAMES[i], store: memStorage(seedFor(i, localStorage)), session: memStorage(), peers: new Set(), lag: 0, offline: false, auto: i > 0 && auto });
   }
   const url = new URL('./', document.baseURI).pathname;
-  for (const p of lab.phones) { p.frame.src = url; el.querySelector('.olab-stage').append(p.frame); }
+  for (const p of lab.phones) { p.frame.src = `${url}?lab=${p.i + 1}`; /* its own address: Safari can refuse a frame with the same address as the page around it */ el.querySelector('.olab-stage').append(p.frame); }
   document.body.append(el);
   el.querySelector('.olab-x').onclick = () => { if (!lab.phones.some((p) => view(p)?.game && !view(p).game.over) || confirm('Close the lab? The test game will be lost.')) closeLab(); };
   el.querySelector('.olab-tabs').onclick = (e) => { const b = e.target.closest('[data-p]'); if (b) { lab.cur = +b.dataset.p; draw(); } };

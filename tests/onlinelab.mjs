@@ -29,4 +29,10 @@ await test('the autopilot answers every question a guest can be asked, and gives
   for (const m of JSON.parse(asks.replace(/'/g, '"'))) assert.equal(typeof hu[m], 'function', m); assert.notEqual(hu.mainAction, H.prototype.mainAction); manual(hu); assert.equal(hu.mainAction(), 'me'); assert.deepEqual(Object.keys(hu), []);
 });
 await test('phones are set up before any app code, and visits are not counted', () => { const i = src('index.html'); assert.ok(i.indexOf('__onlineLab.boot') > 0 && i.indexOf('__onlineLab.boot') < i.indexOf('localStorage')); assert.ok(src('js/stats.js').includes('__labPhone')); assert.ok(src('sw.js').includes('js/ui/onlinelab.js')); assert.ok(!/undefined|NaN/.test(labPageHtml())); });
+await test('v1.198: the Dev menu connects the lab page, and every button on it does something', async () => {
+  const dev = src('js/ui/devui.js'); assert.match(dev, /state\.tab === 'online'\) wireLabPage\(app, render\)/); assert.ok(dev.indexOf('wireLabPage(app, render)') > dev.indexOf("screen('Dev'"), 'after the page is drawn');
+  const { wireLabPage } = await import('../js/ui/onlinelab.js'); const btns = () => [...labPageHtml().matchAll(/data-lab="(\w+)"(?: data-v="(\w+)")? class="([^"]*)"|data-lab="(\w+)"/g)].map((m) => ({ dataset: { lab: m[1] || m[4], v: m[2] }, on: m[3] === 'on' }));
+  let draws = 0; const page = () => { const bs = btns(); wireLabPage({ querySelectorAll: () => bs }, () => { draws++; }); return bs; }; let bs = page(); assert.ok(bs.length >= 11 && bs.every((b) => typeof b.onclick === 'function'));
+  const pick = (k, v) => { page().find((b) => b.dataset.lab === k && b.dataset.v === v).onclick(); return page().find((b) => b.dataset.lab === k && b.dataset.v === v).on; }; for (const [k, v] of [['phones', '3'], ['ais', '1'], ['auto', 'false'], ['real', 'true'], ['phones', '2'], ['real', 'false']]) assert.ok(pick(k, v), `${k} ${v}`); assert.equal(draws, 6); void bs;
+});
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
