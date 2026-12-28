@@ -1,6 +1,7 @@
 // Turns Scryfall card data into a simulator card definition, and parses Oracle text into
 // automated effects. Anything the parser does not understand is kept as "unhandled" text,
 // which the game shows to the player so they can resolve it with the manual tools.
+import { MELDS } from './data/meld.js'; // v1.198
 import { fixFor, cardOverride } from './devfixes.js';
 import { wordToNum } from './util.js';
 import { countable, filterOk, singular, isSubtype } from './counts.js';
@@ -7099,6 +7100,7 @@ function parseStatic(l) {
   // ---- v1.174 (fixer B, part 1) ---- casting, activating, drawing, attacking and blocking limits
   if (/^spells with the chosen name can't be cast$/.test(l)) return { kind: 'castBan', who: 'all', named: true }; // Meddling Mage, Nevermore
   if (/^your opponents can't cast spells with the same name as the exiled card$/.test(l)) return { kind: 'castBan', who: 'opps', linked: true }; // Ixalan's Binding
+  if ((m = /^your opponents can't cast spells with mana value (\d+) or (less|greater)$/.exec(l))) return { kind: 'castBan', who: 'opps', [m[2] === 'less' ? 'mvMax' : 'mvMin']: +m[1] }; // v1.198: Brisela
   if (/^your opponents can't cast spells of the chosen color$/.test(l)) return { kind: 'castBan', who: 'opps', color: true }; // Iona
   if (/^players can't cast spells of the chosen type$/.test(l)) return { kind: 'castBan', who: 'all', chosenType: true }; // Archon of Valor's Reach
   if (/^your opponents can't cast spells from anywhere other than their hands$/.test(l)) return { kind: 'castBan', who: 'opps', notHand: true }; // Drannith Magistrate
@@ -8045,7 +8047,7 @@ rule(/^it connives x, where x is the amount of damage it dealt to that player$/,
 rule(/^target player returns a creature card from their graveyard to their hand$/, () => ({ type: 'theyRegrow', target: { playersOnly: true, count: 1, types: [] } })); // Obscura Confluence
 rule(/^put a \+1\/\+1 counter on it if the exiled card's mana value is (\d+) or greater$/, (m) => ({ type: 'counters', n: 'a', onCreated: true, cond: { k: 'exiledMv', min: +m[1] } })); // Summoner's Sending
 rule(/^move any number of \+1\/\+1 counters from other permanents you control onto ~$/, () => ({ type: 'gatherPlus' })); // Aetherborn Marauder
-rule(/^~ deals damage to target spell's controller equal to that spell's mana value$/, () => ({ type: 'spellBite', target: { spell: true, types: [], count: 1 } })); // Refuse
+rule(/^~ deals damage to target spell's controller equal to that spell's mana value$/, () => ({ type: 'spellBite', target: { orSpell: true, types: [], controller: null, count: 1 } /* v1.198: it could never be cast before */ })); // Refuse
 rule(/^goad up to one target creature you don't control and put a \+1\/\+1 counter on ~$/, () => [{ type: 'goad', target: { types: ['creature'], controller: 'opponent', count: 1, upTo: true } }, { type: 'counters', n: 'a', who: 'self' }]); // Renegade Silent
 rule(/^nonland permanents your opponents control lose indestructible until end of turn$/, () => ({ type: 'loseKwOpp', what: 'nonland', kws: ['indestructible'] })); // Exterminatus
 rule(/^another target creature you control can't be blocked this turn except by ([a-z]+)s$/, (m) => (isSubtype(m[1]) ? { type: 'pump', p: '+0', t: '+0', keywords: [`evadeExcept:${m[1]}`], target: { types: ['creature'], controller: 'you', count: 1, upTo: false, other: true } } : null)); // Departed Deckhand
@@ -8075,4 +8077,20 @@ WHOLE.push(
   [/^choose a colou?r\. ~ deals x damage to each creature of the chosen colou?r\.?$/i, () => [{ type: 'colorSweep', n: 'x' }]], // Sudden Demise
   [/^choose odd or even\. exile each creature with mana value of the chosen quality\.?$/i, () => [{ type: 'parityExile' }]], // Extinction Event
   [/^untap all creatures you control\. if it's a combat phase, you may end the combat phase\.?$/i, () => [{ type: 'untapAll', types: 'creatures' }, { type: 'endCombat', may: true }]], // Merciful Mandate
+);
+
+// ---- v1.198 ---- the last cards of five precons
+// Meld (701.37): read only when the game knows the card they become and can play all of it.
+const meldOk = new Map();
+export function meldResult(name) { const sf = MELDS[String(name).toLowerCase()]; return sf ? makeDef({ ...sf, layout: 'normal', mana_cost: '', cmc: 0, color_identity: [], keywords: [], legalities: {}, oracle_id: `meld:${sf.name}` }) : null; }
+const canMeld = (name) => { if (!meldOk.has(name)) { meldOk.set(name, false); const d = meldResult(name); meldOk.set(name, !!d && !unhandledOf(d).length); } return meldOk.get(name); };
+rule(/^creatures your opponents control block this turn if able, and you choose how those creatures block$/, () => ({ type: 'hordeBlocks' })); // Brutal Hordechief
+rule(/^(?:you may )?have ~ become a copy of that card, except its name is ~, it's legendary in addition to its other types, and it has hexproof and this ability$/, () => ({ type: 'lazavCopy' })); // Lazav, Dimir Mastermind
+rule(/^(?:you may )?cast a creature spell from that player's graveyard this turn, and you may spend mana as though it were mana of any colou?r to cast that spell$/, () => ({ type: 'gyPass' })); // Whispersteel Dagger
+rule(/^redistribute any number of players' life totals$/, () => ({ type: 'shareLife' })); // Reverse the Sands
+WHOLE.push(
+  [/^if you both own and control ~ and a creature named ([^.]+?), exile them, then meld them into ([^.]+)\.?$/i, (m) => (canMeld(m[2].toLowerCase()) ? [{ type: 'meld', other: m[1].toLowerCase(), into: m[2].toLowerCase() }] : null)], // Gisela and Bruna
+  [/^that player chooses target player who controls more creatures than they do and is their opponent\. the first player may reveal cards from the top of their library until they reveal a creature card\. if the first player does, that player puts that card onto the battlefield and all other cards revealed this way into their graveyard\.?$/i, () => [{ type: 'oathDruids' }]], // Oath of Druids
+  [/^exile (target|each) card that's an instant or sorcery from your graveyard\. for each card exiled this way, copy it, and you may cast the copy without paying its mana cost\. exile ~\.?$/i, (m) => [{ type: 'mastery', all: m[1].toLowerCase() === 'each' }, { type: 'exileSelfNow' }]], // Mizzix's Mastery
+  [/^gain control of target spell\. you may choose new targets for it\.?$/i, () => [{ type: 'takeSpell', target: { orSpell: true, types: [], controller: null, count: 1 } }]], // Aethersnatch
 );

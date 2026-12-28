@@ -29,4 +29,9 @@ test('v1.193: links keep every letter of the text, stay safe, and open the right
   assert.equal(plain(linkType('Legendary Creature — Elf Time Lord')), 'Legendary Creature — Elf Time Lord'); assert.deepEqual([...linkType('Legendary Creature — Elf Time Lord').matchAll(/data-word="([^"]+)"/g)].map((m) => m[1]), ['Elf', 'Time Lord']);
   assert.ok(linkType('Artifact — Equipment').includes('data-word="Equipment"')); assert.equal(linkType('Basic Land — Forest'), 'Basic Land — Forest'); assert.equal(linkType('Sorcery'), 'Sorcery'); assert.equal(linkType(undefined), '');
 });
+test('v1.198: color names: every pair and trio once, found by letters or colors in any order', () => {
+  const c = D.filter((e) => e.cols); const key = (e) => [...e.cols].sort().join(''); assert.equal(c.length, 31); assert.equal(new Set(c.map(key)).size, 31, 'all 31 mixes'); for (const [k, n] of [[1, 5], [2, 10], [3, 10], [4, 5], [5, 1]]) assert.equal(c.filter((e) => e.cols.length === k).length, n);
+  for (const [q, n] of [['Naya', 'Naya'], ['wubrg', 'WUBRG'], ['uw', 'Azorius'], ['wu', 'Azorius'], ['blue white', 'Azorius'], ['black red', 'Rakdos'], ['green white red', 'Naya'], ['bug', 'Sultai'], ['rug', 'Temur'], ['prismari', 'Izzet'], ['obscura', 'Esper'], ['five color', 'WUBRG'], ['graul', 'Gruul'], ['wedge', 'Wedge'], ['black', 'Black']]) assert.equal(first(q), n, q);
+  assert.deepEqual(searchDictionary('', { kind: 'color' }).hits.slice(0, 6).map((e) => e.n), ['White', 'Blue', 'Black', 'Red', 'Green', 'Azorius']); assert.match(D.find((e) => e.n === 'Naya').t, /^\{R\}\{G\}\{W\} Red, green and white\./); assert.deepEqual(on('Destroy target black creature.'), []);
+});
 console.log(`\n${pass} passed, ${fail} failed`); if (fail) process.exit(1);

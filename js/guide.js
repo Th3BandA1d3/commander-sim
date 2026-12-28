@@ -217,7 +217,7 @@ export const GUIDE = [
   {
     id: 'menu', icon: '☰', title: 'The ☰ menu in a game', tags: 'menu tools dictionary symbols undo log speed unstick concede leave',
     html: `<p>Tap <b>☰</b> at the top left of any game.</p><ul>
-      <li><b>📖 Dictionary:</b> look up any word: turn steps, keywords, counters, tokens and creature types. <b>In this game</b> explains the words on the cards you can see. Spelling doesn't have to be perfect.</li>
+      <li><b>📖 Dictionary:</b> look up any word: turn steps, color names like Naya and WUBRG, keywords, counters, tokens and creature types. <b>In this game</b> explains the words on the cards you can see. Spelling doesn't have to be perfect.</li>
       <li><b>🔣 Symbols:</b> what the glow, the letters and the small icons on the table mean.</li>
       <li><b>↶ Undo</b> and <b>📜 Game log:</b> take back a move, or read everything that has happened.</li>
       <li><b>🧰 Tools:</b> do something by hand, such as draw a card, make a token or search your library.</li>

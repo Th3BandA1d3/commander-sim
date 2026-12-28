@@ -13,7 +13,7 @@ export function openDictionary({ cards = null, query = '', over = false } = {}) 
   const tabs = [...(here.length ? [['here', 'In this game']] : []), ['all', 'All'], ...KINDS.map(([k, many]) => [k, many])];
   let tab = here.length ? 'here' : 'all'; let shown = PAGE;
   const s = sheet(`<div class="dict"><h3>📖 Dictionary</h3>
-    <input type="search" class="gsearch" placeholder="Search: upkeep, scry, poison, Elf…" aria-label="Search the dictionary" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+    <input type="search" class="gsearch" placeholder="Search: upkeep, scry, Naya, Elf…" aria-label="Search the dictionary" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
     <div class="gchips" role="tablist">${tabs.map(([k, t]) => `<button class="chip" role="tab" data-tab="${k}">${t}</button>`).join('')}</div>
     <p class="hint" data-info aria-live="polite"></p><dl class="gloss dictlist"></dl><button class="btn ghost" data-more hidden>Show more</button></div>`, { tall: true });
   s.el.classList.add('dictsheet'); if (over) s.el.parentElement.classList.add('over');
@@ -25,7 +25,7 @@ export function openDictionary({ cards = null, query = '', over = false } = {}) 
     if (q && kind && (!r.hits.length || r.near)) { const all = searchDictionary(q); if (all.hits.length) { r = all; wide = true; } }
     const { hits, near } = r;
     s.el.querySelectorAll('[data-tab]').forEach((b) => { const on = b.dataset.tab === (q && wide ? 'all' : tab); b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
-    $('[data-info]').textContent = !hits.length ? 'Nothing matches that. Try a shorter word.' : near ? 'No exact match. Did you mean:' : q ? `${hits.length} ${hits.length === 1 ? 'match' : 'matches'}` : tab === 'here' ? 'Words on the cards you can see right now.' : tab === 'step' ? 'A turn, in order.' : `${hits.length} words`;
+    $('[data-info]').textContent = !hits.length ? 'Nothing matches that. Try a shorter word.' : near ? 'No exact match. Did you mean:' : q ? `${hits.length} ${hits.length === 1 ? 'match' : 'matches'}` : tab === 'here' ? 'Words on the cards you can see right now.' : tab === 'step' ? 'A turn, in order.' : tab === 'color' ? 'What players call each mix of colors.' : `${hits.length} words`;
     $('.dictlist').innerHTML = hits.slice(0, shown).map(entry).join('');
     $('[data-more]').hidden = hits.length <= shown;
   };

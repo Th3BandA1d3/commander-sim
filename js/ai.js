@@ -101,6 +101,11 @@ export class AIController {
           v += (theirs / Math.max(1, opps.length)) * 1.2 - mine * 1.3 - 2;
           break;
         }
+        // ---- v1.198 ----
+        case 'hordeBlocks': { const at = me.battlefield.filter((p) => g.isCreature(p) && g.canAttack(p)); const foes = opps.flatMap((o) => o.battlefield.filter((p) => g.isCreature(p) && !p.tapped)); v += g.activePlayer() === me && g.phase === 'main1' && at.length > 1 && foes.length && g.horde?.turn !== g.turn ? Math.min(8, sum(at, (p) => g.power(p)) * 0.5) : -9; break; }
+        case 'shareLife': { const top = Math.max(...g.alive.map((q) => q.life)); v += (top - me.life) * 0.35 - 2; break; }
+        case 'mastery': { const cs = me.graveyard.filter((c) => c !== source && (c.def.types.includes('instant') || c.def.types.includes('sorcery')) && g.canCastFree179(me, c)).map((c) => c.def.cmc || 0).sort((a, b) => b - a); v += cs.length ? (e.all ? sum(cs, (n2) => n2) : cs[0]) * 1.3 - 1 : -20; break; }
+        case 'takeSpell': v -= 20; break; // only in response (see respond)
         // ---- v1.197 ----
         case 'radTo': v += e.who === 'you' ? -n * 0.7 : e.who === 'each' ? n * 0.4 * (opps.length - 1) : n * 0.6 * (e.who === 'eachOpponent' ? opps.length : 1); break;
         case 'radClear': v += me.rad ? me.rad * 0.7 : -6; break;
@@ -231,7 +236,7 @@ export class AIController {
     if (e?.type !== 'untap' || !e.target) return false; const d = source?.def || {}; const key = JSON.stringify(e.target);
     return [d.spell, ...(d.triggers || []), ...(d.activated || [])].some((x) => (x?.effects || []).some((q, i, all) => q.type === 'untap' && JSON.stringify(q.target) === key && all[i + 1]?.type === 'gainControl' && all[i + 1].onPrev && !all[i + 1].toThat));
   }
-  isNegative(e) { return (e.type === 'addCounter' && e.kind === 'bribery') || ['gainControl' /* v1.195 */, 'landSwap', 'spellBite', 'goad' /* v1.197 */, 'tapLandsOf', 'tapAllOf', 'exileWithAuras', 'tuck', 'attachedFights', 'attachedBite', 'eitherPump', 'commit', 'grind', 'spiral', 'slaughter', 'bounceAny', 'bounceOf', 'settle', 'markTarget', 'oppDragon', 'damage', 'destroy', 'exile', 'bounce', 'tap', 'loseLife', 'discard', 'mill', 'edict', 'fight', 'bite', 'counter', 'exileWholeGy', 'subjectDealsAmount', 'subjectDealsPower', 'setColor', 'lookHand', 'manaShort', 'loseKw', 'skipNextUntap', 'lookTopOf', 'forceAttack', 'millHalf', 'buryFromLib', 'drawOrMillDamage'].includes(e.type) || (e.type === 'aura' && e.negative) || (e.type === 'pump' && (String(e.p).startsWith('-'))) || (e.type === 'counters' && e.kind === 'm1m1'); }
+  isNegative(e) { return (e.type === 'addCounter' && e.kind === 'bribery') || ['gainControl' /* v1.195 */, 'landSwap', 'spellBite', 'takeSpell', 'goad' /* v1.197 */, 'tapLandsOf', 'tapAllOf', 'exileWithAuras', 'tuck', 'attachedFights', 'attachedBite', 'eitherPump', 'commit', 'grind', 'spiral', 'slaughter', 'bounceAny', 'bounceOf', 'settle', 'markTarget', 'oppDragon', 'damage', 'destroy', 'exile', 'bounce', 'tap', 'loseLife', 'discard', 'mill', 'edict', 'fight', 'bite', 'counter', 'exileWholeGy', 'subjectDealsAmount', 'subjectDealsPower', 'setColor', 'lookHand', 'manaShort', 'loseKw', 'skipNextUntap', 'lookTopOf', 'forceAttack', 'millHalf', 'buryFromLib', 'drawOrMillDamage'].includes(e.type) || (e.type === 'aura' && e.negative) || (e.type === 'pump' && (String(e.p).startsWith('-'))) || (e.type === 'counters' && e.kind === 'm1m1'); }
 
   bestTargetScore(g, me, e, source) {
     const cands = g.legalTargets(e.target, me, source);
@@ -655,6 +660,8 @@ export class AIController {
     if (top.controller === pl) return { type: 'pass' };
     const counters = acts.filter((a) => (a.type === 'cast' && castDef(a).spell?.effects.some((e) => e.type === 'counter' && g.counterMatches(e, top, pl)))
       || (a.type === 'activate' && (a.perm.def.activated[a.index]?.effects || []).some((e) => e.type === 'counter' && g.counterMatches(e, top, pl))));
+    // v1.198: Aethersnatch takes a big spell; Refuse burns whoever cast one.
+    if (!counters.length && top.kind === 'spell') { const mv = top.card.def.cmc || 0; const has = (ty) => acts.find((a) => a.type === 'cast' && castDef(a).spell?.effects.some((e) => e.type === ty)); const take = mv >= 4 && has('takeSpell'); const burn = (mv >= 5 || mv >= top.controller.life) && has('spellBite'); if (take || burn) return take || burn; }
     if (!counters.length) return { type: 'pass' };
     const d = top.card.def;
     let danger = this.defValue(g, d) + d.cmc * 0.5;

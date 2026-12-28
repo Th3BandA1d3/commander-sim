@@ -6,7 +6,7 @@ import { KEYWORDS } from './data/keywords.js';
 import { CREATURE_TYPES } from './data/creaturetypes.js';
 import { CREATURE_TYPES as OFFICIAL } from './data/creature-types.js'; // the names you can pick when a card says "choose a creature type"
 
-export const KINDS = [['step', 'Turn steps', 'Turn step'], ['keyword', 'Keywords', 'Keyword'], ['counter', 'Counters', 'Counter'], ['token', 'Tokens', 'Token'], ['word', 'Game words', 'Game word'], ['type', 'Creature types', 'Creature type']];
+export const KINDS = [['step', 'Turn steps', 'Turn step'], ['color', 'Color names', 'Color name'], ['keyword', 'Keywords', 'Keyword'], ['counter', 'Counters', 'Counter'], ['token', 'Tokens', 'Token'], ['word', 'Game words', 'Game word'], ['type', 'Creature types', 'Creature type']];
 
 const STEPS = [
   ['Untap step', 'The very first thing in your turn. All your tapped cards stand back up. Nobody can cast anything here.', 'beginning phase'],
@@ -56,6 +56,55 @@ const WORDS = [
   ['Lord', 'Players\' name for a creature that makes your other creatures of its type stronger.', 'tribal kindred'],
   ['Indestructible vs. toughness 0', 'Indestructible stops damage and "destroy". It doesn\'t stop sacrifice, exile, or a creature having 0 toughness.', ''],
 ];
+// v1.198: what players call color combinations. [name, colors, where it's from, how decks in it tend to play, other names]
+const COLOR_NAMES = [
+  ['White', 'W', '', 'Small creatures that work as a team, life gain, exiling threats and wiping the board. Its lands are Plains.', 'mono-white mono white plains'],
+  ['Blue', 'U', '', 'Drawing cards, countering spells, flying and copying things. Its lands are Islands.', 'mono-blue mono blue island'],
+  ['Black', 'B', '', 'Killing creatures, using the graveyard, and paying life or sacrificing for power. Its lands are Swamps.', 'mono-black mono black swamp'],
+  ['Red', 'R', '', 'Fast attacks, direct damage and a bit of chaos. Its lands are Mountains.', 'mono-red mono red mountain'],
+  ['Green', 'G', '', 'Big creatures and extra lands and mana. Its lands are Forests.', 'mono-green mono green forest'],
+  ['Azorius', 'WU', 'A guild from Ravnica.', 'Slows everyone down with counterspells, board wipes and flyers.', ''],
+  ['Dimir', 'UB', 'A guild from Ravnica.', 'Sneaky: hard-to-block creatures, milling libraries and using opponents\' cards.', ''],
+  ['Rakdos', 'BR', 'A guild from Ravnica.', 'Damage, destruction and sacrificing your own creatures for profit.', ''],
+  ['Gruul', 'RG', 'A guild from Ravnica.', 'Big creatures that attack early and often.', ''],
+  ['Selesnya', 'GW', 'A guild from Ravnica.', 'Lots of creatures and tokens that make each other bigger.', ''],
+  ['Orzhov', 'WB', 'A guild from Ravnica.', 'Drains life a little at a time and brings creatures back.', 'silverquill'],
+  ['Izzet', 'UR', 'A guild from Ravnica.', 'Casts lots of instants and sorceries, and copies them.', 'prismari'],
+  ['Golgari', 'BG', 'A guild from Ravnica.', 'Treats the graveyard as a second hand.', 'witherbloom'],
+  ['Boros', 'RW', 'A guild from Ravnica.', 'Attacks with everything, often with Equipment.', 'lorehold'],
+  ['Simic', 'GU', 'A guild from Ravnica.', 'Extra lands, card draw and +1/+1 counters.', 'quandrix'],
+  ['Bant', 'GWU', 'A shard from Alara.', 'Protects a few strong creatures and builds up value.', 'brokers'],
+  ['Esper', 'WUB', 'A shard from Alara.', 'Control, artifacts and removal for every threat.', 'obscura'],
+  ['Grixis', 'UBR', 'A shard from Alara.', 'Spells, removal and stealing the best cards.', 'maestros'],
+  ['Jund', 'BRG', 'A shard from Alara.', 'Trades cards one for one and sacrifices creatures for more.', 'riveteers'],
+  ['Naya', 'RGW', 'A shard from Alara.', 'Goes wide or goes big with creatures.', 'cabaretti'],
+  ['Abzan', 'WBG', 'A clan from Tarkir.', 'Tough creatures, +1/+1 counters and the graveyard.', 'indatha'],
+  ['Jeskai', 'URW', 'A clan from Tarkir.', 'Mixes quick creatures with lots of noncreature spells.', 'raugrin'],
+  ['Sultai', 'BGU', 'A clan from Tarkir.', 'Fills its graveyard and turns that into cards and creatures.', 'zagoth'],
+  ['Mardu', 'RWB', 'A clan from Tarkir.', 'Fast attackers backed by plenty of removal.', 'savai'],
+  ['Temur', 'GUR', 'A clan from Tarkir.', 'Big creatures and big spells, paid for with extra mana.', 'ketria'],
+  ['Yore-Tiller', 'WUBR', 'Every color except green. Named after a Nephilim card.', '', 'four color 4 color artifice non-green'],
+  ['Glint-Eye', 'UBRG', 'Every color except white. Named after a Nephilim card.', '', 'four color 4 color chaos non-white'],
+  ['Dune-Brood', 'BRGW', 'Every color except blue. Named after a Nephilim card.', '', 'four color 4 color aggression non-blue'],
+  ['Ink-Treader', 'RGWU', 'Every color except black. Named after a Nephilim card.', '', 'four color 4 color altruism non-black'],
+  ['Witch-Maw', 'GWUB', 'Every color except red. Named after a Nephilim card.', '', 'four color 4 color growth non-red'],
+  ['WUBRG', 'WUBRG', 'Say it "woo-berg".', 'It lists the colors in their official order, and it\'s also what players call a deck with all five.', 'five color 5 color five-color rainbow woobrug wooberg all colors'],
+];
+const COLOR_WORDS = [
+  ['Mono-colored', 'Just one color. A mono-red deck only has red and colorless cards.', 'mono monocolored single color'], ['Colorless', 'No color at all, like most artifacts and Eldrazi. {C} is colorless mana. A colorless commander can only have colorless cards in its deck.', 'eldrazi artifact no color'],
+  ['Guild', 'A pair of colors, named after the ten guilds of the city of Ravnica, like Azorius {W}{U} or Gruul {R}{G}.', 'guilds two color 2 color pair pairs'], ['Shard (colors)', 'Three colors that are next to each other in {W}{U}{B}{R}{G}, like Esper {W}{U}{B}. The five are Bant, Esper, Grixis, Jund and Naya.', 'shards alara three color 3 color arc'],
+  ['Wedge', 'One color plus the two colors across from it, like Mardu {R}{W}{B}. The five are Abzan, Jeskai, Mardu, Sultai and Temur.', 'wedges clan clans tarkir three color 3 color'], ['Allied colors', 'Two colors next to each other in the circle {W}{U}{B}{R}{G}. They are Azorius, Dimir, Rakdos, Gruul and Selesnya.', 'ally allies friendly'],
+  ['Enemy colors', 'Two colors across from each other in the circle {W}{U}{B}{R}{G}. They are Orzhov, Izzet, Golgari, Boros and Simic.', 'opposing'],
+];
+const FULL = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
+const ALSO_CALLED = { silverquill: 'Silverquill at Strixhaven', prismari: 'Prismari at Strixhaven', witherbloom: 'Witherbloom at Strixhaven', lorehold: 'Lorehold at Strixhaven', quandrix: 'Quandrix at Strixhaven', brokers: 'the Brokers in New Capenna', obscura: 'the Obscura in New Capenna', maestros: 'the Maestros in New Capenna', riveteers: 'the Riveteers in New Capenna', cabaretti: 'the Cabaretti in New Capenna', indatha: 'Indatha on Ikoria', raugrin: 'Raugrin on Ikoria', zagoth: 'Zagoth on Ikoria', savai: 'Savai on Ikoria', ketria: 'Ketria on Ikoria' };
+const orders = (xs) => (xs.length < 2 ? [xs] : xs.flatMap((x, i) => orders([...xs.slice(0, i), ...xs.slice(i + 1)]).map((r) => [x, ...r])));
+function colorEntry([n, cols, from, how, a], i) {
+  const w = [...cols].map((c) => FULL[c]); const list = w.length === 1 ? '' : ` ${w[0][0].toUpperCase()}${w[0].slice(1)}${w.length > 2 ? `, ${w.slice(1, -1).join(', ')}` : ''} and ${w[w.length - 1]}.`;
+  // Any order finds it: "uw", "blue white", "green red white".
+  const any = w.length > 1 && w.length < 4 ? orders([...cols]).flatMap((o) => [o.join('').toLowerCase(), o.map((c) => FULL[c]).join(' ')]).join(' / ') : cols.toLowerCase();
+  return { n, k: 'color', t: `${[...cols].map((c) => `{${c}}`).join('')}${list}${from ? ` ${from}` : ''}${how ? ` ${how}` : ''}${ALSO_CALLED[a] ? ` Also called ${ALSO_CALLED[a]}.` : ''}`, a: `${a} / ${any}`, cols, ord: i };
+}
 const TOKENS = [
   ['Treasure', '"{T}, Sacrifice this: Add one mana of any color."', ''], ['Food', '"{2}, {T}, Sacrifice this: You gain 3 life."', ''], ['Clue', '"{2}, Sacrifice this: Draw a card."', 'investigate'],
   ['Blood', '"{1}, {T}, Discard a card, Sacrifice this: Draw a card."', ''], ['Gold', '"Sacrifice this: Add one mana of any color."', ''], ['Map', '"{1}, {T}, Sacrifice this: Target creature you control explores." Only on your turn, when you could cast a sorcery.', 'explore'],
@@ -108,7 +157,7 @@ function typeText(name, n, cols) {
   const mostly = cols ? `, mostly ${[...cols].map((c) => COLOR[c]).join(' and ')}` : ', in all kinds of colors';
   return `${ABOUT[name] ? ABOUT[name] + ' ' : ''}${n === 1 ? 'Only 1 card has this type.' : n < 10 ? `Only ${n} cards have this type.` : `About ${about(n).toLocaleString('en-US')} cards${mostly}.`}`;
 }
-const GUIDE_EXTRA = { Enters: 'etb enters the battlefield', Colors: 'colours white blue black red green', Graveyard: 'gy discard pile', 'Board wipe': 'wrath sweeper', 'The stack': 'respond', 'Color identity': 'colour identity', Library: 'deck', Battlefield: 'board table', Permanent: 'nonland' };
+const GUIDE_EXTRA = { Enters: 'etb enters the battlefield', Colors: 'colours color', Graveyard: 'gy discard pile', 'Board wipe': 'wrath sweeper', 'The stack': 'respond', 'Color identity': 'colour identity', Library: 'deck', Battlefield: 'board table', Permanent: 'nonland' };
 // The Guide's "Words you'll see" is already a glossary: read it, so there's only one copy to keep up to date.
 function guideWords() {
   const html = GUIDE.find((g) => g.id === 'words')?.html || '';
@@ -121,7 +170,7 @@ export function dictionary() {
   const out = []; const have = new Set();
   const add = (e) => { const key = e.n.toLowerCase(); if (have.has(key)) return; have.add(key); out.push(e); };
   const row = (k) => ([n, t, a]) => add({ n, k, t, a: a || '' });
-  STEPS.forEach(row('step')); WORDS.forEach(row('word')); COUNTERS.forEach(row('counter')); TOKENS.forEach(row('token'));
+  STEPS.forEach(row('step')); COLOR_NAMES.forEach((c, i) => add(colorEntry(c, i))); COLOR_WORDS.forEach(([n, t, a], i) => add({ n, k: 'color', t, a, ord: 100 + i })); WORDS.forEach(row('word')); COUNTERS.forEach(row('counter')); TOKENS.forEach(row('token'));
   for (const x of KEYWORDS) add({ n: x.n, k: 'keyword', t: BETTER[x.n] || x.s + (/\bN\b/.test(x.s) ? ' (N is the number written on the card.)' : ''), a: EXTRA[x.n] || '' });
   guideWords().forEach(add);
   // A creature type can share its name with a keyword (none do today), so it would get its own "(creature type)" name.
@@ -129,7 +178,7 @@ export function dictionary() {
   for (const [n, t] of TOKEN_TYPES) add({ n, k: 'type', t: `${t} Only seen as tokens.`.replace('Only seen as tokens. Only seen as tokens.', 'Only seen as tokens.'), a: IRREGULAR[n] || '' });
   for (const o of OFFICIAL) { const n = String(o).replace(/-lord$/, ' lord').replace(/(^|[ -])[a-z]/g, (m) => m.toUpperCase()); add({ n, k: 'type', t: 'A rare creature type, mostly seen on tokens.', a: '' }); }
   for (const e of out) { e.key = norm(e.n); e.alt = norm(e.a); e.body = norm(String(e.t).replace(/<[^>]+>/g, ' ')); }
-  out.sort((a, b) => (a.k === 'step' && b.k === 'step' ? 0 : a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  const steps = out.filter((e) => e.k === 'step'); out.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)); out.forEach((e, i) => { if (e.k === 'step') out[i] = steps.shift(); }); // A to Z, with the turn steps in turn order
   return (CACHE = out);
 }
 export const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’‘]/g, "'").replace(/[^a-z0-9+/' -]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -145,12 +194,12 @@ function distance(a, b, max) {
 // "goblins" and "scry 2" also find Goblin and Scry. `near` is true when only a close spelling was found.
 export function searchDictionary(q, { kind = null, list = dictionary() } = {}) {
   const pool = kind ? list.filter((e) => e.k === kind) : list; const s = norm(q);
-  if (!s) return { hits: pool, near: false };
+  if (!s) return { hits: kind === 'color' ? [...pool].sort((a, b) => a.ord - b.ord) : pool, near: false }; // colors: one, two, three, four, five
   const forms = [...new Set([s, s.replace(/ (\d+|x)$/, ''), s.replace(/s$/, ''), s.replace(/es$/, '')])].filter(Boolean); const words = s.split(' ');
   const score = (e) => {
     const names = e.key.split(/[ /-]/); const alts = e.alt.split(' ');
     if (forms.includes(e.key)) return 0;
-    if (forms.some((f) => e.alt && alts.includes(f)) || (e.alt && s.includes(' ') && e.alt.includes(s))) return 1;
+    if (forms.some((f) => e.alt && alts.includes(f)) || (e.alt && s.includes(' ') && e.alt.includes(s))) return 1 + (e.cols ? e.cols.length / 10 : 0); // "black red" is Rakdos before Grixis
     if (e.key.startsWith(s)) return 2;
     if (names.some((w) => w.startsWith(s) || forms.includes(w))) return 3;
     if (e.key.includes(s)) return 4;
