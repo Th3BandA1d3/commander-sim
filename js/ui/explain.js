@@ -525,7 +525,7 @@ const E = {
   tutor: (e) => e.named ? 'search your library for a card with the same name as this card and put it into your hand' : `search your library for a ${e.filter} card and put it ${e.dest === 'battlefield' ? 'onto the battlefield' : 'into your hand'}`,
   ramp: (e) => `search for ${num(e.n)} ${e.filter}${e.orSub ? ` or ${e.orSub}` : ''} card(s) and put ${e.dest === 'battlefield' ? `onto the battlefield${e.tapped ? ' tapped' : ''}` : 'into your hand'}`,
   searchToGy: (e) => `search your library for a ${e.filter} card and put it into your graveyard`, prevRamp: () => "its controller may search for a basic land and put it onto the battlefield",
-  // ---- v1.198 ----
+  // ---- v1.199 ----
   hordeBlocks: () => "this turn your opponents' creatures must block if they can, and you choose what each one blocks", lazavCopy: () => 'this creature may become a copy of that card, but keeps its own name, stays legendary, and has hexproof and this ability', gyPass: () => "this turn you may cast one creature spell from that player's graveyard, paying with mana of any color", shareLife: () => "swap players' life totals around any way you like",
   meld: (e) => `if you own and control both cards, exile them and turn them into one card: ${e.into.replace(/\b[a-z]/g, (c) => c.toUpperCase())}`, oathDruids: () => "if an opponent has more creatures than that player, they may turn over cards until they find a creature and put it onto the battlefield; the rest go to their graveyard", mastery: (e) => `exile ${e.all ? 'every instant and sorcery card' : 'an instant or sorcery card'} from your graveyard and cast a copy of ${e.all ? 'each' : 'it'} for free`, takeSpell: () => 'gain control of target spell, and you may choose new targets for it',
   // ---- v1.197 ----

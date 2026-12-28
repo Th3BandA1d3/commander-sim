@@ -1,4 +1,4 @@
-// What each pair of meld cards becomes (rule 701.37). A meld card's own data only names the result, so its rules text is kept here (v1.198).
+// What each pair of meld cards becomes (rule 701.37). A meld card's own data only names the result, so its rules text is kept here (v1.199).
 export const MELDS = {
  "brisela, voice of nightmares": {
   "name": "Brisela, Voice of Nightmares",

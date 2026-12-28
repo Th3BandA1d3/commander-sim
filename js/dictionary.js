@@ -56,7 +56,7 @@ const WORDS = [
   ['Lord', 'Players\' name for a creature that makes your other creatures of its type stronger.', 'tribal kindred'],
   ['Indestructible vs. toughness 0', 'Indestructible stops damage and "destroy". It doesn\'t stop sacrifice, exile, or a creature having 0 toughness.', ''],
 ];
-// v1.198: what players call color combinations. [name, colors, where it's from, how decks in it tend to play, other names]
+// v1.199: what players call color combinations. [name, colors, where it's from, how decks in it tend to play, other names]
 const COLOR_NAMES = [
   ['White', 'W', '', 'Small creatures that work as a team, life gain, exiling threats and wiping the board. Its lands are Plains.', 'mono-white mono white plains'],
   ['Blue', 'U', '', 'Drawing cards, countering spells, flying and copying things. Its lands are Islands.', 'mono-blue mono blue island'],
@@ -198,6 +198,7 @@ export function searchDictionary(q, { kind = null, list = dictionary() } = {}) {
   const forms = [...new Set([s, s.replace(/ (\d+|x)$/, ''), s.replace(/s$/, ''), s.replace(/es$/, '')])].filter(Boolean); const words = s.split(' ');
   const score = (e) => {
     const names = e.key.split(/[ /-]/); const alts = e.alt.split(' ');
+    if (e.key === s) return -1; // the very same words, before "scry 2" finding Scry
     if (forms.includes(e.key)) return 0;
     if (forms.some((f) => e.alt && alts.includes(f)) || (e.alt && s.includes(' ') && e.alt.includes(s))) return 1 + (e.cols ? e.cols.length / 10 : 0); // "black red" is Rakdos before Grixis
     if (e.key.startsWith(s)) return 2;

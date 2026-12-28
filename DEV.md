@@ -1089,6 +1089,12 @@ Code block `v1.195` in js/cards.js, js/engine.js, js/ai.js, js/counts.js and js/
 - Known gaps: the computer always pays entwine when it can; Besmirch still has a Manual step ("untap and goad that creature"); not tried in an online game.
 - After testing: a creature stolen twice in one turn goes back to its first controller (`changeControl` keeps the oldest `controlEOT`); the AI aims "untap target creature and gain control of it" at opponents (`untapSteal`); the "Choose up to N land(s)" question shows its card.
 
+## v1.199: color names, five precons finished
+- Dictionary: new kind `color` (`COLOR_NAMES`, `COLOR_WORDS` in `js/dictionary.js`): guilds, shards, wedges, four-color names, WUBRG, plus the college/family/Ikoria names as other names. Letters in any order and "black red" find the entry.
+- Meld: `js/data/meld.js` holds the melded cards, effect `meld`, `meldDef` in the engine. Both cards leave together.
+- Effects `hordeBlocks`, `lazavCopy`, `gyPass`, `shareLife`, `oathDruids`, `mastery`, `takeSpell`; `castBan` takes `mvMax`/`mvMin`.
+- Fixed: Refuse could never be cast (its target used a flag that isn't supported). "Defending player" now also works when another creature of yours is the attacker.
+
 ## v1.198 — Online lab buttons work
 
 **v1.198**: the Dev menu's Online lab tab was drawn but never connected (`wireLabPage` was imported and not called), so no button worked. Fixed, with a test. Each virtual phone also gets its own address (`?lab=1`, `?lab=2`…).

@@ -101,7 +101,7 @@ export class AIController {
           v += (theirs / Math.max(1, opps.length)) * 1.2 - mine * 1.3 - 2;
           break;
         }
-        // ---- v1.198 ----
+        // ---- v1.199 ----
         case 'hordeBlocks': { const at = me.battlefield.filter((p) => g.isCreature(p) && g.canAttack(p)); const foes = opps.flatMap((o) => o.battlefield.filter((p) => g.isCreature(p) && !p.tapped)); v += g.activePlayer() === me && g.phase === 'main1' && at.length > 1 && foes.length && g.horde?.turn !== g.turn ? Math.min(8, sum(at, (p) => g.power(p)) * 0.5) : -9; break; }
         case 'shareLife': { const top = Math.max(...g.alive.map((q) => q.life)); v += (top - me.life) * 0.35 - 2; break; }
         case 'mastery': { const cs = me.graveyard.filter((c) => c !== source && (c.def.types.includes('instant') || c.def.types.includes('sorcery')) && g.canCastFree179(me, c)).map((c) => c.def.cmc || 0).sort((a, b) => b - a); v += cs.length ? (e.all ? sum(cs, (n2) => n2) : cs[0]) * 1.3 - 1 : -20; break; }
@@ -660,7 +660,7 @@ export class AIController {
     if (top.controller === pl) return { type: 'pass' };
     const counters = acts.filter((a) => (a.type === 'cast' && castDef(a).spell?.effects.some((e) => e.type === 'counter' && g.counterMatches(e, top, pl)))
       || (a.type === 'activate' && (a.perm.def.activated[a.index]?.effects || []).some((e) => e.type === 'counter' && g.counterMatches(e, top, pl))));
-    // v1.198: Aethersnatch takes a big spell; Refuse burns whoever cast one.
+    // v1.199: Aethersnatch takes a big spell; Refuse burns whoever cast one.
     if (!counters.length && top.kind === 'spell') { const mv = top.card.def.cmc || 0; const has = (ty) => acts.find((a) => a.type === 'cast' && castDef(a).spell?.effects.some((e) => e.type === ty)); const take = mv >= 4 && has('takeSpell'); const burn = (mv >= 5 || mv >= top.controller.life) && has('spellBite'); if (take || burn) return take || burn; }
     if (!counters.length) return { type: 'pass' };
     const d = top.card.def;
