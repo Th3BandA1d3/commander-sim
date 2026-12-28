@@ -862,6 +862,7 @@ export function devScreen(app, { screen, go, scanDecks, testCard, decks }) {
     }
     screen('Dev', `${devTabsHtml(state, { todo, news: inbox().filter((r) => r.status === 'new').length, fixes: fixes.length })}${body}`);
     { const row = document.querySelector('.tabs.devtabs'); const on = row?.querySelector('.on'); if (row && on) row.scrollLeft = Math.max(0, on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2); }
+    if (state.tab === 'online') wireLabPage(app, render); // v1.198: the lab's buttons did nothing
     const ks = app.querySelector('.ksearch');
     if (ks) { ks.oninput = () => { state.kq = ks.value; const pos = ks.selectionStart; render(); const nb = app.querySelector('.ksearch'); nb.focus(); nb.setSelectionRange(pos, pos); }; }
     app.querySelectorAll('[data-ksel]').forEach((sl) => { sl.onchange = () => { state[sl.dataset.ksel] = sl.value; render(); }; });
