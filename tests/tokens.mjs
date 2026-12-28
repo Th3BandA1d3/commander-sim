@@ -11960,6 +11960,91 @@ if (haveRD) {
     const [g, a] = await clean158(); const pr = inZone(g, a, R('Prodigal Pyromancer'), 'graveyard'); const ms = inZone(g, a, R('Mairsil, the Pretender'), 'hand'); await g.moveCard(ms, 'battlefield', { controller: a }); await g.flushEvents(); await run2(g);
     assert.equal(pr.zone, 'exile'); assert.equal(pr.counters.cage, 1); const gr = g.grantsFor(ms).flatMap((x) => x.activated || []); assert.equal(gr.length, 1, 'the Pyromancer ability'); assert.ok(gr[0].oncePerTurn);
   });
+  // v1.201 (50-card request, Dec 28)
+  await test('v1.201 cast from a graveyard with a mana value limit: Spectral Arcanist (Spirits), Helmut Zemo (power, pays, counter), Wishing Well (coin counters), Victor Timely (artifact, instant, or sorcery)', async () => {
+    const [g, a, b] = await clean158(); for (let i = 0; i < 6; i++) inZone(g, a, bear('L' + i), 'library'); const sa = await onField(g, a, R('Spectral Arcanist')); const big = inZone(g, b, R('Concentrate'), 'graveyard'); const dv = inZone(g, b, R('Divination'), 'graveyard'); const h = a.hand.length;
+    const tr = sa.def.triggers[0]; await g.runEffects(tr.effects, { source: sa, controller: a, targets: [] }); await run2(g); assert.equal(dv.zone, 'graveyard', 'one Spirit: mana value 1 or less only'); assert.equal(a.hand.length, h);
+    await onField(g, a, bear('S2', '1', '1', 'Creature — Spirit')); await onField(g, a, bear('S3', '1', '1', 'Creature — Spirit')); await g.runEffects(tr.effects, { source: sa, controller: a, targets: [] }); await run2(g); assert.equal(a.hand.length, h + 2); assert.equal(dv.zone, 'exile', 'exiled instead of the graveyard'); assert.equal(big.zone, 'graveyard');
+    const wz = R('Helmut Zemo, Mastermind'); const z = await onField(g, a, wz); for (const n of ['Island', 'Island', 'Island']) await onField(g, a, R(n)); const d2 = inZone(g, a, R('Opt'), 'graveyard'); const c0 = z.counters.p1p1 || 0;
+    await g.runEffects(wz.triggers[0].effects, { source: z, controller: a, targets: [] }); await run2(g); assert.equal(d2.zone, 'exile'); assert.equal((z.counters.p1p1 || 0) - c0, 1, 'cast it: +1/+1 counter');
+    const vt = R('Victor Timely, Wily Tycoon'); const vf = JSON.stringify(vt); assert.ok(/artifact or instant or sorcery/.test(vf) && /"maxMv":4/.test(vf));
+    const ww = R('Wishing Well'); assert.ok(/@ctr:coin/.test(JSON.stringify(ww)));
+  });
+  await test('v1.201 time travel and suspend from anywhere: Kang Prime, Doom\'s Time Platform, Time Beetle', async () => {
+    const [g, a] = await clean158(); a.library.splice(0); inZone(g, a, bear('Last'), 'library'); const sp = inZone(g, a, R('Divination'), 'library'); inZone(g, a, R('Forest'), 'library'); const kp = await onField(g, a, R('Kang Prime'));
+    await g.runEffects(kp.def.triggers[0].effects, { source: kp, controller: a, targets: [] }); await run2(g); assert.equal(sp.zone, 'exile'); assert.ok(sp.flags.suspended); assert.equal(sp.counters.time, 2);
+    const gy = inZone(g, a, R('Grizzly Bears'), 'graveyard'); await g.runEffects(R("Doom's Time Platform").triggers[0].effects, { source: kp, controller: a, targets: [] }); assert.ok(gy.flags.suspended && gy.counters.time === 2 && gy.zone === 'exile');
+    const tb = await onField(g, a, R('Time Beetle')); const vn = await onField(g, a, bear('Vanisher')); vn.counters.time = 1; for (let i = 0; i < 4; i++) inZone(g, a, bear('F' + i), 'library'); const h = a.hand.length;
+    await g.runEffects(tb.def.triggers[0].effects, { source: tb, controller: a, targets: [] }); await run2(g); assert.equal(sp.counters.time, 1); assert.equal(vn.counters.time, 2, 'AI keeps its own time counters');
+    await g.runEffects([{ type: 'timeTravel', n: 1 }], { source: tb, controller: a, targets: [] }); await run2(g); assert.notEqual(sp.zone, 'exile', 'last counter off: cast from suspend'); assert.equal(a.hand.length, h + 2);
+  });
+  await test('v1.201 power-up: only once, and cheaper by its mana cost the turn it entered (Aerial Doombot)', async () => {
+    const [g, a] = await clean158(); const d = await onField(g, a, R('Aerial Doombot')); const ab = d.def.activated.find((x) => x.powerUp); assert.ok(ab && ab.oncePerGame);
+    d.flags.enteredTurn = g.turn; const m = g.abilityMana(d, ab); d.flags.enteredTurn = g.turn - 1; const m2 = g.abilityMana(d, ab); assert.ok(costTotal(m) < costTotal(m2), 'cheaper on the turn it entered');
+  });
+  await test('v1.201 Gamekeeper: dies → exile it, then the first creature from the top enters and the rest go to the graveyard', async () => {
+    const [g, a] = await clean158(); a.library.splice(0); const cr = inZone(g, a, bear('Found'), 'library'); const ld = inZone(g, a, R('Forest'), 'library'); const gk = await onField(g, a, R('Gamekeeper'));
+    await g.destroy(gk); await run2(g); assert.equal(gk.zone, 'exile'); assert.equal(cr.zone, 'battlefield'); assert.equal(ld.zone, 'graveyard');
+  });
+  await test('v1.201 Chain of Vapor: bounce; the computer may sacrifice a land to copy it at a big permanent', async () => {
+    const [g, a, b] = await clean158(); a.isAI = false; b.isAI = true; const mine = await onField(g, a, bear('Mine', '5', '5', 'Creature — Bear', '', { cmc: 5, mana_cost: '{5}' })); const f = await onField(g, b, bear('Foe')); for (let i = 0; i < 5; i++) await onField(g, b, R('Forest'));
+    await spell189(g, a, 'Chain of Vapor', { targets: [[P(f)]] }); assert.equal(f.zone, 'hand'); assert.equal(mine.zone, 'hand', 'copied back at my 5-drop'); assert.equal(b.battlefield.filter((c) => g.isLand(c)).length, 4);
+  });
+  await test('v1.201 Eight-and-a-Half-Tails; Drogskol Reinforcements; Bellowing Mauler; Sister of Silence; They Came from the Pipes', async () => {
+    const [g, a, b] = await clean158(); const f = await onField(g, b, bear('Foe', '2', '2', 'Creature — Bear', '', { colors: ['G'] })); const et = R('Eight-and-a-Half-Tails'); const ab = et.activated.find((x) => x.effects.some((e) => e.type === 'setColor'));
+    await g.runEffects(ab.effects, { source: { def: et }, controller: a, targets: [[P(f)]] }); assert.deepEqual(g.colorsOf(f), ['W']); g.turn++; assert.notDeepEqual(g.colorsOf(f), ['W'], 'until end of turn');
+    await onField(g, a, R('Drogskol Reinforcements')); const sp = await onField(g, a, bear('Ghost', '2', '2', 'Creature — Spirit')); const br = await onField(g, a, bear('Plain')); g.dealDamage(f, P(sp), 2); g.dealDamage(f, P(br), 1); assert.deepEqual([sp.damage, br.damage], [0, 1]);
+    const bm = await onField(g, a, R('Bellowing Mauler')); const la = [a.life, b.life]; b.isAI = true; await g.runEffects(bm.def.triggers[0].effects, { source: bm, controller: a, targets: [] }); await run2(g); assert.ok(a.life === la[0] - 4 || a.battlefield.length < 5); assert.ok(b.life === la[1] - 4 || f.zone !== 'battlefield');
+    assert.equal(R('Sister of Silence').triggers[0].effects[0].type, 'counter'); assert.equal(R('They Came from the Pipes').triggers[0].effects.filter((e) => e.type === 'manifest').length, 2);
+  });
+  await test('v1.201 Soaring Lightbringer: the Glimmer attacks the player you attacked', async () => {
+    const [g, a, b] = await clean158(); const sl = await onField(g, a, R('Soaring Lightbringer')); sl.sick = false; g.combat = { attacker: a, attackers: [{ attacker: sl, defender: b, blockers: [] }] };
+    const tr = sl.def.triggers.find((t) => t.effects.some((e) => e.atThat)); await g.runEffects(tr.effects, { source: sl, controller: a, that: b, targets: [] }); const gl = g.combat.attackers.find((x) => x.attacker !== sl); assert.ok(gl, 'a new attacker: ' + g.combat.attackers.length + ' ' + JSON.stringify(tr.effects)); assert.ok(gl.defender === b && gl.attacker.tapped); g.combat = null;
+  });
+  await test('v1.201 Spellbinding Soprano and Kaza: instants and sorceries cost less this turn; the next one costs less per Wizard', async () => {
+    const [g, a] = await clean158(); const dv = inZone(g, a, R('Divination'), 'hand'); const bb = inZone(g, a, bear('Bear'), 'hand'); const sp = await onField(g, a, R('Spellbinding Soprano')); const c0 = costTotal(g.castCost(dv).cost);
+    await g.runEffects(sp.def.triggers[0].effects, { source: sp, controller: a, targets: [] }); assert.equal(costTotal(g.castCost(dv).cost), c0 - 1); assert.equal(costTotal(g.castCost(bb).cost), 2, 'creatures are not cheaper');
+    const kz = await onField(g, a, R('Kaza, Roil Chaser')); await onField(g, a, bear('Wiz', '1', '1', 'Creature — Human Wizard')); await g.runEffects(kz.def.activated[0].effects, { source: kz, controller: a, targets: [] }); assert.equal(costTotal(g.castCost(dv).cost), 1, 'only {U} left');
+  });
+  await test("v1.201 Village Pillagers, Wickersmith's Tools, Valiant Rescuer, Wingmantle Chaplain triggers", async () => {
+    const [g, a, b] = await clean158(); const vp = await onField(g, a, R('Village Pillagers')); await run2(g); const t0 = a.battlefield.filter((c) => c.def.name === 'Treasure').length; const f = await onField(g, b, bear('Countered', '3', '3')); f.counters.p1p1 = 1; const f2 = await onField(g, b, bear('Plain', '3', '3'));
+    await g.destroy(f); await g.destroy(f2); await run2(g); const tr = a.battlefield.filter((c) => c.def.name === 'Treasure'); assert.equal(tr.length - t0, 1); assert.ok(tr.every((c) => c.tapped));
+    const wt = await onField(g, a, R("Wickersmith's Tools")); const x = await onField(g, b, bear('X', '4', '4')); g.addCounters(x, 'm1m1', 2); await run2(g); assert.equal(wt.counters.charge, 1);
+    const wc = await onField(g, a, R('Wingmantle Chaplain')); await run2(g); const birds = () => a.battlefield.filter((c) => c.isToken && g.hasSubtype(c, 'bird')).length; const n0 = birds(); const wl = await onField(g, a, bear('Wall', '0', '4', 'Creature — Wall', 'Defender', { keywords: ['Defender'] })); await run2(g); assert.equal(birds() - n0, 1);
+    assert.ok(R('Valiant Rescuer').triggers[0].oncePerTurn);
+  });
+  await test('v1.201 Towering Titan, Inferno Project, Zenith Flare: X counts', async () => {
+    const [g, a, b] = await clean158(); await onField(g, a, bear('T1', '1', '3')); await onField(g, a, bear('T2', '1', '4')); const tt = inZone(g, a, R('Towering Titan'), 'hand'); await g.moveCard(tt, 'battlefield', { controller: a }); assert.equal(tt.counters.p1p1, 7);
+    inZone(g, a, R('Divination'), 'graveyard'); inZone(g, a, R('Opt'), 'graveyard'); const ip = inZone(g, a, R('Inferno Project'), 'hand'); await g.moveCard(ip, 'battlefield', { controller: a }); assert.equal(ip.counters.p1p1, 4);
+    inZone(g, a, R('Lonely Sandbar'), 'graveyard'); inZone(g, a, R('Lonely Sandbar'), 'graveyard'); const l = b.life; await spell189(g, a, 'Zenith Flare', { targets: [[pl189(b)], []] }); assert.equal(b.life, l - 2);
+  });
+  await test('v1.201 Coercive Recruiter and Loki\'s Scepter: steal, untap, haste and a creature type until end of turn', async () => {
+    for (const [nm, sub] of [['Coercive Recruiter', 'pirate'], ["Loki's Scepter", 'villain']]) { const [g, a, b] = await clean158(); const f = await onField(g, b, bear('Foe')); f.tapped = true; const d = R(nm); const tr = d.triggers.find((t) => t.effects.some((e) => e.type === 'addSubPrev'));
+      await g.runEffects(tr.effects, { source: { def: d, id: 'src' }, controller: a, targets: [[P(f)]] }); assert.equal(f.controller, a, nm); assert.ok(!f.tapped && g.hasKw(f, 'haste') && g.hasSubtype(f, sub), nm); g.turn++; assert.ok(!g.hasSubtype(f, sub), 'until end of turn'); }
+  });
+  await test('v1.201 Krile Baldesion (same mana value), Gomazoa, Hateful Eidolon, Thancred Waters', async () => {
+    const [g, a, b] = await clean158(); const kr = await onField(g, a, R('Krile Baldesion')); const two = inZone(g, a, bear('Two'), 'graveyard'); const three = inZone(g, a, bear('Three', '3', '3', 'Creature — Bear', '', { cmc: 3, mana_cost: '{3}' }), 'graveyard');
+    const dv = g.makeCard(R('Divination'), a); await g.runEffects(kr.def.triggers[0].effects, { source: kr, controller: a, subject: dv, targets: [] }); await run2(g); assert.deepEqual([three.zone, two.zone], ['hand', 'graveyard']);
+    const gz = await onField(g, b, R('Gomazoa')); const at = await onField(g, a, bear('Att')); g.combat = { attacker: a, attackers: [{ attacker: at, defender: b, blockers: [gz] }] }; await g.runEffects(gz.def.activated[0].effects, { source: gz, controller: b, targets: [] }); g.combat = null; assert.deepEqual([gz.zone, at.zone], ['library', 'library']);
+    const he = await onField(g, a, R('Hateful Eidolon')); const h = await onField(g, b, bear('Host')); for (const n of ['Rancor', 'Rancor']) { const au = g.makeCard(R(n), a); await g.moveCard(au, 'battlefield', { controller: a, attachTo: h }); } const hn = a.hand.length; await g.destroy(h); await run2(g); assert.equal(a.hand.length, hn + 2 + a.hand.filter((c) => c.def.name === 'Rancor').length - a.hand.filter((c) => c.def.name === 'Rancor').length);
+    const lg = await onField(g, a, R('Krile Baldesion')); const tw = R('Thancred Waters'); assert.ok(tw.triggers[0].effects[0].whileSrc && tw.triggers[0].effects[0].target.legendary); assert.ok(lg);
+  });
+  await test('v1.201 Lulu, Paladin Danse, Tomb Blade, Legate Lanius, Charnel Serenade, Generous Patron, Triarch Praetorian', async () => {
+    const [g, a, b] = await clean158(); const pd = await onField(g, a, R('Paladin Danse, Steel Maverick')); const hu = await onField(g, a, bear('Hu', '2', '2', 'Creature — Human')); const ar = await onField(g, a, bear('Ar', '2', '2', 'Artifact Creature — Golem')); const ot = await onField(g, a, bear('Ot'));
+    await g.runEffects(pd.def.activated[0].effects, { source: pd, controller: a, targets: [] }); assert.deepEqual([hu, ar, ot].map((c) => g.hasKw(c, 'indestructible')), [true, true, false]);
+    for (let i = 0; i < 11; i++) await onField(g, b, bear('B' + i)); const ll = R('Legate Lanius, Caesar\'s Ace'); await g.runEffects(ll.triggers[0].effects, { source: { def: ll }, controller: a, targets: [] }); await run2(g); assert.equal(b.battlefield.filter((c) => g.isCreature(c)).length, 9, 'a tenth of 11, rounded up = 2');
+    const tb = R('Tomb Blade'); b.isAI = true; const l = b.life; await g.runEffects(tb.triggers[0].effects, { source: { def: tb }, controller: a, that: b, targets: [] }); await run2(g); assert.ok(b.life === l - 9 || b.battlefield.filter((c) => g.isCreature(c)).length === 8);
+    const dd = inZone(g, a, bear('Dead'), 'graveyard'); for (let i = 0; i < 4; i++) inZone(g, a, R('Forest'), 'library'); await spell189(g, a, 'Charnel Serenade'); assert.equal(dd.zone, 'battlefield'); assert.equal(dd.counters.finality, 1);
+    const gp = await onField(g, a, R('Generous Patron')); const hn = a.hand.length; g.addCounters(b.battlefield.find((c) => g.isCreature(c)), 'p1p1', 1, { by: a }); g.addCounters(hu, 'p1p1', 1, { by: a }); await run2(g); assert.equal(a.hand.length, hn + 1);
+    const tp = R('Triarch Praetorian'); assert.ok(tp.triggers[0].on[0].cameGy); const lu = R('Lulu, Stern Guardian'); assert.equal(lu.triggers[0].effects[0].kind, 'stun'); assert.ok(gp);
+  });
+  await test('v1.201 Thrilling Encore, Moira, Dihada −11, Nettling Nuisance', async () => {
+    const [g, a, b] = await clean158(); const m1 = await onField(g, a, bear('M1')); const t1 = await onField(g, b, bear('T1')); const old = inZone(g, b, bear('Old'), 'graveyard'); await g.destroy(m1); await g.destroy(t1); await run2(g);
+    await spell189(g, a, 'Thrilling Encore'); assert.deepEqual([m1.zone, t1.zone, old.zone], ['battlefield', 'battlefield', 'graveyard']); assert.equal(t1.controller, a);
+    const [g2, a2, b2] = await clean158(); const x = await onField(g2, a2, bear('X')); await g2.destroy(x); await run2(g2); const mo = R('Moira, Urborg Haunt'); await g2.runEffects(mo.triggers[0].effects, { source: { def: mo }, controller: a2, targets: [] }); assert.equal(x.zone, 'battlefield');
+    const f = await onField(g2, b2, bear('F')); f.tapped = true; const dh = R('Dihada, Binder of Wills'); const ult = dh.loyaltyAbilities.find((l) => l.effects.some((e) => e.type === 'stealAll')); await g2.runEffects(ult.effects, { source: { def: dh }, controller: a2, targets: [] }); assert.equal(f.controller, a2); assert.ok(!f.tapped && g2.hasKw(f, 'haste'));
+    const nn = await onField(g2, a2, R('Nettling Nuisance')); await g2.runEffects(nn.def.triggers[0].effects, { source: nn, controller: a2, that: b2, targets: [] }); const tk = b2.battlefield.find((c) => c.isToken && g2.hasSubtype(c, 'pirate')); assert.ok(tk && tk.flags.goadGame === a2.id);
+  });
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

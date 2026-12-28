@@ -113,6 +113,8 @@ export const COUNT_RULES = [
   { id: 'party', label: 'creatures in your party', example: 'creature in your party', re: /^creatures? in your party$/, count: (g, pl) => g.partySize(pl) },
   { id: 'countersAmongAll', label: 'counters of every kind among your permanents', example: 'counters among permanents you control', re: /^counters? among (permanents|creatures|artifacts) you control$/, // v1.158: Dimension X Pizzasaur
     count: (g, pl, m) => pl.battlefield.filter((c) => m[1] === 'permanents' || (m[1] === 'creatures' ? g.isCreature(c) : g.isType(c, 'artifact'))).reduce((s, c) => s + Object.values(c.counters || {}).reduce((a, v) => a + (v > 0 ? v : 0), 0), 0) },
+  { id: 'cyclingGy', label: 'cards with a cycling ability in your graveyard', example: 'the number of cards with a cycling ability in your graveyard', // v1.201: Zenith Flare
+    re: /^(?:the number of )?cards with a cycling ability in your graveyard$/, count: (g, pl) => pl.graveyard.filter((c) => Object.keys(c.def.kw || {}).some((k) => /cycling$/.test(k))).length },
   { id: 'namedSelfGy', label: 'cards with this card\'s name in your graveyard (or all graveyards)', example: 'cards named ~ in all graveyards',
     re: /^cards? named ~ in (your graveyard|all graveyards|each graveyard)$/, count: (g, pl, m, self) => (m[1] === 'your graveyard' ? [pl] : g.players).flatMap((q) => q.graveyard).filter((c) => c.def.name === self?.def?.name).length },
   { id: 'greatestMv', label: 'the greatest mana value among your permanents of a type', example: 'the greatest mana value among permanents you control',
