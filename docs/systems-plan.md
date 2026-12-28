@@ -21,7 +21,7 @@ system is released on its own version and the next system starts on the same bra
 
 ### 1. Controlling another player's turn (Mindslaver) — 8 cards
 Cruel Entertainment (Entropic Uprising precon), Mindslaver, Emrakul the Promised End, Sorin Markov, Worst Fears,
-Construct a Cosmic Cube, Secret of Bloodbending, The Dominion Bracelet. Rules: CR 722 "Controlling Another Player"
+Construct a Cosmic Cube, Secret of Bloodbending, The Dominion Bracelet. Rules: the Comprehensive Rules section "Controlling Another Player"
 (the controller makes every choice and decision the controlled player would make; can't make them concede; only that
 player's own resources are used; the controlled player still sees their own cards).
 Why it's hard: the engine asks `pl.ctrl` for every decision (~880 call sites in js/engine.js).
@@ -32,7 +32,7 @@ Why it's hard: the engine asks `pl.ctrl` for every decision (~880 call sites in 
       identical when no control is active (full test suites + `node tools/realsim.mjs 8 /tmp/realdata 1` with 0 errors).
 - [ ] 1c. Same for the second half of js/engine.js and for the AI's own calls (js/ai.js) that ask on behalf of a player.
 - [ ] 1d. The effect: parse "you control target player during that player's next turn" (and Cruel Entertainment's two-way
-      version, Sorin's/Emrakul's wording); start at that player's next turn, end at its cleanup; stacked controls (CR 722.4).
+      version, Sorin's/Emrakul's wording); start at that player's next turn, end at its cleanup; more than one control effect on the same turn (the latest one wins; check the rules section).
 - [ ] 1e. AI controlling someone else: a "play against them" policy (attack into bad blocks, poor targets, waste spells,
       never concede) — tests where the AI controls a player and that player loses value.
 - [ ] 1f. Human controlling an AI player: the board shows that player's hand and asks you their questions, clearly labelled
@@ -40,7 +40,7 @@ Why it's hard: the engine asks `pl.ctrl` for every decision (~880 call sites in 
 - [ ] 1g. Release: realsim with the 8 cards forced into decks, 0 errors; the full checklist above.
 
 ### 2. Voting (will of the council, council's dilemma) — 19 unread cards
-- [ ] 2a. Vote engine: `runVote(choices, voters)` in turn order starting with you, extra votes (CR 701.38), votes shown in the log.
+- [ ] 2a. Vote engine: `runVote(choices, voters)` in turn order starting with you, extra votes (the Comprehensive Rules entry for "Vote"), votes shown in the log.
 - [ ] 2b. AI voting (self-interest, then politics) + the voting screen for a person.
 - [ ] 2c. Parse the vote wordings (most votes / tied, "for each … vote", Council's Judgment's "doesn't target") and read the cards.
 - [ ] 2d. Release.
