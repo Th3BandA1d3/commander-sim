@@ -203,6 +203,11 @@ export class AIController {
     return me.battlefield.filter((c) => c !== source && !c.isCommander && c.owner === me && !g.isType(c, 'planeswalker') && (g.isLand(c) ? lands >= 7 : c.isToken ? this.permValue(g, c) <= 2.5 : this.permValue(g, c) <= 1)).sort((a, b) => (a.tapped ? 0 : 1) - (b.tapped ? 0 : 1) || this.permValue(g, a) - this.permValue(g, b));
   }
 
+  // v1.195: "Untap target creature and gain control of it" (Threaten): the untap is the first step of a steal.
+  untapSteal(e, source) {
+    if (e?.type !== 'untap' || !e.target) return false; const d = source?.def || {}; const key = JSON.stringify(e.target);
+    return [d.spell, ...(d.triggers || []), ...(d.activated || [])].some((x) => (x?.effects || []).some((q, i, all) => q.type === 'untap' && JSON.stringify(q.target) === key && all[i + 1]?.type === 'gainControl' && all[i + 1].onPrev && !all[i + 1].toThat));
+  }
   isNegative(e) { return (e.type === 'addCounter' && e.kind === 'bribery') || ['gainControl' /* v1.195 */, 'tapLandsOf', 'tapAllOf', 'exileWithAuras', 'tuck', 'attachedFights', 'attachedBite', 'eitherPump', 'commit', 'grind', 'spiral', 'slaughter', 'bounceAny', 'bounceOf', 'settle', 'markTarget', 'oppDragon', 'damage', 'destroy', 'exile', 'bounce', 'tap', 'loseLife', 'discard', 'mill', 'edict', 'fight', 'bite', 'counter', 'exileWholeGy', 'subjectDealsAmount', 'subjectDealsPower', 'setColor', 'lookHand', 'manaShort', 'loseKw', 'skipNextUntap', 'lookTopOf', 'forceAttack', 'millHalf', 'buryFromLib', 'drawOrMillDamage'].includes(e.type) || (e.type === 'aura' && e.negative) || (e.type === 'pump' && (String(e.p).startsWith('-'))) || (e.type === 'counters' && e.kind === 'm1m1'); }
 
   bestTargetScore(g, me, e, source) {
@@ -343,7 +348,7 @@ export class AIController {
     if (effect?.type === 'pump' && spec.count > 1 && effect.keywords?.includes('unblockable') && g.phase === 'main1' && g.activePlayer() === pl) { const cs = cands.filter((c) => c.perm?.controller === pl && g.canAttack(c.perm)); if (cs.length >= spec.count) cands = cs; } // v1.195: the ones that can attack
     if (effect?.type === 'addCounter' && effect.kind === 'bribery' && cands.some((c) => c.perm && !(c.perm.counters.bribery > 0))) cands = cands.filter((c) => c.perm && !(c.perm.counters.bribery > 0)); // v1.195
     const count = spec.count || 1;
-    const neg = this.isNegative(effect || {});
+    const neg = this.isNegative(effect || {}) || this.untapSteal(effect, source);
     const score = (c) => {
       if (c.kind === 'spell') return c.item.controller === pl ? -99 : this.defValue(g, c.item.card.def) + this.threat(g, pl, c.item.controller) * 0.1;
       if (c.kind === 'ability') return c.ab?.controller === pl ? -99 : 5;

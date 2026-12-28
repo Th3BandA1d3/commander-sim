@@ -2621,7 +2621,7 @@ export class Game {
   changeControl(p, to, { eot = false, whileSource = null, whileTapped = false, remains = false } = {}) {
     if (!p || p.zone !== 'battlefield' || !to || to.lost) return;
     const from = p.controller;
-    if (eot) p.flags.controlEOT = from; else delete p.flags.controlEOT;
+    if (eot) p.flags.controlEOT ||= from; /* v1.195: stolen twice in one turn, both effects end together, so it goes back to the first player */ else delete p.flags.controlEOT;
     // v1.172: `obj` marks the object: a card that left and came back is a new one (400.7). remains = whoever controls it.
     if (whileSource) p.flags.controlWhile = { src: whileSource.id, obj: (whileSource.flags.objId ||= ++this.ts), ...(remains ? { remains: true } : {}), back: from, ...(whileTapped ? { tapped: true, by: to } : {}) };
     if (from === to) return;
@@ -9226,7 +9226,7 @@ export class Game {
         const cands = pl.library.filter((c) => want(c.def));
         const count = Math.min(n, cands.length);
         if (!count) { this.log(`${pl.name} finds no matching land.`); this.shuffleLibrary(pl); return; }
-        const picked = await pl.ctrl.chooseCards(this, pl, { title: `Choose up to ${count} land(s)`, cards: cands, min: 0, max: count, purpose: 'ramp' });
+        const picked = await pl.ctrl.chooseCards(this, pl, { title: `Choose up to ${count} land(s)`, cards: cands, min: 0, max: count, purpose: 'ramp', source });
         let first = true;
         for (const c of picked) {
           const dest = e.splitHand && !first ? 'hand' : e.dest;

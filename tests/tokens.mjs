@@ -11794,6 +11794,13 @@ if (haveRD) {
     const n = a.hand.length; await g.fireTriggers('combatDamage', { subject: c1, player: a, that: b, amount: 2 }); await run2(g); assert.equal(a.hand.length, n + 1); await g.fireTriggers('combatDamage', { subject: o, player: a, that: b, amount: 2 }); await run2(g); assert.equal(a.hand.length, n + 1);
     c1.temp = []; await g.fireTriggers('combatDamage', { subject: c1, player: a, that: b, amount: 2 }); await run2(g); assert.equal(a.hand.length, n + 1, 'gone after the turn');
   });
+  await test('v1.195 stolen twice in one turn: at cleanup the creature goes back to the player who had it first', async () => {
+    const [g, a, b] = await clean158(); const f = await onField(g, a, bear('F', '5', '5')); g.changeControl(f, b, { eot: true }); assert.equal(f.flags.controlEOT, a); g.changeControl(f, a, { eot: true }); assert.equal(f.controller, a); assert.equal(f.flags.controlEOT, a);
+    const h = await onField(g, a, bear('H', '2', '2')); g.changeControl(h, b, { eot: true }); g.changeControl(h, b, {}); assert.equal(h.flags.controlEOT, undefined, 'a lasting steal still lasts');
+  });
+  await test('v1.195 the computer uses "untap target creature and gain control of it" on an opponent, never on its own', async () => {
+    for (const n of ['Threaten', 'Blind with Anger', 'Word of Seizing']) { const [g, a, b] = await clean158(); a.isAI = true; const mine = await onField(g, a, bear('Mine', '7', '7')); const f = await onField(g, b, bear('F', '3', '3')); for (let i = 0; i < 5; i++) await onField(g, a, R('Mountain')); g.active = a.index; g.phase = 'main1'; const c = inZone(g, a, R(n), 'hand'); await g.castSpell(a, c, {}); await run2(g); assert.equal(f.controller, a, n); assert.equal(mine.controller, a); assert.equal(f.flags.controlEOT, b, n); }
+  });
   await test('v1.195 Tymna the Weaver: pays 1 life and draws 1 for each opponent dealt combat damage this turn', async () => {
     const [g, a, b, c] = await clean158(); const ty = await onField(g, a, R('Tymna the Weaver')); const h = await onField(g, a, bear('H')); lib166(g, a, ...Array.from({ length: 9 }, (_, i) => bear('L' + i))); a.hand.splice(0); const go = async () => { const l = a.life; const n = a.hand.length; await g.fireTriggers('main2', { player: a }); await run2(g); return [l - a.life, a.hand.length - n]; };
     assert.deepEqual(await go(), [0, 0]); g.dealDamage(h, { kind: 'player', player: b }, 2); assert.deepEqual(await go(), [0, 0], 'only combat damage'); g.dealDamage(h, { kind: 'player', player: b }, 2, { combat: true }); if (!g.th.damage.some((r) => r.combat)) g.recordDamage(h, { toP: b.index }, 2, true, 0); g.recordDamage(h, { toP: b.index }, 1, true, 0); assert.deepEqual(await go(), [1, 1], 'one opponent, hit twice');
