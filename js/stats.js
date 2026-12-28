@@ -9,7 +9,7 @@ const LIVE_HOST = 'th3banda1d3.github.io';
 const queue = [];
 let started = false;
 
-const allowed = () => GOATCOUNTER_CODE && location.hostname === LIVE_HOST && !devOn();
+const allowed = () => GOATCOUNTER_CODE && location.hostname === LIVE_HOST && !devOn() && !globalThis.__labPhone; // nor in the online test lab's virtual phones
 
 // Load the counter once at start-up; it counts this visit by itself.
 export function startStats() {
