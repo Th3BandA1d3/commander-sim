@@ -5,6 +5,7 @@ import { COUNT_RULES, countRule, countPhrases, whyNot } from '../counts.js';
 import { listDecks, saveDeck } from '../storage.js';
 import { myCustomDecks, restoreCustomDeck } from '../custom.js';
 import { KEYWORDS } from '../data/keywords.js';
+import { labPageHtml, wireLabPage } from './onlinelab.js';
 import { PROGRESS } from '../data/progress.js';
 import { fuzzy, autocomplete, rulings, fetchCards } from '../scryfall.js';
 import { inbox, saveInbox, addToInbox, githubReports, reportText, sendReportToClaude, KINDS } from './report.js';
@@ -697,7 +698,7 @@ export function progressHtml() {
   return `<h3 class="sub">How much plays by itself</h3><div class="devbars">${bar('Commander-legal cards', PROGRESS.legal)}${bar('All Magic cards', PROGRESS.all)}${bar('Precon decks, every card', PROGRESS.precons)}</div><p class="hint">Counted on ${h(PROGRESS.date)} for ${h(PROGRESS.version)}. ${PROGRESS.left.toLocaleString('en-US')} cards from precons are left.</p>`;
 }
 // The Dev tabs in groups: a main row, and a second row for the group that's open.
-const DEV_GROUPS = [['home', '🏠 Home', ['home']], ['fix', 'Fix cards', ['found', 'decks', 'cards', 'reports']], ['send', 'Send', ['fixes', 'send']], ['look', 'Reference', ['keywords', 'counts', 'syntax']]];
+const DEV_GROUPS = [['home', '🏠 Home', ['home']], ['fix', 'Fix cards', ['found', 'decks', 'cards', 'reports']], ['send', 'Send', ['fixes', 'send']], ['online', '📱 Online lab', ['online']], ['look', 'Reference', ['keywords', 'counts', 'syntax']]];
 export function devTabsHtml(state, { todo = 0, news = 0, fixes = 0 } = {}) {
   const num = (n) => (n ? ` (${n})` : '');
   const names = { found: `To fix${num(todo)}`, decks: 'Decks', cards: 'Cards', reports: `Reports${num(news)}`, fixes: `My fixes${num(fixes)}`, send: 'Setup', keywords: 'Keywords', counts: 'Counts', syntax: 'How to write a fix' };
@@ -741,12 +742,16 @@ export function devScreen(app, { screen, go, scanDecks, testCard, decks }) {
           ${job('⚙️', 'GitHub token & sending', 'Set up once so "Send to Claude" works with one tap.', 'send')}
         </div>
         ${unsent > 1 ? `<div class="acts"><button class="btn go" data-k="sendallfixes">📤 Send all ${unsent} unsent fixes to Claude</button></div>` : ''}
+        <h3 class="sub">Test online play</h3>
+        <div class="devjobs">${job('📱', 'Online test lab', 'Host, join, drop out and rejoin by yourself with 2 to 4 virtual phones.', 'online')}</div>
         <h3 class="sub">Help &amp; reference</h3>
         <div class="chipgrp">
           <button class="chip" data-tab="syntax">✍️ How to write a fix</button>
           <button class="chip" data-tab="keywords">🏷️ Keywords the game knows</button>
           <button class="chip" data-tab="counts">🔢 "For each…" counts</button>
         </div>`;
+    } else if (state.tab === 'online') {
+      body = labPageHtml();
     } else if (state.tab === 'found') {
       body = `<p class="hint">Rules text the game couldn't automate, from your games (manual steps) and deck scans. Tap one to fix it.</p>
         <div class="acts"><button class="btn ghost" data-k="scan">Scan my decks</button><button class="btn ghost" data-k="clearfound">Clear fixed ones</button></div>

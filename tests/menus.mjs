@@ -16,7 +16,7 @@ test('the progress numbers make sense and the Guide uses them', () => { for (con
 test('Dev keywords use real cards: Flying works, Suspect does not, Banding does nothing', () => { const st = (n) => kwStatus(KEYWORDS.find((k) => k.n === n)); assert.equal(st('Flying').s, 'auto'); assert.equal(st('Banding').s, 'manual'); assert.ok(/\d+ of the \d+ cards/.test(st('Suspect').why) || PROGRESS.keywords.Suspect[0] === PROGRESS.keywords.Suspect[1]); });
 test('Dev tabs: every page is reachable, and a group reopens where you left it', () => {
   const dev = src('js/ui/devui.js'); const pages = new Set([...dev.matchAll(/state\.tab === '(\w+)'\) \{/g)].map((m) => m[1])); pages.add('send'); const seen = new Set(); const st = { tab: 'home' };
-  for (const g of ['home', 'found', 'fixes', 'keywords']) { st.tab = g; for (const m of devTabsHtml(st, { todo: 3 }).matchAll(/data-tab="(\w+)"/g)) seen.add(m[1]); }
+  for (const g of ['home', 'found', 'fixes', 'online', 'keywords']) { st.tab = g; for (const m of devTabsHtml(st, { todo: 3 }).matchAll(/data-tab="(\w+)"/g)) seen.add(m[1]); }
   assert.deepEqual([...seen].sort(), [...pages].sort()); st.tab = 'cards'; devTabsHtml(st); st.tab = 'home'; assert.ok(devTabsHtml(st).includes('data-tab="cards"')); assert.ok(!/undefined|NaN/.test(devTabsHtml(st) + progressHtml()));
 });
 console.log(`\n${pass} passed, ${fail} failed`); if (fail) process.exit(1);

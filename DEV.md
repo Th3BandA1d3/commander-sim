@@ -1095,3 +1095,9 @@ Rules at the end of `js/cards.js` (block `v1.197`), effects in the `v1.197` bloc
 spell has cascade" (`nextCascade`), ending the combat phase (`endCombat`), triggers that work while a card is suspended
 (`whileSuspended`), mana for abilities only or noncreature spells (`restrictLastMana` with `@abilities` / `noncreature` / a list),
 `milledCard` events, modes chosen at random (`modal.random`), and "both modes only with a commander" (`modal.bothWithCmdr`).
+## Online test lab (v1.196)
+Dev menu → 📱 Online lab (`js/ui/onlinelab.js`). Opens 2 to 4 virtual phones: same-origin frames of the app.
+`index.html` calls `parent.__onlineLab.boot(window)` before any app code, which swaps the frame's `localStorage` and
+`sessionStorage` for in-memory copies and gives it a pretend `Peer`. New storage must go through `localStorage` /
+`sessionStorage` (as everything does now) or a phone could reach the owner's real data. IndexedDB (the card cache) is shared
+on purpose. `openLab()` / `closeLab()` work without the Dev menu, so browser tests never need the passcode.
