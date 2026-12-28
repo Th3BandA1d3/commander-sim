@@ -284,7 +284,7 @@ export const COUNT_RULES = [
       let f = m[2].replace(/ and (?=[a-z-]+$)/, ' or ').split(/\s+/).map(singular).join(' '); // v1.158: "Mounts and Vehicles you control" = either one (it always counted 0)
       // "token you control", "creature token you control" (v1.73)
       const tok = /\btoken\b/.test(f) && !/\bnontoken\b/.test(f); if (tok) f = f.replace(/\s*\btoken\b/, '').trim() || 'permanent';
-      return pool.filter((c) => (!m[1] || c !== self) && (!tok || c.isToken) && (f === 'creature' ? g.isCreature(c) : f === 'permanent' || g.cardMatchesText(c.def, f))).length;
+      return pool.filter((c) => (!m[1] || c !== self) && (!tok || c.isToken) && (f === 'creature' ? g.isCreature(c) : f === 'permanent' || g.cardMatchesText(c.def, f) || (!!c.flags?.addSubtypes?.length && f.split(/,? or |, | and\/or /).some((w) => c.flags.addSubtypes.includes(w))) /* v1.197: a type it was given (Butch DeLoria) */)).length;
     } },
   // ---------- v1.160: wordings that were read but always counted 0 ----------
   { id: 'described', label: 'your permanents as they are now: modified, attacking, equipped, face-down, with a power or mana value, not owned by you…', example: 'modified creature you control',

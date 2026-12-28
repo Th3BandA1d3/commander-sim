@@ -1088,3 +1088,10 @@ Code block `v1.195` in js/cards.js, js/engine.js, js/ai.js, js/counts.js and js/
 - Eminence on a phase trigger: "At the beginning of combat on your turn, if ~ is in the command zone or on the battlefield, …" (Arahbo).
 - Known gaps: the computer always pays entwine when it can; Besmirch still has a Manual step ("untap and goad that creature"); not tried in an online game.
 - After testing: a creature stolen twice in one turn goes back to its first controller (`changeControl` keeps the oldest `controlEOT`); the AI aims "untap target creature and gain control of it" at opponents (`untapSteal`); the "Choose up to N land(s)" question shows its card.
+
+## v1.197: 115 precon cards
+Rules at the end of `js/cards.js` (block `v1.197`), effects in the `v1.197` block of `runEffect`, tests in `tests/precons197.mjs`
+(each card's real text played in a small game). New pieces other cards can use: rad counters for any player (`radTo`), "the next …
+spell has cascade" (`nextCascade`), ending the combat phase (`endCombat`), triggers that work while a card is suspended
+(`whileSuspended`), mana for abilities only or noncreature spells (`restrictLastMana` with `@abilities` / `noncreature` / a list),
+`milledCard` events, modes chosen at random (`modal.random`), and "both modes only with a commander" (`modal.bothWithCmdr`).

@@ -101,6 +101,29 @@ export class AIController {
           v += (theirs / Math.max(1, opps.length)) * 1.2 - mine * 1.3 - 2;
           break;
         }
+        // ---- v1.197 ----
+        case 'radTo': v += e.who === 'you' ? -n * 0.7 : e.who === 'each' ? n * 0.4 * (opps.length - 1) : n * 0.6 * (e.who === 'eachOpponent' ? opps.length : 1); break;
+        case 'radClear': v += me.rad ? me.rad * 0.7 : -6; break;
+        case 'pumpNamed': v += (e.keywords?.includes('unblockable') ? g.activePlayer() === me && g.phase === 'main1' : g.phase === 'combat') ? me.battlefield.filter((p) => g.isCreature(p) && p.def.name === source?.def?.name && g.canAttack(p) && !g.hasKw(p, 'unblockable')).length * 1.5 : -5; break;
+        case 'fightTwo': { const p = this.fightPair(g, me, source); v += p ? this.permValue(g, p[1].perm) - (g.power(p[1].perm) >= g.toughness(p[0].perm) - p[0].perm.damage ? this.permValue(g, p[0].perm) : 0) : -12; break; }
+        case 'nextCascade': { const cs = me.hand.filter((c) => c !== source && !c.def.isLand && e.what.some((w) => (w === 'noncreature' ? !c.def.isCreature : c.def.types.includes(w))) && (c.def.cmc || 0) >= 3 && (c.def.cmc || 0) + 3 <= totalAvailable(g, me)); v += g.activePlayer() === me && g.phase === 'main1' && cs.length && !me.nextCascade?.some((z) => z.turn === g.turn && z.what === e.what[0]) ? 3.5 : -9; break; }
+        case 'sendAttack': v += opps.length > 1 && g.activePlayer() !== me ? 1.5 : -6; break;
+        case 'giveSelfTo': v += (source?.def?.triggers || []).some((t) => t.on?.some((o) => o.attacksYou)) && opps.some((o) => o !== source.owner) ? 3 : -9; break;
+        case 'exiledFlashHome': v += me.exile.some((c) => c.def.kw?.flashback != null) ? 3.5 : -20; break;
+        case 'bounceMyCmdr': v -= 9; break; // only a person has a reason to
+        case 'corruptBleed': v += opps.filter((o) => o.poison >= 3).length * e.n * 0.6; break;
+        case 'beastSweep': v += sum(g.allPerms().filter((p) => g.isCreature(p) && g.toughness(p) - p.damage <= 5), (p) => (p.controller === me ? -1 : 0.8) * this.permValue(g, p)); break;
+        case 'burnSettled': case 'colorSweep': case 'poisonShrink': {
+          const x = (source?.zone === 'battlefield' ? 0 : totalAvailable(g, me) - (source?.def?.cmc || 0)) + (e.xAdd || 0); const cs = g.allPerms().filter((p) => g.isCreature(p) && (e.type === 'poisonShrink' ? p.controller !== me && g.toughness(p) <= p.controller.poison + 1 : g.toughness(p) - p.damage <= x && (e.type !== 'burnSettled' || p.flags.enteredTurn !== g.turn)));
+          const worth = (list) => sum(list, (p) => (p.controller === me ? -this.permValue(g, p) : this.permValue(g, p) * 0.8)); v += (e.type === 'colorSweep' ? Math.max(...['W', 'U', 'B', 'R', 'G'].map((k) => worth(cs.filter((p) => g.colorsOf(p).includes(k))))) : worth(cs)) - 1; break; }
+        case 'parityExile': { const cs = g.allPerms().filter((p) => g.isCreature(p)); const worth = (z) => sum(cs.filter((p) => (p.def.cmc || 0) % 2 === z), (p) => (p.controller === me ? -this.permValue(g, p) : this.permValue(g, p) * 0.9)); v += Math.max(worth(0), worth(1)) - 1; break; }
+        case 'basePtFoes': v += g.phase === 'combat' && g.combat ? sum(g.combat.attackers.filter((a) => a.attacker.controller !== me && a.defender === me), (a) => Math.max(0, g.power(a.attacker) - e.p)) * 0.6 + sum(g.combat.attackers.filter((a) => a.attacker.controller === me), (a) => a.blockers.length * 2) : -8; break;
+        case 'endCombat': { const at = (g.combat?.attackers || []).filter((a) => a.defender === me); const hit = sum(at, (a) => g.power(a.attacker)); v += g.phase === 'combat' && g.activePlayer() !== me && hit ? hit * 0.5 + (hit >= me.life ? 30 : 0) : e.may ? -3 : -20; break; }
+        case 'edictElseHalf': v += sum(opps, (o) => (o.battlefield.some((p) => g.isCreature(p)) ? 2.5 : o.life / 2 * 0.4)); break;
+        case 'clashLoop': v += me.life > 8 ? 3.5 : -6; break;
+        case 'tutorThird': v += 1.5; break;
+        case 'theyRegrow': v += me.graveyard.some((c) => c.def.isCreature) ? 2.5 : -4; break;
+        case 'spellBite': v -= 20; break; // needs a big spell on the stack: left to people
         // ---- v1.195 ----
         case 'gainControl': { if (!e.target || e.toThat) break; const s = this.bestTargetScore(g, me, e, source).score; if (!e.eot) { v += Math.max(-3, s); break; } v += g.activePlayer() === me && g.phase === 'main1' && s > 0 ? s * 0.7 + (source?.def?.types?.includes("instant") ? 2 : 0) : -6; break; } // borrow a creature to attack with it, so before combat
         case 'sacOwn': if (effects.some((z) => z.type === 'damage' && z.xCount === '@subjectPower')) { const cs = me.battlefield.filter((p) => g.isCreature(p) && p !== source); v += cs.length ? -Math.min(...cs.map((p) => this.permValue(g, p))) * 0.7 : -20; } break; // Grab the Reins, second mode
@@ -208,7 +231,7 @@ export class AIController {
     if (e?.type !== 'untap' || !e.target) return false; const d = source?.def || {}; const key = JSON.stringify(e.target);
     return [d.spell, ...(d.triggers || []), ...(d.activated || [])].some((x) => (x?.effects || []).some((q, i, all) => q.type === 'untap' && JSON.stringify(q.target) === key && all[i + 1]?.type === 'gainControl' && all[i + 1].onPrev && !all[i + 1].toThat));
   }
-  isNegative(e) { return (e.type === 'addCounter' && e.kind === 'bribery') || ['gainControl' /* v1.195 */, 'tapLandsOf', 'tapAllOf', 'exileWithAuras', 'tuck', 'attachedFights', 'attachedBite', 'eitherPump', 'commit', 'grind', 'spiral', 'slaughter', 'bounceAny', 'bounceOf', 'settle', 'markTarget', 'oppDragon', 'damage', 'destroy', 'exile', 'bounce', 'tap', 'loseLife', 'discard', 'mill', 'edict', 'fight', 'bite', 'counter', 'exileWholeGy', 'subjectDealsAmount', 'subjectDealsPower', 'setColor', 'lookHand', 'manaShort', 'loseKw', 'skipNextUntap', 'lookTopOf', 'forceAttack', 'millHalf', 'buryFromLib', 'drawOrMillDamage'].includes(e.type) || (e.type === 'aura' && e.negative) || (e.type === 'pump' && (String(e.p).startsWith('-'))) || (e.type === 'counters' && e.kind === 'm1m1'); }
+  isNegative(e) { return (e.type === 'addCounter' && e.kind === 'bribery') || ['gainControl' /* v1.195 */, 'landSwap', 'spellBite', 'goad' /* v1.197 */, 'tapLandsOf', 'tapAllOf', 'exileWithAuras', 'tuck', 'attachedFights', 'attachedBite', 'eitherPump', 'commit', 'grind', 'spiral', 'slaughter', 'bounceAny', 'bounceOf', 'settle', 'markTarget', 'oppDragon', 'damage', 'destroy', 'exile', 'bounce', 'tap', 'loseLife', 'discard', 'mill', 'edict', 'fight', 'bite', 'counter', 'exileWholeGy', 'subjectDealsAmount', 'subjectDealsPower', 'setColor', 'lookHand', 'manaShort', 'loseKw', 'skipNextUntap', 'lookTopOf', 'forceAttack', 'millHalf', 'buryFromLib', 'drawOrMillDamage'].includes(e.type) || (e.type === 'aura' && e.negative) || (e.type === 'pump' && (String(e.p).startsWith('-'))) || (e.type === 'counters' && e.kind === 'm1m1'); }
 
   bestTargetScore(g, me, e, source) {
     const cands = g.legalTargets(e.target, me, source);
@@ -292,6 +315,7 @@ export class AIController {
     // A permanent returned to hand as a cost: the cheapest one, never a token (it would vanish), best one with an enters trigger.
     if (purpose === 'bounceCost') return [...cards].sort((a, b) => (this.permValue(g, a) + (a.isToken ? 50 : 0) + (a === source ? 30 : 0) - (a.def.triggers.some((t) => t.on?.some((o) => o.event === 'etb' && o.self)) ? 2 : 0)) - (this.permValue(g, b) + (b.isToken ? 50 : 0) + (b === source ? 30 : 0) - (b.def.triggers.some((t) => t.on?.some((o) => o.event === 'etb' && o.self)) ? 2 : 0))).slice(0, Math.max(min, 1));
     if (purpose === 'tapCost') return [...cards].sort((a, b) => this.permValue(g, a) - this.permValue(g, b)).slice(0, min);
+    if (purpose === 'grow') return [...cards].sort((a, b) => this.permValue(g, b) - this.permValue(g, a)).slice(0, max); // v1.197
     if (purpose === 'tutor' && max > 1) return [...cards].sort((a, b) => val(b) - val(a)).slice(0, max);
     if (purpose === 'sacPower') return [...cards].filter((c) => !c.isCommander).sort((a, b) => (g.power(b) * 2 - this.permValue(g, b)) - (g.power(a) * 2 - this.permValue(g, a))).slice(0, Math.max(min, 1));
     if (purpose === 'sacrifice' && cards.some((c) => c.flags?.controlEOT)) { const lent = cards.filter((c) => c.flags.controlEOT && c.flags.controlEOT !== pl); if (lent.length >= Math.max(min, 1)) return lent.sort((a, b) => g.power(b) - g.power(a)).slice(0, Math.max(min, 1)); } // v1.195: a borrowed creature goes first
@@ -329,7 +353,20 @@ export class AIController {
   // Polymorph on your own creature: what an average creature card of the library is worth more than it (#166).
   polyGain(g, pl, p) { const cs = pl.library.filter((c) => c.def.isCreature); return cs.length ? sum(cs, (c) => (c.def.cmc || 0) + (parseInt(c.def.power, 10) || 0)) / cs.length * 0.8 - (p.isToken ? 1 : (p.def.cmc || 0) + g.power(p) + (p.isCommander ? 6 : 0)) : -9; }
 
+  // v1.197: Clash of Titans — my creature that wins the fight, against the best creature it beats (or two of theirs that trade).
+  fightPair(g, pl, source) {
+    const cs = g.legalTargets({ types: ['creature'], controller: null, count: 1 }, pl, source).filter((c) => c.perm); const foes = cs.filter((c) => c.perm.controller !== pl); let best = null; let top = 0;
+    for (const a of cs) for (const b of foes) { if (a === b || !this.canKill(g, a.perm, b.perm)) continue; const back = this.canKill(g, b.perm, a.perm) ? this.permValue(g, a.perm) : 0; const s = this.permValue(g, b.perm) + (a.perm.controller === pl ? -back : back); if (s > top) { top = s; best = [a, b]; } }
+    return best;
+  }
+
   async chooseTargets(g, pl, spec, cands, effect, source) {
+    // ---- v1.197 ----
+    if (effect?.type === 'fightTwo') { const p = this.fightPair(g, pl, source); if (p) return p.map((z) => cands.find((c) => c.perm === z.perm)).filter(Boolean); }
+    if (effect?.type === 'giveSelfTo') { const cs = cands.filter((c) => c.player && c.player !== pl); if (cs.length) return [maxBy(cs, (c) => this.threat(g, pl, c.player))]; }
+    if (effect?.type === 'noop' && spec.types?.includes('land') && spec.controller === 'you' && cands.length) return [minBy(cands, (c) => this.permValue(g, c.perm) + (c.perm.def.supertypes?.includes('basic') ? 0 : 3) + (c.perm.tapped ? 0 : 0.5))]; // Vedalken Plotter: the land it gives away
+    if (effect?.type === 'noop' && spec.types?.includes('creature') && !spec.controller) { const cs = cands.filter((c) => c.perm?.controller !== pl && g.isCreature(c.perm)); if (cs.length) return [maxBy(cs, (c) => (c.perm.controller === g.activePlayer() ? 10 : 0) + g.power(c.perm))]; } // Dulcet Sirens
+    if (effect?.type === 'sendAttack') { const cs = cands.filter((c) => c.player && c.player !== pl); const ok = cs.filter((c) => c.player !== g.activePlayer()); if (ok.length || cs.length) return [maxBy(ok.length ? ok : cs, (c) => this.threat(g, pl, c.player))]; }
     if (effect?.type === 'anotherCounter') return [...cands].sort((x, y) => this.moreCounters(g, pl, y, effect.all) - this.moreCounters(g, pl, x, effect.all)).slice(0, 1);
     if (effect?.type === 'blightLand') { const v = (c) => (c.perm.controller === pl ? -20 : 0) + (c.perm.counters.blight > 0 ? -10 : 0) + (c.perm.def.supertypes?.includes('basic') ? 0 : 4) + c.perm.def.activated.length + (c.perm.def.mana?.length || 0) * 0.5; return cands.filter((c) => c.perm).sort((x, y) => v(y) - v(x)).slice(0, 1); } // Ultima
     if (effect?.type === 'doppel') return [...cands].sort((a, b) => this.permValue(g, b.perm) - this.permValue(g, a.perm)).slice(0, spec.count); // v1.177 (fixer A): copy the best permanents, whoever controls them
