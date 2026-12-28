@@ -185,6 +185,11 @@ opponents, `oppZonesHtml` (hand backs/count, `data-pzone` graveyard/exile). Styl
 styles.css. Seats use `order` rather than `column-reverse` so overflow scrolls normally; name bars are sticky. A hand
 card dropped on any seat is played to your battlefield.
 
+**Slanted table** (`settings.tilt`: 'flat' default, 'gentle', 'steep'): `tableHtml` wraps the whole-table view in
+`<div class="tilt tilt-*">`; everything else is CSS at the end of styles.css (`--a` angle, `--h` height, `--d` distance; the
+formula is in the comment there). Zoomed boards stay flat. Switched in ☰ → Table slant (`bindRows`, saved by app.js through the
+`tabletilt` event) or Settings → Table & cards.
+
 ## Themes (v36)
 `js/theme.js`: `applyTheme(settings)` sets `<html data-theme>` (dark/light) and, for custom, every theme variable from
 `customVars({ accent, bg, panel, ink })` (light or dark styling follows the background's luminance; text falls back to

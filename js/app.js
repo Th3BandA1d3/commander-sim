@@ -23,7 +23,7 @@ import { AIController, PERSONALITIES, randomPersonality, GoldfishController } fr
 import { DeckLab } from './ui/lab.js';
 import { listDecks, getDeck, saveDeck, deleteDeck, getSettings, saveSettings, listHistory, listBinders, addBinder, renameBinder, setBinderOpen, setBinderStyle, setDeckStyle, setBinderPages, setDeckPages, moveBinder, deleteBinder, binderOf, moveDeckToBinder, duplicateDeck, DECK_SORTS, sortDecks, deckOrder, saveDeckOrder, setDeckBinder, orderBinders, sortBindersAZ } from './storage.js';
 import { $, h, sheet, toast, pips, download, manaCost, sym, manaSymbols } from './ui/dom.js';
-import { GameView, SLEEVES, MATS } from './ui/board.js';
+import { GameView, TILTS, SLEEVES, MATS } from './ui/board.js';
 import { readSave, clearSave, readPvp, clearPvp, duelLine } from './save.js';
 import { Scanner } from './ui/scanner.js';
 import { installHold, openHold, setArtLookup } from './ui/hold.js';
@@ -41,6 +41,7 @@ import { backupData, backupSummary, parseBackup, restoreBackup, backupToken, set
 
 const app = $('#app');
 let settings = getSettings();
+document.addEventListener('tabletilt', (e) => { settings.tilt = e.detail; saveSettings(settings); }); // the ☰ menu's Table slant
 applyTheme(settings);
 edhrec.setProxy(settings.edhrecProxy);
 const SEAT_COLORS = ['#d8a842', '#4aa3df', '#c0504d', '#7cb36b'];
@@ -1882,33 +1883,40 @@ function guideView(from) {
 // ---------- settings ----------
 function settingsView(arg) {
   const s = settings;
+  // One on/off row: its name, a short explanation and a switch.
+  const sw = (name, label, note, on) => `<label class="check swrow"><span>${label}<small>${note}</small></span><input type="checkbox" role="switch" name="${name}" ${on ? 'checked' : ''}></label>`;
   screen('Settings', `
     <form class="settings" id="setform">
-      <details class="gsec setgrp" id="set-look"><summary><span>🎨</span>You &amp; how it looks</summary><div class="gbody">
+      <h4 class="setcap">Your game</h4>
+      <details class="gsec setgrp" id="set-look"><summary><span>🎨</span>Name &amp; theme</summary><div class="gbody">
       <label class="field">Your name<input name="name" value="${h(s.name)}"></label>
       ${themePickerHtml(s)}
+      ${sw('holidays', 'Holiday looks', 'Small decorations around big US holidays', s.holidays !== false)}
+      </div></details>
+      <details class="gsec setgrp" id="set-table"><summary><span>🎴</span>Table &amp; cards</summary><div class="gbody">
+      <div class="field">Table slant<div class="swatches slants">${Object.entries(TILTS).map(([k, l]) => `<label class="sw slant slant-${k}"><input type="radio" name="tilt" value="${k}" ${(s.tilt || 'flat') === k ? 'checked' : ''}><i></i><span>${l}</span></label>`).join('')}</div></div>
       <div class="field">Playmat<div class="swatches mats">${Object.entries(MATS).map(([k, l]) => `<label class="sw mat-${k}"><input type="radio" name="playmat" value="${k}" ${s.playmat === k ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></div>
       <div class="field">Card sleeves<div class="swatches">${Object.entries(SLEEVES).map(([k, c]) => `<label class="sw sleeve" style="--sl:${c}"><input type="radio" name="sleeve" value="${k}" ${s.sleeve === k ? 'checked' : ''}><i></i><span>${k[0].toUpperCase() + k.slice(1)}</span></label>`).join('')}</div></div>
-      <label class="check"><input type="checkbox" name="showArt" ${s.showArt !== false ? 'checked' : ''}> Show card art (turn off to save mobile data)</label>
-      <label class="check"><input type="checkbox" name="flipbook" ${s.flipbook !== false ? 'checked' : ''}> Flip-book view (📖 open binders and decks like a real binder)</label>
-      <label class="check"><input type="checkbox" name="holidays" ${s.holidays !== false ? 'checked' : ''}> Holiday looks (small decorations around big US holidays)</label>
+      ${sw('showArt', 'Card art', 'Turn off to save mobile data', s.showArt !== false)}
+      ${sw('flipbook', 'Flip-book view', '📖 Open binders and decks like a real binder', s.flipbook !== false)}
       </div></details>
-      <details class="gsec setgrp" id="set-play"><summary><span>🎮</span>How games play</summary><div class="gbody">
+      <details class="gsec setgrp" id="set-play"><summary><span>🎮</span>Speed, animations &amp; hints</summary><div class="gbody">
       <label class="field">AI speed<select name="aiSpeed">${[[150, 'Fast'], [650, 'Normal'], [1200, 'Slow']].map(([v, l]) => `<option value="${v}" ${+s.aiSpeed === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-      <label class="check"><input type="checkbox" name="animations" ${s.animations !== false ? 'checked' : ''}> Animations (attacks, tokens, counters, spells)</label>
-      <label class="check"><input type="checkbox" name="shuffleAnim" ${s.shuffleAnim !== false ? 'checked' : ''}> Shuffle animation (when a library is shuffled; off when Animations are off)</label>
-      <label class="check"><input type="checkbox" name="coach" ${s.coach !== false ? 'checked' : ''}> Coach: show the 💡 Hint button</label>
-      <label class="check"><input type="checkbox" name="chatter" ${s.chatter !== false ? 'checked' : ''}> AI table talk (short reactions from opponents)</label>
+      ${sw('animations', 'Animations', 'Attacks, tokens, counters and spells', s.animations !== false)}
+      ${sw('shuffleAnim', 'Shuffle animation', 'Needs Animations on', s.shuffleAnim !== false)}
+      ${sw('coach', 'Coach', 'Show the 💡 Hint button', s.coach !== false)}
+      ${sw('chatter', 'AI table talk', 'Short reactions from opponents', s.chatter !== false)}
       </div></details>
       <details class="gsec setgrp" id="set-rules"><summary><span>🃏</span>Turns, mana &amp; card effects</summary><div class="gbody">
-      <label class="check"><input type="checkbox" name="stopForInstants" ${s.stopForInstants ? 'checked' : ''}> Stop so I can respond when I hold an instant</label>
-      <label class="check"><input type="checkbox" name="autoCommandZone" ${s.autoCommandZone ? 'checked' : ''}> Send my commander to the command zone automatically</label>
+      ${sw('stopForInstants', 'Stop for my instants', 'Wait for me when I hold one', s.stopForInstants)}
+      ${sw('autoCommandZone', 'Auto command zone', 'My commander goes back there by itself', s.autoCommandZone)}
       <label class="field">Choose what taps for mana<select name="payChoice"><option value="always" ${!s.payChoice || s.payChoice === 'always' ? 'selected' : ''}>Every time I pay (lands too)</option><option value="creatures" ${s.payChoice === 'creatures' ? 'selected' : ''}>Only when a creature would tap (or sacrifice / life)</option><option value="auto" ${s.payChoice === 'auto' ? 'selected' : ''}>Never — pay automatically</option></select></label>
       <label class="field">Manual steps on my cards<select name="myAssist"><option value="ask" ${s.myAssist !== 'notice' ? 'selected' : ''}>Pause and show me the text</option><option value="notice" ${s.myAssist === 'notice' ? 'selected' : ''}>Just show a notice (simpler)</option></select></label>
       <label class="field">Manual steps on AI cards<select name="aiAssist"><option value="notice" ${s.aiAssist === 'notice' || !s.aiAssist ? 'selected' : ''}>Show a notice, keep playing</option><option value="ask" ${s.aiAssist === 'ask' ? 'selected' : ''}>Pause so I can apply them</option><option value="skip" ${s.aiAssist === 'skip' ? 'selected' : ''}>Ignore them</option></select></label>
       </div></details>
       <div class="acts pinned"><button class="btn go">Save</button></div>
     </form>
+      <h4 class="setcap">The app</h4>
       <details class="gsec setgrp" id="set-backup"><summary><span>💾</span>Back up your decks</summary><div class="gbody">
       <section class="backupsec" id="backup">${backupHtml()}</section>
       </div></details>
@@ -1930,7 +1938,7 @@ function settingsView(arg) {
   $('form.settings').onsubmit = (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
-    settings = { ...settings, name: f.get('name') || 'You', aiSpeed: +f.get('aiSpeed'), showArt: !!f.get('showArt'), flipbook: !!f.get('flipbook'), animations: !!f.get('animations'), shuffleAnim: !!f.get('shuffleAnim'), holidays: !!f.get('holidays'), coach: !!f.get('coach'), chatter: !!f.get('chatter'), stopForInstants: !!f.get('stopForInstants'), autoCommandZone: !!f.get('autoCommandZone'), aiAssist: f.get('aiAssist'), payChoice: f.get('payChoice') || 'always', myAssist: f.get('myAssist'), playmat: f.get('playmat') || 'felt', sleeve: f.get('sleeve') || 'gold', edhrecProxy: String(f.get('edhrecProxy') || '').trim() };
+    settings = { ...settings, name: f.get('name') || 'You', aiSpeed: +f.get('aiSpeed'), showArt: !!f.get('showArt'), flipbook: !!f.get('flipbook'), animations: !!f.get('animations'), shuffleAnim: !!f.get('shuffleAnim'), holidays: !!f.get('holidays'), coach: !!f.get('coach'), chatter: !!f.get('chatter'), stopForInstants: !!f.get('stopForInstants'), autoCommandZone: !!f.get('autoCommandZone'), aiAssist: f.get('aiAssist'), payChoice: f.get('payChoice') || 'always', myAssist: f.get('myAssist'), playmat: f.get('playmat') || 'felt', tilt: f.get('tilt') || 'flat', sleeve: f.get('sleeve') || 'gold', edhrecProxy: String(f.get('edhrecProxy') || '').trim() };
     saveSettings(settings); edhrec.setProxy(settings.edhrecProxy); toast('Saved');
   };
   bindThemePicker($('.themepick'));

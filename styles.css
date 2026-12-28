@@ -1300,7 +1300,8 @@ a.btn { text-decoration: none; color: inherit; }
 .gmb { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 12px; text-align: left; font-size: 14px; line-height: 1.2; border-radius: 12px; border: 1px solid var(--line); background: var(--panel2); color: var(--ink); cursor: pointer; }
 .gmb span { font-size: 18px; flex: none; width: 22px; text-align: center; }
 .gmb:only-child { grid-column: 1 / -1; }
-.gmrow { display: flex; align-items: center; gap: 12px; margin-top: 8px; } .gmrow .seg { flex: 1; }
+.gm > .gmb:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.gmrow { display: flex; align-items: center; gap: 12px; margin-top: 8px; font-size: 14px; } .gmrow > span { flex: 0 0 84px; } .gmrow .seg { flex: 1; }
 .gmleave { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; margin-top: 18px; }
 .gmenu > .btn { width: 100%; margin-top: 18px; }
 .linkbtn.alldecks { display: block; margin: 10px auto 0; }
@@ -1336,3 +1337,32 @@ a.btn { text-decoration: none; color: inherit; }
 /* The phones sit on top of each other, never display:none: browsers pause hidden frames, and the others must keep playing. */
 .olab-stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--bg); z-index: 1; } .olab-stage iframe.on { z-index: 2; }
 @media (min-width: 900px) { .olab-stage { display: flex; gap: 8px; padding: 8px; } .olab-stage iframe { position: static; flex: 1; min-width: 0; border-radius: 14px; outline: 2px solid var(--line); } .olab-stage iframe.on { outline-color: var(--gold); } }
+
+/* Slanted table. .tilt is the window you look through; the .table inside is made taller (--h), then leaned back (--a) seen
+   from --d away, so it lands exactly on the window's height. cqh = 1% of the window's height, so it fits every screen.
+   With far edge scale s: --h = 1 / (s * cos a), --d = --h * sin a * s / (1 - s). Gentle: a 20, s .86. Steep: a 34, s .72. */
+.tilt { flex: 1 1 auto; min-height: 0; container-type: size; position: relative; overflow: hidden; }
+.tilt-gentle { --a: 20deg; --h: 123.7cqh; --d: 260cqh; }
+.tilt-steep { --a: 34deg; --h: 167.5cqh; --d: 241cqh; }
+.tilt > .table { position: absolute; left: 0; right: 0; bottom: 0; height: var(--h); transform-origin: 50% 100%; transform: perspective(var(--d)) rotateX(var(--a)); }
+/* The far side shrinks, so its cards and names start bigger. --near / --far: how much bigger than in the flat view. */
+.tilt { --w4: 30px; --w2: 40px; } .tilt-gentle { --near: 1.06; --far: 1.18; } .tilt-steep { --near: 1.2; --far: 1.4; }
+.tilt > .table.n4 .card { width: calc(var(--w4) * var(--near)); } .tilt > .table.n4 .top .card { width: calc(var(--w4) * var(--far)); }
+.tilt > .table.n2 .card { width: calc(var(--w2) * var(--near)); } .tilt > .table.n2 .top .card { width: calc(var(--w2) * var(--far)); }
+.tilt .seat.top .nm { font-size: 15px; } .tilt .seat.top .life { font-size: 21px; }
+.tilt > .table:not(.zoomed) .seat.bot > header { margin-top: auto; }
+@media (min-width: 900px) { .tilt { --w4: 44px; --w2: 54px; } }
+@media (orientation: landscape) and (min-width: 640px) { .tilt { grid-area: 2 / 1 / 4 / 2; } }
+@media (orientation: landscape) and (max-height: 520px) { .tilt { --w4: 26px; --w2: 32px; } }
+
+/* Settings: group headings, on/off rows with a switch, and the slant picker */
+.setcap { margin: 16px 2px 8px; } .settings > .setcap:first-child { margin-top: 4px; }
+.swrow { justify-content: space-between; gap: 14px; margin: 0; padding: 11px 0; border-top: 1px solid rgb(var(--tint) / 8%); cursor: pointer; }
+.swrow > span { flex: 1; font-size: 15px; line-height: 1.3; } .swrow small { display: block; color: var(--muted); font-size: 13px; }
+.swrow input { appearance: none; -webkit-appearance: none; flex: none; width: 46px; height: 28px; min-height: 28px; padding: 0; border-radius: 999px; border: 1px solid var(--line); background: var(--panel2); position: relative; cursor: pointer; transition: background .15s; }
+.swrow input::after { content: ''; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--muted); transition: transform .15s, background .15s; }
+.swrow input:checked { background: var(--gold); border-color: var(--gold); } .swrow input:checked::after { transform: translateX(18px); background: var(--accent-ink); }
+.swrow input:focus-visible { outline: 2px solid var(--gold2); outline-offset: 2px; }
+.swatches.slants { grid-template-columns: repeat(3, 1fr); }
+.sw.slant { background: var(--panel2); } .sw.slant i { width: 46px; height: 34px; margin-top: 4px; background: linear-gradient(var(--muted) 48%, transparent 48% 54%, var(--gold) 54%); clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%); }
+.sw.slant-gentle i { clip-path: polygon(9% 0, 91% 0, 100% 100%, 0 100%); } .sw.slant-steep i { clip-path: polygon(21% 0, 79% 0, 100% 100%, 0 100%); }

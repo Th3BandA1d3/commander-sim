@@ -43,6 +43,11 @@ const scrollKey = (el) => [...el.classList].filter((c) => SCROLL_CLASSES.include
 // v1.194: one button of the grouped ☰ menu, and whether this device has a mouse (keyboard shortcuts are only offered there).
 const menuBtn = (k, icon, label) => `<button class="gmb" data-k="${k}"><span aria-hidden="true">${icon}</span>${label}</button>`;
 const hasKeyboard = () => typeof matchMedia !== 'function' || matchMedia('(hover: hover) and (pointer: fine)').matches;
+// Slanted table: the camera angle of the whole-table view. The numbers behind each angle are in styles.css (.tilt).
+export const TILTS = { flat: 'Flat', gentle: 'Gentle', steep: 'Steep' };
+const tiltOf = (s) => (s?.tilt in TILTS ? s.tilt : 'flat');
+const segRow = (label, data, cur, opts) => `<div class="gmrow"><span>${label}</span><div class="seg">${opts.map(([v, l]) => `<button class="${cur === v ? 'on' : ''}" aria-pressed="${cur === v}" data-${data}="${v}">${l}</button>`).join('')}</div></div>`;
+const viewRows = (s) => segRow('Table slant', 'tilt', tiltOf(s), Object.entries(TILTS)) + segRow('Animations', 'anim', s.animations !== false ? 'on' : 'off', [['on', 'On'], ['off', 'Off']]);
 export class GameView {
   constructor(root, { players, snapshot: snap, settings, deckId, onExit, onRematch, guide, watch, onWatchAgain, online, gauntlet, tutorial }) {
     this.tutorial = tutorial || null; this.tutWhy = false; // guided Learn tutorial (js/tutorial.js)
@@ -437,7 +442,17 @@ export class GameView {
     const four = order.length >= 3;
     const slots = four ? ['bl', 'tl', 'tr', 'br'] : ['b', 't'];
     const cells = slots.map((sl, i) => (order[i] ? this.seatHtml(order[i], { slot: sl }) : `<div class="seat empty slot-${sl}"><span>Empty seat</span></div>`));
-    return `<div class="table ${four ? 'n4' : 'n2'}">${cells.join('')}</div>`;
+    const table = `<div class="table ${four ? 'n4' : 'n2'}">${cells.join('')}</div>`; const tilt = tiltOf(this.settings);
+    return tilt === 'flat' ? table : `<div class="tilt tilt-${tilt}">${table}</div>`;
+  }
+  // The rows of choices in the ☰ menu (slant, animations, AI speed). The table redraws behind the open menu; app.js saves the slant.
+  bindRows(el) {
+    const pick = (key, fn) => el.querySelectorAll(`[data-${key}]`).forEach((b) => (b.onclick = () => {
+      fn(b.dataset[key]); el.querySelectorAll(`[data-${key}]`).forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
+    }));
+    pick('tilt', (v) => { this.settings.tilt = v; document.dispatchEvent(new CustomEvent('tabletilt', { detail: v })); this.render(); });
+    pick('anim', (v) => { this.settings.animations = v === 'on'; fx.setFx(this.settings.animations); });
+    pick('speed', (v) => { this.settings.aiSpeed = +v; });
   }
 
   seatHtml(p, opts = {}) {
@@ -1679,8 +1694,10 @@ export class GameView {
       const s = sheet(`<h3>Watching</h3><div class="gmenu">
         <h4>Look something up</h4><div class="gm">${menuBtn('dict', '📖', 'Dictionary')}${menuBtn('legend', '🔣', 'Symbols')}</div>
         <h4>This match</h4><div class="gm">${menuBtn('sum', '📊', 'Summary so far')}${menuBtn('log', '📜', 'Game log')}
-          ${menuBtn('hands', '🖐️', `${this.watch.showHands ? 'Hide' : 'Show'} ${this.game.players.length > 2 ? 'other hands' : `${h(this.game.players[1].name)}'s hand`}`)}${menuBtn('anim', '✨', `Animations: ${this.settings.animations !== false ? 'on' : 'off'}`)}</div>
+          ${menuBtn('hands', '🖐️', `${this.watch.showHands ? 'Hide' : 'Show'} ${this.game.players.length > 2 ? 'other hands' : `${h(this.game.players[1].name)}'s hand`}`)}</div>
+        <h4>View</h4>${viewRows(this.settings)}
         <button class="btn ghost danger" data-k="exit">Stop watching</button></div>`);
+      this.bindRows(s.el);
       s.el.addEventListener('click', (e) => {
         const b = e.target.closest('[data-k]'); if (!b) return; s.close();
         const k = b.dataset.k;
@@ -1689,21 +1706,20 @@ export class GameView {
         if (k === 'hands') { this.watch.showHands = !this.watch.showHands; this.render(); }
         if (k === 'log') { this.logOpen = true; this.render(); }
         if (k === 'legend') this.legendSheet();
-        if (k === 'anim') { this.settings.animations = this.settings.animations === false; fx.setFx(this.settings.animations); }
         if (k === 'exit') this.onExit();
       });
       return;
     }
     const spd = this.settings.aiSpeed < 300 ? 150 : this.settings.aiSpeed < 900 ? 650 : 1200;
     const s = sheet(`<h3>Menu</h3><div class="gmenu">
+      <h4>This game</h4><div class="gm">${this.canUndo() ? menuBtn('undo', '↶', 'Undo') : ''}${menuBtn('log', '📜', 'Game log')}${menuBtn('tools', '🧰', 'Tools')}</div>
+      <h4>View &amp; speed</h4>${viewRows(this.settings)}${segRow('AI speed', 'speed', spd, [[150, 'Fast'], [650, 'Normal'], [1200, 'Slow']])}
       <h4>Look something up</h4><div class="gm">${menuBtn('dict', '📖', 'Dictionary')}${menuBtn('legend', '🔣', 'Symbols')}
         ${this.guide ? menuBtn('guide', '🎓', `${h(this.guide.deckName)} guide`) : ''}${hasKeyboard() ? menuBtn('keys', '⌨️', 'Shortcuts') : ''}</div>
-      <h4>This game</h4><div class="gm">${this.canUndo() ? menuBtn('undo', '↶', 'Undo') : ''}${menuBtn('log', '📜', 'Game log')}${menuBtn('tools', '🧰', 'Tools')}${menuBtn('anim', '✨', `Animations: ${this.settings.animations !== false ? 'on' : 'off'}`)}</div>
-      <div class="gmrow"><span>AI speed</span><div class="seg">${[[150, 'Fast'], [650, 'Normal'], [1200, 'Slow']].map(([v, l]) => `<button class="${spd === v ? 'on' : ''}" data-speed="${v}">${l}</button>`).join('')}</div></div>
       <h4>Something wrong?</h4><div class="gm">${menuBtn('report', '🚩', 'Report an issue')}${this.tutorial ? '' : menuBtn('unstick', '🔧', 'Unstick game')}</div>
       <div class="gmleave"><button class="btn ghost danger" data-k="concede">Concede</button><button class="btn go" data-k="exit">Save &amp; leave</button></div>
       <p class="hint">Games save automatically. Resume from the home screen.</p></div>`);
-    s.el.querySelectorAll('[data-speed]').forEach((b) => (b.onclick = () => { this.settings.aiSpeed = +b.dataset.speed; s.el.querySelectorAll('[data-speed]').forEach((x) => x.classList.toggle('on', x === b)); }));
+    this.bindRows(s.el);
     s.el.addEventListener('click', (e) => {
       const b = e.target.closest('[data-k]'); if (!b) return;
       s.close();
@@ -1715,7 +1731,6 @@ export class GameView {
       if (k === 'legend') this.legendSheet();
       if (k === 'guide') this.guideSheet();
       if (k === 'log') { this.logOpen = true; this.render(); }
-      if (k === 'anim') { this.settings.animations = this.settings.animations === false; fx.setFx(this.settings.animations); toast(`Animations ${this.settings.animations ? 'on' : 'off'}`); }
       if (k === 'report') reportIssue({ game: this.game });
       if (k === 'unstick') this.unstickSheet();
       if (k === 'concede') this.human.yesNo(this.game, this.me, 'Concede this game? The AIs will finish it without you.').then((y) => { if (y) this.concede(); });

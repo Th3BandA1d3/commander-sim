@@ -40,6 +40,7 @@ export const DEFAULT_SETTINGS = {
   showUnhandledNotes: true,
   name: 'You',
   playmat: 'felt',
+  tilt: 'flat',            // 'flat' | 'gentle' | 'steep': slant of the whole-table view
   showArt: true,
   animations: true,
   shuffleAnim: true,       // v1.84: the deck shuffle animation (needs animations on)

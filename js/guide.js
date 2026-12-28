@@ -215,13 +215,13 @@ export const GUIDE = [
     </ul>`,
   },
   {
-    id: 'menu', icon: '☰', title: 'The ☰ menu in a game', tags: 'menu tools dictionary symbols undo log speed unstick concede leave',
+    id: 'menu', icon: '☰', title: 'The ☰ menu in a game', tags: 'menu tools dictionary symbols undo log slant view animations speed unstick concede leave',
     html: `<p>Tap <b>☰</b> at the top left of any game.</p><ul>
       <li><b>📖 Dictionary:</b> look up any word: turn steps, color names like Naya and WUBRG, keywords, counters, tokens and creature types. <b>In this game</b> explains the words on the cards you can see. Spelling doesn't have to be perfect.</li>
       <li><b>🔣 Symbols:</b> what the glow, the letters and the small icons on the table mean.</li>
       <li><b>↶ Undo</b> and <b>📜 Game log:</b> take back a move, or read everything that has happened.</li>
       <li><b>🧰 Tools:</b> do something by hand, such as draw a card, make a token or search your library.</li>
-      <li><b>AI speed</b> and <b>✨ Animations:</b> make the game faster or slower.</li>
+      <li><b>View &amp; speed:</b> lean the table back with <b>Table slant</b>, turn <b>Animations</b> on or off, and set the <b>AI speed</b>.</li>
       <li><b>🔧 Unstick game:</b> gets the game moving again if nothing happens for a while. <b>🚩 Report an issue</b> tells us what went wrong.</li>
       <li><b>Save &amp; leave</b> keeps your game for later. <b>Concede</b> gives up.</li></ul>`,
   },
@@ -304,25 +304,28 @@ export const GUIDE = [
   {
     id: 'look', icon: '🎨', title: 'Settings', tags: 'make it yours customise customize theme dark light custom playmat sleeves animations settings art data speed coach hint table talk flip-book instants mana manual pay',
     html: `<p>Everything here is in the ⚙️ <b>Settings</b> tab. Tap a heading to open it, and tap <b>Save</b> when you've changed something.</p>
-      <h4>You &amp; how it looks</h4><ul>
+      <h4>Name &amp; theme</h4><ul>
       <li><b>Theme:</b> Dark, Light, or Custom. Custom lets you pick your own colors, or start from a ready-made preset.</li>
+      <li><b>Holiday looks:</b> around big US holidays the home screen gets decorations, a holiday playmat you can choose to use, and a challenge. It all goes away by itself afterwards. Turn it off here if you don't want it.</li>
+    </ul>
+      <h4>Table &amp; cards</h4><ul>
+      <li><b>Table slant:</b> Flat looks straight down. Gentle and Steep lean the table back, so your side is closest. You can also switch it during a game from the ☰ menu.</li>
       <li><b>Playmat:</b> the table your cards sit on. When you play a friend online, each of you keeps your own playmat and sleeves, and you see each other's.</li>
       <li><b>Card sleeves:</b> the color on the back of your cards. Each opponent gets a different color, so you can tell whose cards are whose.</li>
-      <li><b>Holiday looks:</b> around big US holidays the home screen gets decorations, a holiday playmat you can choose to use, and a challenge. It all goes away by itself afterwards. Turn it off here if you don't want it.</li>
-      <li><b>Animations:</b> turn off to make games faster. <b>Shuffle animation</b> is the card-shuffling effect; it's also off when Animations are off.</li>
-      <li><b>Show card art:</b> turn off to show cards without pictures and use less mobile data.</li>
+      <li><b>Card art:</b> turn off to show cards without pictures and use less mobile data.</li>
       <li><b>Flip-book view:</b> turn off if you'd rather see decks and binders as a plain list.</li>
     </ul>
-      <h4>How games play</h4><ul>
+      <h4>Speed, animations &amp; hints</h4><ul>
       <li><b>AI speed:</b> how quickly computer players take their turns.</li>
+      <li><b>Animations:</b> turn off to make games faster. <b>Shuffle animation</b> is the card-shuffling effect; it's also off when Animations are off.</li>
       <li><b>Coach:</b> shows the 💡 <b>Hint</b> button in games.</li>
       <li><b>AI table talk:</b> speech bubbles from opponents.</li>
       <li><b>Choose what taps for mana:</b> who picks which lands (and other mana cards) to use when you pay.
         <ul><li><i>Every time I pay</i> (the default): the app suggests a choice and you confirm or change it.</li>
         <li><i>Only when a creature would tap</i>: you're only asked when paying would tap a creature, sacrifice a card or cost life.</li>
         <li><i>Never</i>: the app always picks for you.</li></ul></li>
-      <li><b>Stop so I can respond when I hold an instant:</b> the game waits for you when you have an instant (a spell you can cast on other players' turns) in your hand.</li>
-      <li><b>Send my commander to the command zone automatically:</b> if your commander would die or be removed, it goes back to the command zone without asking.</li>
+      <li><b>Stop for my instants:</b> the game waits for you when you have an instant (a spell you can cast on other players' turns) in your hand.</li>
+      <li><b>Auto command zone:</b> if your commander would die or be removed, it goes back to the command zone without asking.</li>
       <li><b>Manual steps on my cards / on AI cards:</b> what happens when a card's effect isn't handled by the app. Pause and show the text, just show a notice, or (for AI cards) ignore it.</li>
     </ul>`,
   },
