@@ -57,7 +57,7 @@ const singular179 = (w) => ({ elves: 'elf', dwarves: 'dwarf', wolves: 'wolf', we
 // v1.180 (fixer B): the other effects that search your library, another player's library, or let someone else search.
 const MORE_SEARCHES = ['auraFor', 'gearSearch', 'searchExile', 'gateSearch', 'scholar', 'tutorGy', 'gifted2', 'finalParting', 'beseech', 'stackTop', 'fetchNames', 'pawAura', 'searchLandsN', 'tutorExilePlay', 'fetchForThem', 'prevRamp', 'heirSearch', 'fromAshes'];
 const OPP_SEARCHES = ['searchOppLib', 'buryFromLib', 'surgical', 'exileSameName', 'godPurge'];
-const SEARCHES = ['tutor', 'tutorUpTo', 'tutorMany', 'ramp', 'searchToGy', 'landsBehind', 'huntingWilds', 'hulk', 'tutorEach'];
+const SEARCHES = ['tutor', 'tutorUpTo', 'tutorMany', 'ramp', 'searchToGy', 'landsBehind', 'huntingWilds', 'hulk', 'tutorEach', 'tutorEachMv' /* v1.195 */];
 export class Game {
   constructor({ players, seed, io = {}, settings = {} }) {
     this.rng = makeRng(seed ?? (Date.now() >>> 0));
@@ -1285,7 +1285,7 @@ export class Game {
       case 'exiledThisWay': return (ctx?.memo?.exiledN || 0) >= c.min; // v1.136: "If three permanents were exiled this way"
       case 'namedSelf': return !!source && pl.battlefield.filter((q) => q.def.name === source.def.name && (c.what !== 'creature' || this.isCreature(q))).length >= c.min;
       case 'selfAttacking': return !!source && (this.combat?.attackers || []).some((a) => a.attacker === source);
-      case 'selfCounters': return !!source && source.zone === 'battlefield' && (source.counters?.[c.kind] || 0) >= c.min;
+      case 'selfCounters': if (c.of === 'subject') return ctx?.subject?.zone === 'battlefield' && (ctx.subject.counters?.[c.kind] || 0) >= c.min; /* v1.195: Ichorplate Golem */ return !!source && source.zone === 'battlefield' && (source.counters?.[c.kind] || 0) >= c.min;
       case 'castFromHandCrowd': return !!source?.flags?.castFromHand && this.allPerms().filter((q) => q !== source && this.isCreature(q)).length >= c.min;
       case 'thatAttackedYou': { const t = ctx?.that; return !!t && !!t.lastAttack && t.lastAttack.tt === t.turnsTaken && t.lastAttack.opps.includes(pl.id); }
       case 'kindredAtCast': return pl.battlefield.some((q) => q !== source && this.hasSubtype(q, c.subtype)) || pl.hand.some((h) => this.defHasSubtype(h.def, c.subtype, pl));
@@ -1312,6 +1312,8 @@ export class Game {
       case 'anyLostLife': return (c.opp ? this.opponents(pl) : this.players).some((q) => (q.lifeLostTurn || 0) >= c.min);
       case 'loyActed': return !!this.th.loys?.includes(pl.index); // #167
       case 'lostLife': return (pl.lifeLostTurn || 0) >= c.min;
+      case 'otherLostLife': return this.players.some((q) => q !== pl && (q.lifeLostTurn || 0) > 0); // v1.195: Ludevic (a player who has left still lost life this turn)
+      case 'noAttackers': return !this.histList('attacks').some((r) => r.ids?.length); // v1.195: Charging Cinderhorn (any player's creatures)
       case 'subjectHadCounters': { const sj = ctx?.subject; return !!sj && Object.values((sj.zone === 'battlefield' ? sj.counters : sj.lastCounters) || {}).some((v) => v > 0); }
       case 'selfHasCounters': return !!source && Object.values(source.counters || {}).some((v) => v > 0);
       case 'completedDungeon': return (pl.dungeonsDone || []).some((n) => !c.name || n.toLowerCase() === c.name.toLowerCase());
@@ -6341,7 +6343,7 @@ export class Game {
     if (e.who === 'sameTarget') { const prev = ctx.memo?.lastPl || (ctx.targets || []).flat().filter((z) => z?.kind === 'player').map((z) => z.player); for (const p of prev) this.loseLife(p, this.num(e.n, x), source); return; }
     if (e.who === 'that' && ctx.that) {
       if (e.type === 'loseLife' && !e.unlessPay) { this.loseLife(ctx.that, this.num(e.n, x), source); return; }
-      if (e.type === 'draw') { await this.draw(ctx.that, this.num(e.n, x)); return; }
+      if (e.type === 'draw' && !e.theyMay /* v1.195: "may" was never asked */) { await this.draw(ctx.that, this.num(e.n, x)); return; }
     }
     const n = e.nIf && this.condMet(pl, e.nIf.cond, source, x, ctx) ? this.num(e.nIf.n, x) : e.n != null ? this.num(e.n, x) : 0; // v1.131: "…, it deals 4 damage instead"
     let perms = (t || []).filter((z) => z?.kind === 'perm' && z.perm.zone === 'battlefield').map((z) => z.perm);
@@ -6511,7 +6513,7 @@ export class Game {
       // v1.126 (Thrull Parasite): remove a counter of the chosen kind. The AI takes good counters off opponents' permanents and
       // bad ones (-1/-1, stun, …) off its own.
       case 'removeAnyCounter': {
-        const BAD = ['m1m1', 'stun', 'age', 'bounty', 'doom', 'blight'];
+        const BAD = ['m1m1', 'stun', 'age', 'bounty', 'bribery', 'doom', 'blight'];
         for (const p of perms) {
           for (let i = 0; i < (e.n === 'x' ? (e.xCount ? this.countFor(pl, e.xCount, source) : x) : e.n || 1); i++) {
             const kinds = Object.keys(p.counters || {}).filter((k) => p.counters[k] > 0); if (!kinds.length) break; if (e.upTo && pl.isAI && !kinds.some((k) => BAD.includes(k) === (p.controller === pl))) break; if (e.upTo && !pl.isAI && !(await pl.ctrl.yesNo(this, pl, `Remove ${i ? 'another' : 'a'} counter from ${p.def.name}? (${i} of ${e.n} removed)`, p))) break; // v1.174 (fixer C)
@@ -6566,6 +6568,16 @@ export class Game {
       }
       case 'forgeCounter': for (const p of perms) { if (this.isCreature(p)) this.addCounters(p, 'p1p1', 1); if (this.isType(p, 'planeswalker')) this.addCounters(p, 'loyalty', 1); this.log(`${p.def.name} gets a counter (Forge of Heroes).`); } return;
       case 'stealSubject': { const c = ctx.subject; if (c && !c.isToken && c.zone === 'graveyard') { this.log(`${pl.name} puts ${c.def.name} onto the battlefield under their control.`); await this.moveCard(c, 'battlefield', { controller: pl }); } return; }
+      // ---- v1.195 ----
+      case 'tutorEachMv': { // Firemind's Foresight
+        const got = [];
+        for (const mv of e.mvs) {
+          const cands = pl.library.filter((c) => (c.def.cmc || 0) === mv && this.cardMatchesText(c.def, e.filter)); if (!cands.length) { this.log(`${pl.name} finds no ${e.filter} with mana value ${mv}.`); continue; }
+          const [c] = await pl.ctrl.chooseCards(this, pl, { title: `Search your library: ${e.filter} with mana value ${mv}`, cards: cands, min: 0, max: 1, purpose: 'tutor', source }) || [];
+          if (c) { this.remove(c); this.put(c, pl, 'hand'); got.push(c); }
+        }
+        this.shuffleLibrary(pl); this.log(`${pl.name} reveals ${got.map((c) => c.def.name).join(', ') || 'nothing'}${got.length ? ' and puts it into their hand' : ''}.`); return;
+      }
       // ---- v1.189 (fixer A) ---- precon cards
       case 'sanityDig': { // Thief of Sanity
         const o = ctx.that?.library ? ctx.that : null; const top = o ? o.library.slice(-e.n).reverse() : []; if (!top.length) return;
@@ -8973,7 +8985,7 @@ export class Game {
       case 'draw': {
         const who = e.who === 'prev' ? (ctx.memo?.prev || []).map((q) => q.controller) : this.whoList(e, ctx, pl, players, source);
         if (e.discardFirst) for (const p of who) { const k = p.hand.length; for (const c of [...p.hand]) await this.moveCard(c, 'graveyard'); this.log(`${p.name} discards their hand (${k}).`); } // v1.170: Wheel of Fortune
-        for (const p of who) { if (e.theyMay && !p.isAI && !(await p.ctrl.yesNo(this, p, `Draw ${n === 1 ? 'a card' : n + ' cards'} (${source?.def?.name || 'an effect'})?`, source))) continue; await this.draw(p, n); this.log(`${p.name} draws ${n}.`); } // v1.135: theyMay — "Target opponent may draw a card"
+        for (const p of who) { if (e.theyMay && p.isAI && p.library.length <= n) continue; /* v1.195: the computer never draws its last card by choice */ if (e.theyMay && !p.isAI && !(await p.ctrl.yesNo(this, p, `Draw ${n === 1 ? 'a card' : n + ' cards'} (${source?.def?.name || 'an effect'})?`, source))) continue; await this.draw(p, n); this.log(`${p.name} draws ${n}.`); } // v1.135: theyMay — "Target opponent may draw a card"
         return;
       }
       case 'damage': {
@@ -9373,6 +9385,11 @@ export class Game {
       }
       case 'payLifeDraw': {
         // Necrodominance (v1.122): pay any amount of life, draw that many.
+        if (e.xCount) { // v1.195: Tymna the Weaver — X is fixed; the life is paid all at once or not at all (119.4)
+          const k = this.countFor(pl, e.xCount, source); if (!k || pl.life < k || this.lifeLocked(pl)) return;
+          if (!(pl.isAI ? pl.life > k + 4 && pl.library.length > k + 2 : await pl.ctrl.yesNo(this, pl, `${source?.def?.name || 'Effect'}: pay ${k} life to draw ${k} card${k === 1 ? '' : 's'}?`, source))) return;
+          this.loseLife(pl, k, source, true); this.log(`${pl.name} pays ${k} life and draws ${k}.`); await this.draw(pl, k); return;
+        }
         const mx = Math.max(0, pl.life - 1);
         const k = pl.isAI ? Math.max(0, Math.min(mx, pl.life - 20, 7 - pl.hand.length + 2)) : Math.max(0, Math.min(mx, (await pl.ctrl.chooseX(this, pl, source, mx)) ?? 0));
         if (!k) return; this.loseLife(pl, k, source, true); await this.draw(pl, k); this.log(`${pl.name} pays ${k} life and draws ${k}.`); return;

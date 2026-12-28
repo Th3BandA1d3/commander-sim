@@ -173,6 +173,9 @@ export const COUNT_RULES = [
   { id: 'oppsCombatDmgBy', label: 'opponents dealt combat damage this turn (by ~ or a creature type)', example: 'your opponents who were dealt combat damage by ~ or a dragon this turn',
     re: /^(?:your )?opponents who were dealt combat damage (?:by (~|an? [a-z]+|~ or an? [a-z]+) )?this turn$/,
     count: (g, pl, m, self) => g.opponents(pl).filter((q) => g.histList('damage', { combat: true, toP: q }).some((r) => !m[1] || (/~/.test(m[1]) && r.src === self?.id) || ((/an? ([a-z]+)$/.exec(m[1]) || [])[1] && r.s && g.histMatch(r.s, /an? ([a-z]+)$/.exec(m[1])[1])))).length },
+  // v1.195: Tymna the Weaver. A look back at the turn, so an opponent who has since left the game still counts.
+  { id: 'oppsCombatDmg', label: 'opponents that were dealt combat damage this turn', example: 'opponents that were dealt combat damage this turn',
+    re: /^opponents? that (?:were|was) dealt combat damage this turn$/, count: (g, pl) => g.players.filter((q) => q !== pl && g.histCount('damage', { combat: true, toP: q }) > 0).length },
   { id: 'gyFromHandLib', label: 'cards put into your graveyard from your hand or library this turn', example: 'card that were put into your graveyard from your hand or library this turn',
     re: /^cards? (?:that (?:were|was) )?put into your graveyard from your (hand or library|library or hand|hand|library) this turn$/, count: (g, pl, m) => g.histCount('toGy', { owner: pl, from: m[1].split(' or ') }) },
   { id: 'discardedTurn', label: "cards you've discarded this turn", example: "card you've discarded this turn",

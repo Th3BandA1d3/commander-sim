@@ -1074,3 +1074,16 @@ Code block `v1.189 (fixer A)` in js/cards.js, js/engine.js, js/ai.js and js/ui/e
 - Home: no buttons that repeat the bottom tabs (Guide, My decks); the Dictionary has a tile. Settings: `details.setgrp` groups; `settingsView('backup' | 'reports')` opens that group.
 - Dev: `DEV_GROUPS` (Home, Fix cards, Send, Reference) with a second row of tabs. Home shows `js/data/progress.js`; `kwStatus` reads keywords from it. **Run `node tools/build-progress.mjs` before a release that adds cards** (after bumping the version).
 - Guide: `GUIDE_GROUPS` sets the order; every section must be in one group. "What's automated" takes its numbers from progress.js.
+
+## v1.195: ten precon cards
+Code block `v1.195` in js/cards.js, js/engine.js, js/ai.js, js/counts.js and js/ui/explain.js. Tests: tests/tokens.mjs "v1.195 …".
+- Grab the Reins: "Until end of turn, you gain control of target creature and it gains haste". The computer now aims every "gain control" effect at other players' creatures (it used to pick its own), borrows only in its first main phase, and sacrifices a borrowed creature first.
+- `tutorEachMv` (Firemind's Foresight): one search, one card for each mana value, one shuffle.
+- Open into Wonder: "Until end of turn, those creatures gain "…"". The computer's X is never more than the creatures it can use it on.
+- `payLifeDraw` with `xCount` (Tymna): "you may pay X life, where X is … If you do, draw X cards". Count `oppsCombatDmg` includes opponents who have since left the game.
+- Conditions `noAttackers` (Charging Cinderhorn), `otherLostLife` (Ludevic). "That player may draw a card" now really asks that player (it always drew before).
+- Named counters on a group, "creatures with bribery counters on them …" (`parseGroup` → `counters`): Gwafa Hazid, Time of Heroes, Ichorplate Golem ("if it has …" there means the creature that entered: `selfCounters` with `of: 'subject'`).
+- Irregular plurals: "can't be blocked by Oxen" (Ox Drover); "Oxen you control" (Bruse Tarl, Roving Rancher did nothing before).
+- "Search for up to X basic land cards, where X is <count>, put those cards onto the battlefield tapped": Traverse the Outlands, Celebrate the Harvest, Kyoshi Island Plaza.
+- Eminence on a phase trigger: "At the beginning of combat on your turn, if ~ is in the command zone or on the battlefield, …" (Arahbo).
+- Known gaps: the computer always pays entwine when it can; Besmirch still has a Manual step ("untap and goad that creature"); not tried in an online game.

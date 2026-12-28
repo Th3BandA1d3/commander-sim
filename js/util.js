@@ -54,4 +54,4 @@ export function escapeHtml(s) {
 }
 
 // Counters nobody wants on their own permanents or on themselves (#158).
-export const badCounter = (k) => ['m1m1', 'stun', 'age', 'bounty', 'doom', 'blight', 'poison', 'rad'].includes(k);
+export const badCounter = (k) => ['m1m1', 'stun', 'age', 'bounty', 'bribery', 'doom', 'blight', 'poison', 'rad'].includes(k);

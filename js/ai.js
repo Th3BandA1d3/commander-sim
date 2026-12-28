@@ -101,6 +101,12 @@ export class AIController {
           v += (theirs / Math.max(1, opps.length)) * 1.2 - mine * 1.3 - 2;
           break;
         }
+        // ---- v1.195 ----
+        case 'gainControl': { if (!e.target || e.toThat) break; const s = this.bestTargetScore(g, me, e, source).score; if (!e.eot) { v += Math.max(-3, s); break; } v += g.activePlayer() === me && g.phase === 'main1' && s > 0 ? s * 0.7 + (source?.def?.types?.includes("instant") ? 2 : 0) : -6; break; } // borrow a creature to attack with it, so before combat
+        case 'sacOwn': if (effects.some((z) => z.type === 'damage' && z.xCount === '@subjectPower')) { const cs = me.battlefield.filter((p) => g.isCreature(p) && p !== source); v += cs.length ? -Math.min(...cs.map((p) => this.permValue(g, p))) * 0.7 : -20; } break; // Grab the Reins, second mode
+        case 'giveEot': if (e.onPrev && /deals combat damage to a player, draw/i.test(e.text || '')) { const k = me.battlefield.filter((p) => g.isCreature(p) && g.canAttack(p)).length; v += g.activePlayer() === me && g.phase === 'main1' && k ? Math.min(k, totalAvailable(g, me) - 2) * 2.2 : -8; } break; // Open into Wonder
+        case 'tutorEachMv': v += e.mvs.filter((mv) => me.library.some((c) => (c.def.cmc || 0) === mv && g.cardMatchesText(c.def, e.filter))).length * 2.5; break;
+        case 'addCounter': if (e.kind === 'bribery' && e.target) { const cs = g.legalTargets(e.target, me, source).filter((c) => c.perm && !(c.perm.counters.bribery > 0)); v += cs.length ? Math.max(...cs.map((c) => this.permValue(g, c.perm))) * 0.6 - 2.4 : -9; } break; // Gwafa Hazid: a creature not bribed yet (its controller draws)
         // ---- v1.189 (fixer A) ----
         case 'joinForces': { const k = totalAvailable(g, me) - (source?.def?.cmc || 0); if (source?.zone !== 'battlefield' && k < 4) v -= 8; break; } // wait until there is mana to put in
         case 'epicExperiment': { const k = totalAvailable(g, me) - 2; v += k >= 4 ? k * 0.9 : -8; break; }
@@ -124,7 +130,7 @@ export class AIController {
         case 'extraTurnLoseMark': { const pw = sum(me.battlefield.filter((p) => g.isCreature(p)), (p) => g.power(p)); if (!(opps.length === 1 && pw >= opps[0].life)) v -= 1000; break; } // v1.135: Final Fortune — only when the extra turn can win // v1.130: never by choice (Demonic Pact's last mode)
         case 'loseHalfLife': v -= e.who === 'you' ? Math.ceil(me.life / 2) * 0.15 : -Math.ceil((opps[0]?.life || 0) / 2) * 0.5; break;
         case 'loseLife': v += e.who === 'eachOpponent' ? n * 0.6 * opps.length : e.who === 'you' ? -n * 0.15 : n * 0.6; break;
-        case 'ramp': v += (me.battlefield.filter((p) => g.isLand(p)).length < 9 ? 3 : 1) * n * (e.dest === 'battlefield' ? 1 : 0.6); break;
+        case 'ramp': if (e.n === 'x' && e.xCount && !e.xCount.startsWith('@')) { const k = Math.min(g.countFor(me, e.xCount, source), 12); v += k ? k * (e.dest === 'battlefield' ? 1.6 : 1) : -20; break; } /* v1.195: Traverse the Outlands */ v += (me.battlefield.filter((p) => g.isLand(p)).length < 9 ? 3 : 1) * n * (e.dest === 'battlefield' ? 1 : 0.6); break;
         case 'tutor': v += 3; break;
         case 'goyfToken': v += 3; break; // v1.173
         case 'token': v += e.kind ? (e.kind === 'treasure' ? 1.2 : 0.8) * n : n * Math.max(1, ((parseInt(e.p, 10) || 1) + (parseInt(e.t, 10) || 1)) / 2 + (e.keywords?.length || 0) * 0.5); break;
@@ -197,7 +203,7 @@ export class AIController {
     return me.battlefield.filter((c) => c !== source && !c.isCommander && c.owner === me && !g.isType(c, 'planeswalker') && (g.isLand(c) ? lands >= 7 : c.isToken ? this.permValue(g, c) <= 2.5 : this.permValue(g, c) <= 1)).sort((a, b) => (a.tapped ? 0 : 1) - (b.tapped ? 0 : 1) || this.permValue(g, a) - this.permValue(g, b));
   }
 
-  isNegative(e) { return ['tapLandsOf', 'tapAllOf', 'exileWithAuras', 'tuck', 'attachedFights', 'attachedBite', 'eitherPump', 'commit', 'grind', 'spiral', 'slaughter', 'bounceAny', 'bounceOf', 'settle', 'markTarget', 'oppDragon', 'damage', 'destroy', 'exile', 'bounce', 'tap', 'loseLife', 'discard', 'mill', 'edict', 'fight', 'bite', 'counter', 'exileWholeGy', 'subjectDealsAmount', 'subjectDealsPower', 'setColor', 'lookHand', 'manaShort', 'loseKw', 'skipNextUntap', 'lookTopOf', 'forceAttack', 'millHalf', 'buryFromLib', 'drawOrMillDamage'].includes(e.type) || (e.type === 'aura' && e.negative) || (e.type === 'pump' && (String(e.p).startsWith('-'))) || (e.type === 'counters' && e.kind === 'm1m1'); }
+  isNegative(e) { return (e.type === 'addCounter' && e.kind === 'bribery') || ['gainControl' /* v1.195 */, 'tapLandsOf', 'tapAllOf', 'exileWithAuras', 'tuck', 'attachedFights', 'attachedBite', 'eitherPump', 'commit', 'grind', 'spiral', 'slaughter', 'bounceAny', 'bounceOf', 'settle', 'markTarget', 'oppDragon', 'damage', 'destroy', 'exile', 'bounce', 'tap', 'loseLife', 'discard', 'mill', 'edict', 'fight', 'bite', 'counter', 'exileWholeGy', 'subjectDealsAmount', 'subjectDealsPower', 'setColor', 'lookHand', 'manaShort', 'loseKw', 'skipNextUntap', 'lookTopOf', 'forceAttack', 'millHalf', 'buryFromLib', 'drawOrMillDamage'].includes(e.type) || (e.type === 'aura' && e.negative) || (e.type === 'pump' && (String(e.p).startsWith('-'))) || (e.type === 'counters' && e.kind === 'm1m1'); }
 
   bestTargetScore(g, me, e, source) {
     const cands = g.legalTargets(e.target, me, source);
@@ -283,6 +289,7 @@ export class AIController {
     if (purpose === 'tapCost') return [...cards].sort((a, b) => this.permValue(g, a) - this.permValue(g, b)).slice(0, min);
     if (purpose === 'tutor' && max > 1) return [...cards].sort((a, b) => val(b) - val(a)).slice(0, max);
     if (purpose === 'sacPower') return [...cards].filter((c) => !c.isCommander).sort((a, b) => (g.power(b) * 2 - this.permValue(g, b)) - (g.power(a) * 2 - this.permValue(g, a))).slice(0, Math.max(min, 1));
+    if (purpose === 'sacrifice' && cards.some((c) => c.flags?.controlEOT)) { const lent = cards.filter((c) => c.flags.controlEOT && c.flags.controlEOT !== pl); if (lent.length >= Math.max(min, 1)) return lent.sort((a, b) => g.power(b) - g.power(a)).slice(0, Math.max(min, 1)); } // v1.195: a borrowed creature goes first
     if (purpose === 'sacrifice') return [...cards].sort((a, b) => (this.permValue(g, a) + (a.isCommander ? 5 : 0)) - (this.permValue(g, b) + (b.isCommander ? 5 : 0))).slice(0, Math.max(min, 1));
     if (purpose === 'scry' || purpose === 'surveil') {
       return cards.filter((c) => (c.def.isLand ? lands >= 6 : lands <= 2 && c.def.cmc >= 5)).slice(0, max);
@@ -333,6 +340,8 @@ export class AIController {
     if (effect?.type === 'pileDoom') { const v = (c) => g.pileWorth(c.player.battlefield.filter((z) => effect.what === 'permanents' || g.isCreature(z))); return cands.filter((c) => c.player && c.player !== pl).sort((x, y) => v(y) - v(x)).slice(0, 1); } // #170
     if (effect?.type === 'pileHide') { if (effect.gy) { const v = (c) => c.player.graveyard.filter((z) => z.def.isCreature).length + (c.player === pl ? 0 : 0.5); return cands.filter((c) => c.player).sort((x, y) => v(y) - v(x)).slice(0, 1); } return cands.filter((c) => c.perm && !c.perm.isCommander).sort((x, y) => this.permValue(g, x.perm) - this.permValue(g, y.perm)).slice(0, 1); } // #170
     if (effect?.type === 'gearBite') return cands.filter((c) => c.perm?.controller !== pl).sort((x, y) => this.permValue(g, y.perm) - this.permValue(g, x.perm)).slice(0, 1); // #163
+    if (effect?.type === 'pump' && spec.count > 1 && effect.keywords?.includes('unblockable') && g.phase === 'main1' && g.activePlayer() === pl) { const cs = cands.filter((c) => c.perm?.controller === pl && g.canAttack(c.perm)); if (cs.length >= spec.count) cands = cs; } // v1.195: the ones that can attack
+    if (effect?.type === 'addCounter' && effect.kind === 'bribery' && cands.some((c) => c.perm && !(c.perm.counters.bribery > 0))) cands = cands.filter((c) => c.perm && !(c.perm.counters.bribery > 0)); // v1.195
     const count = spec.count || 1;
     const neg = this.isNegative(effect || {});
     const score = (c) => {
@@ -386,7 +395,7 @@ export class AIController {
     const k = pick === -1 ? Math.min(2, ranked.length) : Math.min(pick, ranked.length);
     return ranked.slice(0, k);
   }
-  async chooseX(g, pl, card, max) { return max; }
+  async chooseX(g, pl, card, max) { const e = card?.zone !== 'battlefield' && card?.def?.spell?.effects?.find((z) => z.target?.count === 'x' && z.type === 'pump' && !this.isNegative(z)); if (e) { const k = g.legalTargets({ ...e.target, count: 1 }, pl, card).filter((c) => c.perm?.controller === pl && (!e.keywords?.includes('unblockable') || g.canAttack(c.perm))).length; if (k) return Math.min(max, k); } return max; } // v1.195: no more targets than its own creatures (Open into Wonder)
   async chooseCreatureType(g, pl) { return g.favouriteType(pl); }
   async yesNo() { return true; }
   async chooseColor(g, pl, colors) { const need = this.neededColors(g, pl); return maxBy(colors, (c) => need[c] || 0) || colors[0]; }
