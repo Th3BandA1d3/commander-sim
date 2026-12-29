@@ -1052,7 +1052,7 @@ function setup(deckId) {
     ${st.opps.slice(0, st.n).map(oppRow).join('')}
     ${styleHint()}
     <label class="field">Mulligans<select id="mull">${[['commander', 'Commander (first mulligan free)'], ['london', 'London (no free mulligan)'], ['unlimited', 'Casual (redraw 7 freely)']].map(([k, l]) => `<option value="${k}" ${(settings.mulligan || 'commander') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-    ${st.n > 0 ? `<div class="field">Bounties<div class="seg"><button class="${!st.bounties ? 'on' : ''}" data-bounty="0">Off</button><button class="${st.bounties ? 'on' : ''}" data-bounty="1">On</button></div></div>
+    ${st.n > 0 && devUnlocked() ? `<div class="field">Bounties<div class="seg"><button class="${!st.bounties ? 'on' : ''}" data-bounty="0">Off</button><button class="${st.bounties ? 'on' : ''}" data-bounty="1">On</button></div></div>
       <p class="hint">Race to capture wanted outlaws for Treasure and cards. Starts on round 3.</p>` : ''}
     <button class="btn go big" id="start">Start game</button>
     <p class="hint">Precons come from EDHREC's precon list, so new Commander decks show up as soon as EDHREC adds them.</p>`);
@@ -1465,7 +1465,7 @@ async function startGame(again = false) {
     clearSave();
     app.innerHTML = '';
     const prev = active; active = null; prev?.destroy?.();
-    const view = new GameView(app, { players, settings, bounties: !!(st.bounties && st.n > 0), deckId: st.mySrc === 'precon' ? null : st.deckId, onExit: () => go('home'), onRematch: () => startGame(true) });
+    const view = new GameView(app, { players, settings, bounties: !!(st.bounties && st.n > 0 && devUnlocked()), /* Bounty mode: Dev menu only until it's fully released */ deckId: st.mySrc === 'precon' ? null : st.deckId, onExit: () => go('home'), onRematch: () => startGame(true) });
     setActive(view);
     view.start();
   } catch (e) { b.close(); toast(e.message, 6000); console.error(e); }

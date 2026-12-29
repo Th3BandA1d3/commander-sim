@@ -1116,3 +1116,11 @@ Dev menu → 📱 Online lab (`js/ui/onlinelab.js`). Opens 2 to 4 virtual phones
 `sessionStorage` for in-memory copies and gives it a pretend `Peer`. New storage must go through `localStorage` /
 `sessionStorage` (as everything does now) or a phone could reach the owner's real data. IndexedDB (the card cache) is shared
 on purpose. `openLab()` / `closeLab()` work without the Dev menu, so browser tests never need the passcode.
+
+## v1.204: Bounty mode (Dev only)
+- Data: `js/data/bounties.js` (`BOUNTIES` = 12 cards `{ id, name, check, short, text, note? }`, `BOUNTY_REWARDS[1..4]`, `BOUNTY_RULES`). Card text copied from a spoiler list; check it against Scryfall before the switch leaves the Dev menu.
+- Logic: `js/bounty.js`, all state in `game.bounty` (saved with the game). `bountyTurnStart` (engine `takeTurn`, as each turn begins) starts on the starting player's 3rd turn, raises an unclaimed Bounty a level (max 4), restocks on a jailbreak, reveals the next one and takes the "as the turn began" snapshot. `bountyEndStep` (start of the end step) checks `CHECKS[def.check]` against `g.th` (casts, damage, attacks, toGy, `crimes`), pays the reward (level 3: AI draws with 2 or fewer cards in hand, a human chooses). `bountyTargets` gives the AI +1.5 toward the opponent a hit-a-player Bounty wants.
+- Engine notes: `g.th.crimes` (who committed a crime this turn), `gyIS` on cast records (instants/sorceries already in the graveyard).
+- UI: `js/ui/bountyui.js` poster in the board's `.mid` (`data-ui="bounty"` opens the sheet), `playFx('bounty')` flip / stamp / shake, recap `bounties` field, legend row. The New game switch shows only while `devUnlocked()` and is passed to `GameView` as `bounties` (not stored in settings). Online, Gauntlet and tutorials never turn it on.
+- Tests: `node tests/bounty.mjs`.
+
