@@ -12,6 +12,7 @@ import { countRule } from './counts.js';
 import { MELDS } from './data/meld.js'; // v1.199
 import { commanderOnly, customTokenImage } from './custom.js';
 import { DUNGEONS, DUNGEON_NAMES } from './dungeons.js';
+import { bountyTurnStart, bountyEndStep } from './bounty.js'; // Bounty mode (settings.bounties)
 const RING_LOOT = parseEffectText('Draw a card, then discard a card.').effects;
 
 // Adds two parsed mana costs (fused split cards).
@@ -716,7 +717,7 @@ export class Game {
     return (chosen?.targets || []).flat().some((z) => z && ((z.player && opp.has(z.player)) || (z.perm && opp.has(z.perm.controller)) || (z.item && opp.has(z.item.controller)) || (z.card?.zone === 'graveyard' && opp.has(z.card.owner))));
   }
   async targetEvents(pl, chosen, isSpell = false) {
-    if (this.isCrime(pl, chosen)) await this.fireTriggers('crime', { player: pl });
+    if (this.isCrime(pl, chosen)) { (this.th.crimes ||= []).push(pl.index); /* Bounty: Eriana */ await this.fireTriggers('crime', { player: pl }); }
     for (const z of (chosen?.targets || []).flat()) if (z?.item && z.item.kind === 'spell' && z.item.controller !== pl && z.item.card?.def.isCreature) await this.fireTriggers('creSpellTargeted', { subject: z.item.card, player: z.item.controller, that: pl }); // v1.177 (fixer B): Surrak
     for (const z of (chosen?.targets || []).flat()) if (z?.kind === 'perm' && z.perm.zone === 'battlefield' && z.perm.controller !== pl) await this.fireTriggers('becameTarget', { subject: z.perm, player: z.perm.controller, that: pl });
     // v1.125: Illusions — "When ~ becomes the target of a spell or ability, sacrifice it." (anyone's)
@@ -2820,6 +2821,7 @@ export class Game {
       this.dayNightCheck();
       this.log(`— Round ${pl.turnsTaken}: ${pl.name} —`, 'turn');
     this.stats.life.push({ turn: this.turn, p: pl.index, round: pl.turnsTaken, lives: this.players.map((q) => (q.lost ? 0 : q.life)) });
+      await bountyTurnStart(this, pl); // Bounty mode: reveal / level up as the turn begins
     }
     for (let i = Math.max(0, startIdx); i < PHASES.length; i++) {
       const ph = PHASES[i];
@@ -2952,6 +2954,7 @@ export class Game {
         for (const c of pl.exile.filter((q) => q.flags.toHandAtEnd)) { delete c.flags.toHandAtEnd; delete c.flags.faceDown; this.remove(c); this.put(c, pl, 'hand'); this.log(`${pl.name} puts a card exiled face down into their hand.`); }
         for (const p of [...pl.battlefield]) if (this.waiting(p)) { p.counters.time--; this.log(p.counters.time ? `${p.def.name}: a time counter is removed (${p.counters.time} left).` : `${p.def.name} is a creature now.`, p.counters.time ? undefined : 'big'); } // v1.162: Impending
         if (pl.hawkEnd?.length) { const due = pl.hawkEnd; pl.hawkEnd = []; for (const w of due) { const left = w.ids.map((i) => this.players.flatMap((q) => q.exile).find((c) => c.id === i)).filter(Boolean); for (const c of left) { delete c.flags.playBy; delete c.flags.playUntil; } const src = this.allPerms().find((q) => q.id === w.src) || { def: { name: w.name, statics: [], types: [], colors: ['R'], keywords: new Set() }, controller: pl }; if (left.length) { this.log(`${w.name}: ${left.length} of those cards are still exiled.`); for (const o of this.opponents(pl)) this.dealDamage(src, { kind: 'player', player: o }, 2 * left.length); } } } // Dragonhawk
+        if (!this.over && !pl.lost) await bountyEndStep(this, pl); // Bounty mode: claim at the beginning of the end step
         await this.fireTriggers('endstep', { player: pl });
         for (const p of [...pl.battlefield]) if (p.def.isCase && !p.def.caseSolved && p.def.solveCond && this.condMet(pl, p.def.solveCond, p)) { p.def = this.caseDef(p.def); this.log(`${pl.name} solves ${p.def.name}!`, 'big'); await this.checkSBA(); } // v1.161 (702.169)
         if (pl.loseThisTurnEnd && !pl.lost) { delete pl.loseThisTurnEnd; await this.eliminate(pl, 'the extra turn ended (Final Fortune)'); await this.checkSBA(); } // v1.135
@@ -4590,7 +4593,7 @@ export class Game {
     this.stats.cast.push({ p: pl.index, name: def.name, round: pl.turnsTaken || 0, cmdr: !!card.isCommander, turn: this.turn });
     // v1.115: turn record — the nth spell this player cast this turn, where from, its mana value and colours (storm, "first spell
     // each turn", "second spell each turn" and the spells-cast counts all read it).
-    const castRec = { p: pl.index, c: this.lookOf({ ...card, zone: null }), from: castFrom, n: this.histCount('casts', { ctl: pl }) + 1, x: /\{X\}/.test(def.manaCost || def.sf?.mana_cost || ''), mv: def.cmc || 0, cmdr: !!card.isCommander, fromCmd: fromCommand };
+    const castRec = { p: pl.index, c: this.lookOf({ ...card, zone: null }), from: castFrom, gyIS: pl.graveyard.filter((q) => q !== card && (q.def?.types || []).some((t) => t === 'instant' || t === 'sorcery')).length /* Bounty: Rissa */, n: this.histCount('casts', { ctl: pl }) + 1, x: /\{X\}/.test(def.manaCost || def.sf?.mana_cost || ''), mv: def.cmc || 0, cmdr: !!card.isCommander, fromCmd: fromCommand };
     this.th.casts.push(castRec);
     if (card.isCommander && this.stats.cmdrCast[pl.index] == null) this.stats.cmdrCast[pl.index] = pl.turnsTaken || 0;
     let topBonus = null;

@@ -6,6 +6,7 @@ import { protoDef } from './cards.js'; // v1.178
 import { parseCost } from './cards.js'; // v1.180
 import { totalAvailable, colorsAvailable, planPayment } from './mana.js';
 import { sum, maxBy, minBy, badCounter } from './util.js';
+import { bountyTargets } from './bounty.js'; // Bounty mode: a small nudge toward the Bounty
 
 const PROFILES = {
   easy: { aggression: 0.35, holdInstants: false, smartBlocks: false, randomness: 0.5, counterThreshold: 99 },
@@ -707,6 +708,7 @@ export class AIController {
         if (score > best) { best = score; focus = o; }
       }
     }
+    const wanted = bountyTargets(g, pl); // Bounty mode: opponents worth hitting for the current Bounty (usually none)
     const sortedMine = [...mine].sort((a, b) => this.permValue(g, a) - this.permValue(g, b));
     const defenders = sortedMine.filter((p) => !g.hasKw(p, 'vigilance'));
     const reserved = new Set(keepBack ? defenders.slice(-keepBack) : []);
@@ -724,6 +726,7 @@ export class AIController {
         if (!bl.length) s += 4; else if (!killers.length && !traders.length) s += 3; else if (killers.length) s -= 6; else s -= 2 * (1 - this.profile.aggression);
         if (p.isCommander) s += (o.commanderDamage[p.id] || 0) * 0.15;
         if (focus === o) s += 2.5;
+        if (wanted.includes(o.index)) s += 1.5;
         if (this.personality === 'aggro') s += (40 - o.life) * 0.04; // go for the kill
         if (this.personality === 'politician') { s += (this.grudge[o.id] || 0) * 1.0 + (o === leader ? 1.8 : 0); if (!this.grudge[o.id] && o !== leader) s -= 2.5; }
         if (s > bestS) { bestS = s; bestO = o; }

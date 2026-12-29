@@ -1374,3 +1374,33 @@ a.btn { text-decoration: none; color: inherit; }
 .swatches.slants { grid-template-columns: repeat(3, 1fr); }
 .sw.slant { background: var(--panel2); } .sw.slant i { width: 46px; height: 34px; margin-top: 4px; background: linear-gradient(var(--muted) 48%, transparent 48% 54%, var(--gold) 54%); clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%); }
 .sw.slant-gentle i { clip-path: polygon(9% 0, 91% 0, 100% 100%, 0 100%); } .sw.slant-steep i { clip-path: polygon(21% 0, 79% 0, 100% 100%, 0 100%); }
+
+/* ---------- Bounty mode: the wanted poster (drawn by the app, the same parchment in every theme) ---------- */
+.bounty-poster { position: relative; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 5px 10px; text-align: left; cursor: pointer; overflow: hidden;
+  background: radial-gradient(circle at 12% 30%, #f3e2bb, #e2c58e 70%, #d4b277); color: #3a2414; border: 1px solid #8a6436; border-radius: 6px; box-shadow: inset 0 0 0 2px #f6e8c855, inset 0 0 18px #9b6b3255; font-family: inherit; }
+.bounty-poster .bp-tag { font: 800 12px/1 Georgia, 'Times New Roman', serif; letter-spacing: .14em; padding: 4px 6px; border: 2px solid #5a3a1c; border-radius: 3px; color: #5a3a1c; }
+.bounty-poster .bp-body { display: grid; min-width: 0; }
+.bounty-poster .bp-body b { font: 700 14px/1.2 Georgia, 'Times New Roman', serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bounty-poster .bp-body small, .bounty-poster .bp-reward small { font-size: 11.5px; color: #5c3f22; line-height: 1.25; }
+.bounty-poster .bp-reward { display: grid; justify-items: end; text-align: right; }
+.bp-stars { color: #b07a12; letter-spacing: 1px; font-size: 14px; text-shadow: 0 1px 0 #fff6; }
+.bounty-poster.idle { background: repeating-linear-gradient(135deg, #cfb184 0 10px, #c6a777 10px 20px); }
+.bounty-poster.idle .bp-body b { font-weight: 600; }
+.bounty-poster .bp-stamp { position: absolute; right: 10px; top: 50%; transform: translateY(-50%) rotate(-9deg); font: 900 16px/1 Georgia, serif; letter-spacing: .12em; color: #b3261e; border: 3px solid #b3261e; border-radius: 4px; padding: 3px 6px; opacity: .85; mix-blend-mode: multiply; }
+.bounty-poster[data-fx=reveal] { animation: bpFlip .6s ease-out; }
+.bounty-poster[data-fx=caught] .bp-stamp { animation: bpStamp .45s cubic-bezier(.2, 1.6, .4, 1); }
+.bounty-poster[data-fx=jailbreak] { animation: bpShake .5s ease-in-out 2; }
+@keyframes bpFlip { from { transform: perspective(500px) rotateX(90deg); opacity: .2; } to { transform: none; opacity: 1; } }
+@keyframes bpStamp { from { transform: translateY(-50%) rotate(-9deg) scale(2.4); opacity: 0; } to { transform: translateY(-50%) rotate(-9deg) scale(1); opacity: .85; } }
+@keyframes bpShake { 25% { transform: translateX(-4px) rotate(-1deg); } 75% { transform: translateX(4px) rotate(1deg); } }
+@media (prefers-reduced-motion: reduce) { .bounty-poster[data-fx], .bounty-poster[data-fx] .bp-stamp { animation: none; } }
+.bounty-card { background: radial-gradient(circle at 20% 20%, #f3e2bb, #e0c38b); color: #3a2414; border: 1px solid #8a6436; border-radius: 8px; padding: 12px 14px; text-align: center; box-shadow: inset 0 0 22px #9b6b3255; }
+.bounty-card .bp-tag { display: inline-block; font: 800 20px/1 Georgia, serif; letter-spacing: .2em; border-top: 2px solid #5a3a1c; border-bottom: 2px solid #5a3a1c; padding: 4px 8px; color: #5a3a1c; }
+.bounty-card h4 { font: 700 19px/1.2 Georgia, serif; margin: 10px 0 6px; }
+.bounty-card p { margin: 6px 0; line-height: 1.4; }
+.bounty-card .hint { color: #5c3f22; }
+.bounty-card .bp-level { font-weight: 600; }
+.bounty-ladder tr.on td { color: var(--gold2); font-weight: 600; }
+.bounty-caught { padding-left: 18px; margin: 6px 0; } .bounty-caught li { margin: 3px 0; }
+.bounty-rules { margin-top: 10px; } .bounty-rules summary { cursor: pointer; font-weight: 600; min-height: 32px; } .bounty-rules ol { padding-left: 20px; } .bounty-rules li { margin: 4px 0; }
+.recap-bounty { margin: 8px 0; } .recap-bounty ul { list-style: none; padding: 0; margin: 4px 0 0; display: grid; gap: 2px; } .recap-bounty small { color: var(--muted); }

@@ -1052,6 +1052,8 @@ function setup(deckId) {
     ${st.opps.slice(0, st.n).map(oppRow).join('')}
     ${styleHint()}
     <label class="field">Mulligans<select id="mull">${[['commander', 'Commander (first mulligan free)'], ['london', 'London (no free mulligan)'], ['unlimited', 'Casual (redraw 7 freely)']].map(([k, l]) => `<option value="${k}" ${(settings.mulligan || 'commander') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    ${st.n > 0 ? `<div class="field">Bounties<div class="seg"><button class="${!st.bounties ? 'on' : ''}" data-bounty="0">Off</button><button class="${st.bounties ? 'on' : ''}" data-bounty="1">On</button></div></div>
+      <p class="hint">Race to capture wanted outlaws for Treasure and cards. Starts on round 3.</p>` : ''}
     <button class="btn go big" id="start">Start game</button>
     <p class="hint">Precons come from EDHREC's precon list, so new Commander decks show up as soon as EDHREC adds them.</p>`);
   $('#mydeck').onchange = (e) => {
@@ -1069,6 +1071,7 @@ function setup(deckId) {
   $('#mull').onchange = (e) => { settings.mulligan = e.target.value; saveSettings(settings); };
   app.querySelectorAll('[data-n]').forEach((b) => (b.onclick = () => { st.n = +b.dataset.n; setup(); }));
   app.querySelectorAll('[data-spar]').forEach((b) => (b.onclick = () => { st.spar = b.dataset.spar === '1'; setup(); }));
+  app.querySelectorAll('[data-bounty]').forEach((b) => (b.onclick = () => { st.bounties = b.dataset.bounty === '1'; setup(); })); // Bounty mode
   app.querySelectorAll('[data-diff]').forEach((b) => (b.onclick = () => { st.opps[+b.dataset.o].diff = b.dataset.diff; setup(); }));
   app.querySelectorAll('select[data-style]').forEach((sl) => (sl.onchange = () => { st.opps[+sl.dataset.style].style = sl.value; }));
   app.querySelectorAll('select[data-f=src]').forEach((s) => (s.onchange = () => {
@@ -1462,7 +1465,7 @@ async function startGame(again = false) {
     clearSave();
     app.innerHTML = '';
     const prev = active; active = null; prev?.destroy?.();
-    const view = new GameView(app, { players, settings, deckId: st.mySrc === 'precon' ? null : st.deckId, onExit: () => go('home'), onRematch: () => startGame(true) });
+    const view = new GameView(app, { players, settings, bounties: !!(st.bounties && st.n > 0), deckId: st.mySrc === 'precon' ? null : st.deckId, onExit: () => go('home'), onRematch: () => startGame(true) });
     setActive(view);
     view.start();
   } catch (e) { b.close(); toast(e.message, 6000); console.error(e); }

@@ -1,6 +1,8 @@
 // Post-game recap: MVP card, biggest turn, damage to and from each player, and a shareable summary.
 // Pure data in, data out, so it can be tested without the UI.
 
+import { bountyById } from './data/bounties.js';
+
 const top = (obj) => Object.entries(obj || {}).sort((a, b) => b[1] - a[1])[0] || null;
 
 export function buildRecap(g, me, winner) {
@@ -25,6 +27,8 @@ export function buildRecap(g, me, winner) {
   const goldfish = g.players.find((p) => p.goldfish);
   if (goldfish) vs.push({ name: goldfish.name, deckName: '', dealt: st.dmgTo?.[i]?.[goldfish.index] || 0, taken: 0, out: !!goldfish.lost });
   const kills = (st.kills || []).filter((k) => k.by === i).length;
+  // Bounty mode: who captured which Bounties (only when Bounties were on and the first one was revealed).
+  const bounties = g.bounty?.started ? g.players.filter((p) => !p.goldfish).map((p) => ({ name: p.name, color: p.color, me: p === me, caught: g.bounty.caught.filter((c) => c.p === p.index).map((c) => bountyById(c.id)?.name).filter(Boolean) })) : null;
   const won = winner === me;
   const result = won ? 'Won' : winner ? `Lost to ${winner.name}` : 'Game over';
   const lines = [
@@ -34,6 +38,7 @@ export function buildRecap(g, me, winner) {
     bigTurn ? `Biggest turn: round ${bigTurn.round}, ${bigTurn.dmg} damage` : null,
     `Damage dealt: ${st.dmg?.[i] || 0}${kills ? ` · knocked out ${kills}` : ''}`,
     ...vs.map((v) => `  vs ${v.name}${v.deckName ? ` (${v.deckName})` : ''}: dealt ${v.dealt}, took ${v.taken}${v.out ? ' — out' : ''}`),
+    bounties ? `Bounties captured: ${bounties.map((x) => `${x.name} ${x.caught.length}`).join(' · ')}` : null,
   ].filter(Boolean);
-  return { won, rounds, mvp, bigTurn, vs, kills, text: lines.join('\n') };
+  return { won, rounds, mvp, bigTurn, vs, kills, bounties, text: lines.join('\n') };
 }

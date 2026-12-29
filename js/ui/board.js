@@ -18,6 +18,7 @@ import { roles } from '../analysis.js';
 import { devOn, devUnlocked, recordFound, checkDevCode, cardOverride, APP_VERSION } from '../devfixes.js';
 import { fixEditor, devUnlock, cardLab } from './devui.js';
 import { reportIssue } from './report.js';
+import { posterHtml, bountySheetHtml } from './bountyui.js'; // Bounty mode
 import { ser, deser, netSnapshot, applyNetSnapshot, boardRows, boardDiff, applyBoardDiff } from '../net.js';
 import { parseAbilities, protoColor } from '../cards.js';
 import { tokenById, rulings } from '../scryfall.js';
@@ -49,7 +50,7 @@ const tiltOf = (s) => (s?.tilt in TILTS ? s.tilt : 'flat');
 const segRow = (label, data, cur, opts) => `<div class="gmrow"><span>${label}</span><div class="seg">${opts.map(([v, l]) => `<button class="${cur === v ? 'on' : ''}" aria-pressed="${cur === v}" data-${data}="${v}">${l}</button>`).join('')}</div></div>`;
 const viewRows = (s) => segRow('Table slant', 'tilt', tiltOf(s), Object.entries(TILTS)) + segRow('Animations', 'anim', s.animations !== false ? 'on' : 'off', [['on', 'On'], ['off', 'Off']]);
 export class GameView {
-  constructor(root, { players, snapshot: snap, settings, deckId, onExit, onRematch, guide, watch, onWatchAgain, online, gauntlet, tutorial }) {
+  constructor(root, { players, snapshot: snap, settings, deckId, onExit, onRematch, guide, watch, onWatchAgain, online, gauntlet, tutorial, bounties }) {
     this.tutorial = tutorial || null; this.tutWhy = false; // guided Learn tutorial (js/tutorial.js)
     this.gauntlet = gauntlet || null;
     this.online = online || null; // { role: 'host' | 'guest', link, ... } for a game between 2 to 4 phones
@@ -92,7 +93,7 @@ export class GameView {
       const sleeves = Object.values(SLEEVES).filter((c) => c !== SLEEVES[settings.sleeve]);
       players.forEach((p, i) => { if (!p.isAI) { const look = p.ctrl?.remote ? cleanLook(p.look, Object.keys(MATS)) : myLook(settings, SLEEVES); if (!p.ctrl?.remote) p.ctrl = this.human; p.sleeve = look.sleeve || SLEEVES.gold; p.mat = online ? look.mat : null; } else p.sleeve = p.color || sleeves[(i - 1) % sleeves.length]; });
       if (this.watch) players.forEach((p) => { p.ctrl = watchProxy(p.ctrl, this); });
-      this.game = new Game({ players, settings: { autoCommandZone: settings.autoCommandZone, mulligan: settings.mulligan || 'commander', ...(settings.testSetup ? { testSetup: settings.testSetup } : {}), ...(settings.stacked ? { stacked: settings.stacked } : {}) }, io });
+      this.game = new Game({ players, settings: { autoCommandZone: settings.autoCommandZone, mulligan: settings.mulligan || 'commander', ...(settings.testSetup ? { testSetup: settings.testSetup } : {}), ...(settings.stacked ? { stacked: settings.stacked } : {}), ...(bounties ? { bounties: true } : {}) }, io });
       this.game.players.forEach((pl, i) => { pl.sleeve = players[i].sleeve; pl.mat = players[i].mat || null; });
     }
     this.me = this.watch ? this.game.players[0] : online?.role === 'guest' ? this.game.players[online.seat] : this.game.players.find((p) => !p.isAI && !p.ctrl?.remote);
@@ -591,6 +592,7 @@ export class GameView {
           ${stack}
           ${this.tutHtml()}
           ${this.promptHtml()}
+          ${posterHtml(g)}
           <div class="ticker" data-ui="log">${lastLog}</div>
         </div>
         <div class="handbar">
@@ -758,6 +760,9 @@ export class GameView {
         const d = card.def;
         const html = `<b>${h(d.name)}</b>${manaCost(d.manaCostStr)}<small>${h(d.typeLine)}</small><p>${manaSymbols(h(d.oracle.slice(0, 160)))}</p>`;
         await fx.castReveal(this.settings.showArt === false ? null : d.image?.normal, html, this.root.querySelector(`[data-seat=${player.id}] header`), fast ? 300 : 700);
+      } else if (type === 'bounty') { // Bounty mode: the poster flips over, gets stamped, or the pile restocks
+        const el = this.root.querySelector('.bounty-poster');
+        if (el) { el.dataset.fx = data.kind; await sleep(fast ? 450 : 1200); delete el.dataset.fx; }
       } else if (type === 'zap') {
         const from = data.source?.zone === 'battlefield' ? this.cardEl(data.source) : this.root.querySelector(`[data-seat=${(data.source?.controller || data.source?.owner)?.id}] header`);
         await fx.zap(from, this.targetEl(data.target));
@@ -874,6 +879,7 @@ export class GameView {
       case 'duelrejoin': { const rec = readPvp(); this.onExit(); if (rec) document.dispatchEvent(new CustomEvent('duelrejoin', { detail: rec })); return; }
       case 'undo': return this.doUndo();
       case 'legend': return this.legendSheet();
+      case 'bounty': return sheet(bountySheetHtml(this.game), { tall: true });
       case 'log': this.logOpen = !this.logOpen; return this.render();
       case 'tools': return this.toolsSheet();
       case 'gameover': return this.gameOver(g.winner);
@@ -1418,6 +1424,7 @@ export class GameView {
       ['Card fan · 📚', 'Cards in that player\'s hand · library (draw pile).'],
       ['GY · Exile', 'Graveyard (used and destroyed cards) · exile (removed from the game). They glow like your hand when a card in them can be played.'],
       ['⛓', 'Attached to another card (Equipment or Aura).'],
+      ...(this.game.settings?.bounties ? [['WANTED poster', 'Bounty mode. Do what the poster says on your turn to capture the Bounty and collect Treasure or a card. Tap the poster for the details.']] : []),
       ['Phase bar', 'Upkeep → Draw → Main 1 (play cards) → Combat (attack) → Main 2 → End. The gold one is now.'],
     ];
     const s = sheet(`<h3>What the symbols mean</h3><table class="keys legend">${rows.map(([a, b]) => `<tr><td><b>${a}</b></td><td>${b}</td></tr>`).join('')}</table><p class="hint">More in the 📖 <b>Guide</b> tab.</p><div class="acts"><button class="btn ghost" data-k="dict">📖 Look up a word</button></div>`, { tall: true });
@@ -1795,6 +1802,7 @@ export class GameView {
     const recap = `<div class="recap"><h4>Game recap</h4>
       <div class="recap-top">${rc.mvp ? `<div class="mvp"><span>⭐ MVP</span><b>${h(rc.mvp.name)}</b><small>${h(rc.mvp.why)}</small></div>` : ''}${rc.bigTurn ? `<div class="mvp"><span>💥 Biggest turn</span><b>Round ${rc.bigTurn.round}</b><small>${rc.bigTurn.dmg} damage dealt</small></div>` : ''}</div>
       ${rc.vs.length ? `<table class="vs"><thead><tr><th>Opponent</th><th>You dealt</th><th>You took</th></tr></thead><tbody>${rc.vs.map((v) => `<tr><td><b style="color:${v.color || 'inherit'}">${h(v.name)}</b>${v.style ? ` <span title="${h(v.style.label)}">${v.style.icon}</span>` : ''}${v.out ? ' <small>out</small>' : ''}</td><td>${v.dealt}</td><td>${v.taken}</td></tr>`).join('')}</tbody></table>` : ''}
+      ${rc.bounties ? `<div class="recap-bounty"><b>🤠 Bounties captured</b><ul>${rc.bounties.map((x) => `<li><b style="color:${x.color || 'inherit'}">${h(x.me ? 'You' : x.name)}</b> ${x.caught.length}${x.caught.length ? ` <small>${x.caught.map(h).join(', ')}</small>` : ''}</li>`).join('')}</ul></div>` : ''}
       <button class="btn ghost small" data-k="share">📤 Share recap</button></div>`;
     const ach = (this.newAch || []).length ? `<div class="achnew"><b>Achievement${this.newAch.length > 1 ? 's' : ''} unlocked!</b>${this.newAch.map((a) => `<div class="ach"><span>${a.icon}</span><div><b>${h(a.name)}</b><small>${h(a.desc)}</small></div></div>`).join('')}</div>` : '';
     const s = sheet(`<h3>${goldfish ? (w === me ? (g.players.some((p) => p.sparring) ? `Sparring partner beaten on round ${rounds} 🥊` : `Goldfish killed on round ${rounds}`) : g.players.some((p) => p.sparring) ? 'The Sparring partner wins this one' : 'Game over') : w ? (w === me ? 'You win! 🏆' : `${h(w.name)} wins`) : 'Game over'}</h3>
