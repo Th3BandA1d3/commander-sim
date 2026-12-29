@@ -84,7 +84,12 @@ export function download(name, text, type = 'text/plain') {
 // iOS doesn't shrink dvh for the on-screen keyboard: pad bottom sheets by the keyboard height.
 if (typeof window !== 'undefined' && window.visualViewport) {
   const vv = window.visualViewport;
-  const upd = () => document.documentElement.style.setProperty('--kb', `${Math.max(0, window.innerHeight - vv.height - vv.offsetTop)}px`);
+  const upd = () => {
+    const st = document.documentElement.style; const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+    st.setProperty('--kb', `${kb}px`);
+    // v1.203: iOS also slides the page up under the keyboard. --vt is how far, so a sheet's top stays on the screen (not while pinch-zoomed).
+    st.setProperty('--vt', `${Math.abs(vv.scale - 1) < 0.01 ? Math.max(0, vv.offsetTop) : 0}px`);
+  };
   vv.addEventListener('resize', upd); vv.addEventListener('scroll', upd);
-  document.addEventListener('focusin', (e) => { if (e.target.closest?.('.sheet')) setTimeout(() => e.target.scrollIntoView({ block: 'center', behavior: 'smooth' }), 300); });
+  document.addEventListener('focusin', (e) => { if (e.target.closest?.('.sheet') && !e.target.closest('.dicthead')) setTimeout(() => e.target.scrollIntoView({ block: 'center', behavior: 'smooth' }), 300); });
 }

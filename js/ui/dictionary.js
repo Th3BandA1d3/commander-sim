@@ -12,10 +12,10 @@ export function openDictionary({ cards = null, query = '', over = false } = {}) 
   const here = cards ? wordsOn(cards) : [];
   const tabs = [...(here.length ? [['here', 'In this game']] : []), ['all', 'All'], ...KINDS.map(([k, many]) => [k, many])];
   let tab = here.length ? 'here' : 'all'; let shown = PAGE;
-  const s = sheet(`<div class="dict"><h3>📖 Dictionary</h3>
+  const s = sheet(`<div class="dict"><div class="dicthead"><h3>📖 Dictionary</h3>
     <input type="search" class="gsearch" placeholder="Search: upkeep, scry, Naya, Elf…" aria-label="Search the dictionary" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
-    <div class="gchips" role="tablist">${tabs.map(([k, t]) => `<button class="chip" role="tab" data-tab="${k}">${t}</button>`).join('')}</div>
-    <p class="hint" data-info aria-live="polite"></p><dl class="gloss dictlist"></dl><button class="btn ghost" data-more hidden>Show more</button></div>`, { tall: true });
+    <div class="gchips" role="tablist">${tabs.map(([k, t]) => `<button class="chip" role="tab" data-tab="${k}">${t}</button>`).join('')}</div></div>
+    <div class="dictbody"><p class="hint" data-info aria-live="polite"></p><dl class="gloss dictlist"></dl><button class="btn ghost" data-more hidden>Show more</button></div></div>`, { tall: true });
   s.el.classList.add('dictsheet'); if (over) s.el.parentElement.classList.add('over');
   const $ = (q) => s.el.querySelector(q); const input = $('input'); input.value = query;
   const draw = () => {
@@ -29,9 +29,9 @@ export function openDictionary({ cards = null, query = '', over = false } = {}) 
     $('.dictlist').innerHTML = hits.slice(0, shown).map(entry).join('');
     $('[data-more]').hidden = hits.length <= shown;
   };
-  input.oninput = () => { shown = PAGE; draw(); };
+  input.oninput = () => { shown = PAGE; draw(); $('.dictbody').scrollTop = 0; };
   input.onkeydown = (e) => { if (e.key === 'Enter') input.blur(); if (e.key === 'Escape') { e.stopPropagation(); s.close(); } };
-  $('.gchips').onclick = (e) => { const b = e.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab; shown = PAGE; input.value = ''; draw(); };
+  $('.gchips').onclick = (e) => { const b = e.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab; shown = PAGE; input.value = ''; draw(); $('.dictbody').scrollTop = 0; };
   $('[data-more]').onclick = () => { shown += PAGE * 2; draw(); };
   draw();
   return s;

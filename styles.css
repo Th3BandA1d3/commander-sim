@@ -376,7 +376,10 @@ kbd { font: 600 12px ui-monospace, Menlo, monospace; background: var(--panel2); 
 }
 
 /* keep the on-screen keyboard from covering a sheet's inputs */
-.sheet-wrap { padding-bottom: var(--kb, 0px); }
+.sheet-wrap { padding-top: var(--vt, 0px); padding-bottom: var(--kb, 0px); }
+/* v1.203: and keep the sheet's top on the screen: never taller than the space above the keyboard */
+.sheet { max-height: min(86dvh, calc(100% - var(--safe-t) - 8px)); }
+.sheet.tall { max-height: min(94dvh, calc(100% - var(--safe-t) - 8px)); }
 .artist { font-size: 12px; color: var(--muted); font-style: italic; margin: 4px 0; }
 
 /* ---------- v7: Deck Lab, post-game, help ---------- */
@@ -1266,7 +1269,12 @@ a.btn { text-decoration: none; color: inherit; }
 .lobbyseats .open { border-left-style: dashed; opacity: .6; }
 
 /* v1.191: the Dictionary */
-.sheet.dictsheet { height: 94dvh; }
+.sheet.dictsheet { height: 94dvh; display: flex; flex-direction: column; }
+/* v1.203: the search bar and topics stay put; only the words scroll */
+.dictsheet .sheet-top, .dicthead { flex: none; }
+.dict { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.dictbody { flex: 1 1 0; min-height: 80px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; margin: 0 -16px; padding: 0 16px; }
+@media (max-height: 480px) { .dict h3 { display: none; } }
 .dict h3 { margin: 0 0 8px; }
 .dict .gsearch { width: 100%; font-size: 16px; margin: 0 0 10px; } /* 16px: iPhones zoom in on smaller boxes */
 .dict .gchips { margin-bottom: 6px; }
