@@ -2,6 +2,7 @@
 // Pure data in, data out, so it can be tested without the UI.
 
 import { bountyById } from './data/bounties.js';
+import { planeById } from './data/planes.js';
 
 const top = (obj) => Object.entries(obj || {}).sort((a, b) => b[1] - a[1])[0] || null;
 
@@ -29,6 +30,8 @@ export function buildRecap(g, me, winner) {
   const kills = (st.kills || []).filter((k) => k.by === i).length;
   // Bounty mode: who captured which Bounties (only when Bounties were on and the first one was revealed).
   const bounties = g.bounty?.started ? g.players.filter((p) => !p.goldfish).map((p) => ({ name: p.name, color: p.color, me: p === me, caught: g.bounty.caught.filter((c) => c.p === p.index).map((c) => bountyById(c.id)?.name).filter(Boolean) })) : null;
+  // Planechase mode: the planes the game went to, in order (phenomena left out).
+  const planes = g.planechase?.seen?.length ? g.planechase.seen.map(planeById).filter((p) => p?.kind === 'plane').map((p) => p.name) : null;
   const won = winner === me;
   const result = won ? 'Won' : winner ? `Lost to ${winner.name}` : 'Game over';
   const lines = [
@@ -39,6 +42,7 @@ export function buildRecap(g, me, winner) {
     `Damage dealt: ${st.dmg?.[i] || 0}${kills ? ` · knocked out ${kills}` : ''}`,
     ...vs.map((v) => `  vs ${v.name}${v.deckName ? ` (${v.deckName})` : ''}: dealt ${v.dealt}, took ${v.taken}${v.out ? ' — out' : ''}`),
     bounties ? `Bounties captured: ${bounties.map((x) => `${x.name} ${x.caught.length}`).join(' · ')}` : null,
+    planes ? `Planes visited: ${planes.length > 8 ? `${planes.slice(0, 7).join(' → ')} → … → ${planes.at(-1)} (${planes.length})` : planes.join(' → ')}` : null,
   ].filter(Boolean);
-  return { won, rounds, mvp, bigTurn, vs, kills, bounties, text: lines.join('\n') };
+  return { won, rounds, mvp, bigTurn, vs, kills, bounties, planes, text: lines.join('\n') };
 }

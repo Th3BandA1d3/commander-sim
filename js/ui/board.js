@@ -19,6 +19,7 @@ import { devOn, devUnlocked, recordFound, checkDevCode, cardOverride, APP_VERSIO
 import { fixEditor, devUnlock, cardLab } from './devui.js';
 import { reportIssue } from './report.js';
 import { posterHtml, bountySheetHtml } from './bountyui.js'; // Bounty mode
+import { planeHtml, planeSheetHtml } from './planeui.js'; // Planechase mode
 import { ser, deser, netSnapshot, applyNetSnapshot, boardRows, boardDiff, applyBoardDiff } from '../net.js';
 import { parseAbilities, protoColor } from '../cards.js';
 import { tokenById, rulings } from '../scryfall.js';
@@ -50,7 +51,7 @@ const tiltOf = (s) => (s?.tilt in TILTS ? s.tilt : 'flat');
 const segRow = (label, data, cur, opts) => `<div class="gmrow"><span>${label}</span><div class="seg">${opts.map(([v, l]) => `<button class="${cur === v ? 'on' : ''}" aria-pressed="${cur === v}" data-${data}="${v}">${l}</button>`).join('')}</div></div>`;
 const viewRows = (s) => segRow('Table slant', 'tilt', tiltOf(s), Object.entries(TILTS)) + segRow('Animations', 'anim', s.animations !== false ? 'on' : 'off', [['on', 'On'], ['off', 'Off']]);
 export class GameView {
-  constructor(root, { players, snapshot: snap, settings, deckId, onExit, onRematch, guide, watch, onWatchAgain, online, gauntlet, tutorial, bounties }) {
+  constructor(root, { players, snapshot: snap, settings, deckId, onExit, onRematch, guide, watch, onWatchAgain, online, gauntlet, tutorial, bounties, planechase }) {
     this.tutorial = tutorial || null; this.tutWhy = false; // guided Learn tutorial (js/tutorial.js)
     this.gauntlet = gauntlet || null;
     this.online = online || null; // { role: 'host' | 'guest', link, ... } for a game between 2 to 4 phones
@@ -93,7 +94,7 @@ export class GameView {
       const sleeves = Object.values(SLEEVES).filter((c) => c !== SLEEVES[settings.sleeve]);
       players.forEach((p, i) => { if (!p.isAI) { const look = p.ctrl?.remote ? cleanLook(p.look, Object.keys(MATS)) : myLook(settings, SLEEVES); if (!p.ctrl?.remote) p.ctrl = this.human; p.sleeve = look.sleeve || SLEEVES.gold; p.mat = online ? look.mat : null; } else p.sleeve = p.color || sleeves[(i - 1) % sleeves.length]; });
       if (this.watch) players.forEach((p) => { p.ctrl = watchProxy(p.ctrl, this); });
-      this.game = new Game({ players, settings: { autoCommandZone: settings.autoCommandZone, mulligan: settings.mulligan || 'commander', ...(settings.testSetup ? { testSetup: settings.testSetup } : {}), ...(settings.stacked ? { stacked: settings.stacked } : {}), ...(bounties ? { bounties: true } : {}) }, io });
+      this.game = new Game({ players, settings: { autoCommandZone: settings.autoCommandZone, mulligan: settings.mulligan || 'commander', ...(settings.testSetup ? { testSetup: settings.testSetup } : {}), ...(settings.stacked ? { stacked: settings.stacked } : {}), ...(bounties ? { bounties: true } : {}), ...(planechase ? { planechase: true } : {}) }, io });
       this.game.players.forEach((pl, i) => { pl.sleeve = players[i].sleeve; pl.mat = players[i].mat || null; });
     }
     this.me = this.watch ? this.game.players[0] : online?.role === 'guest' ? this.game.players[online.seat] : this.game.players.find((p) => !p.isAI && !p.ctrl?.remote);
@@ -349,6 +350,8 @@ export class GameView {
   }
 
   // v1.171: an emblem with an ability has no card to tap, so it gets a button.
+  // Planechase mode: the planar die button, while a roll is allowed ("🎲 Roll" free, then "🎲 Roll {1}" and up).
+  planeBtn(btn) { const a = (this._acts || []).find((z) => z.type === 'planarDie'); return a ? btn('planardie', a.cost ? `🎲 Roll {${a.cost}}` : '🎲 Roll (free)', 'ghost plane-roll') : ''; }
   emblemBtns(btn) { return (this._acts || []).filter((a) => a.perm?.isEmblem).map((a, i) => btn(`emblem${i}`, `✦ ${h(a.perm.def.name)}`, 'ghost')).join(''); }
   // v1.172: Graveyard, Exile and Library glow like a hand card while a card in them can be played.
   zoneCan(p, zone) { return this.game.playZones(this.me, this._acts).find((z) => z.p === p && z.zone === zone)?.cards || []; }
@@ -531,10 +534,10 @@ export class GameView {
     const btn = (id, label, cls = '') => `<button class="btn ${cls}" data-ui="${id}">${label}</button>`;
     switch (m.kind) {
       case 'main': {
-        const n = (this._acts || []).length;
-        const cmdrOnly = n > 0 && this._acts.every((a) => a.card?.zone === 'command');
+        const plays = (this._acts || []).filter((a) => a.type !== 'planarDie'); const n = plays.length;
+        const cmdrOnly = n > 0 && plays.every((a) => a.card?.zone === 'command');
         const next = g.phase === 'main1' ? 'Go to combat' : 'End turn';
-        return `<div class="prompt"><p>${g.phase === 'main1' ? 'Your main phase' : 'Second main phase'}${cmdrOnly ? ' · <b>Your commander can be cast</b> — tap it in the Commander slot' : n ? ` · <b>${n}</b> play${n > 1 ? 's' : ''} available — tap or drag a glowing card` : ' · nothing to play — tap the gold button to move on'}</p><div class="btns">${this.emblemBtns(btn)}${this.canUndo() ? btn('undo', '↶ Undo', 'ghost') : ''}${this.coachOn() ? btn('hint', '💡 Hint', 'ghost') : ''}${g.phase === 'main1' ? btn('endturn', 'End turn', 'ghost') : ''}${btn('pass', next, 'go')}</div></div>`;
+        return `<div class="prompt"><p>${g.phase === 'main1' ? 'Your main phase' : 'Second main phase'}${cmdrOnly ? ' · <b>Your commander can be cast</b> — tap it in the Commander slot' : n ? ` · <b>${n}</b> play${n > 1 ? 's' : ''} available — tap or drag a glowing card` : ' · nothing to play — tap the gold button to move on'}</p><div class="btns">${this.planeBtn(btn)}${this.emblemBtns(btn)}${this.canUndo() ? btn('undo', '↶ Undo', 'ghost') : ''}${this.coachOn() ? btn('hint', '💡 Hint', 'ghost') : ''}${g.phase === 'main1' ? btn('endturn', 'End turn', 'ghost') : ''}${btn('pass', next, 'go')}</div></div>`;
       }
       case 'instant': return `<div class="prompt"><p>${h(m.msg)}</p><div class="btns">${this.emblemBtns(btn)}${btn('pass', 'Continue', 'go')}</div></div>`;
       case 'attack': {
@@ -593,6 +596,7 @@ export class GameView {
           ${this.tutHtml()}
           ${this.promptHtml()}
           ${posterHtml(g)}
+          ${planeHtml(g)}
           <div class="ticker" data-ui="log">${lastLog}</div>
         </div>
         <div class="handbar">
@@ -763,6 +767,9 @@ export class GameView {
       } else if (type === 'bounty') { // Bounty mode: the poster flips over, gets stamped, or the pile restocks
         const el = this.root.querySelector('.bounty-poster');
         if (el) { el.dataset.fx = data.kind; await sleep(fast ? 450 : 1200); delete el.dataset.fx; }
+      } else if (type === 'plane') { // Planechase mode: the die tumbles, or the strip slides to a new plane
+        const el = this.root.querySelector('.plane-strip');
+        if (el) { el.dataset.fx = data.kind === 'roll' ? `roll-${data.face}` : 'walk'; await sleep(fast ? 400 : data.kind === 'roll' && data.face === 'blank' ? 700 : 1100); delete el.dataset.fx; }
       } else if (type === 'zap') {
         const from = data.source?.zone === 'battlefield' ? this.cardEl(data.source) : this.root.querySelector(`[data-seat=${(data.source?.controller || data.source?.owner)?.id}] header`);
         await fx.zap(from, this.targetEl(data.target));
@@ -880,6 +887,8 @@ export class GameView {
       case 'undo': return this.doUndo();
       case 'legend': return this.legendSheet();
       case 'bounty': return sheet(bountySheetHtml(this.game), { tall: true });
+      case 'plane': return sheet(planeSheetHtml(this.game, this.me), { tall: true });
+      case 'planardie': { const a = this.currentActs().find((z) => z.type === 'planarDie'); if (a && m?.resolve) done(a); return; }
       case 'log': this.logOpen = !this.logOpen; return this.render();
       case 'tools': return this.toolsSheet();
       case 'gameover': return this.gameOver(g.winner);
@@ -1386,6 +1395,7 @@ export class GameView {
   coachReason(a) {
     const g = this.game; const me = this.me;
     if (a.type === 'land') return `play ${a.card.def.name} first — you get one land a turn, and more mana means bigger plays.`;
+    if (a.type === 'planarDie') return a.cost ? `roll the planar die again for {${a.cost}} — you have mana to spare.` : "roll the planar die — your first roll each turn is free, and it might set off the plane's chaos ability or move everyone to a new plane.";
     if (a.type === 'cycle') return `cycle ${a.card.def.name} — it isn't useful right now, so swap it for a fresh card.`;
     if (a.type === 'equip' && a.unattach) return `unattach ${a.perm.def.name}: it's a creature again.`;
     if (a.type === 'equip') return `equip ${a.perm.def.name} to make a creature stronger.`;
@@ -1424,6 +1434,7 @@ export class GameView {
       ['Card fan · 📚', 'Cards in that player\'s hand · library (draw pile).'],
       ['GY · Exile', 'Graveyard (used and destroyed cards) · exile (removed from the game). They glow like your hand when a card in them can be played.'],
       ['⛓', 'Attached to another card (Equipment or Aura).'],
+      ...(this.game.settings?.planechase ? [['PLANE strip', 'Planechase mode. The plane changes the game for everyone. On your turn, tap 🎲 Roll to roll the planar die: ✦ moves everyone to the next plane, ✺ sets off the plane\'s chaos ability. Tap the strip for the whole card.']] : []),
       ...(this.game.settings?.bounties ? [['WANTED poster', 'Bounty mode. Do what the poster says on your turn to capture the Bounty and collect Treasure or a card. Tap the poster for the details.']] : []),
       ['Phase bar', 'Upkeep → Draw → Main 1 (play cards) → Combat (attack) → Main 2 → End. The gold one is now.'],
     ];
@@ -1802,6 +1813,7 @@ export class GameView {
     const recap = `<div class="recap"><h4>Game recap</h4>
       <div class="recap-top">${rc.mvp ? `<div class="mvp"><span>⭐ MVP</span><b>${h(rc.mvp.name)}</b><small>${h(rc.mvp.why)}</small></div>` : ''}${rc.bigTurn ? `<div class="mvp"><span>💥 Biggest turn</span><b>Round ${rc.bigTurn.round}</b><small>${rc.bigTurn.dmg} damage dealt</small></div>` : ''}</div>
       ${rc.vs.length ? `<table class="vs"><thead><tr><th>Opponent</th><th>You dealt</th><th>You took</th></tr></thead><tbody>${rc.vs.map((v) => `<tr><td><b style="color:${v.color || 'inherit'}">${h(v.name)}</b>${v.style ? ` <span title="${h(v.style.label)}">${v.style.icon}</span>` : ''}${v.out ? ' <small>out</small>' : ''}</td><td>${v.dealt}</td><td>${v.taken}</td></tr>`).join('')}</tbody></table>` : ''}
+      ${rc.planes ? `<div class="recap-bounty recap-planes"><b>🌀 Planes visited</b><p>${rc.planes.map(h).join(' → ')}</p></div>` : ''}
       ${rc.bounties ? `<div class="recap-bounty"><b>🤠 Bounties captured</b><ul>${rc.bounties.map((x) => `<li><b style="color:${x.color || 'inherit'}">${h(x.me ? 'You' : x.name)}</b> ${x.caught.length}${x.caught.length ? ` <small>${x.caught.map(h).join(', ')}</small>` : ''}</li>`).join('')}</ul></div>` : ''}
       <button class="btn ghost small" data-k="share">📤 Share recap</button></div>`;
     const ach = (this.newAch || []).length ? `<div class="achnew"><b>Achievement${this.newAch.length > 1 ? 's' : ''} unlocked!</b>${this.newAch.map((a) => `<div class="ach"><span>${a.icon}</span><div><b>${h(a.name)}</b><small>${h(a.desc)}</small></div></div>`).join('')}</div>` : '';
@@ -1836,6 +1848,7 @@ function watchProxy(ai, view) {
   const describe = {
     mainAction: (pl, a) => {
       if (!a || a.type === 'pass') return null;
+      if (a.type === 'planarDie') return [`rolls the planar die${a.cost ? ` (paying {${a.cost}})` : ''}`, null];
       if (a.type === 'land') return [`plays a land: <b>${h(name(a.card))}</b>`, a.card];
       if (a.type === 'cast') return [`casts <b>${h(name(a.card))}</b>${a.card.zone === 'command' ? ' (their commander!)' : ''}`, a.card];
       if (a.type === 'activate') return [`uses <b>${h(name(a.perm))}</b>: <small>${h(String((a.perm.zone === 'battlefield' ? view.game.activatedOf(a.perm) : a.perm.def.activated)[a.index]?.text || '').slice(0, 80))}</small>`, a.perm];

@@ -1353,7 +1353,7 @@ rule(/^(instant and sorcery|instant|sorcery|creature|noncreature|artifact) spell
 rule(/^the next (instant or sorcery|instant|sorcery|creature) spell you cast this turn costs \{x\} less to cast, where x is the number of (.+?) you control as this ability resolves$/, (m) => ({ type: 'nextLessCount', filter: m[1], per: `${m[2]} you control` })); // v1.201: Kaza, Roil Chaser
 rule(/^the next spell you cast this turn costs \{1\} less to cast for each counter removed this way$/, () => ({ type: 'nextSpellLess' }));
 rule(/^for each opponent, (create .+? tokens?) that's tapped and attacking that player or a planeswalker they control$/, (m) => parseOne(`for each opponent, ${m[1]} that's tapped and attacking that player`)); // Adeline
-rule(/^(?:planeswalk|chaos ensues)$/, () => ({ type: 'planarNothing' })); // Path of the Enigma (this game has no planar deck)
+rule(/^(planeswalk|chaos ensues)$/, (m) => ({ type: 'planarNothing', what: m[1] === 'planeswalk' ? 'planeswalk' : 'chaos' })); // Path of the Enigma (no planar deck unless Planechase mode is on)
 rule(/^during target opponent's next turn, creatures that player controls attack ~ if able$/, () => ({ type: 'lureAttacks', target: { playersOnly: true, opponentOnly: true, count: 1, types: [] } })); // Gideon Jura
 rule(/^until end of turn, (~ becomes a \d+\/\d+ [a-z ]+? creature) that's still a planeswalker$/, (m) => parseOne(`${m[1]} until end of turn`) || parseOne(`until end of turn, ${m[1]}`));
 rule(/^draw a card if you've cast a spell from a graveyard or activated an ability of a card in a graveyard this turn$/, () => ({ type: 'draw', n: 'a', who: 'you', cond: { k: 'gyUsedTurn' } })); // Laboratory Drudge

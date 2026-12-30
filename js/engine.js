@@ -13,6 +13,7 @@ import { MELDS } from './data/meld.js'; // v1.199
 import { commanderOnly, customTokenImage } from './custom.js';
 import { DUNGEONS, DUNGEON_NAMES } from './dungeons.js';
 import { bountyTurnStart, bountyEndStep } from './bounty.js'; // Bounty mode (settings.bounties)
+import { planechaseTurnStart, planeCards, planeAnthems, rollAction, rollPlanarDie, planeswalk, chaosEnsues } from './planechase.js'; // Planechase mode (settings.planechase)
 const RING_LOOT = parseEffectText('Draw a card, then discard a card.').effects;
 
 // Adds two parsed mana costs (fused split cards).
@@ -883,6 +884,7 @@ export class Game {
     }
     if (p.controller?.emblems?.length && p.zone === 'battlefield') for (const em of p.controller.emblems) if (em.kind === 'permKw' && em.types.some((q) => (q === 'creature' ? this.isCreature(p) : this.isType(p, q)))) em.keywords.forEach((k) => kw.add(k)); // v1.174: Elspeth, Knight-Errant
     if (p.controller?.emblems?.length && p.zone === 'battlefield' && this.isCreature(p)) for (const em of p.controller.emblems) if (em.kind === 'anthem' && (!em.sub || this.hasSubtype(p, em.sub))) { pw += em.p; tg += em.t; em.keywords.forEach((k) => kw.add(k)); } // v1.154: Elspeth, Sun's Champion
+    if (this.planechase?.cur && p.zone === 'battlefield' && this.isCreature(p)) for (const em of planeAnthems(this)) { pw += em.p; tg += em.t; em.keywords.forEach((k) => kw.add(k)); } // Planechase: "All creatures get +2/+2" (Krosa)
     if (this.isCreature(p)) for (const q of this.allPerms()) for (const s of q.def.statics) if (s.kind === 'allBase' && !this.hasSubtype(p, s.not)) base = [...s.base]; // v1.170: Harmonious Archon
     if (this.belloRule(p)) { kw.add('indestructible'); kw.add('haste'); } // v1.170
     for (const s of p.def.statics) if (s.kind === 'selfKeyword') s.keywords.forEach((k) => kw.add(k)); else if (s.kind === 'cantBlock') kw.add('cantblock');
@@ -2822,6 +2824,7 @@ export class Game {
       this.log(`— Round ${pl.turnsTaken}: ${pl.name} —`, 'turn');
     this.stats.life.push({ turn: this.turn, p: pl.index, round: pl.turnsTaken, lives: this.players.map((q) => (q.lost ? 0 : q.life)) });
       await bountyTurnStart(this, pl); // Bounty mode: reveal / level up as the turn begins
+      planechaseTurnStart(this); // Planechase mode: the game starts on the first plane
     }
     for (let i = Math.max(0, startIdx); i < PHASES.length; i++) {
       const ph = PHASES[i];
@@ -3652,6 +3655,7 @@ export class Game {
       if (ab.fromCmd && !ab.cost.tap && this.canPayAbility(pl, c, ab)) acts.push({ type: 'activate', perm: c, index: idx, label: `${c.def.name} (command zone): ${ab.text.slice(0, 50)}` });
     });
     for (const hc of pl.battlefield.flatMap((q) => q.def.statics).filter((st) => st.kind === 'handCycling')) { if (this.canAfford(pl, parseCost(hc.cost.toUpperCase()))) for (const c of pl.hand) if (hc.what === 'land' ? c.def.isLand : c.def.isCreature) acts.push({ type: 'handCycle', card: c, cost: hc.cost.toUpperCase(), label: `Cycle ${c.def.name} ${hc.cost.toUpperCase()}` }); } // v1.171
+    if (sorc && this.planechase?.cur) { const pa = rollAction(this, pl); if (pa) acts.push(pa); } // Planechase: roll the planar die (a special action)
     for (const c of this.actEmblems(pl)) c.def.activated.forEach((ab, idx) => { if ((!ab.sorcery || sorc) && this.canPayAbility(pl, c, ab)) acts.push({ type: 'activate', perm: c, index: idx, label: `${c.def.name}: ${ab.text.slice(0, 50)}` }); }); // v1.171
     for (const o of this.alive) if (o !== pl) for (const p of o.battlefield) (p.def.activated || []).forEach((ab, idx) => { // v1.170: "Any player may activate this ability."
       if (ab.onlyAttacked && !(this.combat?.step === 'attackers' && this.combat.attackers.some((a) => a.attacker === p && a.defender === pl && !a.pw))) return; // v1.171: Capricopian
@@ -4159,6 +4163,7 @@ export class Game {
     if (a.type === 'foretell') return this.foretell(pl, a.card);
     if (a.type === 'handCycle') { const plan = planPayment(this, pl, parseCost(a.cost)); if (!plan || a.card.zone !== 'hand') return false; await executePayment(this, pl, plan); this.log(`${pl.name} cycles ${a.card.def.name}.`); await this.moveCard(a.card, 'graveyard'); this.queueEvent('cycled', { subject: a.card, player: pl }); await this.draw(pl, 1); return true; } // v1.171: Rhet-Tomb Mystic
     if (a.type === 'plot') return this.plot(pl, a.card);
+    if (a.type === 'planarDie') return rollPlanarDie(this, pl); // Planechase mode
   }
 
   async giveGift(to, what, from) {
@@ -5649,6 +5654,7 @@ export class Game {
       const k = `${q.index}:${i}`; const c = (this._emCards ||= {})[k];
       if (c) c.vs = em.vs; if (c) c.spare = em.spare; out.push(c && c.def === d && c.owner === q ? c : (this._emCards[k] = { id: `em${k}`, def: d, owner: q, controller: q, zone: 'emblem', flags: {}, counters: {}, temp: [], ts: 0, vs: em.vs, spare: em.spare }));
     });
+    if (this.planechase?.cur) out.push(...planeCards(this)); // Planechase: the face-up plane's triggered abilities, controlled by the player whose turn it is
     return out;
   }
   // #163: "Anything that triggers during the resolution of this will wait … until resolution is complete" (Warp World, 603.3). While
@@ -8123,7 +8129,7 @@ export class Game {
       case 'sufferPast': { const q = players[0]; if (!q || q.lost) return; const k = Math.min(x, q.graveyard.length); if (!k) return;
         const xs = pl.isAI ? [...q.graveyard].sort((a2, b2) => (b2.def.isCreature - a2.def.isCreature) || (b2.def.cmc || 0) - (a2.def.cmc || 0)).slice(0, k) : await pl.ctrl.chooseCards(this, pl, { title: `Exile ${k} card(s) from ${q.name}'s graveyard`, cards: q.graveyard, min: k, max: k, purpose: 'exileGy', source });
         let got = 0; for (const c of xs || []) { await this.moveCard(c, 'exile'); if (c.zone === 'exile') got++; } this.log(`${got} card(s) are exiled from ${q.name}'s graveyard.`); for (let i = 0; i < got; i++) { this.loseLife(q, 1, source); this.gainLife(pl, 1); } return; }
-      case 'planarNothing': this.log("Nothing happens, because this isn't a Planechase game."); return;
+      case 'planarNothing': if (this.planechase?.cur) { if (e.what === 'planeswalk') await planeswalk(this, pl); else await chaosEnsues(this, pl); return; } this.log("Nothing happens, because this isn't a Planechase game."); return; // Planechase mode: "planeswalk" / "chaos ensues" happen for real
       case 'hawkHome': { const o = ctx.that; const lc = (q) => q.battlefield.filter((c) => this.isLand(c)).length; if (!o?.battlefield || lc(o) <= lc(pl) || source?.zone !== 'battlefield') return;
         await this.moveCard(source, 'hand'); this.log(`${source.def.name} returns to its owner's hand.`); if (pl.isAI || await pl.ctrl.yesNo(this, pl, `Search for a ${e.filter} card?`, source)) await this.runEffect({ type: 'ramp', n: 1, filter: e.filter, dest: 'battlefield', tapped: true, splitHand: false }, { ...ctx, targets: [] }); return; }
       case 'lureAttacks': for (const q of players) if (source?.id) { q.lure = { id: source.id, at: (q.turnsTaken || 0) + 1 }; this.log(`${q.name}'s creatures attack ${source.def.name} on their next turn if able.`); } return;
@@ -8433,7 +8439,7 @@ export class Game {
       }
       case 'alsoIs': for (const c of ctx.memo?.reanimated || []) if (c.zone === 'battlefield' && e.sub) { c.flags.colorSet = [...new Set([...this.colorsOf(c), e.color])]; (c.flags.addSubtypes ||= []).push(e.sub); this.log(`${c.def.name} is a ${e.sub[0].toUpperCase() + e.sub.slice(1)} too.`); } return;
       case 'clearCounters': for (const c of this.allPerms()) if (c.counters[e.kind]) delete c.counters[e.kind]; return; // Oblivion Stone
-      case 'planarDie': this.log(`${pl.name} rolls the planar die: nothing happens, because this isn't a Planechase game.`); return;
+      case 'planarDie': if (this.planechase?.cur) { await rollPlanarDie(this, pl, { free: true }); return; } this.log(`${pl.name} rolls the planar die: nothing happens, because this isn't a Planechase game.`); return; // Planechase mode: Fractured Powerstone rolls for real (free, not counted)
       case 'abilityCostMore': return; // counted while paying (abilityMana)
       case 'gainControlAll': {
         const pool = e.who === 'that' ? (ctx.that ? ctx.that.battlefield : []) : e.who === 'target' ? players.flatMap((q) => q.battlefield) : this.allPerms();

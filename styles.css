@@ -1404,3 +1404,37 @@ a.btn { text-decoration: none; color: inherit; }
 .bounty-caught { padding-left: 18px; margin: 6px 0; } .bounty-caught li { margin: 3px 0; }
 .bounty-rules { margin-top: 10px; } .bounty-rules summary { cursor: pointer; font-weight: 600; min-height: 32px; } .bounty-rules ol { padding-left: 20px; } .bounty-rules li { margin: 4px 0; }
 .recap-bounty { margin: 8px 0; } .recap-bounty ul { list-style: none; padding: 0; margin: 4px 0 0; display: grid; gap: 2px; } .recap-bounty small { color: var(--muted); }
+
+/* ---------- Planechase mode: the plane strip (drawn by the app, the same starry sky in every theme) ---------- */
+.plane-strip { position: relative; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; width: 100%; min-height: 44px; margin-top: 4px; padding: 5px 10px; text-align: left; cursor: pointer; overflow: hidden;
+  background: radial-gradient(circle at 18% 25%, #ffffff22 0 1px, transparent 2px), radial-gradient(circle at 72% 60%, #ffffff1c 0 1px, transparent 2px), radial-gradient(circle at 40% 80%, #ffffff18 0 1px, transparent 2px), linear-gradient(120deg, #241a4d, #183b5c 55%, #1f5a5a);
+  color: #eef2ff; border: 1px solid #6c7fd8; border-radius: 6px; box-shadow: inset 0 0 16px #7a5cff44; font-family: inherit; }
+.plane-strip .pl-tag { font: 800 11px/1 Georgia, 'Times New Roman', serif; letter-spacing: .16em; padding: 4px 6px; border: 2px solid #a9b8ff; border-radius: 3px; color: #cfd8ff; }
+.plane-strip .pl-body { display: grid; min-width: 0; }
+.plane-strip .pl-body b { font: 700 14px/1.2 Georgia, 'Times New Roman', serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.plane-strip .pl-body b em { font: 400 11px/1 inherit; font-style: normal; color: #a9c4e8; margin-left: 4px; }
+.plane-strip .pl-body small { font-size: 11.5px; color: #c9d6f2; line-height: 1.25; }
+.pl-last { font-size: 12px; font-weight: 700; padding: 3px 7px; border-radius: 10px; background: #ffffff1a; white-space: nowrap; }
+.pl-last.pl-planeswalk { color: #9ef0ff; } .pl-last.pl-chaos { color: #ffb36b; } .pl-last.pl-blank { color: #c9d6f2; font-weight: 500; }
+.plane-strip.idle { background: linear-gradient(120deg, #2b2746, #263a4d); }
+.plane-strip[data-fx=walk] { animation: plWalk .9s ease-out; }
+.plane-strip[data-fx^=roll] .pl-last { animation: plRoll .6s ease-out; }
+.plane-strip[data-fx=roll-chaos] { animation: plChaos .5s ease-in-out 2; }
+.plane-strip[data-fx=roll-planeswalk] { box-shadow: inset 0 0 22px #9ef0ff88; }
+@keyframes plWalk { from { transform: translateX(40%) scale(.92); opacity: 0; filter: blur(3px); } 60% { filter: none; } to { transform: none; opacity: 1; } }
+@keyframes plRoll { 0% { transform: rotate(0) scale(.6); opacity: .2; } 70% { transform: rotate(540deg) scale(1.15); } 100% { transform: rotate(720deg) scale(1); opacity: 1; } }
+@keyframes plChaos { 25% { transform: translateX(-3px); box-shadow: inset 0 0 22px #ff9a3c99; } 75% { transform: translateX(3px); } }
+@media (prefers-reduced-motion: reduce) { .plane-strip[data-fx], .plane-strip[data-fx] .pl-last { animation: none; } }
+.plane-card { background: linear-gradient(140deg, #241a4d, #183b5c 60%, #1f5a5a); color: #eef2ff; border: 1px solid #6c7fd8; border-radius: 8px; padding: 12px 14px; box-shadow: inset 0 0 22px #7a5cff44; }
+.plane-card.phen { background: linear-gradient(140deg, #4a1a3a, #5a2a1a); border-color: #d88a6c; }
+.plane-card h4 { font: 700 19px/1.2 Georgia, serif; margin: 6px 0 2px; }
+.plane-card p { margin: 6px 0; line-height: 1.45; } .plane-card .hint { color: #a9c4e8; margin-top: 0; }
+.plane-pic { position: relative; width: 100%; max-width: 420px; margin: 0 auto 8px; aspect-ratio: 7 / 5; overflow: hidden; border-radius: 10px; }
+.plane-pic:not(:has(img)) { display: none; }
+/* Scryfall keeps plane pictures standing up (sideways text), so they are turned a quarter turn to lie flat. Tap turns it the other way. */
+.plane-img { position: absolute; left: 50%; top: 50%; width: 71.43%; height: auto; transform: translate(-50%, -50%) rotate(90deg); border-radius: 10px; cursor: pointer; }
+.plane-img.flip { transform: translate(-50%, -50%) rotate(-90deg); }
+.plane-die { display: flex; gap: 6px; margin: 10px 0 2px; } .pl-face { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 6px; border: 1px solid var(--line, #8886); font-size: 16px; }
+.pl-face.pl-planeswalk { color: #4ac6e0; } .pl-face.pl-chaos { color: #e8873a; }
+.plane-seen { line-height: 1.5; }
+.btn.plane-roll { border-color: #6c7fd8; }

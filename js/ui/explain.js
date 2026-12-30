@@ -313,7 +313,7 @@ const E = {
   stripCounters: () => 'remove all counters from a permanent or an opponent', nextSpellLess: () => 'your next spell this turn costs {1} less for each counter removed',
   processN: (e) => `you may put ${e.n} exiled cards your opponents own into their graveyards; if you don't, stop here`,
   sufferPast: () => 'exile X cards from a player\'s graveyard; they lose 1 life and you gain 1 life for each',
-  planarNothing: () => "nothing happens (this isn't a Planechase game)", hawkHome: (e) => `if that player has more lands than you, return this to your hand and you may put a ${e.filter} card onto the battlefield tapped`,
+  planarNothing: (e) => (e.what === 'planeswalk' ? 'planeswalk to the next plane (Planechase games only)' : 'chaos ensues on the plane (Planechase games only)'), hawkHome: (e) => `if that player has more lands than you, return this to your hand and you may put a ${e.filter} card onto the battlefield tapped`,
   lureAttacks: () => 'on that opponent\'s next turn, their creatures attack this planeswalker if able', hexproofYou: () => 'you gain hexproof until end of turn',
   gyManyTurn: (e) => `you may cast ${e.filter} spells from your graveyard this turn`, basePtEot: (e) => `the target has base power and toughness ${e.p}/${e.t} until end of turn`,
   dawnbreak: () => 'you choose a creature card in an opponent\'s graveyard, they choose one in yours, and you may return both', graveSifter: () => 'each player names a creature type and returns any number of those cards from their graveyard to their hand',

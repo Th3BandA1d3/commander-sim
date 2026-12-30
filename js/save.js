@@ -71,7 +71,7 @@ export function snapshot(game, extra = {}, opts = {}) {
     game: {
       turn: game.turn, active: game.active, phase: game.phase, resumePoint: game.resumePoint, ts: game.ts, ...(game.upkeepDraws?.length ? { upkeepDraws: clone(game.upkeepDraws) } : {}),
       rng: game.rng.getState(), settings: game.settings, over: game.over, winner: game.winner ? game.winner.index : null, monarch: game.monarch ? game.monarch.index : null,
-      log: game.logLines.slice(-(opts.logN || 200)), stats: game.stats, hist: game.hist, ghist: game.ghist, lastHist: game.lastHist, lastActiveIndex: game.lastActiveIndex, dayNight: game.dayNight || null, ...(game.bounty ? { bounty: game.bounty } : {}), // v1.115: turn history; Bounty mode
+      log: game.logLines.slice(-(opts.logN || 200)), stats: game.stats, hist: game.hist, ghist: game.ghist, lastHist: game.lastHist, lastActiveIndex: game.lastActiveIndex, dayNight: game.dayNight || null, ...(game.bounty ? { bounty: game.bounty } : {}), ...(game.planechase ? { planechase: game.planechase } : {}), // v1.115: turn history; Bounty mode; Planechase mode
     },
     ...extra,
   });
@@ -128,6 +128,7 @@ export function restoreInto(game, snap, makeCtrl, defCache) {
   if (g.stats) game.stats = clone(g.stats);
   game.hist = g.hist ? clone(g.hist) : game.newHist(); game.ghist = clone(g.ghist) || { combatDmg: [] }; if (g.lastHist) game.lastHist = clone(g.lastHist); game.lastActiveIndex = g.lastActiveIndex; game.dayNight = g.dayNight || null; // v1.125
   game.bounty = g.bounty ? clone(g.bounty) : null; // Bounty mode
+  game.planechase = g.planechase ? clone(g.planechase) : null; // Planechase mode
   game.syncSpeed?.(); // v1.175: Max speed abilities, also for online guests
   bumpIds(snap.cards.map((c) => c.id));
   return game;
