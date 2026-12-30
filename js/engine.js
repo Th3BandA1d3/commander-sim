@@ -4216,10 +4216,12 @@ export class Game {
   // v1.156: Ninjutsu (702.49) — after blocks: pay, return an unblocked attacker to hand, and this comes in tapped and attacking.
   async ninjutsuStep(pl) {
     for (let guard = 0; guard < 8 && this.combat && !this.over; guard++) {
-      const costOf = (c) => (c.zone === 'command' ? c.def.kw?.['commander ninjutsu'] : c.def.kw?.ninjutsu || c.def.kw?.['commander ninjutsu']);
+      const handNj = pl.battlefield.flatMap((q) => q.def.statics).find((st) => st.kind === 'handNinjutsu')?.cost; // Satoru Umezawa
+      const costOf = (c) => (c.zone === 'command' ? c.def.kw?.['commander ninjutsu'] : c.def.kw?.ninjutsu || c.def.kw?.['commander ninjutsu'] || (handNj && c.def.isCreature ? handNj : undefined));
+      const njPay = (c) => planPayment(this, pl, parseCost(costOf(c)), 0, 0, { ninjutsu: true }); // The Monolith: mana for ninjutsu abilities
       const free = this.combat.attackers.filter((a) => !a.blockers.length && !a.wasBlocked && a.attacker.zone === 'battlefield' && a.attacker.controller === pl && !a.defender.lost);
       const sneaky = (c) => { if (typeof c.def.kw?.sneak !== 'string' || typeof costOf(c) === 'string') return false; const q = this.castCost(c, { flashback: 'sneak' }); return this.canAfford(pl, q.cost, q.extra) && this.castHasTargets(pl, c, 'sneak') && !(pl.isAI && unhandledOf(c.def).length); }; // v1.181: Sneak is a cast, so cost changes and the commander tax count
-      const ninjas = [...pl.hand, ...pl.command].filter((c) => (typeof costOf(c) === 'string' && this.canAfford(pl, parseCost(costOf(c)))) || sneaky(c));
+      const ninjas = [...pl.hand, ...pl.command].filter((c) => (typeof costOf(c) === 'string' && !!njPay(c)) || sneaky(c));
       if (!free.length || !ninjas.length) return;
       let ninja; let back;
       if (pl.isAI) {
@@ -4237,13 +4239,16 @@ export class Game {
         if (!(await this.castSpell(pl, ninja, { flashback: 'sneak', sneakFor: back }))) return;
         await this.flushEvents(); while (this.stack.length && !this.over) { await this.resolveStack(); await this.flushEvents(); } await this.checkSBA(); this.io.update(); continue;
       }
-      const plan = planPayment(this, pl, parseCost(costOf(ninja))); if (!plan) return;
+      const plan = njPay(ninja); if (!plan) return;
       await executePayment(this, pl, plan); const { defender, pw } = back; const gone = back.attacker;
       await this.moveCard(gone, 'hand'); this.combat.attackers = this.combat.attackers.filter((a) => a.attacker !== gone);
       this.log(`${pl.name} uses ninjutsu: ${gone.def.name} returns to hand and ${ninja.def.name} attacks ${defender.name}.`, 'big');
       this.ninjaIn = { c: ninja, defender, pw: pw || null }; // v1.180 (fixer B)
-      await this.moveCard(ninja, 'battlefield', { controller: pl, tapped: true });
-      if (ninja.zone === 'battlefield' && this.combat) { ninja.tapped = true; this.combat.attackers.push({ attacker: ninja, defender, pw: pw || null, blockers: [] }); }
+      await this.holdTriggers(async () => { // it's already attacking when its "enters" abilities trigger (Ninjazords: "if it's attacking")
+        await this.moveCard(ninja, 'battlefield', { controller: pl, tapped: true });
+        if (ninja.zone === 'battlefield' && this.combat) { ninja.tapped = true; this.combat.attackers.push({ attacker: ninja, defender, pw: pw || null, blockers: [] }); }
+      });
+      this.queueEvent('ninjutsuAct', { player: pl, subject: ninja }); // Satoru Umezawa
       this.io.update(); await this.flushEvents();
     }
   }
@@ -5924,6 +5929,9 @@ export class Game {
 
   // ---------- effects ----------
   async runEffects(effects, ctx) {
+    // Combining Zords ("exile … named …. If N were exiled this way, create …"): what the exiled ones' "leaves" abilities do waits
+    // until the new token is there (603.3), so the Ninja Megazord joining the Megafalconzord doesn't send the Ninjazords back.
+    if (!this.heldTrigs && effects[0]?.type === 'exileNamed' && effects.some((e) => e.type === 'token' && e.cond?.k === 'exiledThisWay')) { let r; await this.holdTriggers(async () => { r = await this.runEffects(effects, ctx); }); return r; }
     this.lastAffected = null; // "if it was an artifact" looks at what the earlier part of this ability affected
     const memo = { prev: ctx.prevPerm ? [{ perm: ctx.prevPerm, controller: ctx.prevPerm.controller, power: this.power(ctx.prevPerm), toughness: this.toughness(ctx.prevPerm) }] : [], exiled: [], all: effects };
     const outerSeq = this.effSeq; // v1.158: everything one effect does happens together ("one or more …" triggers once)

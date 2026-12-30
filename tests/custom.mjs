@@ -654,5 +654,124 @@ await test('v1.153: Putty and Monster tokens made by Zedd cards get their art fo
   setCustomOwner('Someone'); assert.equal(customTokenImage('Putty'), null); assert.equal(customTokenImage('Monster'), null); setCustomOwner('TheBandAide');
 });
 
+// Ninja Zords (1995 movie): Dulcea, six Ninjetti Rangers with ninjutsu, six Ninjazords, The Great Power, The Monolith.
+console.log('Ninja Zords');
+const NINJA_CARDS = CUSTOM_CARDS.filter((c) => c.id.startsWith('custom-ninja-'));
+const wastes = () => makeDef({ name: 'Colorless Spring', type_line: 'Land', oracle_text: '{T}: Add {C}.', oracle_id: 'test:wastes' });
+const settleN = async (g) => { await g.flushEvents?.(); for (let i = 0; i < 10 && g.stack.length; i++) { await g.resolveStack(); await g.flushEvents?.(); } await g.checkSBA(); };
+const attackWith = (g, a, b, list, blocks = []) => { a.ctrl = Object.assign(Object.create(a.ctrl), { declareAttackers: async () => list.map((x) => ({ attacker: x, defender: b })) }); b.ctrl = Object.assign(Object.create(b.ctrl), { declareBlockers: async () => blocks }); };
+const inHand = (g, pl, def) => { const c = g.makeCard(def, pl); g.put(c, pl, 'hand'); return c; };
+const ZORD5 = ['Ape Ninjazord', 'Frog Ninjazord', 'Wolf Ninjazord', 'Bear Ninjazord', 'Crane Ninjazord'];
+await test('Ninja Zords: all 17 cards are fully automated and owner-only', () => {
+  assert.equal(NINJA_CARDS.length, 17);
+  for (const c of NINJA_CARDS) assert.deepEqual(unhandledOf(makeDef(trim(c))), [], c.name);
+  setCustomOwner('Someone'); assert.equal(customCard('Dulcea'), null); assert.equal(customCard('Falconzord'), null); setCustomOwner('TheBandAide');
+  for (const n of ['Dulcea', 'Tommy, Ninjetti Falcon', 'Falconzord', 'The Great Power', 'The Monolith']) assert.ok(customCard(n), n);
+});
+await test('Ninja Zords: Dulcea is commander-only with a five-color identity; the deck is 99 cards and every custom card is in it', () => {
+  const du = Z('Dulcea, Master Warrior of Phaedos'); assert.ok(commanderOnly(du.name));
+  const d = CUSTOM_DECKS.find((x) => x.id === 'custom-ninja-deck'); assert.equal(d.owner, 'TheBandAide');
+  assert.deepEqual(d.commanders.map((c) => c.name), [du.name]);
+  assert.equal(d.cards.reduce((s, c) => s + c.qty, 0), 99);
+  assert.ok(!d.cards.some((c) => commanderOnly(c.name)));
+  for (const c of NINJA_CARDS) if (!c.commanderOnly) assert.ok(d.cards.some((e) => e.name === c.name), c.name + ' is in the deck');
+  for (const n of ['Tommy, Ninjetti Falcon', ...ZORD5, 'Falconzord', 'The Monolith']) assert.deepEqual(CUSTOM_CARDS.find((c) => c.name === n).color_identity, [], n + ' is colorless');
+  const v = validateDeck([du], NINJA_CARDS.filter((c) => !c.commanderOnly).map((c) => makeDef(trim(c))));
+  assert.ok(!v.some((w) => /colou?r identity|only be your commander/i.test(w)), v.join(' | '));
+});
+await test('Ninja Zords: Dulcea can be cast with colorless mana alone ({C/W}{C/U}{C/B}{C/R}{C/G}), and Tommy needs real colorless', async () => {
+  const g = game(); clear(g); const a = g.players[0];
+  for (let i = 0; i < 5; i++) await onField(g, a, wastes());
+  assert.ok(planPayment(g, a, parseCost('{C/W}{C/U}{C/B}{C/R}{C/G}')), 'five colorless pay Dulcea');
+  clear(g); await lands(g, a, 3);
+  assert.ok(!planPayment(g, a, parseCost('{2}{C}')), 'colored mana cannot pay {C}');
+  await onField(g, a, wastes()); assert.ok(planPayment(g, a, parseCost('{2}{C}')), 'one colorless + two any');
+});
+await test('Ninja Zords: Kimberly uses ninjutsu for an unblocked attacker, connects, and brings a Ranger back from the graveyard', async () => {
+  const g = game(); clear(g); const [a, b] = g.players; await lands(g, a, 1);
+  const small = await onField(g, a, bear('Small')); small.sick = false;
+  const ki = inHand(g, a, Z('Kimberly, Ninjetti Crane'));
+  const dead = g.makeCard(Z('Billy, Ninjetti Wolf'), a); g.put(dead, a, 'graveyard');
+  attackWith(g, a, b, [small]); const l = b.life; await g.combatPhase(a); await settleN(g);
+  assert.equal(ki.zone, 'battlefield', 'Kimberly came in'); assert.equal(small.zone, 'hand', 'the attacker went back'); assert.equal(b.life, l - 2);
+  assert.equal(dead.zone, 'hand', 'Billy returned to hand');
+});
+await test('Ninja Zords: The Monolith makes colored mana only for Ranger, Ninja or Zord spells and ninjutsu (Rocky gets in with it)', async () => {
+  const g = game(); clear(g); const [a, b] = g.players;
+  const mono = Z('The Monolith'); assert.deepEqual(mono.mana[1].restrictSubs, ['ranger', 'ninja', 'zord', '@ninjutsu']);
+  await onField(g, a, mono); await onField(g, a, wastes());
+  const pay = (cost, def, extra = {}) => !!planPayment(g, a, parseCost(cost), 0, 0, { subtypes: def?.subtypes, types: def?.types, creature: def?.isCreature, ...extra });
+  assert.ok(!pay('{R}', bear()), 'no red for a Bear'); assert.ok(pay('{1}{R}', Z('Rocky, Ninjetti Ape')), 'red for a Ranger'); assert.ok(pay('{R}', null, { ninjutsu: true }), 'red for ninjutsu');
+  const small = await onField(g, a, bear('Small')); small.sick = false; const rk = inHand(g, a, Z('Rocky, Ninjetti Ape'));
+  const x = await onField(g, b, bear('X')); x.tapped = true; pickFor(a, (t) => t.perm === x);
+  attackWith(g, a, b, [small]); await g.combatPhase(a); await settleN(g);
+  assert.equal(rk.zone, 'battlefield', 'Rocky paid ninjutsu with The Monolith'); assert.equal(x.zone, 'graveyard', 'Rocky dealt 2 damage to that player\'s creature');
+});
+await test('Ninja Zords: a Ninjazord\'s bonus happens only when it enters attacking (Ape deals 3 damage)', async () => {
+  const g = game(); clear(g); const [a, b] = g.players;
+  const big = await onField(g, b, card('Big', 'Creature — Beast', '', { power: '3', toughness: '3' })); big.tapped = true; pickFor(a, (t) => t.perm === big);
+  const cast = await onField(g, a, Z('Ape Ninjazord')); await settleN(g); assert.equal(big.zone, 'battlefield', 'no bonus when cast normally'); g.remove(cast);
+  await lands(g, a, 3); const small = await onField(g, a, bear('Small')); small.sick = false; const ape = inHand(g, a, Z('Ape Ninjazord'));
+  attackWith(g, a, b, [small]); await g.combatPhase(a); await settleN(g);
+  assert.equal(ape.zone, 'battlefield'); assert.equal(big.zone, 'graveyard', '3 damage to a creature the defending player controls');
+});
+await test('Ninja Zords: Bear Ninjazord puts a +1/+1 counter on each Zord; Falconzord gives other Zords flying', async () => {
+  const g = game(); clear(g); const [a, b] = g.players;
+  const wolf = await onField(g, a, Z('Wolf Ninjazord')); const fr = await onField(g, a, Z('Frog Ninjazord')); const sm = await onField(g, a, bear('Small')); sm.sick = false;
+  assert.ok(!g.hasKw(wolf, 'flying')); const fz = await onField(g, a, Z('Falconzord')); assert.ok(g.hasKw(wolf, 'flying') && g.hasKw(fr, 'flying'), 'Zords fly'); assert.ok(!g.hasKw(sm, 'flying'), 'a Bear does not');
+  await lands(g, a, 3); const bear5 = inHand(g, a, Z('Bear Ninjazord'));
+  attackWith(g, a, b, [sm]); await g.combatPhase(a); await settleN(g);
+  assert.equal(bear5.zone, 'battlefield'); for (const z of [wolf, fr, fz, bear5]) assert.equal(z.counters.p1p1, 1, z.def.name);
+});
+await test('Ninja Zords: The Great Power finds a Zord, then combines all five into a 12/12 Ninja Megazord', async () => {
+  const g = game(); clear(g); const a = g.players[0];
+  const lib = g.makeCard(Z('Wolf Ninjazord'), a); g.put(lib, a, 'library');
+  const gp = await onField(g, a, Z('The Great Power')); await settleN(g); assert.equal(lib.zone, 'hand', 'searched for a Zord');
+  await lands(g, a, 2); const i = gp.def.activated.findIndex((x) => /megazord/i.test(x.text || ''));
+  const zs = []; for (const n of ZORD5.slice(0, 4)) zs.push(await onField(g, a, Z(n)));
+  assert.ok(!g.legalActions(a).some((x) => x.perm === gp && x.type === 'activate'), 'needs all five Zords');
+  zs.push(await onField(g, a, Z('Crane Ninjazord')));
+  assert.ok(await g.activate(a, gp, i), 'activated'); await settleN(g);
+  for (const z of zs) assert.equal(z.zone, 'exile', z.def.name);
+  const mz = a.battlefield.find((c) => c.def.name === 'Ninja Megazord'); assert.ok(mz, a.battlefield.map((c) => c.def.name).join(', '));
+  assert.ok(mz.isToken); assert.equal(g.power(mz), 12); assert.equal(g.toughness(mz), 12); assert.ok(g.hasKw(mz, 'trample') && g.hasKw(mz, 'ward'));
+  await g.destroy(mz); await settleN(g);
+  for (const z of zs) assert.equal(z.zone, 'battlefield', z.def.name + ' came back');
+});
+await test('Ninja Zords: Falconzord joins the Ninja Megazord as a 16/12 flying Ninja Megafalconzord; when it leaves, all six Zords come back', async () => {
+  const g = game(); clear(g); const a = g.players[0];
+  const gp = await onField(g, a, Z('The Great Power')); await settleN(g); await lands(g, a, 5);
+  const zs = []; for (const n of ZORD5) zs.push(await onField(g, a, Z(n)));
+  assert.ok(await g.activate(a, gp, gp.def.activated.findIndex((x) => /megazord/i.test(x.text || '')))); await settleN(g);
+  const fz = await onField(g, a, Z('Falconzord'));
+  assert.ok(await g.activate(a, fz, fz.def.activated.findIndex((x) => /megafalconzord/i.test(x.text || '')))); await settleN(g);
+  assert.ok(!a.battlefield.some((c) => c.def.name === 'Ninja Megazord'), 'the Megazord joined');
+  for (const z of zs) assert.equal(z.zone, 'exile', z.def.name + ' stays in exile'); assert.equal(fz.zone, 'exile');
+  const mf = a.battlefield.find((c) => c.def.name === 'Ninja Megafalconzord'); assert.ok(mf, a.battlefield.map((c) => c.def.name).join(', '));
+  assert.equal(g.power(mf), 16); assert.equal(g.toughness(mf), 12); for (const k of ['flying', 'trample', 'vigilance', 'ward']) assert.ok(g.hasKw(mf, k), k);
+  await g.destroy(mf); await settleN(g);
+  for (const z of [...zs, fz]) assert.equal(z.zone, 'battlefield', z.def.name + ' came back');
+});
+await test('Ninja Zords: Dulcea makes a Ranger unblockable at the start of combat; Tommy puts a Zord from hand onto the battlefield', async () => {
+  const g = game(); clear(g); const [a, b] = g.players;
+  const du = await onField(g, a, Z('Dulcea, Master Warrior of Phaedos')); assert.ok(g.hasKw(du, 'vigilance'));
+  assert.ok(du.def.triggers.some((t) => t.on.some((o) => o.event === 'combatDamage' || o.event === 'combatDamageOnce')), 'scry when Ninjas connect');
+  const tm = await onField(g, a, Z('Tommy, Ninjetti Falcon')); tm.sick = false; const zh = inHand(g, a, Z('Falconzord'));
+  const wall = await onField(g, b, card('Wall', 'Creature — Wall', 'Reach', { power: '0', toughness: '6' }));
+  pickFor(a, (t) => t.perm === tm);
+  await g.fireTriggers('combat', { player: a, that: a }); await settleN(g);
+  attackWith(g, a, b, [tm], [{ blocker: wall, attacker: tm }]); const l = b.life; await g.combatPhase(a); await settleN(g);
+  assert.equal(b.life, l - 2, 'Tommy could not be blocked'); assert.equal(zh.zone, 'battlefield', 'Falconzord put onto the battlefield');
+});
+await test('Ninja Zords: Satoru Umezawa gives creature cards in hand ninjutsu {2}{U}{B} and looks at three when you use ninjutsu', async () => {
+  const g = game(); clear(g); const [a, b] = g.players; await lands(g, a, 4);
+  const sat = card('Satoru Umezawa', 'Legendary Creature — Human Ninja', 'Whenever you activate a ninjutsu ability, look at the top three cards of your library. Put one of them into your hand and the rest on the bottom of your library in any order. This ability triggers only once each turn.\nEach creature card in your hand has ninjutsu {2}{U}{B}.', { power: '2', toughness: '4' });
+  assert.deepEqual(unhandledOf(sat), []); await onField(g, a, sat);
+  for (let i = 0; i < 3; i++) { const c = g.makeCard(bear('Lib' + i), a); g.put(c, a, 'library'); }
+  const sm = await onField(g, a, bear('Small')); sm.sick = false; const big = inHand(g, a, card('Big', 'Creature — Beast', '', { power: '6', toughness: '6', cmc: 6, mana_cost: '{6}' }));
+  attackWith(g, a, b, [sm]); const h = a.hand.length; await g.combatPhase(a); await settleN(g);
+  assert.equal(big.zone, 'battlefield', 'a plain creature used ninjutsu'); assert.equal(a.hand.length, h + 1, 'Small back, Big out, one card from the top three');
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
