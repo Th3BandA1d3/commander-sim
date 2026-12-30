@@ -1137,3 +1137,9 @@ on purpose. `openLab()` / `closeLab()` work without the Dev menu, so browser tes
 - AI: `aiSchemeX` — for a scheme's "you may pay {X}" (My Genius Knows No Bounds) the AI keeps mana for its best castable spell and pays the rest, at least 1 (`payOrStop`).
 - UI: `js/ui/schemeui.js` scheme strip in the board's `.mid` (`data-ui="scheme"` opens the sheet with the Scryfall picture and text), `playFx('scheme')` big name flash, ARCHENEMY badge on the seat header, recap `schemes` field, legend row. The New game row shows only with one opponent and the Dev menu unlocked (`st.archenemy`: '' / 'boss' = seat 1 / 'me' = seat 0).
 - Tests: `node tests/archenemy.mjs` (every scheme play tested).
+
+## v1.208: Ninja Zords and Ivan Ooze (two more owner-only Power Rangers decks)
+- Both decks are custom decks for owner TheBandAide only (`custom-ninja-deck`, `custom-ivan-deck` in `js/custom.js`), from Mighty Morphin Power Rangers: The Movie. No art yet.
+- Ninja Zords: Dulcea commander (five colors, each pip colorless or one color), Ninjetti Rangers with ninjutsu, six Ninjazords that combine into the Ninja Megazord token (Falconzord joins for the Ninja Megafalconzord).
+- Ivan Ooze (Sultai): Ooze swarm. Oozemen are tokens only; Ectomorphicons (Scorpitron, Hornitor) cost less per Ooze. New rules support: "remove one or more +1/+1 counters" costs with X (Ooze Flux), reanimate with extra counters (Prison Egg), "+N/+N for each +1/+1 counter on <named card>" (`@namedCtrs:` count, Hornitor), filters like "Ooze card or basic land" (The Big Dig).
+- Tests: tests/custom.mjs "Ninja Zords" and "Ivan" sections. realsim with both lists (`--owner=TheBandAide --list=…`): no errors.

@@ -773,5 +773,162 @@ await test('Ninja Zords: Satoru Umezawa gives creature cards in hand ninjutsu {2
   assert.equal(big.zone, 'battlefield', 'a plain creature used ninjutsu'); assert.equal(a.hand.length, h + 1, 'Small back, Big out, one card from the top three');
 });
 
+// Ivan Ooze (Sultai): an Ooze swarm from Mighty Morphin Power Rangers: The Movie. Oozemen are tokens; Ectomorphicons cost less per Ooze.
+console.log('Ivan Ooze');
+const IVAN_CARDS = CUSTOM_CARDS.filter((c) => c.id.startsWith('custom-ivan-'));
+const IVAN = 'Ivan Ooze, Ancient Evil';
+const oozes = (g, pl) => pl.battlefield.filter((c) => g.isCreature(c) && g.hasSubtype(c, 'ooze'));
+const oozeman = () => card('Oozeman', 'Token Creature — Ooze', '', { power: '1', toughness: '1', colors: ['G'] });
+await test('Ivan: all 16 cards are fully automated and owner-only; Ivan is commander-only', () => {
+  assert.equal(IVAN_CARDS.length, 16);
+  for (const c of IVAN_CARDS) assert.deepEqual(unhandledOf(makeDef(trim(c))), [], c.name);
+  setCustomOwner('Someone'); assert.equal(customCard('Ivan Ooze'), null); assert.equal(customCard('Scorpitron'), null); setCustomOwner('TheBandAide');
+  for (const n of ['Ivan Ooze', 'Scorpitron', 'Hornitor', 'Angel Grove Construction Site']) assert.ok(customCard(n), n);
+  assert.ok(commanderOnly(IVAN)); assert.ok(!commanderOnly('Scorpitron'));
+});
+await test('Ivan: the deck is Ivan + 99 in Sultai with every Ivan card, and Ooze Flux is fully read', () => {
+  const d = CUSTOM_DECKS.find((x) => x.id === 'custom-ivan-deck'); assert.equal(d.owner, 'TheBandAide');
+  assert.deepEqual(d.commanders.map((c) => c.name), [IVAN]);
+  assert.equal(d.cards.reduce((s, c) => s + c.qty, 0), 99);
+  assert.ok(!d.cards.some((c) => commanderOnly(c.name)));
+  for (const c of IVAN_CARDS) if (!c.commanderOnly) assert.ok(d.cards.some((e) => e.name === c.name), c.name + ' is in the deck');
+  for (const c of IVAN_CARDS) for (const k of c.color_identity) assert.ok(['U', 'B', 'G'].includes(k), c.name);
+  const v = validateDeck([Z(IVAN)], IVAN_CARDS.filter((c) => !c.commanderOnly).map((c) => makeDef(trim(c))));
+  assert.ok(!v.some((w) => /colou?r identity|only be your commander/i.test(w)), v.join(' | '));
+  const flux = card('Ooze Flux', 'Enchantment', '{1}{G}, Remove one or more +1/+1 counters from among creatures you control: Create an X/X green Ooze creature token, where X is the number of +1/+1 counters removed this way.');
+  assert.deepEqual(unhandledOf(flux), []);
+});
+await test('Ivan: ward {2}; a +1/+1 counter each upkeep; {1} and a counter make an Oozeman', async () => {
+  const g = game(); clear(g); const a = g.players[0];
+  const iv = await onField(g, a, Z(IVAN)); iv.sick = false;
+  assert.ok(g.hasKw(iv, 'ward')); assert.equal(g.power(iv), 3);
+  const up = iv.def.triggers.find((t) => t.on.some((o) => o.event === 'upkeep')); assert.ok(up);
+  await g.runEffects(up.effects, { source: iv, controller: a, targets: [] }); assert.equal(iv.counters.p1p1, 1); assert.equal(g.power(iv), 4);
+  await lands(g, a, 1);
+  assert.ok(await g.activate(a, iv, 0), 'activated'); await settleZ(g);
+  assert.equal(iv.counters.p1p1 || 0, 0, 'the counter was removed');
+  const tk = a.battlefield.find((c) => c.isToken && c.def.name.startsWith('Oozeman')); assert.ok(tk, 'Oozeman made');
+  assert.ok(g.hasSubtype(tk, 'ooze')); assert.equal(g.power(tk), 1); assert.deepEqual(g.colorsOf(tk), ['G']);
+  assert.ok(!(await g.activate(a, iv, 0)), 'no counter left, no Oozeman');
+});
+await test('Ivan: Oozeman Squad and Tengu Warriors bring a token; Purple Ooze Blob is 3/3 and splits into two Oozemen; Captain pumps only other Oozes', async () => {
+  const g = game(); clear(g); const a = g.players[0];
+  await onField(g, a, Z('Oozeman Squad')); await settleZ(g);
+  assert.equal(a.battlefield.filter((c) => c.isToken && /^Oozeman/.test(c.def.name)).length, 1);
+  await onField(g, a, Z('Tengu Warriors')); await settleZ(g);
+  const tg = a.battlefield.find((c) => c.isToken && /^Tengu/.test(c.def.name)); assert.ok(tg, 'Tengu token');
+  assert.ok(g.hasKw(tg, 'flying') && g.hasSubtype(tg, 'bird') && g.hasSubtype(tg, 'ooze') && g.hasSubtype(tg, 'warrior')); assert.deepEqual(g.colorsOf(tg), ['B']);
+  const blob = await onField(g, a, Z('Purple Ooze Blob')); await settleZ(g);
+  assert.equal(blob.counters.p1p1, 3); assert.equal(g.power(blob), 3);
+  const before = oozes(g, a).length;
+  await g.destroy(blob); await settleZ(g); assert.equal(oozes(g, a).length, before - 1 + 2, 'two Oozemen');
+  const bear1 = await onField(g, a, bear());
+  const cap = await onField(g, a, Z('Oozeman Captain')); await settleZ(g);
+  assert.equal(g.power(cap), 3, 'not itself'); assert.equal(g.power(tg), 2); assert.equal(g.power(bear1), 2, 'not a Bear');
+});
+await test('Ivan: Scorpitron and Hornitor cost {1} less per Ooze, and stay tapped unless you sacrifice an Ooze in your upkeep', async () => {
+  const g = game(); clear(g); const a = g.players[0];
+  const sc = g.makeCard(Z('Scorpitron'), a); g.put(sc, a, 'hand'); const ho = g.makeCard(Z('Hornitor'), a); g.put(ho, a, 'hand');
+  const gen = (c) => g.castCost(c).cost.generic;
+  assert.equal(gen(sc), 5); assert.equal(gen(ho), 5);
+  await onField(g, a, oozeman()); await onField(g, a, Z('Oozeman Squad')); await settleZ(g);
+  assert.equal(oozes(g, a).length, 3); assert.equal(gen(sc), 2); assert.equal(gen(ho), 2);
+  const s = await onField(g, a, Z('Scorpitron')); assert.ok(g.hasKw(s, 'deathtouch') && g.hasKw(s, 'trample'));
+  const up = s.def.triggers.find((t) => t.on.some((o) => o.event === 'upkeep')); assert.ok(up);
+  a.ctrl.chooseCards = async (_g, _p, o) => o.cards.slice(0, 1); a.ctrl.chooseYesNo = async () => true;
+  await g.runEffects(up.effects, { source: s, controller: a, targets: [], memo: {} }); await settleZ(g);
+  assert.ok(!s.tapped, 'sacrificed an Ooze, stays untapped'); assert.equal(oozes(g, a).length, 2);
+  clear(g); const s2 = await onField(g, a, Z('Scorpitron'));
+  await g.runEffects(up.effects, { source: s2, controller: a, targets: [], memo: {} }); await settleZ(g);
+  assert.ok(s2.tapped, 'no Ooze to sacrifice: tapped');
+});
+await test('Ivan: Hornitor has reach and ward, and grows with each +1/+1 counter on Ivan while you control him', async () => {
+  const g = game(); clear(g); const a = g.players[0];
+  const h = await onField(g, a, Z('Hornitor')); assert.ok(g.hasKw(h, 'reach') && g.hasKw(h, 'ward'));
+  assert.equal(g.power(h), 6);
+  const iv = await onField(g, a, Z(IVAN)); assert.equal(g.power(h), 6, 'no counters yet');
+  g.addCounters(iv, 'p1p1', 3, { quiet: true }); assert.equal(g.power(h), 9); assert.equal(g.toughness(h), 9);
+  g.remove(iv); assert.equal(g.power(h), 6, 'gone without Ivan');
+});
+await test('Ivan: Scorpitron destroys an artifact or creature of the player it hits', async () => {
+  const g = game(); clear(g); const [a, b] = g.players;
+  const s = await onField(g, a, Z('Scorpitron')); s.sick = false;
+  const victim = await onField(g, b, card('Rock', 'Artifact', ''));
+  a.ctrl.chooseTargets = async (_g, _p, _s, cands) => cands.filter((x) => x.perm === victim);
+  a.ctrl.declareAttackers = async () => [{ attacker: s, defender: b }]; b.ctrl.declareBlockers = async () => [];
+  const life = b.life; await g.combatPhase(a); await settleZ(g);
+  assert.equal(b.life, life - 7); assert.equal(victim.zone, 'graveyard');
+});
+await test('Ivan: Hypnotized Parents dig for an Ooze or Ectomorphicon and mill the rest; The Big Dig finds an Ectomorphicon', async () => {
+  const g = game(); clear(g); const a = g.players[0];
+  const hp = await onField(g, a, Z('Hypnotized Parents')); hp.sick = false; await lands(g, a, 2);
+  const top = [g.makeCard(bear('B1'), a), g.makeCard(Z('Scorpitron'), a), g.makeCard(bear('B2'), a)]; for (const c of top) { g.put(c, a, 'library'); }
+  a.ctrl.chooseCards = async (_g, _p, o) => o.cards.filter((c) => c.def.name === 'Scorpitron');
+  const h = a.hand.length; const gy = a.graveyard.length;
+  assert.ok(await g.activate(a, hp, 0)); await settleZ(g);
+  assert.ok(a.hand.some((c) => c.def.name === 'Scorpitron')); assert.equal(a.hand.length, h + 1); assert.equal(a.graveyard.length, gy + 2);
+  const ho = g.makeCard(Z('Hornitor'), a); g.put(ho, a, 'library'); a.library.unshift(a.library.pop());
+  a.ctrl.chooseCards = async (_g, _p, o) => o.cards.filter((c) => c.def.name === 'Hornitor');
+  const dig = Z('The Big Dig'); await g.runEffects(dig.spell.effects, { source: g.makeCard(dig, a), controller: a, targets: [] });
+  assert.ok(a.hand.some((c) => c.def.name === 'Hornitor'), 'Hornitor found');
+  const fd = makeDef({ name: 'Forest', type_line: 'Basic Land — Forest', oracle_text: '({T}: Add {G}.)', oracle_id: 'test:forest' });
+  const ok = (d) => g.cardMatchesText(d, dig.spell.effects[0].filter);
+  assert.ok(ok(fd), 'a basic land'); assert.ok(ok(Z('Scorpitron')), 'an Ectomorphicon'); assert.ok(!ok(Z('Oozeman Squad')), 'not an Ooze'); assert.ok(!ok(Z('Angel Grove Construction Site')), 'not a nonbasic land');
+});
+await test('Ivan: Hypnotic Ooze steals a creature and makes it an Ooze; Snow Globe Trap exiles until it leaves', async () => {
+  const g = game(); clear(g); const [a, b] = g.players;
+  const x = await onField(g, b, bear('Victim'));
+  pickFor(a, (t) => t.perm === x);
+  const au = g.makeCard(Z('Hypnotic Ooze'), a); g.put(au, a, 'hand'); await lands(g, a, 4);
+  await g.castSpell(a, au); await settleZ(g);
+  assert.equal(x.controller, a); assert.ok(g.hasSubtype(x, 'ooze'));
+  const y = await onField(g, b, bear('Frozen')); pickFor(a, (t) => t.perm === y);
+  const sg = await onField(g, a, Z('Snow Globe Trap')); await settleZ(g); assert.equal(y.zone, 'exile');
+  await g.destroy(sg); await settleZ(g); assert.ok(b.battlefield.some((c) => c.def.name === 'Frozen'), 'back');
+});
+await test('Ivan: Attack on the Command Center draws only for a legendary; Ooze Blast; Rising Ooze makes X Oozemen', async () => {
+  const g = game(); clear(g); const [a, b] = g.players;
+  const at = Z('Attack on the Command Center');
+  for (const [def, draws] of [[bear('Plain'), 0], [card('Hero', 'Legendary Creature — Human', '', { power: '2', toughness: '2' }), 1]]) {
+    const v = await onField(g, b, def); const h = a.hand.length;
+    await g.runEffects(at.spell.effects, { source: g.makeCard(at, a), controller: a, targets: [[{ kind: 'perm', perm: v }], []] }); await settleZ(g);
+    assert.equal(v.zone, 'graveyard'); assert.equal(a.hand.length, h + draws, def.name);
+  }
+  const big = await onField(g, b, card('Big', 'Creature — Beast', '', { power: '4', toughness: '4' }));
+  const ob = Z('Ooze Blast'); await g.runEffects(ob.spell.effects, { source: g.makeCard(ob, a), controller: a, targets: [[{ kind: 'perm', perm: big }], []] }); await settleZ(g);
+  assert.equal(g.power(big), 1); assert.equal(oozes(g, a).length, 1);
+  const ro = Z('Rising Ooze'); await g.runEffects(ro.spell.effects, { source: g.makeCard(ro, a), controller: a, targets: [], x: 4 }); await settleZ(g);
+  assert.equal(oozes(g, a).length, 5, 'four more');
+});
+await test("Ivan: Ivan's Prison Egg taps for {C} and returns a creature with two extra +1/+1 counters", async () => {
+  const g = game(); clear(g); const a = g.players[0];
+  const egg = await onField(g, a, Z("Ivan's Prison Egg")); assert.ok(egg.def.manaAbilities?.length || egg.def.mana?.length || JSON.stringify(egg.def).includes('"C"'));
+  const dead = g.makeCard(Z('Oozeman Captain'), a); g.put(dead, a, 'graveyard');
+  pickFor(a, (t) => t.card === dead || t.perm === dead || t === dead); await lands(g, a, 4);
+  const i = egg.def.activated.findIndex((x) => /return/i.test(x.text || '')); assert.ok(i >= 0);
+  assert.ok(await g.activate(a, egg, i)); await settleZ(g);
+  assert.equal(dead.zone, 'battlefield'); assert.equal(dead.counters.p1p1, 2); assert.equal(g.power(dead), 5); assert.ok(!a.battlefield.includes(egg), 'sacrificed');
+});
+await test('Ivan: Angel Grove Construction Site — colourless for anything, any colour only for Ooze or Ectomorphicon spells, and makes Oozemen', async () => {
+  const d = Z('Angel Grove Construction Site'); assert.ok(d.isLand);
+  const g = game(); clear(g); const a = g.players[0]; await onField(g, a, d);
+  const pay = (cost, def) => !!planPayment(g, a, parseCost(cost), 0, 0, { subtypes: def.subtypes, supertypes: def.supertypes, types: def.types, creature: def.isCreature, artifact: def.types.includes('artifact') });
+  assert.ok(pay('{1}', bear()), 'colourless for anything'); assert.ok(!pay('{G}', bear()), 'no green for a Bear');
+  assert.ok(pay('{G}', Z('Oozeman Squad')), 'green for an Ooze'); assert.ok(pay('{B}', Z('Scorpitron')), 'black for an Ectomorphicon');
+  const site = a.battlefield[0]; await lands(g, a, 3);
+  const i = site.def.activated.findIndex((x) => /oozeman/i.test(x.text || '')); assert.ok(i >= 0); assert.ok(site.def.activated[i].sorcery);
+  g.phase = 'main1'; g.active = a; assert.ok(await g.activate(a, site, i)); await settleZ(g);
+  assert.equal(oozes(g, a).length, 1);
+});
+await test('Ivan: Ooze Flux removes X +1/+1 counters from among your creatures for an X/X Ooze', async () => {
+  const g = game(); clear(g); const a = g.players[0];
+  const flux = await onField(g, a, card('Ooze Flux', 'Enchantment', '{1}{G}, Remove one or more +1/+1 counters from among creatures you control: Create an X/X green Ooze creature token, where X is the number of +1/+1 counters removed this way.'));
+  const b1 = await onField(g, a, bear('C1')); const b2 = await onField(g, a, bear('C2')); g.addCounters(b1, 'p1p1', 2, { quiet: true }); g.addCounters(b2, 'p1p1', 1, { quiet: true });
+  await lands(g, a, 2); a.isAI = false; a.ctrl.chooseX = async () => 3; a.ctrl.chooseCards = async (_g, _p, o) => o.cards.slice(0, 1);
+  assert.ok(await g.activate(a, flux, 0)); await settleZ(g);
+  assert.equal((b1.counters.p1p1 || 0) + (b2.counters.p1p1 || 0), 0, 'three counters removed');
+  const tk = a.battlefield.find((c) => c.isToken && g.hasSubtype(c, 'ooze')); assert.ok(tk); assert.equal(g.power(tk), 3);
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
