@@ -33,3 +33,11 @@ it assembles a contraption # Un-set Contraptions need a separate Contraption dec
 ~ assembles a contraption # Un-set Contraptions need a separate Contraption deck, not legal in Commander
 you control target player during that player's next turn # needs a bigger change: one player making every choice for another player for a whole turn (Mindslaver)
 change the text of target spell or permanent by replacing all instances of N color word with another # needs a bigger change: rewriting a card's rules text (color words) while it's in play
+starting with you, each player votes for an artifact, creature, or enchantment card in your graveyard # needs a bigger change: voting (will of the council) — docs/systems-plan.md step 1
+return each card with the most votes or tied for most votes to your hand # needs a bigger change: voting (will of the council) — docs/systems-plan.md step 1
+starting with you, each player separates all permanents they control into N piles # needs a bigger change: splitting permanents into piles — docs/systems-plan.md step 2
+then each player chooses N of their piles at random and sacrifices those permanents # needs a bigger change: splitting permanents into piles — docs/systems-plan.md step 2
+reverse the game's turn order # needs a bigger change: a turn order that can be reversed — docs/systems-plan.md step 3
+as ~ enters, turn all other nontoken creatures face down. # needs a bigger change: turning creatures face down (Ixidron) — docs/systems-plan.md step 4
+~'s power and toughness are each equal to the number of face-down creatures on the battlefield # needs a bigger change: turning creatures face down (Ixidron) — docs/systems-plan.md step 4
+the first player controls the second player during the second player's next turn, and the second player controls the first player during the first player's next turn # needs a bigger change: one player making every choice for another player for a whole turn (Mindslaver) — docs/systems-plan.md step 5

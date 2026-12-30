@@ -27,8 +27,10 @@ The owner's decision: build the big missing systems in **small steps**, one step
 ## Order
 
 ### 1. Voting (will of the council, council's dilemma, "each player votes") — 19 unread cards
-- [ ] 1a. `js/systems.js` with all switches off; `tests/systems.mjs`; vote engine `runVote({ choices, voters, extraVotes })`
+- [x] 1a. `js/systems.js` with all switches off; `tests/systems.mjs`; vote engine `runVote({ choices, voters, extraVotes })`
       in turn order starting with you, results (most votes / ties) in the log. No card uses it yet.
+      Done Dec 30, 2026 (v1.206): `js/vote.js` (`runVote`, also `game.runVote(opts)`; a `pick` callback or the player's
+      `ctrl.chooseVote`, else the first choice), 5 tests in `tests/systems.mjs`. Next: 1b (AI voting and the voting screen).
 - [ ] 1b. AI voting (self-interest first, then against the leading player) and the voting screen for a person.
 - [ ] 1c. Parse the vote wordings behind the switch (Council's Judgment's "doesn't target", "for each … vote", tied).
 - [ ] 1d. Release: switch on, read the cards, realsim with vote cards in decks (0 errors).
