@@ -3,6 +3,7 @@
 
 import { bountyById } from './data/bounties.js';
 import { planeById } from './data/planes.js';
+import { schemeById } from './data/schemes.js';
 
 const top = (obj) => Object.entries(obj || {}).sort((a, b) => b[1] - a[1])[0] || null;
 
@@ -32,6 +33,8 @@ export function buildRecap(g, me, winner) {
   const bounties = g.bounty?.started ? g.players.filter((p) => !p.goldfish).map((p) => ({ name: p.name, color: p.color, me: p === me, caught: g.bounty.caught.filter((c) => c.p === p.index).map((c) => bountyById(c.id)?.name).filter(Boolean) })) : null;
   // Planechase mode: the planes the game went to, in order (phenomena left out).
   const planes = g.planechase?.seen?.length ? g.planechase.seen.map(planeById).filter((p) => p?.kind === 'plane').map((p) => p.name) : null;
+  // Archenemy mode: the schemes the archenemy set in motion, in order.
+  const schemes = g.archenemy?.seen?.length ? g.archenemy.seen.map(schemeById).filter(Boolean).map((s) => s.name) : null;
   const won = winner === me;
   const result = won ? 'Won' : winner ? `Lost to ${winner.name}` : 'Game over';
   const lines = [
@@ -43,6 +46,7 @@ export function buildRecap(g, me, winner) {
     ...vs.map((v) => `  vs ${v.name}${v.deckName ? ` (${v.deckName})` : ''}: dealt ${v.dealt}, took ${v.taken}${v.out ? ' — out' : ''}`),
     bounties ? `Bounties captured: ${bounties.map((x) => `${x.name} ${x.caught.length}`).join(' · ')}` : null,
     planes ? `Planes visited: ${planes.length > 8 ? `${planes.slice(0, 7).join(' → ')} → … → ${planes.at(-1)} (${planes.length})` : planes.join(' → ')}` : null,
+    schemes ? `Schemes set in motion: ${schemes.length > 6 ? `${schemes.slice(0, 5).join(', ')}, … and ${schemes.length - 5} more` : schemes.join(', ')}` : null,
   ].filter(Boolean);
-  return { won, rounds, mvp, bigTurn, vs, kills, bounties, planes, text: lines.join('\n') };
+  return { won, rounds, mvp, bigTurn, vs, kills, bounties, planes, schemes, text: lines.join('\n') };
 }

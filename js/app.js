@@ -1056,6 +1056,8 @@ function setup(deckId) {
       <p class="hint">Race to capture wanted outlaws for Treasure and cards. Starts on round 3.</p>` : ''}
     ${st.n > 0 && devUnlocked() ? `<div class="field">Planechase<div class="seg"><button class="${!st.planechase ? 'on' : ''}" data-planechase="0">Off</button><button class="${st.planechase ? 'on' : ''}" data-planechase="1">On</button></div></div>
       <p class="hint">Travel between strange planes that change the game. Roll the planar die on your turn for chaos or a new plane.</p>` : ''}
+    ${st.n === 1 && devUnlocked() ? `<div class="field">Archenemy<div class="seg">${[['', 'Off'], ['boss', 'Boss fight'], ['me', 'Be the boss']].map(([k, l]) => `<button class="${(st.archenemy || '') === k ? 'on' : ''}" data-archenemy="${k}">${l}</button>`).join('')}</div></div>
+      <p class="hint">${st.archenemy === 'me' ? 'You are the archenemy: you go first, and a scheme goes off at the start of each of your turns.' : st.archenemy === 'boss' ? 'The AI is the archenemy: it goes first, and a scheme goes off at the start of each of its turns. Can you beat the boss?' : 'A boss fight: one player sets a wicked scheme in motion every turn. One opponent only.'}</p>` : ''}
     <button class="btn go big" id="start">Start game</button>
     <p class="hint">Precons come from EDHREC's precon list, so new Commander decks show up as soon as EDHREC adds them.</p>`);
   $('#mydeck').onchange = (e) => {
@@ -1075,6 +1077,7 @@ function setup(deckId) {
   app.querySelectorAll('[data-spar]').forEach((b) => (b.onclick = () => { st.spar = b.dataset.spar === '1'; setup(); }));
   app.querySelectorAll('[data-bounty]').forEach((b) => (b.onclick = () => { st.bounties = b.dataset.bounty === '1'; setup(); })); // Bounty mode
   app.querySelectorAll('[data-planechase]').forEach((b) => (b.onclick = () => { st.planechase = b.dataset.planechase === '1'; setup(); })); // Planechase mode
+  app.querySelectorAll('[data-archenemy]').forEach((b) => (b.onclick = () => { st.archenemy = b.dataset.archenemy; setup(); })); // Archenemy mode
   app.querySelectorAll('[data-diff]').forEach((b) => (b.onclick = () => { st.opps[+b.dataset.o].diff = b.dataset.diff; setup(); }));
   app.querySelectorAll('select[data-style]').forEach((sl) => (sl.onchange = () => { st.opps[+sl.dataset.style].style = sl.value; }));
   app.querySelectorAll('select[data-f=src]').forEach((s) => (s.onchange = () => {
@@ -1468,7 +1471,7 @@ async function startGame(again = false) {
     clearSave();
     app.innerHTML = '';
     const prev = active; active = null; prev?.destroy?.();
-    const view = new GameView(app, { players, settings, bounties: !!(st.bounties && st.n > 0 && devUnlocked()), planechase: !!(st.planechase && st.n > 0 && devUnlocked()), /* Bounty and Planechase modes: Dev menu only until they're fully released */ deckId: st.mySrc === 'precon' ? null : st.deckId, onExit: () => go('home'), onRematch: () => startGame(true) });
+    const view = new GameView(app, { players, settings, bounties: !!(st.bounties && st.n > 0 && devUnlocked()), planechase: !!(st.planechase && st.n > 0 && devUnlocked()), archenemy: st.n === 1 && devUnlocked() ? { boss: 1, me: 0 }[st.archenemy] : undefined, /* Bounty, Planechase and Archenemy modes: Dev menu only until they're fully released. Archenemy: the AI (seat 1) or you (seat 0) */ deckId: st.mySrc === 'precon' ? null : st.deckId, onExit: () => go('home'), onRematch: () => startGame(true) });
     setActive(view);
     view.start();
   } catch (e) { b.close(); toast(e.message, 6000); console.error(e); }

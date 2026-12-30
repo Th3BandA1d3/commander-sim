@@ -15,6 +15,7 @@ import { commanderOnly, customTokenImage } from './custom.js';
 import { DUNGEONS, DUNGEON_NAMES } from './dungeons.js';
 import { bountyTurnStart, bountyEndStep } from './bounty.js'; // Bounty mode (settings.bounties)
 import { planechaseTurnStart, planeCards, planeAnthems, rollAction, rollPlanarDie, planeswalk, chaosEnsues } from './planechase.js'; // Planechase mode (settings.planechase)
+import { archenemyOf, archenemyTurnStart, setSchemeInMotion, schemeCards, aiSchemeX } from './archenemy.js'; // Archenemy mode (settings.archenemy)
 const RING_LOOT = parseEffectText('Draw a card, then discard a card.').effects;
 
 // Adds two parsed mana costs (fused split cards).
@@ -2719,6 +2720,7 @@ export class Game {
       pl.startDeckSize = pl.library.length + pl.command.length; pl.startLife = pl.life;
     }
     if (stacked) { this.active = (stacked.first || 0) % this.players.length; this.log(`${this.players[this.active].name} goes first.`); }
+    else if (archenemyOf(this)) { this.active = archenemyOf(this).index; this.log(`${this.players[this.active].name} is the archenemy and goes first.`); } // Archenemy mode (904.6)
     else if (again != null) { this.active = again; this.log(`${this.players[again].name} goes first.`); }
     else this.active = (await this.rollForFirst()).index;
     this.stats.firstPlayer = this.active; // v1.158
@@ -2840,6 +2842,7 @@ export class Game {
     this.stats.life.push({ turn: this.turn, p: pl.index, round: pl.turnsTaken, lives: this.players.map((q) => (q.lost ? 0 : q.life)) });
       await bountyTurnStart(this, pl); // Bounty mode: reveal / level up as the turn begins
       planechaseTurnStart(this); // Planechase mode: the game starts on the first plane
+      archenemyTurnStart(this); // Archenemy mode: the scheme deck is shuffled once
     }
     for (let i = Math.max(0, startIdx); i < PHASES.length; i++) {
       const ph = PHASES[i];
@@ -2945,6 +2948,7 @@ export class Game {
         if (!began && pl.rad > 0) { // v1.168: rad counters (728.1) — mill that many; for each nonland card, lose 1 life and a rad counter
           let k = 0; const n = pl.rad; for (let i = 0; i < n && pl.library.length; i++) { const c = pl.library[pl.library.length - 1]; await this.moveCard(c, 'graveyard'); this.queueEvent('milledCard', { subject: c, player: pl, that: pl }); if (!c.def.isLand) k++; } this.log(`${pl.name} has ${n} rad counter(s): mills ${n} and loses ${k} life.`); if (k) { this.loseLife(pl, k, null); pl.rad = Math.max(0, pl.rad - k); } await this.checkSBA(); if (pl.lost || this.over) return; }
         if (!began) this.giveNextMana(pl, true); // v1.174
+        if (!began && this.archenemy && archenemyOf(this) === pl) await setSchemeInMotion(this, pl); // Archenemy mode: right after the archenemy's first main phase begins (904.9)
         if (!began) await this.fireTriggers('main1', { player: pl });
         if (!began && pl.sparring) await this.sparringTurn(pl);
         return this.mainPhase(pl);
@@ -5679,6 +5683,7 @@ export class Game {
       if (c) c.vs = em.vs; if (c) c.spare = em.spare; out.push(c && c.def === d && c.owner === q ? c : (this._emCards[k] = { id: `em${k}`, def: d, owner: q, controller: q, zone: 'emblem', flags: {}, counters: {}, temp: [], ts: 0, vs: em.vs, spare: em.spare }));
     });
     if (this.planechase?.cur) out.push(...planeCards(this)); // Planechase: the face-up plane's triggered abilities, controlled by the player whose turn it is
+    if (this.archenemy?.cur) out.push(...schemeCards(this)); // Archenemy: the scheme set in motion, controlled by the archenemy
     return out;
   }
   // #163: "Anything that triggers during the resolution of this will wait … until resolution is complete" (Warp World, 603.3). While
@@ -10309,7 +10314,7 @@ export class Game {
       case 'payOrStop': {
         const cost = parseCost(e.cost);
         if (cost.X && !e.xCount) { // v1.162: "you may pay {X}. When you do, … X …" — X is chosen now (it was always 0)
-          const mx = Math.min(maxX(this, pl, cost), e.xMax ? this.countFor(pl, e.xMax, source) : Infinity); if (!mx) return 'stop'; const k = pl.isAI ? mx : Math.max(0, Math.min(mx, (await pl.ctrl.chooseX(this, pl, source, mx)) ?? 0)); if (!k) return 'stop';
+          const mx = Math.min(maxX(this, pl, cost), e.xMax ? this.countFor(pl, e.xMax, source) : Infinity); if (!mx) return 'stop'; const k = pl.isAI ? (source?.isScheme ? aiSchemeX(this, pl, mx) : mx) /* Archenemy: keep mana for its best spell */ : Math.max(0, Math.min(mx, (await pl.ctrl.chooseX(this, pl, source, mx)) ?? 0)); if (!k) return 'stop';
           await executePayment(this, pl, planPayment(this, pl, cost, k, 0, { artifact: true }), k); this.log(`${pl.name} pays X = ${k}${source?.def ? ` for ${source.def.name}` : ''}.`); if (ctx.memo) ctx.memo.paidX = k; return;
         }
         const plan = planPayment(this, pl, cost, 0, 0, { artifact: true });

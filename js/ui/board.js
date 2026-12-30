@@ -20,6 +20,8 @@ import { fixEditor, devUnlock, cardLab } from './devui.js';
 import { reportIssue } from './report.js';
 import { posterHtml, bountySheetHtml } from './bountyui.js'; // Bounty mode
 import { planeHtml, planeSheetHtml } from './planeui.js'; // Planechase mode
+import { schemeHtml, schemeSheetHtml, schemeRevealHtml } from './schemeui.js'; // Archenemy mode
+import { archenemyOf } from '../archenemy.js';
 import { ser, deser, netSnapshot, applyNetSnapshot, boardRows, boardDiff, applyBoardDiff } from '../net.js';
 import { parseAbilities, protoColor } from '../cards.js';
 import { tokenById, rulings } from '../scryfall.js';
@@ -51,7 +53,7 @@ const tiltOf = (s) => (s?.tilt in TILTS ? s.tilt : 'flat');
 const segRow = (label, data, cur, opts) => `<div class="gmrow"><span>${label}</span><div class="seg">${opts.map(([v, l]) => `<button class="${cur === v ? 'on' : ''}" aria-pressed="${cur === v}" data-${data}="${v}">${l}</button>`).join('')}</div></div>`;
 const viewRows = (s) => segRow('Table slant', 'tilt', tiltOf(s), Object.entries(TILTS)) + segRow('Animations', 'anim', s.animations !== false ? 'on' : 'off', [['on', 'On'], ['off', 'Off']]);
 export class GameView {
-  constructor(root, { players, snapshot: snap, settings, deckId, onExit, onRematch, guide, watch, onWatchAgain, online, gauntlet, tutorial, bounties, planechase }) {
+  constructor(root, { players, snapshot: snap, settings, deckId, onExit, onRematch, guide, watch, onWatchAgain, online, gauntlet, tutorial, bounties, planechase, archenemy }) {
     this.tutorial = tutorial || null; this.tutWhy = false; // guided Learn tutorial (js/tutorial.js)
     this.gauntlet = gauntlet || null;
     this.online = online || null; // { role: 'host' | 'guest', link, ... } for a game between 2 to 4 phones
@@ -94,7 +96,7 @@ export class GameView {
       const sleeves = Object.values(SLEEVES).filter((c) => c !== SLEEVES[settings.sleeve]);
       players.forEach((p, i) => { if (!p.isAI) { const look = p.ctrl?.remote ? cleanLook(p.look, Object.keys(MATS)) : myLook(settings, SLEEVES); if (!p.ctrl?.remote) p.ctrl = this.human; p.sleeve = look.sleeve || SLEEVES.gold; p.mat = online ? look.mat : null; } else p.sleeve = p.color || sleeves[(i - 1) % sleeves.length]; });
       if (this.watch) players.forEach((p) => { p.ctrl = watchProxy(p.ctrl, this); });
-      this.game = new Game({ players, settings: { autoCommandZone: settings.autoCommandZone, mulligan: settings.mulligan || 'commander', ...(settings.testSetup ? { testSetup: settings.testSetup } : {}), ...(settings.stacked ? { stacked: settings.stacked } : {}), ...(bounties ? { bounties: true } : {}), ...(planechase ? { planechase: true } : {}) }, io });
+      this.game = new Game({ players, settings: { autoCommandZone: settings.autoCommandZone, mulligan: settings.mulligan || 'commander', ...(settings.testSetup ? { testSetup: settings.testSetup } : {}), ...(settings.stacked ? { stacked: settings.stacked } : {}), ...(bounties ? { bounties: true } : {}), ...(planechase ? { planechase: true } : {}), ...(Number.isInteger(archenemy) ? { archenemy } : {}) }, io });
       this.game.players.forEach((pl, i) => { pl.sleeve = players[i].sleeve; pl.mat = players[i].mat || null; });
     }
     this.me = this.watch ? this.game.players[0] : online?.role === 'guest' ? this.game.players[online.seat] : this.game.players.find((p) => !p.isAI && !p.ctrl?.remote);
@@ -474,7 +476,7 @@ export class GameView {
     const zoomAttr = opts.slot && !p.lost ? ` data-zoom="${p.id}"` : '';
     return `<section data-seat="${p.id}"${this.online && p !== this.me && p.mat ? ` data-mat="${h(p.mat)}"` : ''}${zoomAttr} class="seat ${p === this.me ? 'me' : 'opp'}${where} ${active ? 'active' : ''} ${p.lost ? 'lost' : ''} ${cand ? 'cand' : ''} ${picked || defSel ? 'picked' : ''}" style="--seat:${p.color}">
       <header data-player="${p.id}">
-        <span class="nm">${g.monarch === p ? '<b class="crown" title="The monarch">♛</b> ' : ''}${h(p.name)}${p.isAI && p.ctrl?.style && p.ctrl.personality !== 'balanced' ? ` <span class="persona" title="${h(p.ctrl.style.label)}: ${h(p.ctrl.style.blurb)}">${p.ctrl.style.icon}</span>` : ''}${p.isAI ? `<small>${h(p.deckName)}</small>` : ''}</span>
+        <span class="nm">${archenemyOf(g) === p ? '<b class="boss" title="The archenemy: sets a scheme in motion each turn">ARCHENEMY</b>' : ''}${g.monarch === p ? '<b class="crown" title="The monarch">♛</b> ' : ''}${h(p.name)}${p.isAI && p.ctrl?.style && p.ctrl.personality !== 'balanced' ? ` <span class="persona" title="${h(p.ctrl.style.label)}: ${h(p.ctrl.style.blurb)}">${p.ctrl.style.icon}</span>` : ''}${p.isAI ? `<small>${h(p.deckName)}</small>` : ''}</span>
         <span class="stats">
           ${p.poison ? `<span class="stat poison" title="Poison">☣${p.poison}</span>` : ''}
           ${p.energy ? `<span class="stat" title="Energy">⚡${p.energy}</span>` : ''}
@@ -597,6 +599,7 @@ export class GameView {
           ${this.promptHtml()}
           ${posterHtml(g)}
           ${planeHtml(g)}
+          ${schemeHtml(g)}
           <div class="ticker" data-ui="log">${lastLog}</div>
         </div>
         <div class="handbar">
@@ -770,6 +773,9 @@ export class GameView {
       } else if (type === 'plane') { // Planechase mode: the die tumbles, or the strip slides to a new plane
         const el = this.root.querySelector('.plane-strip');
         if (el) { el.dataset.fx = data.kind === 'roll' ? `roll-${data.face}` : 'walk'; await sleep(fast ? 400 : data.kind === 'roll' && data.face === 'blank' ? 700 : 1100); delete el.dataset.fx; }
+      } else if (type === 'scheme') { // Archenemy mode: the scheme's name flashes up big in the middle of the screen
+        const box = document.createElement('div'); box.innerHTML = schemeRevealHtml(data.id); const el = box.firstElementChild;
+        if (el) { this.root.appendChild(el); await sleep(fast ? 700 : 1700); el.remove(); }
       } else if (type === 'zap') {
         const from = data.source?.zone === 'battlefield' ? this.cardEl(data.source) : this.root.querySelector(`[data-seat=${(data.source?.controller || data.source?.owner)?.id}] header`);
         await fx.zap(from, this.targetEl(data.target));
@@ -888,6 +894,7 @@ export class GameView {
       case 'legend': return this.legendSheet();
       case 'bounty': return sheet(bountySheetHtml(this.game), { tall: true });
       case 'plane': return sheet(planeSheetHtml(this.game, this.me), { tall: true });
+      case 'scheme': return sheet(schemeSheetHtml(this.game, this.me), { tall: true });
       case 'planardie': { const a = this.currentActs().find((z) => z.type === 'planarDie'); if (a && m?.resolve) done(a); return; }
       case 'log': this.logOpen = !this.logOpen; return this.render();
       case 'tools': return this.toolsSheet();
@@ -1434,6 +1441,7 @@ export class GameView {
       ['Card fan · 📚', 'Cards in that player\'s hand · library (draw pile).'],
       ['GY · Exile', 'Graveyard (used and destroyed cards) · exile (removed from the game). They glow like your hand when a card in them can be played.'],
       ['⛓', 'Attached to another card (Equipment or Aura).'],
+      ...(archenemyOf(this.game) ? [['SCHEME strip', 'Archenemy mode. The player marked ARCHENEMY sets a scheme in motion at the start of each of their turns, and goes first. Tap the strip for the whole card and the schemes so far.']] : []),
       ...(this.game.settings?.planechase ? [['PLANE strip', 'Planechase mode. The plane changes the game for everyone. On your turn, tap 🎲 Roll to roll the planar die: ✦ moves everyone to the next plane, ✺ sets off the plane\'s chaos ability. Tap the strip for the whole card.']] : []),
       ...(this.game.settings?.bounties ? [['WANTED poster', 'Bounty mode. Do what the poster says on your turn to capture the Bounty and collect Treasure or a card. Tap the poster for the details.']] : []),
       ['Phase bar', 'Upkeep → Draw → Main 1 (play cards) → Combat (attack) → Main 2 → End. The gold one is now.'],
@@ -1813,6 +1821,7 @@ export class GameView {
     const recap = `<div class="recap"><h4>Game recap</h4>
       <div class="recap-top">${rc.mvp ? `<div class="mvp"><span>⭐ MVP</span><b>${h(rc.mvp.name)}</b><small>${h(rc.mvp.why)}</small></div>` : ''}${rc.bigTurn ? `<div class="mvp"><span>💥 Biggest turn</span><b>Round ${rc.bigTurn.round}</b><small>${rc.bigTurn.dmg} damage dealt</small></div>` : ''}</div>
       ${rc.vs.length ? `<table class="vs"><thead><tr><th>Opponent</th><th>You dealt</th><th>You took</th></tr></thead><tbody>${rc.vs.map((v) => `<tr><td><b style="color:${v.color || 'inherit'}">${h(v.name)}</b>${v.style ? ` <span title="${h(v.style.label)}">${v.style.icon}</span>` : ''}${v.out ? ' <small>out</small>' : ''}</td><td>${v.dealt}</td><td>${v.taken}</td></tr>`).join('')}</tbody></table>` : ''}
+      ${rc.schemes ? `<div class="recap-bounty recap-schemes"><b>😈 Schemes set in motion</b><p>${rc.schemes.map(h).join(', ')}</p></div>` : ''}
       ${rc.planes ? `<div class="recap-bounty recap-planes"><b>🌀 Planes visited</b><p>${rc.planes.map(h).join(' → ')}</p></div>` : ''}
       ${rc.bounties ? `<div class="recap-bounty"><b>🤠 Bounties captured</b><ul>${rc.bounties.map((x) => `<li><b style="color:${x.color || 'inherit'}">${h(x.me ? 'You' : x.name)}</b> ${x.caught.length}${x.caught.length ? ` <small>${x.caught.map(h).join(', ')}</small>` : ''}</li>`).join('')}</ul></div>` : ''}
       <button class="btn ghost small" data-k="share">📤 Share recap</button></div>`;
