@@ -1022,6 +1022,7 @@ export class Game {
       if (text === '@sameNamed') return this.allPerms().filter((q) => q !== self && q.def.name === self?.def?.name && this.isCreature(q)).length; // Relentless Rats
       if (text === '@sameNamedMine') return pl.battlefield.filter((q) => q !== self && q.def.types.includes('creature') && self && this.sameName(q.def, self.def.name)).length; // v1.178 (fixer B): Mirror Box
       if (text === '@myLife') return Math.max(0, pl.life); // Death's Shadow
+      if (text.startsWith('@namedCtrs:')) return Math.max(0, ...pl.battlefield.filter((q) => this.sameName(q.def, text.slice(11))).map((q) => q.counters.p1p1 || 0)); // Ivan Ooze deck: Hornitor counts Ivan's +1/+1 counters while you control him
       if (text === '@forestsDown' || text === '@forestsUp') { const k = pl.battlefield.filter((c) => this.isLand(c) && this.hasSubtype(c, 'forest')).length / 2; return text === '@forestsUp' ? Math.ceil(k) : Math.floor(k); } // Aspect of Wolf
     }
     if (text === '@noted') return self?.flags?.noted?.turn === this.turn ? self.flags.noted.max : 0; // Bell Borca
@@ -6170,6 +6171,7 @@ export class Game {
   cardMatchesText(def, filter) {
     const f = (filter || '').toLowerCase().replace(/\bcards?\b/g, '').trim();
     if (!f) return true;
+    { const m = /^([a-z -]+?) or (?:a )?basic land$/.exec(f); if (m) return this.cardMatchesText(def, m[1]) || this.cardMatchesText(def, 'basic land'); } // Ivan Ooze deck: The Big Dig — "an Ectomorphicon card or a basic land card"
     if (/basic land/.test(f)) return def.isLand && def.supertypes.includes('basic');
     if (/^basic /.test(f) && !(def.supertypes || []).includes('basic')) return false; // "basic Plains, Island, or Swamp"
     if (/^non[a-z]+(?:,? (?:and )?non[a-z]+)+$/.test(f)) return f.split(/,? (?:and )?/).every((w) => this.cardMatchesText(def, w)); // v1.174: "noncreature, nonland" = both
@@ -10387,7 +10389,7 @@ export class Game {
         for (const c of picks) {
           this.lastAffected = c;
           this.log(`${pl.name} returns ${c.def.name} to ${e.dest === 'hand' ? 'hand' : 'the battlefield'}.`);
-          if (e.dest === 'battlefield') { await this.moveCard(c, 'battlefield', { controller: e.ownerCtl ? c.owner : pl, ...this.enterBonusFor(e, c) }); if (e.finality && c.zone === 'battlefield') this.addCounters(c, 'finality', 1); if (e.ctrEach && c.zone === 'battlefield') this.addCounters(c, e.ctrEach, 1); /* Aberrant Return */ /* v1.201: Charnel Serenade */ if (e.tapped && c.zone === 'battlefield') c.tapped = true; if (e.withCounter && c.zone === 'battlefield') this.addCounters(c, e.withCounter, 1); } else { this.remove(c); this.put(c, c.owner, 'hand'); }
+          if (e.dest === 'battlefield') { await this.moveCard(c, 'battlefield', { controller: e.ownerCtl ? c.owner : pl, ...this.enterBonusFor(e, c) }); if (e.finality && c.zone === 'battlefield') this.addCounters(c, 'finality', 1); if (e.ctrEach && c.zone === 'battlefield') this.addCounters(c, e.ctrEach, 1); /* Aberrant Return */ /* v1.201: Charnel Serenade */ if (e.tapped && c.zone === 'battlefield') c.tapped = true; if (e.withCounter && c.zone === 'battlefield') this.addCounters(c, e.withCounter, e.ctrN || 1); /* Ivan's Prison Egg: two */ } else { this.remove(c); this.put(c, c.owner, 'hand'); }
         }
         if (ctx.memo) { ctx.memo.gyPicked = picks; ctx.memo.returnedCount = picks.length; if (e.dest === 'battlefield') ctx.memo.reanimated = picks.filter((c) => c.zone === 'battlefield'); }
         if (e.dest === 'battlefield' && source?.flags && picks[0]?.zone === 'battlefield' && picks[0] !== source) { source.flags.putId = picks[0].id; picks[0].flags.putBy = source.id; } // v1.169: "the creature put onto the battlefield with ~"

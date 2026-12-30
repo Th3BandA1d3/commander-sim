@@ -4545,6 +4545,7 @@ function parseActivatedCost(costStr) {
     if (/^put a card an opponent owns from exile into that player's graveyard$/i.test(p)) return more({ pay: 'process', n: 1 });
     if (/^remove a counter from ~$/i.test(p)) return more({ pay: 'rmFrom', n: 1, self: true });
     if ((q = new RegExp(`^remove ${NW} ([a-z]+|\\+1/\\+1|-1/-1) counters? from ~ and sacrifice it$`, 'i').exec(p)) && !/^x$/i.test(q[1])) { c.removeCounter = { n: num(q[1]), kind: CK[q[2]] || q[2].toLowerCase() }; c.sacSelf = true; return true; }
+    if (/^remove one or more /i.test(p)) p = p.replace(/^remove one or more /i, 'remove x '); // Ivan Ooze deck: Ooze Flux — X is how many were removed (at least one)
     if ((q = new RegExp(`^remove ${NW} (?:(\\+1/\\+1|-1/-1|[a-z]+) )?counters? from (among )?(?:an?|another|other)? ?((?:nonland |tapped )?(?:permanent|creature|artifact|artifact or creature|artifact/creature/planeswalker)s?) you control$`, 'i').exec(p))) return more({ pay: 'rmFrom', n: num(q[1]), kind: q[2] ? CK[q[2]] || q[2].toLowerCase() : null, what: q[4].toLowerCase().replace(/s$/, ''), another: /\b(?:another|other) /i.test(p), among: !!q[3] });
     if (/^remove a \+1\/\+1 counter or a charge counter from a permanent you control$/i.test(p)) return more({ pay: 'rmFrom', n: 1, kinds: ['p1p1', 'charge'], what: 'permanent' });
     if (/^discard x cards$/i.test(p)) return more({ pay: 'discardN', n: 'x' }); // v1.171: Gix
@@ -5648,6 +5649,7 @@ export function parseAbilities(def) {
       if (abCond && onlyIf) m[2] = m[2].replace(onlyIf[0], '');
       const restrictions = /activate (?:only|this ability only) (as a sorcery|once each turn|during your turn|any time you could cast a sorcery)/ig;
       let body = m[2].replace(restrictions, '').replace(/\s+\./g, '.').replace(/\.\s*\./g, '.').trim();
+      if (cost.more?.some((x) => x.pay === 'rmFrom' && x.n === 'x')) body = body.replace(/, where x is the number of (?:\+1\/\+1 )?counters removed this way/i, ''); // Ivan Ooze deck: Ooze Flux
       if (cost.removeCounter?.all) body = body.replace(/, where x is the number of counters removed this way/i, '').replace(/\bdamage equal to the number of counters removed this way\b/i, 'X damage');
       const eff = parseEffectText(body || '.');
       // "Exile the top card of your library." with no play permission (Mystic Forge) only exiles it.
@@ -6588,6 +6590,8 @@ function singularSub(w) { for (const s of [w, w.replace(/s$/, ''), w.replace(/ie
 function parseStatic(l) {
   l = l.replace(/\.$/, '');
   let m;
+  // Ivan Ooze deck: Hornitor — "As long as you control Ivan Ooze, Ancient Evil, ~ gets +1/+1 for each +1/+1 counter on Ivan Ooze, Ancient Evil."
+  if ((m = /^as long as you control (.+?), ~ gets \+(\d+)\/\+(\d+) for each \+1\/\+1 counter on (.+)$/.exec(l)) && m[1] === m[4] && !/^(?:a|an|another|two|three) /.test(m[1])) return { kind: 'perEach', p: +m[2], t: +m[3], count: `@namedCtrs:${m[1]}` };
   if (/^(?:other )?creatures you control also get /.test(l)) l = l.replace(/ also get /, ' get '); // Jetmir, Nexus of Revels: "also" adds to the bonus above, it doesn't replace it
   // ---- v1.189 (fixer A) ----
   if ((m = /^(creature|artifact|enchantment|planeswalker|instant|sorcery) and (creature|artifact|enchantment|planeswalker|instant|sorcery) spells you control can't be countered$/.exec(l))) return { kind: 'uncounterable', filter: [m[1], m[2]] }; // Destiny Spinner
@@ -7843,6 +7847,8 @@ rule(/^return (up to one|up to x|x|two|three|any number of) (other )?target ((?:
   return { type: 'reanimate', filter, dest: /hand/.test(m[5]) ? 'hand' : 'battlefield', from: 'you', ...(count ? { count } : { may: true }), ...(m[4] ? { maxCmc: m[4] === 'x' ? 'x' : +m[4] } : {}), ...(m[6] ? { tapped: true } : {}), ...(kind ? { withCounter: kind } : {}), ...(m[2] ? { other: true } : {}) };
 });
 rule(/^return target ((?:(?!cards?\b|target\b|and\b)[a-z-]+ )*?)card from your graveyard to the battlefield with an? (\+1\/\+1|-1\/-1|[a-z]+) counter on it$/, (m) => ({ type: 'reanimate', filter: m[1].trim() || 'creature', dest: 'battlefield', from: 'you', withCounter: cKind(m[2]) }));
+// Ivan Ooze deck: Ivan's Prison Egg — "… to the battlefield with two additional +1/+1 counters on it."
+rule(/^return target ((?:(?!cards?\b|target\b|and\b)[a-z-]+ )*?)card from your graveyard to the battlefield with (two|three|four) additional (\+1\/\+1) counters on it$/, (m) => ({ type: 'reanimate', filter: m[1].trim() || 'creature', dest: 'battlefield', from: 'you', withCounter: cKind(m[3]), ctrN: wordToNum(m[2], 2) }));
 // Storage lands: "Add X mana in any combination of {B} and/or {R}" (X = the counters removed);
 // "Add X mana of any one color, where X is the number of charge counters on ~" (Empowered Autogenerator, Glittering Stockpile).
 rule(/^add (x|two|three|four|five) mana in any combination of \{([wubrg])\}(?:, \{([wubrg])\})? and\/or \{([wubrg])\}$/, (m) => ({ type: 'addMana', n: m[1], combo: [m[2], m[3], m[4]].filter(Boolean).map((c) => c.toUpperCase()) }));
