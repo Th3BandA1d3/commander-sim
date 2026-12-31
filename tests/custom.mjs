@@ -930,5 +930,34 @@ await test('Ivan: Ooze Flux removes X +1/+1 counters from among your creatures f
   const tk = a.battlefield.find((c) => c.isToken && g.hasSubtype(c, 'ooze')); assert.ok(tk); assert.equal(g.power(tk), 3);
 });
 
+// v1.209: Ninja Zords and Ivan Ooze art (img/custom/ninja/, img/custom/ivan/) on every card, and on the four tokens the decks make (owner only).
+console.log('v1.209 art');
+await test('v1.209: every Ninja and Ivan card has art, and the files exist', async () => {
+  const { existsSync } = await import('fs');
+  setCustomOwner('TheBandAide');
+  for (const c of CUSTOM_CARDS.filter((c) => /^custom-(ninja|ivan)-/.test(c.id))) {
+    const dir = c.id.startsWith('custom-ninja-') ? 'img/custom/ninja/' : 'img/custom/ivan/';
+    assert.ok(c.image_uris?.normal?.startsWith(dir), c.name);
+    for (const u of [c.image_uris.normal, c.image_uris.art_crop]) assert.ok(existsSync(new URL('../' + u, import.meta.url)), u);
+  }
+  for (const n of ['Ninja Megazord', 'Ninja Megafalconzord', 'Oozeman', 'Tengu']) { const im = customTokenImage(n); assert.ok(im, n); for (const u of [im.normal, im.art_crop]) assert.ok(existsSync(new URL('../' + u, import.meta.url)), u); }
+});
+await test('v1.209: Ninja Megazord, Ninja Megafalconzord, Oozeman and Tengu tokens get their art for the owner only', async () => {
+  setCustomOwner('TheBandAide');
+  const g = game(); clear(g); const a = g.players[0];
+  const gp = await onField(g, a, Z('The Great Power')); await settleN(g); await lands(g, a, 5);
+  for (const n of ZORD5) await onField(g, a, Z(n));
+  assert.ok(await g.activate(a, gp, gp.def.activated.findIndex((x) => /megazord/i.test(x.text || '')))); await settleN(g);
+  const mz = a.battlefield.find((c) => c.def.name === 'Ninja Megazord'); assert.ok(mz); assert.ok(JSON.stringify(mz.def).includes('img/custom/ninja/ninja-megazord.jpg'), 'Ninja Megazord art');
+  const fz = await onField(g, a, Z('Falconzord'));
+  assert.ok(await g.activate(a, fz, fz.def.activated.findIndex((x) => /megafalconzord/i.test(x.text || '')))); await settleN(g);
+  const mf = a.battlefield.find((c) => c.def.name === 'Ninja Megafalconzord'); assert.ok(mf); assert.ok(JSON.stringify(mf.def).includes('img/custom/ninja/ninja-megafalconzord.jpg'), 'Megafalconzord art');
+  const g2 = game(); clear(g2); const b = g2.players[0];
+  await onField(g2, b, Z('Oozeman Squad')); await settleZ(g2); await onField(g2, b, Z('Tengu Warriors')); await settleZ(g2);
+  const oz = b.battlefield.find((c) => c.isToken && c.def.name === 'Oozeman'); assert.ok(oz, 'Oozeman made'); assert.ok(JSON.stringify(oz.def).includes('img/custom/ivan/oozeman.jpg'), 'Oozeman art');
+  const tg = b.battlefield.find((c) => c.isToken && c.def.name === 'Tengu'); assert.ok(tg, 'Tengu made'); assert.ok(JSON.stringify(tg.def).includes('img/custom/ivan/tengu.jpg'), 'Tengu art');
+  setCustomOwner('Someone'); for (const n of ['Ninja Megazord', 'Oozeman', 'Tengu']) assert.equal(customTokenImage(n), null, n); setCustomOwner('TheBandAide');
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

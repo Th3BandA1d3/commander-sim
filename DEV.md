@@ -1143,3 +1143,10 @@ on purpose. `openLab()` / `closeLab()` work without the Dev menu, so browser tes
 - Ninja Zords: Dulcea commander (five colors, each pip colorless or one color), Ninjetti Rangers with ninjutsu, six Ninjazords that combine into the Ninja Megazord token (Falconzord joins for the Ninja Megafalconzord).
 - Ivan Ooze (Sultai): Ooze swarm. Oozemen are tokens only; Ectomorphicons (Scorpitron, Hornitor) cost less per Ooze. New rules support: "remove one or more +1/+1 counters" costs with X (Ooze Flux), reanimate with extra counters (Prison Egg), "+N/+N for each +1/+1 counter on <named card>" (`@namedCtrs:` count, Hornitor), filters like "Ooze card or basic land" (The Big Dig).
 - Tests: tests/custom.mjs "Ninja Zords" and "Ivan" sections. realsim with both lists (`--owner=TheBandAide --list=…`): no errors.
+
+## v1.209: art for the Ninja Zords and Ivan Ooze decks
+- TheBandAide made the 37 pictures in ChatBox (prompts in the Claude Doc "MMPR custom cards: Ninja Zord and Ivan Ooze art prompts"). `tools/make_custom_card.py --spec` drew the framed cards into `img/custom/ninja/` and `img/custom/ivan/` (`<slug>.jpg` and `<slug>-art.jpg`). The art crop keeps the top of the square picture, so the ChatBox "AI" mark in the bottom-right corner is cut off.
+- `NINJA_ART` and `IVAN_ART` in custom.js map card names to files. Token art in `CUSTOM_TOKEN_ART`: Ninja Megazord, Ninja Megafalconzord, Oozeman, Tengu (owner only).
+- The frame tool now draws hybrid mana symbols ({C/W} and the like, Dulcea) as a circle split on the diagonal.
+- Tests: tests/custom.mjs "v1.209 art".
+

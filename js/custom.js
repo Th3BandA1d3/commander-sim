@@ -127,7 +127,12 @@ const ZEDD_ART = {
   'Make My Monster Grow!': 'make-my-monster-grow', 'Putty Patrol': 'putty-patrol', 'Space Dumpster': 'space-dumpster', "Zedd's Staff": 'zedds-staff',
   "Rita's Wand": 'ritas-wand', "Goldar's Sword": 'goldars-sword', 'Sword of Darkness': 'sword-of-darkness', 'Moon Palace': 'moon-palace',
 };
-const artFor = (name) => (ZORDON_ART[name] ? zimg(ZORDON_ART[name]) : ZEDD_ART[name] ? zeddImg(ZEDD_ART[name]) : null);
+// v1.209: Ninja Zords and Ivan Ooze art supplied by TheBandAide (made in ChatBox), cards drawn by tools/make_custom_card.py --spec (img/custom/ninja/, img/custom/ivan/).
+const ninjaImg = (slug) => ({ small: `img/custom/ninja/${slug}.jpg`, normal: `img/custom/ninja/${slug}.jpg`, art_crop: `img/custom/ninja/${slug}-art.jpg` });
+const NINJA_ART = { 'Dulcea, Master Warrior of Phaedos': 'dulcea', 'Tommy, Ninjetti Falcon': 'tommy-ninjetti-falcon', 'Kimberly, Ninjetti Crane': 'kimberly-ninjetti-crane', 'Billy, Ninjetti Wolf': 'billy-ninjetti-wolf', 'Rocky, Ninjetti Ape': 'rocky-ninjetti-ape', 'Adam, Ninjetti Frog': 'adam-ninjetti-frog', 'Aisha, Ninjetti Bear': 'aisha-ninjetti-bear', 'Ape Ninjazord': 'ape-ninjazord', 'Frog Ninjazord': 'frog-ninjazord', 'Wolf Ninjazord': 'wolf-ninjazord', 'Bear Ninjazord': 'bear-ninjazord', 'Crane Ninjazord': 'crane-ninjazord', 'Falconzord': 'falconzord', 'The Great Power': 'the-great-power', 'Ninjetti Awakening': 'ninjetti-awakening', 'Ninjetti Stealth': 'ninjetti-stealth', 'The Monolith': 'the-monolith' };
+const ivanImg = (slug) => ({ small: `img/custom/ivan/${slug}.jpg`, normal: `img/custom/ivan/${slug}.jpg`, art_crop: `img/custom/ivan/${slug}-art.jpg` });
+const IVAN_ART = { 'Ivan Ooze, Ancient Evil': 'ivan-ooze', 'Oozeman Squad': 'oozeman-squad', 'Oozeman Captain': 'oozeman-captain', 'Purple Ooze Blob': 'purple-ooze-blob', 'Tengu Warriors': 'tengu-warriors', 'Hypnotized Parents': 'hypnotized-parents', 'Scorpitron': 'scorpitron', 'Hornitor': 'hornitor', 'The Big Dig': 'the-big-dig', 'Hypnotic Ooze': 'hypnotic-ooze', 'Snow Globe Trap': 'snow-globe-trap', 'Attack on the Command Center': 'attack-on-the-command-center', 'Ooze Blast': 'ooze-blast', 'Rising Ooze': 'rising-ooze', "Ivan's Prison Egg": 'ivans-prison-egg', 'Angel Grove Construction Site': 'construction-site' };
+const artFor = (name) => (ZORDON_ART[name] ? zimg(ZORDON_ART[name]) : ZEDD_ART[name] ? zeddImg(ZEDD_ART[name]) : NINJA_ART[name] ? ninjaImg(NINJA_ART[name]) : IVAN_ART[name] ? ivanImg(IVAN_ART[name]) : null);
 for (const c of CUSTOM_CARDS) {
   if (c.card_faces) { for (const f of c.card_faces) { const a = artFor(f.name); if (a) f.image_uris = a; } }
   else { const a = artFor(c.name); if (a) c.image_uris = a; }
@@ -138,6 +143,10 @@ const CUSTOM_TOKEN_ART = [
   { name: 'Ultrazord', owner: 'TheBandAide', image_uris: zimg('ultrazord') },
   { name: 'Putty', owner: 'TheBandAide', image_uris: zeddImg('putty') },
   { name: 'Monster', owner: 'TheBandAide', image_uris: zeddImg('monster') },
+  { name: 'Ninja Megazord', owner: 'TheBandAide', image_uris: ninjaImg('ninja-megazord') },
+  { name: 'Ninja Megafalconzord', owner: 'TheBandAide', image_uris: ninjaImg('ninja-megafalconzord') },
+  { name: 'Oozeman', owner: 'TheBandAide', image_uris: ivanImg('oozeman') },
+  { name: 'Tengu', owner: 'TheBandAide', image_uris: ivanImg('tengu') },
 ];
 // The front picture of a custom card (double-faced cards keep theirs on the faces). {} when there is no art yet.
 export const customImg = (c) => c?.image_uris || c?.card_faces?.find((f) => f.image_uris)?.image_uris || {};

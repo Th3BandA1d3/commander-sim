@@ -53,6 +53,15 @@ def grad(w, h, top, bot):
     return g
 
 def pip(d, x, y, r, sym):
+    if '/' in sym:  # v1.209: hybrid pip ({C/W}, {W/U}): circle split on the diagonal, one half per symbol
+        a, b = sym.split('/')[:2]; ca, cb = COL[a if a in 'WUBRG' else 'N'], COL[b if b in 'WUBRG' else 'N']
+        d.ellipse([x - r + 1, y - r + 2, x + r + 1, y + r + 2], fill=(0, 0, 0))
+        d.pieslice([x - r, y - r, x + r, y + r], 135, 315, fill=ca[0]); d.pieslice([x - r, y - r, x + r, y + r], 315, 135, fill=cb[0])
+        d.ellipse([x - r, y - r, x + r, y + r], outline=(30, 24, 16), width=2)
+        f = font('crimsontext/CrimsonText-Bold.ttf', int(r * 0.95))
+        d.text((x - r * 0.62 - d.textlength(a, font=f) / 2, y - r * 0.98), a, font=f, fill=ca[1])
+        d.text((x + r * 0.42 - d.textlength(b, font=f) / 2, y - r * 0.28), b, font=f, fill=cb[1])
+        return
     key = sym if sym in 'WUBRG' else 'N'
     bg, fg = COL[key]
     d.ellipse([x - r + 1, y - r + 2, x + r + 1, y + r + 2], fill=(0, 0, 0))  # shadow
