@@ -26,7 +26,46 @@ export class Tutorial {
     this.skipped = false;   // "Skip tutorial": the guide switches off
     this.offScript = false; // the player did something else at least once
     this.lastStep = null;
+    // v1.211 guided steps: "what just happened" notes. offered = steps the guide has shown; noted = after-notes already
+    // acknowledged; holds = partner lines marked pause: true, waiting for Got it; waiters = the partner waiting on them.
+    this.offered = new Set(); this.noted = new Set(); this.holds = []; this.waiters = []; this.onHold = null; this.lesson = 0;
   }
+  // The partner says something. A line with pause: true waits in the guide box for Got it (see hold()).
+  narrate(x) { if (!x?.say) return; this.say = x.say; if (x.pause && !this.holds.includes(x.say)) this.holds.push(x.say); }
+  // The partner calls this before each decision: while a pause line waits for Got it, it waits too. Only the game screen
+  // sets onHold (it re-renders the guide box); without it (tests, or the guide switched off) nothing ever waits.
+  hold() {
+    if (!this.holds.length) return null;
+    if (!this.onHold || this.skipped) { this.holds = []; return null; }
+    this.onHold();
+    return new Promise((r) => this.waiters.push(r));
+  }
+  releaseAll() { this.holds = []; const w = this.waiters; this.waiters = []; w.forEach((f) => f()); }
+  // The note the guide box shows before anything else: a waiting partner line first, then an after-note for a step you
+  // were shown and have now done ({ after, afterWhen?, afterHl? } on the step; afterWhen defaults to done).
+  pendingNote(s) {
+    if (this.holds.length) return { text: this.holds[0], partner: true, hl: [] };
+    for (const st of this.t.steps) {
+      if (!st.after || this.noted.has(st) || !this.offered.has(st)) continue;
+      if (s.round > st.round + 1) { this.noted.add(st); continue; } // too late to be news
+      let ok = false;
+      try { ok = st.afterWhen ? st.afterWhen(s) : !!st.done?.(s); } catch { ok = false; }
+      if (ok) return { text: typeof st.after === 'function' ? st.after(s) : st.after, step: st, hl: st.afterHl || [] };
+    }
+    return null;
+  }
+  // Got it on a note.
+  ack(note) {
+    if (!note) return;
+    if (note.partner) { const i = this.holds.indexOf(note.text); if (i >= 0) this.holds.splice(i, 1); } else if (note.step) this.noted.add(note.step);
+    if (!this.holds.length) { const w = this.waiters; this.waiters = []; w.forEach((f) => f()); }
+  }
+  // "Lesson 3 of 5 · Attacking": the highest lesson a shown step is tagged with (step.lesson, 1-based into intro.learn).
+  lessonLine() {
+    const L = this.t.intro?.learn || []; const n = this.lesson;
+    return n && L[n - 1] ? `Lesson ${n} of ${L.length} · ${L[n - 1]}` : '';
+  }
+  offer(st) { this.lastStep = st; this.offered.add(st); if (st.lesson > this.lesson) this.lesson = st.lesson; return st; }
   get winRound() { return this.t.winRound; }
 
   ctx(g, me) {
@@ -50,9 +89,16 @@ export class Tutorial {
 
   // What the guide box shows now. kind: the decision the player is facing ('main', 'attack', 'block', 'instant',
   // 'target', 'assist') or null while waiting. Returns { step?, hint, why?, hl: [], off? } or null when the guide is off.
-  current(g, me, kind, { top = null, acts = null } = {}) {
+  current(g, me, kind, opts = {}) {
     if (this.skipped || !this.t) return null;
     const s = this.ctx(g, me);
+    const cur = this.pick(g, me, kind, s, opts);
+    const note = this.pendingNote(s);
+    if (note) return { ...(cur || { hl: [] }), note };
+    return cur;
+  }
+
+  pick(g, me, kind, s, { top = null, acts = null, sub = null } = {}) {
     const mine = g.activePlayer() === me;
     const steps = this.t.steps.filter((x) => x.round === s.round);
     if (!kind) return this.say && !mine ? { hint: this.say, hl: [], partner: true } : null;
@@ -60,7 +106,7 @@ export class Tutorial {
       acts ||= g.legalActions(me);
       const open = steps.filter((x) => x.ph === g.phase && x.done && !x.done(s));
       // Targets glow once you're choosing them (target mode), not before, so the first glow is always the card to play.
-      for (const st of open) if (this.legalFor(st, acts)) { this.lastStep = st; return { step: st, hint: st.hint, why: st.why, hl: (st.hl || []).filter((x) => !/^(opp|player):/.test(x)) }; }
+      for (const st of open) if (this.legalFor(st, acts)) { this.offer(st); return { step: st, hint: st.hint, why: st.why, hl: (st.hl || []).filter((x) => !/^(opp|player):/.test(x)) }; }
       if (open.length) {
         this.offScript = true;
         return { off: true, hint: `That works too! The plan was: ${open[0].hint.replace(/^\w/, (c) => c.toLowerCase())} It can't be done right now, so tap 💡 Hint for a good play.`, hl: ['btn:hint'] };
@@ -74,13 +120,22 @@ export class Tutorial {
     }
     if (kind === 'attack') {
       const st = steps.find((x) => x.ph === 'attack');
-      if (st) { this.lastStep = st; return { step: st, hint: st.hint, why: st.why, hl: st.hl || [] }; }
+      if (st) {
+        this.offer(st);
+        // v1.211 one tap at a time: once every planned attacker is picked, the guide moves on to the Attack button.
+        const a = st.act?.attack; const sel = sub?.selected || [];
+        if (a && a.length && sel.length) {
+          const plan = me.battlefield.filter((c) => g.canAttack(c) && (a === 'all' ? !(st.act.not || []).some((nm) => nameIs(c, nm)) : a.some((nm) => nameIs(c, nm))));
+          if (plan.length && plan.every((c) => sel.includes(c))) return { step: st, hint: `That's everyone. Now tap Attack (${sel.length}).`, why: st.why, hl: ['btn:attack'] };
+        }
+        return { step: st, hint: st.hint, why: st.why, hl: st.hl || [] };
+      }
       return { hint: 'Choose who attacks (tap your creatures), or tap No attack.', hl: [] };
     }
     if (kind === 'instant') {
       if (top && top.controller !== me) {
         const st = steps.find((x) => x.ph === 'respond' && x.to === top.card.def.name);
-        if (st && (!acts || this.legalFor(st, acts))) { this.lastStep = st; return { step: st, hint: st.hint, why: st.why, hl: st.hl || [] }; }
+        if (st && (!acts || this.legalFor(st, acts))) { this.offer(st); return { step: st, hint: st.hint, why: st.why, hl: st.hl || [] }; }
         return { hint: `${this.say || `Your partner is casting ${top.card.def.name}.`} Tap Continue to let it happen.`, why: 'When an opponent casts a spell you get a chance to respond. Continue passes and lets it resolve.', hl: ['btn:pass'] };
       }
       return { hint: 'Tap Continue.', hl: ['btn:pass'] };
@@ -95,7 +150,19 @@ export class Tutorial {
     if (kind === 'block') {
       // Your partner's turn N comes right after your turn N, so the block step is keyed by your round.
       const st = steps.find((x) => x.ph === 'block' && (x.act?.block || []).every(([b, a]) => me.battlefield.some((c) => nameIs(c, b) && !c.tapped) && (g.combat?.attackers || []).some((y) => nameIs(y.attacker, a))));
-      if (st) { this.lastStep = st; return { step: st, hint: st.hint, why: st.why, hl: st.hl || [] }; }
+      if (st) {
+        this.offer(st);
+        // v1.211 one tap at a time: your blocker, then the attacker it blocks, then Done blocking.
+        if (sub) {
+          const pairs = st.act.block; const has = (b, a) => [...(sub.assign || [])].some(([bb, aa]) => nameIs(bb, b) && nameIs(aa, a));
+          const next = pairs.find(([b, a]) => !has(b, a));
+          if (!next) return { step: st, hint: 'Good. Now tap Done blocking.', why: st.why, hl: ['btn:block'] };
+          const [b, a] = next;
+          if (sub.picked && nameIs(sub.picked, b)) return { step: st, hint: `Now tap ${a}: that's the attacker ${b} will block.`, why: st.why, hl: [`opp:${a}`] };
+          return { step: st, hint: st.hint, why: st.why, hl: [`bf:${b}`] };
+        }
+        return { step: st, hint: st.hint, why: st.why, hl: st.hl || [] };
+      }
       return { hint: 'You\'re being attacked. Choose blockers, or tap Done blocking.', hl: [] };
     }
     return null;
@@ -118,6 +185,7 @@ export class TutorialPartner extends AIController {
   async respond() { return { type: 'pass' }; }
   // Only the scripted attacks (keyed by the partner's round), and never one that could threaten lethal.
   async declareAttackers(g, pl) {
+    await this.tut.hold();
     const me = this.opp(g, pl); const r = pl.turnsTaken || 0;
     const x = (this.script.attacks || []).find((y) => y.round === r);
     if (!x || !me || me.life <= 15) return [];
@@ -125,11 +193,12 @@ export class TutorialPartner extends AIController {
     if (!picks.length || picks.reduce((t, c) => t + g.power(c), 0) >= me.life - 10) return [];
     // A blocking lesson: attack only when you have an untapped creature that can block every attacker.
     if (!picks.every((a) => me.battlefield.some((c) => g.isCreature(c) && !c.tapped && g.canBlock(c, a)))) return [];
-    if (x.say) this.tut.say = x.say;
+    this.tut.narrate(x);
     return picks.map((c) => ({ attacker: c, defender: me }));
   }
   // Only the scripted blocks (keyed by YOUR round), and only when they're legal.
   async declareBlockers(g, pl, attackers) {
+    await this.tut.hold();
     const me = this.opp(g, pl); const r = me?.turnsTaken || 0; const out = []; const used = new Set();
     for (const x of this.script.blocks || []) {
       if (x.round !== r) continue;
@@ -137,12 +206,13 @@ export class TutorialPartner extends AIController {
       const b = pl.battlefield.find((c) => nameIs(c, x.blocker) && !used.has(c) && g.isCreature(c) && !c.tapped);
       if (!a || !b || !g.canBlock(b, a.attacker)) continue;
       used.add(b); out.push({ blocker: b, attacker: a.attacker });
-      if (x.say) this.tut.say = x.say;
+      this.tut.narrate(x);
     }
     return out;
   }
 
   async mainAction(g, pl, acts) {
+    await this.tut.hold();
     const me = this.opp(g, pl);
     // Fail-safe: if the lesson runs long, the partner concedes so the tutorial always ends.
     if (me && (me.turnsTaken || 0) >= this.tut.winRound + 4 && !pl.lost) {
@@ -161,7 +231,7 @@ export class TutorialPartner extends AIController {
       const a = x.land ? acts.find((y) => y.type === 'land' && nameOf(y) === x.land) : acts.find((y) => y.type === 'cast' && nameOf(y) === x.cast);
       if (!a) continue; // illegal now (missing, can't pay, no target): skip it
       this.pending = x;
-      if (x.say) this.tut.say = x.say;
+      this.tut.narrate(x);
       return a;
     }
     const land = acts.find((y) => y.type === 'land');
@@ -169,6 +239,7 @@ export class TutorialPartner extends AIController {
   }
 
   async instantAction(g, pl, acts, when) {
+    await this.tut.hold();
     const me = this.opp(g, pl);
     const r = me?.turnsTaken || 0;
     for (const [i, x] of (this.script.instants || []).entries()) {
@@ -178,7 +249,7 @@ export class TutorialPartner extends AIController {
       if (!a) continue;
       this.used.add(key);
       this.pending = x;
-      if (x.say) this.tut.say = x.say;
+      this.tut.narrate(x);
       return a;
     }
     return { type: 'pass' };

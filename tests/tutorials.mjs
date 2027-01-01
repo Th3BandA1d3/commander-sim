@@ -235,5 +235,78 @@ await test('white: the partner attacks with Grizzly Bears, you block with Youthf
   assert.ok(me.life > 40, 'lifelink');
 });
 
+// v1.211 guided steps: "what just happened" notes, partner lines that wait for Got it, one tap at a time, lesson line.
+for (const key of Object.keys(TUTORIALS)) {
+  await test(`${key}: with Got it pressed on every note, the tutorial still wins on plan and every note and pause line shows`, async () => {
+    const t = TUTORIALS[key];
+    const { g, ctrl, tut } = tutorialGame(key, (tu) => new Autopilot(tu));
+    const notes = []; const paused = [];
+    // The game screen's role: re-render, then the player presses Got it (here: right away, once per waiting line).
+    tut.onHold = () => setTimeout(() => { while (tut.holds.length) { paused.push(tut.holds[0]); tut.ack({ partner: true, text: tut.holds[0] }); } }, 0);
+    const ma = ctrl.mainAction.bind(ctrl);
+    ctrl.mainAction = async (gg, pl, acts) => {
+      for (let cur = tut.current(gg, pl, 'main', { acts }); cur?.note; cur = tut.current(gg, pl, 'main', { acts })) { (cur.note.partner ? paused : notes).push(cur.note.text); tut.ack(cur.note); }
+      return ma(gg, pl, acts);
+    };
+    const w = await g.run();
+    assert.equal(w?.name, 'You'); assert.equal(g.players[0].turnsTaken, t.winRound);
+    assert.deepEqual(ctrl.misses, []);
+    assert.equal(notes.length, t.steps.filter((x) => x.after).length, `after-notes shown: ${notes.join(' | ')}`);
+    const lines = [...Object.values(t.partner.script).flat(), ...(t.partner.blocks || []), ...(t.partner.attacks || [])].filter((x) => x.pause).map((x) => x.say);
+    assert.deepEqual([...new Set(paused)].sort(), [...lines].sort(), 'every pause line showed and waited for Got it');
+    assert.equal(tut.waiters.length, 0, 'nothing left waiting');
+  });
+  await test(`${key}: lesson tags count up 1, 2, 3 … and match the intro's list`, async () => {
+    const t = TUTORIALS[key]; const tags = t.steps.map((x) => x.lesson).filter(Boolean);
+    assert.deepEqual(tags.filter((v, i) => i === 0 || v !== tags[i - 1]), t.intro.learn.map((_, i) => i + 1));
+  });
+}
+
+await test('white: without the game screen nothing waits, and pause lines are dropped', async () => {
+  const { g, tut } = tutorialGame('white', (tu) => new Autopilot(tu));
+  const w = await g.run();
+  assert.equal(w?.name, 'You'); assert.equal(tut.holds.length, 0);
+});
+
+await test('white: the block is guided one tap at a time (Valkyrie, then Grizzly Bears, then Done blocking)', async () => {
+  const { g, ctrl, tut } = tutorialGame('white', (tu) => new Autopilot(tu));
+  const seen = [];
+  const db = ctrl.declareBlockers.bind(ctrl);
+  ctrl.declareBlockers = async (gg, pl, attackers) => {
+    const v = pl.battlefield.find((c) => nameIs(c, 'Youthful Valkyrie')); const b = attackers.find((x) => nameIs(x.attacker, 'Grizzly Bears'))?.attacker;
+    if (v && b) {
+      seen.push(tut.current(gg, pl, 'block', { sub: { picked: null, assign: new Map() } }).hl);
+      seen.push(tut.current(gg, pl, 'block', { sub: { picked: v, assign: new Map() } }).hl);
+      seen.push(tut.current(gg, pl, 'block', { sub: { picked: null, assign: new Map([[v, b]]) } }).hl);
+    }
+    return db(gg, pl, attackers);
+  };
+  await g.run();
+  assert.deepEqual(seen, [['bf:Youthful Valkyrie'], ['opp:Grizzly Bears'], ['btn:block']]);
+});
+
+await test('white: once every planned attacker is picked, the guide points at the Attack button', async () => {
+  const { g, ctrl, tut } = tutorialGame('white', (tu) => new Autopilot(tu));
+  const seen = [];
+  const da = ctrl.declareAttackers.bind(ctrl);
+  ctrl.declareAttackers = async (gg, pl) => {
+    const picks = await da(gg, pl);
+    if (picks.length) { const before = tut.current(gg, pl, 'attack', { sub: { selected: [] } }); const after = tut.current(gg, pl, 'attack', { sub: { selected: picks.map((x) => x.attacker) } }); seen.push([before.hl.includes('btn:attack') && before.hl.length > 1, after.hl.join()]); }
+    return picks;
+  };
+  await g.run();
+  assert.ok(seen.length >= 4);
+  for (const [b, a] of seen) { assert.ok(b, 'before: the creatures glow'); assert.equal(a, 'btn:attack', 'after: only Attack glows'); }
+});
+
+await test('white: the lesson line starts at lesson 1 and reaches lesson 5', async () => {
+  const { g, tut } = tutorialGame('white', (tu) => new Autopilot(tu));
+  const lines = new Set(); const cur = tut.current.bind(tut);
+  tut.current = (...a) => { const r = cur(...a); lines.add(tut.lessonLine()); return r; };
+  await g.run();
+  assert.ok(lines.has('Lesson 1 of 5 · Lands, mana and casting spells'));
+  assert.ok(lines.has('Lesson 5 of 5 · Triggered abilities and removal'));
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

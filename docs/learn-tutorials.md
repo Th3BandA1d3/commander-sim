@@ -32,7 +32,7 @@ All five scripts below were played out turn by turn in the current engine (`js/e
   - `stack:Name`: a stack item
   - `btn:<data-ui>`: a prompt button: `pass` (Go to combat / End turn / Continue), `attack`, `attackall`, `noattack`, `block`, `hint`
   - `player:partner`: the partner's seat or life chip
-- **Hint** is 1–2 friendly sentences in the guide box. **Why?** is the detail shown when the player taps the Why? button.
+- **Hint** is 1–2 friendly sentences in the guide box. The first sentence of **why** always shows under it; **More** shows the rest. **after** is the "See what happened" note shown once the step is done (Got it to go on). Partner lines with `pause: true` wait for Got it.
 
 ### Lesson map
 

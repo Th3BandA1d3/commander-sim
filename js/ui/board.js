@@ -905,6 +905,7 @@ export class GameView {
       case 'endturn': this.human.skipToEnd = g.turn; if (m) done({ type: 'pass' }); return;
       case 'hint': return this.coachHint();
       case 'tutwhy': this.tutWhy = !this.tutWhy; return this.render();
+      case 'tutok': this.tutorial?.ack(this._tut?.note); return this.render();
       case 'tutmenu': return this.tutMenu();
       case 'devfix': if (m?.kind === 'assist') { const open = () => fixEditor(m.texts, { card: m.source.def.name, oracle: m.source.def.oracle, typeLine: m.source.def.typeLine }, () => this.reparseAll()); if (devUnlocked()) open(); else devUnlock(checkDevCode, open); } return;
       case 'attack': if (m) done([...m.sel].map(([attacker, t]) => ({ attacker, defender: t.player, pw: t.pw && t.pw.zone === 'battlefield' ? t.pw : undefined }))); return;
@@ -1239,20 +1240,36 @@ export class GameView {
   tutHtml() {
     const tu = this.tutorial; this._tut = null;
     if (!tu || tu.skipped || this.watch || this.game.over) return '';
+    if (!tu.onHold) tu.onHold = () => { if (!this.dead) this.render(); }; // v1.211: the partner waits on Got it
     let cur;
     try {
       const g = this.game; const m = this.mode;
       const kind = ['main', 'attack', 'block', 'instant', 'target'].includes(m?.kind) ? m.kind : null;
       const acts = m?.kind === 'main' ? this._acts : m?.kind === 'instant' ? g.legalActions(this.me, { instantOnly: true }) : null;
-      cur = tu.current(g, this.me, kind, { top: g.stack[g.stack.length - 1] || null, acts });
+      // v1.211 one tap at a time: what you've picked so far while attacking or blocking.
+      const sub = m?.kind === 'attack' ? { selected: [...m.sel.keys()] } : m?.kind === 'block' ? { picked: m.picked, assign: m.assign } : null;
+      cur = tu.current(g, this.me, kind, { top: g.stack[g.stack.length - 1] || null, acts, sub });
     } catch (e) { return this.tutSnag(e); }
     if (!cur) return '';
+    const r = this.me.turnsTaken || 0; const lesson = tu.lessonLine();
+    const menu = '<button class="chip" data-ui="tutmenu" aria-label="Tutorial options">⋯</button>';
+    const lessonHtml = lesson ? `<small class="tut-lesson">${h(lesson)}</small>` : '';
+    // v1.211 "what just happened": a note waits for Got it before the next step shows.
+    if (cur.note) {
+      const nt = cur.note; this._tut = { ...cur, hl: nt.hl || [] };
+      if (nt.text !== this.tutLastHint) { this.tutLastHint = nt.text; this.tutScroll = true; }
+      return `<div class="tut note${nt.partner ? ' partner' : ''}" role="status">
+      <div class="tut-h"><b>🎓 ${nt.partner ? 'Your partner' : 'See what happened'}</b>${menu}</div>${lessonHtml}
+      <p>${manaSymbols(h(nt.text))}</p><div class="tut-ok"><button class="btn go small" data-ui="tutok">Got it</button></div></div>`;
+    }
     this._tut = cur;
     if (cur.hint !== this.tutLastHint) { this.tutLastHint = cur.hint; this.tutWhy = false; this.tutScroll = true; }
-    const r = this.me.turnsTaken || 0;
+    // v1.211 the reason is always visible: its first sentence shows under the hint, More shows the rest.
+    const why = cur.why || ''; const cut = why.match(/^(.+?[.!?])\s+(\S.*)$/s);
+    const first = cut ? cut[1] : why; const rest = cut ? cut[2] : '';
     return `<div class="tut${cur.off ? ' off' : ''}${cur.partner ? ' partner' : ''}" role="status">
-      <div class="tut-h"><b>🎓 ${cur.partner ? 'Your partner' : `Tutorial · turn ${r}`}</b>${cur.why ? `<button class="chip" data-ui="tutwhy" aria-expanded="${this.tutWhy}">${this.tutWhy ? 'Hide' : 'Why?'}</button>` : ''}<button class="chip" data-ui="tutmenu" aria-label="Tutorial options">⋯</button></div>
-      <p>${manaSymbols(h(cur.hint))}</p>${this.tutWhy && cur.why ? `<p class="why">${manaSymbols(h(cur.why))}</p>` : ''}</div>`;
+      <div class="tut-h"><b>🎓 ${cur.partner ? 'Your partner' : `Tutorial · turn ${r}`}</b>${rest ? `<button class="chip" data-ui="tutwhy" aria-expanded="${this.tutWhy}">${this.tutWhy ? 'Less' : 'More'}</button>` : ''}${menu}</div>${cur.partner ? '' : lessonHtml}
+      <p>${manaSymbols(h(cur.hint))}</p>${first ? `<p class="why">${manaSymbols(h(first))}${this.tutWhy && rest ? ` ${manaSymbols(h(rest))}` : ''}</p>` : ''}</div>`;
   }
   tutSnag(e) {
     console.error(e);
@@ -1269,7 +1286,7 @@ export class GameView {
         const i = x.indexOf(':'); const k = x.slice(0, i); const name = x.slice(i + 1);
         const zone = { hand: me.hand, cz: me.command, bf: me.battlefield, opp: opp?.battlefield }[k];
         // v1.102: while choosing attackers, only glow the ones that can attack (e.g. the older of two Thopters).
-        if (zone) { for (const c of zone.filter((y) => nameIs(y, name) && !(k === 'bf' && this.mode?.kind === 'attack' && !g.canAttack(y)))) this.root.querySelectorAll(`[data-card="${c.id}"]`).forEach((el) => el.classList.add('tut-glow')); continue; }
+        if (zone) { for (const c of zone.filter((y) => nameIs(y, name) && !(k === 'bf' && this.mode?.kind === 'attack' && (!g.canAttack(y) || this.mode.sel?.has(y))))) this.root.querySelectorAll(`[data-card="${c.id}"]`).forEach((el) => el.classList.add('tut-glow')); continue; }
         if (k === 'stack') for (const it of g.stack.filter((y) => nameIs(y.card, name))) this.root.querySelectorAll(`[data-stack="${it.id}"]`).forEach((el) => el.classList.add('tut-glow'));
         if (k === 'btn') this.root.querySelectorAll(`[data-ui="${name}"]`).forEach((el) => el.classList.add('tut-glow'));
         if (k === 'player' && opp) this.root.querySelectorAll(`[data-seat="${opp.id}"] > header, [data-def="${opp.id}"], [data-zoomto="${opp.id}"]`).forEach((el) => el.classList.add('tut-glow'));
@@ -1287,7 +1304,7 @@ export class GameView {
     const s = sheet(`<h3>🎓 ${h(st?.deckName || 'Tutorial')}</h3><p class="hint">${h(st?.commander || '')} · guided tutorial</p>
       <p>${manaSymbols(h(t.intro.plan))}</p>
       <h4>You'll learn</h4><ul class="tips">${t.intro.learn.map((x) => `<li>${h(x)}</li>`).join('')}</ul>
-      <p class="hint">The guide box above the buttons says what to do and glows on the card to tap. Tap <b>Why?</b> for the rule behind it. You can always play something else: the guide adapts, and your practice partner stays easy to beat.</p>
+      <p class="hint">The guide box above the buttons says what to do and glows on the card to tap. Under it, a short line says why (tap <b>More</b> for the rest). After the big moments, a note shows what just happened: tap <b>Got it</b> to go on. You can always play something else: the guide adapts, and your practice partner stays easy to beat.</p>
       <div class="acts"><button class="btn go" data-k="ok">Start</button></div>`, { tall: true });
     s.el.addEventListener('click', (e) => { if (e.target.closest('[data-k=ok]')) s.close(); });
   }
@@ -1302,7 +1319,7 @@ export class GameView {
       s.close();
       if (b.dataset.k === 'plan') this.tutorialIntro();
       if (b.dataset.k === 'restart') { this.destroy(); this.onRematch?.(); }
-      if (b.dataset.k === 'skip') { tu.skipped = true; this.render(); toast('Guide off. Your partner keeps playing its easy script.'); }
+      if (b.dataset.k === 'skip') { tu.skipped = true; tu.releaseAll(); this.render(); toast('Guide off. Your partner keeps playing its easy script.'); }
     });
   }
   // End of a tutorial: what you learned, then the usual summary.
