@@ -1150,3 +1150,11 @@ on purpose. `openLab()` / `closeLab()` work without the Dev menu, so browser tes
 - The frame tool now draws hybrid mana symbols ({C/W} and the like, Dulcea) as a circle split on the diagonal.
 - Tests: tests/custom.mjs "v1.209 art".
 
+## v1.210: Oathbreaker mode (Dev only)
+- Trevor's variant, not the official 60-card format: any planeswalker leads a normal 100-card deck. Logic in `js/oathbreaker.js` (`isWalker`, `oathLeader`, `isOathDeck`, `sigReady`, `sigProblem`), switched on with `settings.oathbreaker` (`settings.signature` when the Signature Spell switch is on).
+- Signature Spell: `deck.signature` (a card name in `deck.cards`) becomes `defs.signature` in `startGame` (`oathCheck` in `js/app.js`), and `makePlayer` puts it in the command zone with `card.isSignature` (never `isCommander`, so no commander damage). `legalActions` is now a wrapper around `legalActions0` that drops command-zone Signature casts while `!sigReady`; `castSpell` refuses them too. It goes back to the command zone after it resolves or is countered, and `moveCard0` sends it there from a graveyard/exile/hand/library move; copies never return. Its tax uses `commanderCasts` like a commander's. Saved as `sig` on the card snapshot.
+- `validateDeck(commanders, cards, { oath, signature })`: no "may not be a legal commander" warning for a lone planeswalker with `oath`, and a warning for a Signature Spell that isn't an instant/sorcery in the walker's colours.
+- AI: attacks a planeswalker commander first, chump blocks to save its own (step 4 of `declareBlockers`), and a loyalty ability that would drop its walker commander to 0 scores -6 instead of -3.
+- UI: New game rows Oathbreaker / Signature Spell (Dev menu only; Oathbreaker defaults on for a saved deck with `deck.oath`), deck screen Signature Spell picker, Set commander lists planeswalkers (tag "Oathbreaker"), board "Signature" label in the command zone (dimmed with "needs walker"), legend row, recap `signature` line.
+- Full release later = drop the `devUnlocked()` checks in `setup`, `startGame`, `deckView` and the scratch-deck commander check.
+- Tests: `node tests/oathbreaker.mjs`.
