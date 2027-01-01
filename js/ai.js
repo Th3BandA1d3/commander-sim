@@ -525,7 +525,7 @@ export class AIController {
       const loy = a.perm.counters.loyalty || 0;
       const lc = g.loyCost(pl, ab); const px = ab.cost === 'X' ? g.aiLoyX(pl, a.perm, ab, loy + g.loyPlus(pl)) : null; const c = typeof lc === 'number' ? lc : -(px || 0); if (px != null) g.limX = px; // #167
       let v = this.effectsValue(g, pl, ab.effects, a.perm) + c * 0.6; if (px != null) g.limX = null;
-      if (loy + c <= 0 && !pl.battlefield.some((q) => q.def.statics.some((s) => s.kind === 'pwZeroOk'))) v -= 3;
+      if (loy + c <= 0 && !pl.battlefield.some((q) => q.def.statics.some((s) => s.kind === 'pwZeroOk'))) v -= a.perm.isCommander ? 6 : 3; // a planeswalker commander (Oathbreaker mode) costs tax to bring back
       return v + 1 + rnd;
     }
     if (a.type === 'cycle') {
@@ -734,8 +734,9 @@ export class AIController {
       }
       const threshold = -2 + (1 - this.profile.aggression) * 3;
       if (bestO && bestS > threshold) {
-        const pw = bestO.battlefield.find((c) => c.def.types.includes('planeswalker') && !g.isCreature(c) && (c.counters.loyalty || 0) <= g.power(p) && !out.some((o) => o.pw === c));
-        out.push({ attacker: p, defender: bestO, pw: pw && (this.profile.aggression > 0.5 || (pw.counters.loyalty || 0) >= 4) ? pw : undefined });
+        const pws = bestO.battlefield.filter((c) => c.def.types.includes('planeswalker') && !g.isCreature(c) && (c.counters.loyalty || 0) <= g.power(p) && !out.some((o) => o.pw === c));
+        const pw = pws.find((c) => c.isCommander) || pws[0]; // Oathbreaker mode: knock out a planeswalker commander first
+        out.push({ attacker: p, defender: bestO, pw: pw && (pw.isCommander || this.profile.aggression > 0.5 || (pw.counters.loyalty || 0) >= 4) ? pw : undefined });
       }
     }
     // ---- v1.177 (fixer A, part 2) ---- attack your own Sieges when that is safe, unless the attack on players wins the game.
@@ -789,6 +790,14 @@ export class AIController {
         else continue;
       } else { const b = minBy(can, (x) => this.permValue(g, x)); blocks.push({ blocker: b, attacker: att }); used.add(b); }
       mustPrevent -= g.hasKw(att, 'trample') ? 1 : g.power(att);
+    }
+    // 4) Oathbreaker mode: chump block an attack that would knock my planeswalker commander out.
+    for (const a of sortedAtt) {
+      if (!a.pw?.isCommander || a.pw.controller !== pl || blocks.some((x) => x.attacker === a.attacker)) continue;
+      const att = a.attacker; const can = avail.filter((b) => !used.has(b) && g.canBlock(b, att));
+      if (!can.length || (g.hasKw(att, 'menace') && can.length < 2)) continue;
+      const pick = [...can].sort((x, y) => this.permValue(g, x) - this.permValue(g, y)).slice(0, g.hasKw(att, 'menace') ? 2 : 1);
+      pick.forEach((b) => { blocks.push({ blocker: b, attacker: att }); used.add(b); });
     }
     return blocks;
   }

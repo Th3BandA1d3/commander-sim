@@ -35,6 +35,8 @@ export function buildRecap(g, me, winner) {
   const planes = g.planechase?.seen?.length ? g.planechase.seen.map(planeById).filter((p) => p?.kind === 'plane').map((p) => p.name) : null;
   // Archenemy mode: the schemes the archenemy set in motion, in order.
   const schemes = g.archenemy?.seen?.length ? g.archenemy.seen.map(schemeById).filter(Boolean).map((s) => s.name) : null;
+  // Oathbreaker mode: how often my Signature Spell was cast.
+  const sigCasts = (st.cast || []).filter((c) => c.p === i && c.sig); const signature = sigCasts.length ? { name: sigCasts[0].name, n: sigCasts.length } : null;
   const won = winner === me;
   const result = won ? 'Won' : winner ? `Lost to ${winner.name}` : 'Game over';
   const lines = [
@@ -46,7 +48,8 @@ export function buildRecap(g, me, winner) {
     ...vs.map((v) => `  vs ${v.name}${v.deckName ? ` (${v.deckName})` : ''}: dealt ${v.dealt}, took ${v.taken}${v.out ? ' — out' : ''}`),
     bounties ? `Bounties captured: ${bounties.map((x) => `${x.name} ${x.caught.length}`).join(' · ')}` : null,
     planes ? `Planes visited: ${planes.length > 8 ? `${planes.slice(0, 7).join(' → ')} → … → ${planes.at(-1)} (${planes.length})` : planes.join(' → ')}` : null,
+    signature ? `Signature Spell: ${signature.name}, cast ${signature.n} time${signature.n === 1 ? '' : 's'}` : null,
     schemes ? `Schemes set in motion: ${schemes.length > 6 ? `${schemes.slice(0, 5).join(', ')}, … and ${schemes.length - 5} more` : schemes.join(', ')}` : null,
   ].filter(Boolean);
-  return { won, rounds, mvp, bigTurn, vs, kills, bounties, planes, schemes, text: lines.join('\n') };
+  return { won, rounds, mvp, bigTurn, vs, kills, bounties, planes, schemes, signature, text: lines.join('\n') };
 }

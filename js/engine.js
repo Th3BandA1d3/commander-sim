@@ -16,6 +16,7 @@ import { DUNGEONS, DUNGEON_NAMES } from './dungeons.js';
 import { bountyTurnStart, bountyEndStep } from './bounty.js'; // Bounty mode (settings.bounties)
 import { planechaseTurnStart, planeCards, planeAnthems, rollAction, rollPlanarDie, planeswalk, chaosEnsues } from './planechase.js'; // Planechase mode (settings.planechase)
 import { archenemyOf, archenemyTurnStart, setSchemeInMotion, schemeCards, aiSchemeX } from './archenemy.js'; // Archenemy mode (settings.archenemy)
+import { sigReady, isOathDeck, sigProblem } from './oathbreaker.js'; // Oathbreaker mode (settings.oathbreaker)
 const RING_LOOT = parseEffectText('Draw a card, then discard a card.').effects;
 
 // Adds two parsed mana costs (fused split cards).
@@ -164,6 +165,7 @@ export class Game {
     };
     this.bindHist(pl);
     for (const d of p.deck.commanders) { const c = this.makeCard(d, pl); c.isCommander = true; this.put(c, pl, 'command'); }
+    if (p.deck.signature) { const c = this.makeCard(p.deck.signature, pl); c.isSignature = true; this.put(c, pl, 'command'); } // Oathbreaker mode's Signature Spell
     for (const d of p.deck.cards) this.put(this.makeCard(d, pl), pl, 'library');
     return pl;
   }
@@ -1800,7 +1802,9 @@ export class Game {
     let dest = zone; const pl = zone === 'battlefield' ? (opts.controller || card.owner) : card.owner;
     // Commander replacement: its owner may put it in the command zone instead.
     // A card that comes straight back (exile it, then return it transformed) stays in exile: its owner always declines.
-    if (card.isCommander && !opts.returnsAtOnce && ['graveyard', 'exile', 'hand', 'library'].includes(zone) && from !== 'command') {
+    // Oathbreaker mode: a Signature Spell always goes back to the command zone instead (copies never exist outside the stack).
+    if (card.isSignature && !card.isCopy && !opts.returnsAtOnce && ['graveyard', 'exile', 'hand', 'library'].includes(zone) && from !== 'command') dest = 'command';
+    else if (card.isCommander && !opts.returnsAtOnce && ['graveyard', 'exile', 'hand', 'library'].includes(zone) && from !== 'command') {
       // A commander returned to its owner's hand stays there by default (recasting it from hand has no commander tax —
       // Acererak relies on this, v1.71); with automatic moves off, a human player is asked.
       const toCz = zone === 'hand' ? (!card.owner.isAI && !this.settings.autoCommandZone && card.owner.ctrl?.commanderToCommandZone ? await card.owner.ctrl.commanderToCommandZone(this, card, zone) : false)
@@ -2693,7 +2697,7 @@ export class Game {
     for (const q of this.players) for (const z of ['library', 'hand', 'graveyard', 'exile', 'command', 'battlefield', 'merged']) for (const c of q[z] || []) cards.add(c);
     for (const it of this.stack) if (it.card) cards.add(it.card);
     for (const q of this.players) for (const z of ['library', 'hand', 'graveyard', 'exile', 'command', 'battlefield', 'merged']) q[z] = [];
-    for (const c of cards) { if (c.isToken || c.isCopy || !c.owner) continue; c.zoneOwner = null; const kept = ids.includes(c.id) && c.zone === 'exile'; if (kept) keep.push(c); this.put(c, c.owner, kept ? 'exile' : c.isCommander ? 'command' : 'library');
+    for (const c of cards) { if (c.isToken || c.isCopy || !c.owner) continue; c.zoneOwner = null; const kept = ids.includes(c.id) && c.zone === 'exile'; if (kept) keep.push(c); this.put(c, c.owner, kept ? 'exile' : c.isCommander || c.isSignature ? 'command' : 'library');
       const fresh = this.makeCard(c.def, c.owner); for (const k of base) if (!['id', 'def', 'zone', 'zoneOwner', 'isCommander'].includes(k)) c[k] = fresh[k]; for (const k of Object.keys(c)) if (!base.includes(k)) delete c[k]; }
     const played = (this.turnsBefore || 0) + this.turn; const same = ['id', 'index', 'name', 'isAI', 'ctrl', 'deckName', 'color', 'goldfish', 'sparring', 'spar', 'sleeve', 'mat', 'lost', 'lostReason', 'library', 'command', 'exile'];
     for (const q of this.players) { for (const k of Object.keys(q)) if (!same.includes(k)) delete q[k];
@@ -3451,7 +3455,9 @@ export class Game {
     return out;
   }
   // half (v1.173): the second look, with these cards' Omen or Adventure half as their definition; it returns after the casting part.
-  legalActions(pl, { instantOnly = false, half = null } = {}) { this.limX = null;
+  // Oathbreaker mode: a Signature Spell can be cast from the command zone only while its owner's planeswalker commander is on the battlefield.
+  legalActions(pl, opts) { const acts = this.legalActions0(pl, opts); return acts.some((x) => x.card?.isSignature) && !sigReady(this, pl) ? acts.filter((x) => !(x.card?.isSignature && x.card.zone === 'command')) : acts; }
+  legalActions0(pl, { instantOnly = false, half = null } = {}) { this.limX = null;
     const acts = [];
     if (pl.lost || this.over) return acts;
     const sorc = this.canSorcery(pl) && !instantOnly;
@@ -4400,6 +4406,7 @@ export class Game {
     const gyPassFrom = card.zone === 'graveyard' && card.flags.gyOnce === this.turn && card.flags.gyBy === pl.index && (pl.gyPass || []).some((z) => z.turn === this.turn && z.who === card.owner.index) ? card.owner : null; /* Chainer: own graveyard too */ // v1.199
     let gySacLand = false; let hasteMana = false; let milledCast = false;
     const def = card.def; const offSpeed = !this.canSorcery(pl); // v1.130: Armor of Thorns
+    if (card.isSignature && card.zone === 'command' && !sigReady(this, pl)) { this.log(`${card.def.name} can't be cast: ${pl.name}'s planeswalker commander isn't on the battlefield.`); return false; } // Oathbreaker mode
     const fromCommand = card.zone === 'command'; const fromHand = card.zone === 'hand'; const fromGyCast = card.zone === 'graveyard'; const castFrom = card.zone; card.castZone = card.zone; card.cameFrom = null; /* v1.180 (fixer B): cast now, whatever it did before */ /* v1.177 */
     if (fromGyCast && this.gyMany(pl, card)) { /* v1.170: no limit to use up */ }
     else if (fromGyCast && !opts.flashback && !opts.free && !def.kw?.flashback && !def.statics.some((st) => st.kind === 'castSelfFromGy') && card.flags.castFromGyTurn !== this.turn && pl.yawgTurn !== this.turn && this.milledOk(pl, card, 'cast')) milledCast = true; // v1.173: Coram
@@ -4623,7 +4630,7 @@ export class Game {
       if (dv) { const gy = pl.graveyard.filter((c) => c !== card).sort((a2, b2) => (a2.def.isLand ? -1 : 0) - (b2.def.isLand ? -1 : 0) || a2.def.cmc - b2.def.cmc).slice(0, dv); for (const c of gy) { this.remove(c); this.put(c, pl, 'exile'); } this.log(`${pl.name} delves ${dv} card${dv > 1 ? 's' : ''}.`); }
     }
     if (fromCommand) pl.commanderCasts[card.id] = (pl.commanderCasts[card.id] || 0) + 1;
-    this.stats.cast.push({ p: pl.index, name: def.name, round: pl.turnsTaken || 0, cmdr: !!card.isCommander, turn: this.turn });
+    this.stats.cast.push({ p: pl.index, name: def.name, round: pl.turnsTaken || 0, cmdr: !!card.isCommander, ...(card.isSignature ? { sig: true } : {}), turn: this.turn });
     // v1.115: turn record — the nth spell this player cast this turn, where from, its mana value and colours (storm, "first spell
     // each turn", "second spell each turn" and the spells-cast counts all read it).
     const castRec = { p: pl.index, c: this.lookOf({ ...card, zone: null }), from: castFrom, gyIS: pl.graveyard.filter((q) => q !== card && (q.def?.types || []).some((t) => t === 'instant' || t === 'sorcery')).length /* Bounty: Rissa */, n: this.histCount('casts', { ctl: pl }) + 1, x: /\{X\}/.test(def.manaCost || def.sf?.mana_cost || ''), mv: def.cmc || 0, cmdr: !!card.isCommander, fromCmd: fromCommand };
@@ -4710,7 +4717,7 @@ export class Game {
     if (!(await this.payTargetTax(pl, chosen, card, { deferKira: true }))) {
       this.stack.splice(this.stack.indexOf(item), 1); item.countered = true;
       card.zone = null; this.put(card, card.owner, item.flashback || item.toExile ? 'exile' : 'graveyard');
-      if (card.isCommander) await this.moveCard(card, 'command');
+      if (card.isCommander || card.isSignature) await this.moveCard(card, 'command');
       this.io.update();
       return true;
     }
@@ -4751,7 +4758,7 @@ export class Game {
         this.stack.splice(this.stack.indexOf(item), 1); item.countered = true;
         this.log(`Kira, Great Glass-Spinner's ability triggers and counters ${def.name}.`, 'big');
         card.zone = null; this.put(card, card.owner, item.flashback || item.toExile ? 'exile' : 'graveyard');
-        if (card.isCommander) await this.moveCard(card, 'command');
+        if (card.isCommander || card.isSignature) await this.moveCard(card, 'command');
         await this.resolveStack(); this.io.update();
         return true;
       }
@@ -4760,7 +4767,7 @@ export class Game {
       this.stack.splice(this.stack.indexOf(item), 1); item.countered = true;
       this.log(`Sparring partner counters ${def.name}!`, 'big');
       card.zone = null; this.put(card, card.owner, item.flashback || item.toExile ? 'exile' : 'graveyard');
-      if (card.isCommander) await this.moveCard(card, 'command');
+      if (card.isCommander || card.isSignature) await this.moveCard(card, 'command');
       this.io.update();
       return true;
     }
@@ -4933,6 +4940,7 @@ export class Game {
       this.npSrc = null; if (spell.unhandled.length) await this.assist(pl, card, spell.unhandled);
     }
     if (item.isCopy) { this.io.update(); return; }
+    if (card.isSignature) { card.zone = null; this.put(card, card.owner, 'command'); this.log(`${def.name} returns to the command zone (Signature Spell).`); this.io.update(); return; } // Oathbreaker mode
     // v1.132: Cipher — "Then you may exile this spell card encoded on a creature you control."
     if (def.kw?.cipher && !item.flashback && !item.buyback && !item.shuffleBack) {
       const crs = pl.battlefield.filter((q) => this.isCreature(q));
@@ -9523,7 +9531,7 @@ export class Game {
             if (to && !it.isCopy && !it.card.isCopy && it.card.zone === 'graveyard' && (!to.ifTypes || to.ifTypes.some((q) => it.card.def.types.includes(q)))) { const c = it.card; this.remove(c);
               if (to.to === 'battlefield') { c.zone = null; await this.moveCard(c, 'battlefield', { controller: pl }); this.log(`${c.def.name} enters the battlefield under ${pl.name}'s control.`); if (c.zone === 'battlefield') continue; }
               else { const top = to.to === 'top' || (to.to === 'choose' && !pl.isAI && await pl.ctrl.yesNo(this, pl, `Put ${c.def.name} on top of ${c.owner.name}'s library? (No: on the bottom)`, c)); this.put(c, c.owner, to.to === 'hand' ? 'hand' : 'library', to.to === 'hand' || top); this.log(`${c.def.name} goes ${to.to === 'hand' ? `to ${c.owner.name}'s hand` : `on ${top ? 'top' : 'the bottom'} of ${c.owner.name}'s library`}.`); } } }
-          if (it.card.isCommander) await this.moveCard(it.card, 'command');
+          if (it.card.isCommander || (it.card.isSignature && !it.isCopy && !it.card.isCopy && it.card.zone !== 'command')) await this.moveCard(it.card, 'command');
         }
         return;
       }
@@ -9693,7 +9701,7 @@ export class Game {
         const it = this.stack.find((q) => q.kind === 'spell' && q.card === ctx.subject); if (!it) return;
         if (this.uncounterable(it)) { this.log(`${it.card.def.name} can't be countered.`); return; }
         this.stack.splice(this.stack.indexOf(it), 1); it.countered = true; this.log(`${source?.def?.name || 'An ability'} counters ${it.card.def.name}.`, 'big');
-        if (!it.isCopy) { it.card.zone = null; this.put(it.card, it.card.owner, 'graveyard'); if (it.card.isCommander) await this.moveCard(it.card, 'command'); }
+        if (!it.isCopy) { it.card.zone = null; this.put(it.card, it.card.owner, 'graveyard'); if (it.card.isCommander || it.card.isSignature) await this.moveCard(it.card, 'command'); }
         return;
       }
       case 'protEverything': if (e.ifCast && !source?.flags?.wasCast) return; pl.protEverything = { turn: this.turn }; this.log(`${pl.name} has protection from everything until their next turn.`, 'big'); return;
@@ -11860,14 +11868,16 @@ export function deckSizeRule(defs, total) {
   const ok = count >= min && count <= max;
   return { ok, count, min, max, why, msg: ok ? '' : max === Infinity ? `This deck has ${count} cards — ${why}.` : `This deck has ${count} cards. Commander decks must have exactly 100, including the commander — ${count < 100 ? `add ${100 - count}` : `take out ${count - 100}`} to play it.` };
 }
-export function validateDeck(commanders, cards) {
+export function validateDeck(commanders, cards, opts = {}) { // opts.oath: Oathbreaker mode (any planeswalker leads), opts.signature: its Signature Spell
   const warn = [];
   const size = deckSizeRule([...commanders, ...cards], commanders.length + cards.length);
   if (!size.ok) warn.push(size.msg);
   if (!commanders.length) warn.push('No commander chosen.');
   // A Background is a legal commander when its partner chooses a Background.
   const bgOk = (c) => partnerInfo(c).isBackground && commanders.some((o) => o !== c && partnerInfo(o).background);
-  for (const c of commanders) if (!(canLeadDeck(c) || bgOk(c))) warn.push(`${c.name} may not be a legal commander.`);
+  const oath = opts.oath && isOathDeck(commanders);
+  for (const c of commanders) if (!(canLeadDeck(c) || bgOk(c) || oath)) warn.push(`${c.name} may not be a legal commander${opts.oath && commanders.length > 1 ? ' (Oathbreaker mode takes one planeswalker)' : ''}.`);
+  if (oath && opts.signature) { const why = sigProblem(opts.signature, commanders); if (why) warn.push(why); }
   if (commanders.length > 2) warn.push('More than two commanders.');
   else if (commanders.length === 2) { const why = pairProblem(commanders[0], commanders[1]); if (why) warn.push(why); }
   const ci = new Set(commanders.flatMap((c) => c.ci));

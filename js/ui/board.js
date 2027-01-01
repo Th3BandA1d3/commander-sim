@@ -22,6 +22,7 @@ import { posterHtml, bountySheetHtml } from './bountyui.js'; // Bounty mode
 import { planeHtml, planeSheetHtml } from './planeui.js'; // Planechase mode
 import { schemeHtml, schemeSheetHtml, schemeRevealHtml } from './schemeui.js'; // Archenemy mode
 import { archenemyOf } from '../archenemy.js';
+import { sigReady } from '../oathbreaker.js'; // Oathbreaker mode
 import { ser, deser, netSnapshot, applyNetSnapshot, boardRows, boardDiff, applyBoardDiff } from '../net.js';
 import { parseAbilities, protoColor } from '../cards.js';
 import { tokenById, rulings } from '../scryfall.js';
@@ -53,7 +54,7 @@ const tiltOf = (s) => (s?.tilt in TILTS ? s.tilt : 'flat');
 const segRow = (label, data, cur, opts) => `<div class="gmrow"><span>${label}</span><div class="seg">${opts.map(([v, l]) => `<button class="${cur === v ? 'on' : ''}" aria-pressed="${cur === v}" data-${data}="${v}">${l}</button>`).join('')}</div></div>`;
 const viewRows = (s) => segRow('Table slant', 'tilt', tiltOf(s), Object.entries(TILTS)) + segRow('Animations', 'anim', s.animations !== false ? 'on' : 'off', [['on', 'On'], ['off', 'Off']]);
 export class GameView {
-  constructor(root, { players, snapshot: snap, settings, deckId, onExit, onRematch, guide, watch, onWatchAgain, online, gauntlet, tutorial, bounties, planechase, archenemy }) {
+  constructor(root, { players, snapshot: snap, settings, deckId, onExit, onRematch, guide, watch, onWatchAgain, online, gauntlet, tutorial, bounties, planechase, archenemy, oathbreaker }) {
     this.tutorial = tutorial || null; this.tutWhy = false; // guided Learn tutorial (js/tutorial.js)
     this.gauntlet = gauntlet || null;
     this.online = online || null; // { role: 'host' | 'guest', link, ... } for a game between 2 to 4 phones
@@ -96,7 +97,7 @@ export class GameView {
       const sleeves = Object.values(SLEEVES).filter((c) => c !== SLEEVES[settings.sleeve]);
       players.forEach((p, i) => { if (!p.isAI) { const look = p.ctrl?.remote ? cleanLook(p.look, Object.keys(MATS)) : myLook(settings, SLEEVES); if (!p.ctrl?.remote) p.ctrl = this.human; p.sleeve = look.sleeve || SLEEVES.gold; p.mat = online ? look.mat : null; } else p.sleeve = p.color || sleeves[(i - 1) % sleeves.length]; });
       if (this.watch) players.forEach((p) => { p.ctrl = watchProxy(p.ctrl, this); });
-      this.game = new Game({ players, settings: { autoCommandZone: settings.autoCommandZone, mulligan: settings.mulligan || 'commander', ...(settings.testSetup ? { testSetup: settings.testSetup } : {}), ...(settings.stacked ? { stacked: settings.stacked } : {}), ...(bounties ? { bounties: true } : {}), ...(planechase ? { planechase: true } : {}), ...(Number.isInteger(archenemy) ? { archenemy } : {}) }, io });
+      this.game = new Game({ players, settings: { autoCommandZone: settings.autoCommandZone, mulligan: settings.mulligan || 'commander', ...(settings.testSetup ? { testSetup: settings.testSetup } : {}), ...(settings.stacked ? { stacked: settings.stacked } : {}), ...(bounties ? { bounties: true } : {}), ...(planechase ? { planechase: true } : {}), ...(Number.isInteger(archenemy) ? { archenemy } : {}), ...(oathbreaker ? { oathbreaker: true, ...(oathbreaker.signature ? { signature: true } : {}) } : {}) }, io });
       this.game.players.forEach((pl, i) => { pl.sleeve = players[i].sleeve; pl.mat = players[i].mat || null; });
     }
     this.me = this.watch ? this.game.players[0] : online?.role === 'guest' ? this.game.players[online.seat] : this.game.players.find((p) => !p.isAI && !p.ctrl?.remote);
@@ -608,7 +609,8 @@ export class GameView {
             <button class="zbtn${this.zoneGlow(me, 'exile')}" data-zone="exile">Exile ${me.exile.length}</button>${this.otherZoneBtns()}
             ${g.canSeeTop(me, me) ? `<span class="peektop${acts.some((a) => a.card === me.library[me.library.length - 1]) ? ' castable' : ''}" title="${g.topRevealed(me) ? 'Top of your library (revealed to everyone)' : 'Top of your library (only you can see it)'}"><small>${acts.some((a) => a.card === me.library[me.library.length - 1]) ? 'Cast from library' : g.topRevealed(me) ? 'Top · revealed' : 'Top card'}</small>${this.cardHtml(me.library[me.library.length - 1], { mini: true })}</span>` : ''}
             <button class="zbtn lib${this.zoneGlow(me, 'library')}" data-zone="library" data-lib="${me.id}" style="--sl:${me.sleeve || SLEEVES.gold}"><i></i>Library ${me.library.length}</button>
-            ${me.command.length ? `<span class="czlbl">Commander${g.commanderTax(me.command[0]) ? `<b>+${g.commanderTax(me.command[0])} tax</b>` : ''}</span>${me.command.map((c) => this.cardHtml(c, { mini: true, extra: `data-tax="${g.commanderTax(c)}"` })).join('')}` : ''}
+            ${me.command.some((c) => !c.isSignature) ? `<span class="czlbl">Commander${g.commanderTax(me.command.find((c) => !c.isSignature)) ? `<b>+${g.commanderTax(me.command.find((c) => !c.isSignature))} tax</b>` : ''}</span>${me.command.filter((c) => !c.isSignature).map((c) => this.cardHtml(c, { mini: true, extra: `data-tax="${g.commanderTax(c)}"` })).join('')}` : ''}
+            ${me.command.filter((c) => c.isSignature).map((c) => `<span class="czlbl">Signature${g.commanderTax(c) ? `<b>+${g.commanderTax(c)} tax</b>` : ''}${sigReady(g, me) ? '' : '<b>needs walker</b>'}</span>${this.cardHtml(c, { mini: true, extra: `data-tax="${g.commanderTax(c)}"${sigReady(g, me) ? '' : ' style="opacity:.55"'}` })}`).join('')}
             ${pool}
           </div>
           <div class="hand ${acts.length ? 'live' : ''}">${hand || `<span class="empty">${this.watch ? h(me.name) + (me.lost ? ' is out of the game' : '\'s hand is empty') : 'Your hand is empty'}</span>`}</div>
@@ -927,7 +929,7 @@ export class GameView {
     const mine = c.owner === me || c.controller === me;
     const src = onBf && c.controller === me ? manaSources(g, me).find((s2) => s2.perm === c) : null;
     const big = this.settings.showArt === false ? null : d.image?.normal;
-    const zones = ['hand', 'battlefield', 'graveyard', 'exile', 'library', 'library-bottom', ...(c.isCommander ? ['command'] : [])].filter((z) => z !== c.zone);
+    const zones = ['hand', 'battlefield', 'graveyard', 'exile', 'library', 'library-bottom', ...(c.isCommander || c.isSignature ? ['command'] : [])].filter((z) => z !== c.zone);
     const PROTN = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green', all: 'everything', creatures: 'creatures' };
     const kwSet = onBf ? g.keywords(c) : new Set();
     const fromOthers = onBf && g.effectSourcesFor ? g.effectSourcesFor(c) : [];
@@ -1411,6 +1413,7 @@ export class GameView {
     if (a.type === 'saddle') return `saddle ${a.perm.def.name}, then attack with it for its bonus.`;
     if (a.type !== 'cast') return 'this is the strongest play right now.';
     const d = a.card.def; const r = roles(d);
+    if (a.card.zone === 'command' && a.card.isSignature) return `cast ${d.name}, your Signature Spell — it goes back to your command zone afterwards, so you can cast it again.`;
     if (a.card.zone === 'command') return `cast your commander, ${d.name} — it's the heart of your deck, and you can recast it if it dies.`;
     if (r.has('wipes')) return `cast ${d.name} — you're behind on the board, and it resets everything.`;
     if (r.has('removal')) return `cast ${d.name} to deal with an opponent's best threat.`;
@@ -1443,6 +1446,7 @@ export class GameView {
       ['⛓', 'Attached to another card (Equipment or Aura).'],
       ...(archenemyOf(this.game) ? [['SCHEME strip', 'Archenemy mode. The player marked ARCHENEMY sets a scheme in motion at the start of each of their turns, and goes first. Tap the strip for the whole card and the schemes so far.']] : []),
       ...(this.game.settings?.planechase ? [['PLANE strip', 'Planechase mode. The plane changes the game for everyone. On your turn, tap 🎲 Roll to roll the planar die: ✦ moves everyone to the next plane, ✺ sets off the plane\'s chaos ability. Tap the strip for the whole card.']] : []),
+      ...(this.game.settings?.oathbreaker ? [['Signature', 'Oathbreaker mode. A Signature Spell waits in the command zone. Cast it while your planeswalker commander is on the battlefield; it comes back afterwards, +2 tax each time.']] : []),
       ...(this.game.settings?.bounties ? [['WANTED poster', 'Bounty mode. Do what the poster says on your turn to capture the Bounty and collect Treasure or a card. Tap the poster for the details.']] : []),
       ['Phase bar', 'Upkeep → Draw → Main 1 (play cards) → Combat (attack) → Main 2 → End. The gold one is now.'],
     ];
@@ -1859,7 +1863,7 @@ function watchProxy(ai, view) {
       if (!a || a.type === 'pass') return null;
       if (a.type === 'planarDie') return [`rolls the planar die${a.cost ? ` (paying {${a.cost}})` : ''}`, null];
       if (a.type === 'land') return [`plays a land: <b>${h(name(a.card))}</b>`, a.card];
-      if (a.type === 'cast') return [`casts <b>${h(name(a.card))}</b>${a.card.zone === 'command' ? ' (their commander!)' : ''}`, a.card];
+      if (a.type === 'cast') return [`casts <b>${h(name(a.card))}</b>${a.card.zone === 'command' ? (a.card.isSignature ? ' (their Signature Spell!)' : ' (their commander!)') : ''}`, a.card];
       if (a.type === 'activate') return [`uses <b>${h(name(a.perm))}</b>: <small>${h(String((a.perm.zone === 'battlefield' ? view.game.activatedOf(a.perm) : a.perm.def.activated)[a.index]?.text || '').slice(0, 80))}</small>`, a.perm];
       if (a.type === 'loyalty') return [`activates <b>${h(name(a.perm))}</b> (${g().loyCost(a.perm.controller, g().loyaltyOf(a.perm)[a.index] || {})})`, a.perm];
       if (a.type === 'equip' && a.unattach) return [`unattaches <b>${h(name(a.perm))}</b>`, a.perm];

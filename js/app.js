@@ -15,6 +15,7 @@ import { withArt, hasArt, artChoice, setArt, sameCard, pendingArtFromImport, art
 import { facesOf, FLIP_BADGE } from './faces.js';
 import { makeDef, partnerInfo, pairProblem, canBeSecondCommander, unhandledOf, commanderKind, canLeadDeck } from './cards.js';
 import { validateDeck, deckSizeRule } from './engine.js';
+import { isWalker, oathLeader, isOathDeck, sigProblem } from './oathbreaker.js'; // Oathbreaker mode (Dev menu only for now)
 import { commanderSuggest, cardSuggest } from './scryfall.js';
 import { planFill, cleanName, nameKey, mergeNameVariants } from './fill.js';
 import { commanderOnly, seedCustomDecks } from './custom.js';
@@ -551,7 +552,7 @@ function scratchSheet() {
     try {
       const c = await fuzzy(name); b.close();
       if (!c) return toast(`No card called "${name}"`, 4000);
-      const canLead = !!commanderKind(c.type_line, c.oracle_text || c.card_faces?.[0]?.oracle_text, (c.power ?? c.card_faces?.[0]?.power) != null) || /legendary/i.test(c.type_line || '') && /background/i.test(c.type_line || '');
+      const canLead = !!commanderKind(c.type_line, c.oracle_text || c.card_faces?.[0]?.oracle_text, (c.power ?? c.card_faces?.[0]?.power) != null) || /legendary/i.test(c.type_line || '') && /background/i.test(c.type_line || '') || (devUnlocked() && isWalker({ typeLine: c.type_line })); // Oathbreaker mode: any planeswalker
       if (!canLead) return toast(`${c.name} can't be a commander — pick a legendary creature.`, 4500);
       const title = s.el.querySelector('input[name=t]').value.trim() || `${c.name.split(',')[0]} deck`;
       const d = saveDeck({ title, commanders: [{ name: c.name, qty: 1 }], cards: [], source: 'scratch' });
@@ -653,7 +654,11 @@ async function deckView(id) {
     $('#del').onclick = () => confirmDeleteDeck(deck, () => go('decks'));
     return;
   }
-  const warns = validateDeck(defs.commanders, defs.cards);
+  // Oathbreaker mode: a deck led by a planeswalker that couldn't lead it otherwise, and its Signature Spell (a card in the 100).
+  const oath = isOathDeck(defs.commanders) && oathLeader(defs.commanders[0]);
+  if (oath !== !!deck.oath) { if (oath) deck.oath = true; else delete deck.oath; saveDeck(deck); }
+  const sigDef = oath && deck.signature ? defs.cards.find((d) => d.name === deck.signature) : null;
+  const warns = validateDeck(defs.commanders, defs.cards, { oath: oath && devUnlocked(), signature: sigDef });
   const size = sizeCheck(deck, defs);
   if (defs.missing.length) warns.unshift(`Not found on Scryfall: ${defs.missing.join(', ')}`);
   const ci = [...new Set(defs.commanders.flatMap((c) => c.ci))];
@@ -677,6 +682,7 @@ async function deckView(id) {
     ${size.ok ? '' : `<p class="warnline"><b>Can't be played yet.</b> ${h(size.msg)}</p>`}
     ${warns.length ? `<ul class="warns">${warns.map((w) => `<li>${h(w)}</li>`).join('')}</ul>` : '<p class="ok">✓ Looks like a legal Commander deck.</p>'}
     <div class="acts"><button class="btn go" id="play" ${size.ok ? '' : 'disabled'}>Play this deck</button>${settings.flipbook !== false ? '<button class="btn go" id="flip">📖 Flip through</button>' : ''}<button class="btn ${size.ok ? 'ghost' : 'go'}" id="edit">✎ Edit cards</button><button class="btn go" id="lab">Deck Lab</button><button class="btn ghost" id="cmdr">Set commander</button>${isPreconDeck(deck) ? '<button class="btn ghost" id="deckart">🖼 Deck art</button>' : ''}<button class="btn ghost" id="binder">📁 Binder${binderOf(deck) ? `: ${h(listBinders().find((b) => b.id === binderOf(deck))?.name || '')}` : ''}</button><button class="btn ghost" id="dup">Duplicate</button><button class="btn ghost" id="rename">Rename</button><button class="btn ghost" id="export">Export .txt</button><button class="btn ghost" id="copy">Copy list</button><button class="btn ghost" id="sugg">EDHREC ideas</button><button class="btn ghost danger" id="del">Delete</button></div>
+    ${oath && devUnlocked() ? `<p class="hint"><b>Oathbreaker deck:</b> ${h(defs.commanders[0].name)} leads it, so play it with Oathbreaker on in New game.<br>Signature Spell: <b>${sigDef ? h(sigDef.name) : 'none yet'}</b> <button class="linkbtn" id="sigspell">${sigDef ? 'Change' : 'Choose one'}</button><br>With the Signature Spell switch on in New game, it starts in your command zone and you can cast it while ${h(defs.commanders[0].name)} is on the battlefield.</p>` : ''}
     ${cmdRows}
     ${Object.entries(groups).sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([t, m]) => `<h4 class="grp">${{ creature: 'Creatures', planeswalker: 'Planeswalkers', instant: 'Instants', sorcery: 'Sorceries', artifact: 'Artifacts', enchantment: 'Enchantments', battle: 'Battles', land: 'Lands' }[t] || 'Other'} <small>${[...m.values()].reduce((s, x) => s + x.n, 0)}</small></h4><ul class="cardlines" data-hold-deck="${h(deck.id)}">${[...m.values()].sort((a, b) => a.d.cmc - b.d.cmc).map(({ d, n }) => `<li data-img="${h(cardImg(d, fc(d.name)) || '')}" data-hold data-hold-name="${h(d.name)}"${fc(d.name) ? ' data-hold-face="1"' : ''}${cardImg(d, fc(d.name)) ? ` data-hold-img="${h(cardImg(d, fc(d.name)))}"` : ''}><span>${n > 1 ? n + '× ' : ''}${h(d.name)}${badge(d)}</span><small>${manaCost(d.manaCostStr)}</small></li>`).join('')}</ul>`).join('')}`, { back: 'decks' });
   $('#play').onclick = () => (size.ok ? go('setup', deck.id) : toast(size.msg, 5000));
@@ -695,11 +701,16 @@ async function deckView(id) {
   $('#export').onclick = () => download(`${(deck.title || 'deck').replace(/[^\w-]+/g, '_')}.txt`, deckToText(deck));
   $('#copy').onclick = async () => { try { await navigator.clipboard.writeText(deckToText(deck)); toast('Copied'); } catch { toast('Copy not allowed here — use Export.'); } };
   $('#del').onclick = () => confirmDeleteDeck(deck, () => go('decks'));
+  $('#sigspell')?.addEventListener('click', () => { // Oathbreaker mode: pick the Signature Spell (an instant or sorcery in the walker's colours)
+    const spells = [...new Map(defs.cards.filter((d) => !sigProblem(d, defs.commanders)).map((d) => [d.name, d])).values()].sort((a, b) => a.name.localeCompare(b.name));
+    const s = sheet(`<h3>Signature Spell</h3><p class="hint">One instant or sorcery from this deck, in ${h(defs.commanders[0].name)}'s colours. It still counts as one of the 100 cards.</p><div class="acts col">${spells.map((d) => `<button class="btn ghost mode ${deck.signature === d.name ? 'on' : ''}" data-sig="${h(d.name)}">${h(d.name)}</button>`).join('') || '<p>No instants or sorceries in this deck fit.</p>'}${deck.signature ? '<button class="btn ghost" data-sig="">No Signature Spell</button>' : ''}</div>`);
+    s.el.onclick = (e) => { const b = e.target.closest('[data-sig]'); if (!b) return; if (b.dataset.sig) deck.signature = b.dataset.sig; else delete deck.signature; saveDeck(deck); s.close(); deckView(id); };
+  });
   $('#cmdr').onclick = () => {
-    const legends = [...new Map([...defs.commanders, ...defs.cards].filter((d) => (canLeadDeck(d) || partnerInfo(d).isBackground)).map((d) => [d.name, d])).values()];
+    const legends = [...new Map([...defs.commanders, ...defs.cards].filter((d) => (canLeadDeck(d) || partnerInfo(d).isBackground || (devUnlocked() && isWalker(d)))).map((d) => [d.name, d])).values()];
     const byN = new Map(legends.map((d) => [d.name, d]));
     const cur = new Set(deck.commanders.map((c) => c.name));
-    const tag = (d) => { const p = partnerInfo(d); return p.variant ? `Partner—${p.variant}` : p.with ? 'Partner with' : p.partner ? 'Partner' : p.friends ? 'Friends forever' : p.background ? 'Choose a Background' : p.isBackground ? 'Background' : p.companion ? "Doctor's companion" : p.isDoctor ? 'Doctor' : ''; };
+    const tag = (d) => { if (oathLeader(d)) return 'Oathbreaker'; const p = partnerInfo(d); return p.variant ? `Partner—${p.variant}` : p.with ? 'Partner with' : p.partner ? 'Partner' : p.friends ? 'Friends forever' : p.background ? 'Choose a Background' : p.isBackground ? 'Background' : p.companion ? "Doctor's companion" : p.isDoctor ? 'Doctor' : ''; };
     const s = sheet(`<h3>Choose commander(s)</h3><p class="hint">Pick one, or two that can share the command zone (matching Partner abilities, Friends forever, a Background, a Doctor and companion).</p><div class="acts col">${legends.map((d) => `<button class="btn ghost mode ${cur.has(d.name) ? 'on' : ''}" data-n="${h(d.name)}">${h(d.name)}${tag(d) ? ` <small>${h(tag(d))}</small>` : ''}</button>`).join('') || '<p>No legendary creatures in this list.</p>'}</div><p class="hint" id="pairmsg"></p><div class="acts"><button class="btn go" data-k="ok">Save</button></div>`, { tall: true });
     const pairMsg = () => {
       const on = [...s.el.querySelectorAll('[data-n].on')].map((x) => byN.get(x.dataset.n)).filter(Boolean);
@@ -1027,6 +1038,7 @@ function setup(deckId) {
   const st = setupState;
   if (!ds.length && st.mySrc !== 'precon') st.mySrc = 'precon';
   const myPc = st.mySrc === 'precon' ? st.myPrecon : null;
+  const oathOn = st.oathbreaker ?? !!(st.mySrc !== 'precon' && getDeck(st.deckId)?.oath); // Oathbreaker mode: on by default for a planeswalker-led deck
   const oppRow = (o, i) => `<div class="opprow" style="--seat:${SEAT_COLORS[i + 1]}"><b>AI ${i + 1}</b>
     <select data-o="${i}" data-f="src">
       <option value="random" ${o.src === 'random' ? 'selected' : ''}>Random precon</option>
@@ -1058,6 +1070,10 @@ function setup(deckId) {
       <p class="hint">Travel between strange planes that change the game. Roll the planar die on your turn for chaos or a new plane.</p>` : ''}
     ${st.n === 1 && devUnlocked() ? `<div class="field">Archenemy<div class="seg">${[['', 'Off'], ['boss', 'Boss fight'], ['me', 'Be the boss']].map(([k, l]) => `<button class="${(st.archenemy || '') === k ? 'on' : ''}" data-archenemy="${k}">${l}</button>`).join('')}</div></div>
       <p class="hint">${st.archenemy === 'me' ? 'You are the archenemy: you go first, and a scheme goes off at the start of each of your turns.' : st.archenemy === 'boss' ? 'The AI is the archenemy: it goes first, and a scheme goes off at the start of each of its turns. Can you beat the boss?' : 'A boss fight: one player sets a wicked scheme in motion every turn. One opponent only.'}</p>` : ''}
+    ${devUnlocked() ? `<div class="field">Oathbreaker<div class="seg"><button class="${!oathOn ? 'on' : ''}" data-oath="0">Off</button><button class="${oathOn ? 'on' : ''}" data-oath="1">On</button></div></div>
+      <p class="hint">${oathOn ? 'Any planeswalker can lead a 100-card deck. Set one as the commander in My decks → the deck → Set commander.' : 'A planeswalker leads your deck instead of a legendary creature.'}</p>
+      ${oathOn ? `<div class="field">Signature Spell<div class="seg"><button class="${!st.signature ? 'on' : ''}" data-sig="0">Off</button><button class="${st.signature ? 'on' : ''}" data-sig="1">On</button></div></div>
+      <p class="hint">${st.signature ? 'Each planeswalker deck\'s Signature Spell starts in the command zone. Cast it while your planeswalker is out, then it comes back (+2 tax each time).' : 'Off: a Signature Spell is shuffled into the deck like any other card.'}</p>` : ''}` : ''}
     <button class="btn go big" id="start">Start game</button>
     <p class="hint">Precons come from EDHREC's precon list, so new Commander decks show up as soon as EDHREC adds them.</p>`);
   $('#mydeck').onchange = (e) => {
@@ -1065,7 +1081,7 @@ function setup(deckId) {
     if (v === 'pc:pick') return preconPicker((p) => { st.mySrc = 'precon'; st.myPrecon = p; setup(); }, () => setup());
     if (v.startsWith('starter:')) { const s2 = starterByKey(v.slice(8)); st.mySrc = 'precon'; st.myPrecon = { deckName: s2.deckName, commander: s2.commander, slug: s2.slug, starter: s2.key }; return setup(); }
     if (v === 'pc:cur') return;
-    st.mySrc = 'deck'; st.deckId = v; setup();
+    st.mySrc = 'deck'; st.deckId = v; delete st.oathbreaker; setup();
   };
   $('#savepc')?.addEventListener('click', async () => {
     const b = busy('Loading precon…');
@@ -1078,6 +1094,8 @@ function setup(deckId) {
   app.querySelectorAll('[data-bounty]').forEach((b) => (b.onclick = () => { st.bounties = b.dataset.bounty === '1'; setup(); })); // Bounty mode
   app.querySelectorAll('[data-planechase]').forEach((b) => (b.onclick = () => { st.planechase = b.dataset.planechase === '1'; setup(); })); // Planechase mode
   app.querySelectorAll('[data-archenemy]').forEach((b) => (b.onclick = () => { st.archenemy = b.dataset.archenemy; setup(); })); // Archenemy mode
+  app.querySelectorAll('[data-oath]').forEach((b) => (b.onclick = () => { st.oathbreaker = b.dataset.oath === '1'; setup(); })); // Oathbreaker mode
+  app.querySelectorAll('[data-sig]').forEach((b) => (b.onclick = () => { st.signature = b.dataset.sig === '1'; setup(); }));
   app.querySelectorAll('[data-diff]').forEach((b) => (b.onclick = () => { st.opps[+b.dataset.o].diff = b.dataset.diff; setup(); }));
   app.querySelectorAll('select[data-style]').forEach((sl) => (sl.onchange = () => { st.opps[+sl.dataset.style].style = sl.value; }));
   app.querySelectorAll('select[data-f=src]').forEach((s) => (s.onchange = () => {
@@ -1431,11 +1449,23 @@ async function startWatch(again = false) {
   } catch (e) { b.close(); toast(e.message, 6000); console.error(e); }
 }
 
-let lastGame = null;
+let lastGame = null; let lastOath = false;
+// Oathbreaker mode: a planeswalker-led deck needs the mode on; with the Signature Spell switch on, the deck's Signature Spell leaves the
+// 100 cards and starts in the command zone (defs.signature). A spell that doesn't fit stays in the deck, with a message.
+function oathCheck(deck, defs, on, sig, who) {
+  const walker = isOathDeck(defs.commanders) && oathLeader(defs.commanders[0]);
+  if (walker && !on) throw new Error(`${who} is led by ${defs.commanders[0].name}, a planeswalker. Turn on Oathbreaker in New game to play it.`);
+  if (!on || !sig || !deck.signature || !isOathDeck(defs.commanders)) return;
+  const i = defs.cards.findIndex((d) => d.name === deck.signature); if (i < 0) return;
+  const why = sigProblem(defs.cards[i], defs.commanders); if (why) { toast(`${why} It stays in the deck.`, 5000); return; }
+  defs.signature = defs.cards.splice(i, 1)[0];
+}
 async function startGame(again = false) {
   if (!again && !okToReplaceAi()) return;
   const st = setupState;
   const b = busy('Preparing decks…');
+  // Oathbreaker mode (Dev menu only for now): on by default when your deck is led by a planeswalker.
+  const oathOn = devUnlocked() && !!(st.oathbreaker ?? (st.mySrc !== 'precon' && getDeck(st.deckId)?.oath)); const sigOn = oathOn && !!st.signature;
   try {
     let players;
     if (again && lastGame) players = lastGame();
@@ -1448,6 +1478,7 @@ async function startGame(again = false) {
       if (myDefs.missing.length) toast(`Not found on Scryfall (skipped): ${myDefs.missing.slice(0, 4).join(', ')}`, 5000);
       if (!myDefs.commanders.length) throw new Error('Your deck has no commander. Open it in My decks and tap "Set commander".');
       if (st.mySrc !== 'precon') needLegalSize(mine, myDefs);
+      oathCheck(mine, myDefs, oathOn, sigOn, 'Your deck');
       const used = new Set(); const seats = [];
       for (let i = 0; i < st.n; i++) {
         const o = st.opps[i];
@@ -1457,6 +1488,7 @@ async function startGame(again = false) {
         if (o.src.startsWith('deck:')) needLegalSize(deck, defs, `AI ${i + 1}'s deck`);
         if (defs.missing.length) console.warn('Missing cards', name, defs.missing);
         if (!defs.commanders.length) throw new Error(`${name} has no commander.`);
+        oathCheck(deck, defs, oathOn, sigOn, `AI ${i + 1}'s deck`);
         seats.push({ name: `AI ${i + 1}`, deckName: name, defs, diff: o.diff, style: pickStyle(o.style) });
       }
       const build = () => [
@@ -1471,7 +1503,7 @@ async function startGame(again = false) {
     clearSave();
     app.innerHTML = '';
     const prev = active; active = null; prev?.destroy?.();
-    const view = new GameView(app, { players, settings, bounties: !!(st.bounties && st.n > 0 && devUnlocked()), planechase: !!(st.planechase && st.n > 0 && devUnlocked()), archenemy: st.n === 1 && devUnlocked() ? { boss: 1, me: 0 }[st.archenemy] : undefined, /* Bounty, Planechase and Archenemy modes: Dev menu only until they're fully released. Archenemy: the AI (seat 1) or you (seat 0) */ deckId: st.mySrc === 'precon' ? null : st.deckId, onExit: () => go('home'), onRematch: () => startGame(true) });
+    const view = new GameView(app, { players, settings, oathbreaker: again ? lastOath : (lastOath = oathOn && { signature: sigOn }), bounties: !!(st.bounties && st.n > 0 && devUnlocked()), planechase: !!(st.planechase && st.n > 0 && devUnlocked()), archenemy: st.n === 1 && devUnlocked() ? { boss: 1, me: 0 }[st.archenemy] : undefined, /* Bounty, Planechase and Archenemy modes: Dev menu only until they're fully released. Archenemy: the AI (seat 1) or you (seat 0) */ deckId: st.mySrc === 'precon' ? null : st.deckId, onExit: () => go('home'), onRematch: () => startGame(true) });
     setActive(view);
     view.start();
   } catch (e) { b.close(); toast(e.message, 6000); console.error(e); }

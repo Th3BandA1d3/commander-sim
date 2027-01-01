@@ -57,7 +57,7 @@ export function snapshot(game, extra = {}, opts = {}) {
           o: pIdx(c.owner), c: pIdx(c.controller), z, zo: pl.index,
           t: c.tapped || undefined, s: c.sick || undefined, n: Object.keys(c.counters).length ? c.counters : undefined,
           dm: c.damage || undefined, dt: c.deathtouched || undefined, at: c.attachedTo?.id, tok: c.isToken || undefined,
-          cmd: c.isCommander || undefined, tmp: c.temp.length ? encodeRefs(c.temp) : undefined, ts: c.ts, f: Object.keys(c.flags).length ? encodeRefs(c.flags) : undefined, gd: c.goadedBy || undefined,
+          cmd: c.isCommander || undefined, sig: c.isSignature || undefined, tmp: c.temp.length ? encodeRefs(c.temp) : undefined, ts: c.ts, f: Object.keys(c.flags).length ? encodeRefs(c.flags) : undefined, gd: c.goadedBy || undefined,
         });
       }
     }
@@ -105,7 +105,7 @@ export function restoreInto(game, snap, makeCtrl, defCache) {
     const c = game.makeCard(defs[r.d], game.players[r.o]);
     Object.assign(c, {
       id: r.id, controller: game.players[r.c] || c.owner, zone: r.z, zoneOwner: pl, tapped: !!r.t, sick: !!r.s,
-      counters: clone(r.n) || {}, goadedBy: r.gd || null, damage: r.dm || 0, deathtouched: !!r.dt, isToken: !!r.tok, isCommander: !!r.cmd,
+      counters: clone(r.n) || {}, goadedBy: r.gd || null, damage: r.dm || 0, deathtouched: !!r.dt, isToken: !!r.tok, isCommander: !!r.cmd, isSignature: !!r.sig,
       temp: clone(r.tmp) || [], ts: r.ts || 0, flags: clone(r.f) || {},
     });
     if (r.pd != null) c.permDef = defs[r.pd]; if (r.fd != null) c.frontDef = defs[r.fd];
@@ -142,7 +142,7 @@ export function unstickSnapshot(game, extra = {}) {
   for (const it of [...game.stack]) {
     const c = it.card;
     if (it.kind !== 'spell' || it.isCopy || !c || c.zone !== 'stack' || c.isToken) continue;
-    game.put(c, c.owner, c.isCommander ? 'command' : 'hand');
+    game.put(c, c.owner, c.isCommander || c.isSignature ? 'command' : 'hand');
   }
   game.stack = [];
   const order = ['untap', 'upkeep', 'draw', 'main1', 'combat', 'main2', 'end', 'cleanup'];
