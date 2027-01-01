@@ -959,5 +959,115 @@ await test('v1.209: Ninja Megazord, Ninja Megafalconzord, Oozeman and Tengu toke
   setCustomOwner('Someone'); for (const n of ['Ninja Megazord', 'Oozeman', 'Tengu']) assert.equal(customTokenImage(n), null, n); setCustomOwner('TheBandAide');
 });
 
+// Vegeta (Rakdos): the Saiyan Saga villains. Vegeta sacrifices allies to grow and flips into Great Ape Vegeta for a turn; Saibamen are tokens only.
+console.log('Vegeta');
+const VEGETA_CARDS = CUSTOM_CARDS.filter((c) => c.id.startsWith('custom-vegeta-'));
+const VEGETA = 'Vegeta, Saiyan Prince // Great Ape Vegeta';
+const settleV = async (g) => { await g.flushEvents?.(); for (let i = 0; i < 10 && g.stack.length; i++) { await g.resolveStack(); await g.flushEvents?.(); } await g.checkSBA(); };
+const saibamen = (pl) => pl.battlefield.filter((c) => c.isToken && c.def.name === 'Saibaman');
+const vCast = async (g, pl, name) => { const c = g.makeCard(Z(name), pl); g.put(c, pl, 'hand'); assert.ok(await g.castSpell(pl, c), 'cast ' + name); await settleV(g); return c; };
+await test('Vegeta: all 16 cards are fully automated (both faces) and owner-only; Vegeta is commander-only', () => {
+  assert.equal(VEGETA_CARDS.length, 16);
+  for (const c of VEGETA_CARDS) { const d = makeDef(trim(c)); assert.deepEqual(unhandledOf(d), [], c.name); }
+  setCustomOwner('Someone'); assert.equal(customCard('Vegeta, Saiyan Prince'), null); assert.equal(customCard('Nappa, Saiyan Elite'), null); setCustomOwner('TheBandAide');
+  for (const n of ['Vegeta, Saiyan Prince', 'Nappa, Saiyan Elite', 'Raditz, Goku\'s Brother', 'Plant the Saibamen', 'Saiyan Landing Crater']) assert.ok(customCard(n), n);
+  assert.ok(commanderOnly(VEGETA)); assert.ok(!commanderOnly('Nappa, Saiyan Elite'));
+});
+await test('Vegeta: the deck is Vegeta + 99 in Rakdos with every Vegeta card', () => {
+  const d = CUSTOM_DECKS.find((x) => x.id === 'custom-vegeta-deck'); assert.equal(d.owner, 'TheBandAide');
+  assert.deepEqual(d.commanders.map((c) => c.name), [VEGETA]);
+  assert.equal(d.cards.reduce((s, c) => s + c.qty, 0), 99);
+  assert.ok(!d.cards.some((c) => commanderOnly(c.name)));
+  for (const c of VEGETA_CARDS) if (!c.commanderOnly) assert.ok(d.cards.some((e) => e.name === c.name), c.name + ' is in the deck');
+  for (const c of VEGETA_CARDS) for (const k of c.color_identity) assert.ok(['B', 'R'].includes(k), c.name);
+  const v = validateDeck([Z(VEGETA)], VEGETA_CARDS.filter((c) => !c.commanderOnly).map((c) => makeDef(trim(c))));
+  assert.ok(!v.some((w) => /colou?r identity|only be your commander/i.test(w)), v.join(' | '));
+});
+await test('Vegeta: haste; sacrificing another creature gives +1/+0; trample only at power 9 or greater', async () => {
+  const g = game(); clear(g); const a = g.players[0];
+  const v = await onField(g, a, Z(VEGETA)); v.sick = false;
+  assert.ok(g.hasKw(v, 'haste')); assert.equal(g.power(v), 4); assert.ok(!g.hasKw(v, 'trample'), 'no trample at 4');
+  for (let i = 0; i < 5; i++) { await onField(g, a, bear('Bear ' + i)); assert.ok(await g.activate(a, v, 0)); await settleV(g); }
+  assert.equal(g.power(v), 9); assert.ok(g.hasKw(v, 'trample'), 'trample at 9');
+  assert.ok(!a.battlefield.some((c) => /^Bear/.test(c.def.name)), 'the Bears were sacrificed');
+  assert.ok(!(await g.activate(a, v, 0)), 'nothing else to sacrifice');
+});
+await test('Vegeta: Power Ball flips him into Great Ape Vegeta (8/8 trample), who flips back at your end step, as a commander too', async () => {
+  const g = game(); clear(g); const a = g.players[0];
+  const v = await onField(g, a, Z(VEGETA)); v.sick = false; v.isCommander = true; await lands(g, a, 5);
+  g.active = 0; g.phase = 'main1';
+  assert.ok(await g.activate(a, v, abIndex(v, /transform/i)), 'Power Ball'); await settleV(g);
+  assert.equal(v.def.name, 'Great Ape Vegeta'); assert.equal(g.power(v), 8); assert.ok(g.hasKw(v, 'trample')); assert.ok(g.hasSubtype(v, 'ape'));
+  await onField(g, a, bear()); assert.ok(await g.activate(a, v, 0), 'the Great Ape can sacrifice too'); await settleV(g); assert.equal(g.power(v), 9);
+  await g.runPhase(a, 'end'); await settleV(g);
+  assert.equal(v.def.name, VEGETA, 'back to Vegeta at the end step'); assert.equal(v.zone, 'battlefield');
+  for (const c of a.battlefield) c.tapped = false; g.phase = 'main1';
+  assert.ok(await g.activate(a, v, abIndex(v, /transform/i)), 'Power Ball again'); await settleV(g); assert.equal(v.def.name, 'Great Ape Vegeta');
+  await g.destroy(v); await settleV(g);
+  assert.equal(v.zone, 'command', 'the commander goes home'); assert.equal(v.def.name, VEGETA, 'front face up in the command zone');
+});
+await test('Vegeta: Nappa pings each opposing creature, and his death puts two +1/+1 counters on a Saiyan', async () => {
+  const g = game(); clear(g); const [a, b] = g.players;
+  const small = await onField(g, b, card('Elf', 'Creature — Elf', '', { power: '1', toughness: '1' })); const big = await onField(g, b, bear()); const mine = await onField(g, a, card('Goblin', 'Creature — Goblin', '', { power: '1', toughness: '1' }));
+  const np = await onField(g, a, Z('Nappa, Saiyan Elite')); await settleV(g);
+  assert.equal(small.zone, 'graveyard'); assert.equal(big.damage, 1); assert.equal(mine.zone, 'battlefield', 'not your own');
+  assert.ok(g.hasKw(np, 'trample')); assert.equal(g.power(np), 5);
+  const rd = await onField(g, a, Z('Raditz, Goku\'s Brother')); await settleV(g);
+  pickFor(a, (x) => x.perm === rd);
+  await g.destroy(np); await settleV(g); assert.equal(rd.counters.p1p1, 2);
+});
+await test('Vegeta: Raditz exiles a small opposing creature until he leaves', async () => {
+  const g = game(); clear(g); const [a, b] = g.players;
+  const t = await onField(g, b, bear()); pickFor(a, (x) => x.perm === t);
+  const rd = await onField(g, a, Z('Raditz, Goku\'s Brother')); await settleV(g);
+  assert.equal(t.zone, 'exile');
+  await g.destroy(rd); await settleV(g); assert.equal(t.zone, 'battlefield', 'back when Raditz leaves');
+});
+await test('Vegeta: Saibamen are 1/1 green Plant Warrior tokens that blow up a creature in combat with them', async () => {
+  const g = game(); clear(g); const [a, b] = g.players; await lands(g, a, 3);
+  await vCast(g, a, 'Plant the Saibamen');
+  assert.equal(saibamen(a).length, 3);
+  const s = saibamen(a)[0]; assert.equal(g.power(s), 1); assert.deepEqual(g.colorsOf(s), ['G']); assert.ok(g.hasSubtype(s, 'plant') && g.hasSubtype(s, 'warrior'));
+  await onField(g, a, Z('Saibaman Sprout')); await settleV(g); assert.equal(saibamen(a).length, 4, 'the Sprout brings one');
+  const blk = await onField(g, b, bear()); const other = await onField(g, b, bear('Bystander'));
+  assert.ok(!(await g.activate(a, s, 0)), 'nothing to hit when out of combat');
+  g.combat = { attackers: [{ attacker: s, defender: b, blockers: [blk] }] }; pickFor(a, (x) => x.perm === blk || x.perm === other);
+  assert.ok(await g.activate(a, s, 0), 'boom'); await settleV(g);
+  assert.equal(s.zone === 'battlefield', false, 'the Saibaman is gone'); assert.equal(blk.zone, 'graveyard', 'its blocker took 2'); assert.equal(other.damage, 0, 'only the creature fighting it');
+});
+await test('Vegeta: Galick Gun hits for the biggest Saiyan; Double Sunday hits two; Break Cannon spares Saiyans', async () => {
+  const g = game(); clear(g); const [a, b] = g.players; await lands(g, a, 4);
+  const v = await onField(g, a, Z(VEGETA)); await onField(g, a, Z('Raditz, Goku\'s Brother')); await settleV(g);
+  const life0 = b.life; a.ctrl.chooseTargets = async (_g, _p, _s, cands) => cands.filter((x) => x.kind === 'player' && x.player === b).slice(0, 1);
+  await vCast(g, a, 'Galick Gun'); assert.equal(b.life, life0 - 4, 'Vegeta is the biggest Saiyan');
+  clear(g); await lands(g, a, 5);
+  const e1 = await onField(g, b, bear('One')), e2 = await onField(g, b, bear('Two'));
+  a.ctrl.chooseTargets = async (_g, _p, _s, cands) => cands.filter((x) => x.perm === e1 || x.perm === e2);
+  await vCast(g, a, 'Double Sunday'); assert.equal(e1.zone, 'graveyard'); assert.equal(e2.zone, 'graveyard');
+  clear(g); await lands(g, a, 5);
+  const np = await onField(g, a, Z('Nappa, Saiyan Elite')); await settleV(g); const gob = await onField(g, a, bear('Goblin')); const foe = await onField(g, b, bear('Foe'));
+  await vCast(g, a, 'Break Cannon');
+  assert.equal(np.zone, 'battlefield'); assert.equal(np.damage, 0, 'Nappa is a Saiyan'); assert.equal(gob.zone, 'graveyard'); assert.equal(foe.zone, 'graveyard');
+});
+await test('Vegeta: No Use for the Weak turns a sacrificed creature into counters; Saiyans Land on Earth finds a Saiyan and a Saibaman', async () => {
+  const g = game(); clear(g); const a = g.players[0]; await lands(g, a, 4);
+  const v = await onField(g, a, Z(VEGETA)); const food = await onField(g, a, card('Food', 'Creature — Ox', '', { power: '3', toughness: '3' }));
+  a.ctrl.chooseTargets = async (_g, _p, _s, cands) => cands.filter((x) => x.perm === v);
+  const hand0 = a.hand.length; await vCast(g, a, 'No Use for the Weak');
+  assert.equal(food.zone, 'graveyard'); assert.equal(v.counters.p1p1, 3); assert.equal(a.hand.length, hand0 + 1, 'drew a card');
+  const np = g.makeCard(Z('Nappa, Saiyan Elite'), a); g.put(np, a, 'library');
+  a.ctrl.chooseCards = async (_g, _p, o) => o.cards.filter((c) => c === np);
+  await vCast(g, a, 'Saiyans Land on Earth'); assert.equal(np.zone, 'hand'); assert.equal(saibamen(a).length, 1);
+});
+await test('Vegeta: Saiyan Landing Crater makes colour only for Saiyan spells, and Saibamen at sorcery speed', async () => {
+  const d = Z('Saiyan Landing Crater'); assert.ok(d.isLand);
+  const g = game(); clear(g); const a = g.players[0]; const cr = await onField(g, a, d);
+  const pay = (cost, def) => !!planPayment(g, a, parseCost(cost), 0, 0, { subtypes: def.subtypes, supertypes: def.supertypes, types: def.types, creature: def.isCreature, artifact: def.types.includes('artifact') });
+  assert.ok(pay('{1}', bear()), 'colourless for anything'); assert.ok(!pay('{B}', bear()), 'no black for a Bear');
+  assert.ok(pay('{R}', Z('Nappa, Saiyan Elite')), 'red for a Saiyan');
+  await lands(g, a, 3); g.active = 0; g.phase = 'main1';
+  assert.ok(await g.activate(a, cr, abIndex(cr, /saibaman/i)), 'makes a Saibaman'); await settleV(g); assert.equal(saibamen(a).length, 1);
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

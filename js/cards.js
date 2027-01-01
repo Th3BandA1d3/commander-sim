@@ -3792,7 +3792,7 @@ rule(/^(?:you may )?attach target aura or equipment attached to a creature you c
 rule(/^(?:you may )?behold an? ([a-z]+)$/, (m) => ({ type: 'behold', sub: PLURALS[m[1]] || m[1] }));
 rule(/^untap that land$/, () => ({ type: 'untapFound' }));
 rule(/^exile ~ and each artifact and creature your opponents control$/, () => [{ type: 'exileAll', filter: { types: ['creature', 'artifact'], controller: 'opponent' } }, { type: 'exileSelfNow' }]);
-rule(/^create a (\d+\/\d+ [a-z ]+?) creature token named ([^"]+?) with ("[^"]+")$/, (m) => parseOne(`create a ${m[1]} creature token with ${m[3]} named ${m[2]}`));
+rule(/^create (a|an|one|two|three|four|five) (\d+\/\d+ [a-z ]+?) creature (tokens?) named ([^"]+?) with ("[^"]+")$/, (m) => parseOne(`create ${m[1]} ${m[2]} creature ${m[3]} with ${m[5]} named ${m[4]}`)); // Vegeta deck: also "three … tokens named Saibaman with "…"" (Plant the Saibamen)
 rule(/^its controller investigates$/, () => ({ type: 'token', n: 1, kind: 'clue', name: 'Clue', inv: true, forPrev: true }));
 // v1.165: Voice of Many — "Draw a card for each opponent who controls fewer creatures than you."
 rule(/^draw a card for each opponent who controls (fewer|more) (creatures|lands|artifacts|enchantments|permanents) than you$/, (m) => ({ type: 'draw', n: 'x', who: 'you', xCount: `@opps:${m[1]}:${m[2].replace(/s$/, '')}` }));
